@@ -147,6 +147,13 @@ def metriche():
         "arpu_eur": 0.0,
         "costi_ai": {"oggi_usd": 0.0, "sett_usd": 0.0, "mese_usd": 0.0, "per_modello_30gg": []},
         "margine_mese_eur_stimato": 0.0,
+        # Contratto col Galileo Control Panel (schema Cifra): spesa AI in EUR, STIMATA.
+        "ai_costs": {
+            "stima": True, "valuta": "EUR",
+            "cost_eur_24h": 0.0, "tokens_24h": 0, "chiamate_24h": 0,
+            "cost_eur_mese": 0.0, "chiamate_mese": 0, "proiezione_mese_eur": 0.0,
+            "per_modello_mese": [],
+        },
     }
     conn = None
     try:
@@ -273,6 +280,35 @@ def metriche():
                                 "WHERE ts > NOW() - INTERVAL '30 days' GROUP BY model ORDER BY SUM(cost_usd) DESC LIMIT 10")
                     costi["per_modello_30gg"] = [{"modello": r[0], "chiamate": int(r[1]),
                                                   "costo_usd": round(float(r[2]), 4)} for r in cur.fetchall()]
+                except Exception:
+                    pass
+                # AI_COSTS (schema Cifra, EUR) per il pannello unico. Stesso dato di ai_usage_log,
+                # convertito USD->EUR (~0.92, stima). Mese = CALENDARIO (date_trunc), 24h = ultime 24h.
+                try:
+                    import calendar as _cal, datetime as _dt
+                    _R = 0.92
+                    cur.execute("SELECT COALESCE(SUM(cost_usd),0), COALESCE(SUM(tokens_in+tokens_out),0), "
+                                "COUNT(*) FROM ai_usage_log WHERE ts > NOW() - INTERVAL '24 hours'")
+                    _r24 = cur.fetchone()
+                    cur.execute("SELECT COALESCE(SUM(cost_usd),0), COUNT(*) FROM ai_usage_log "
+                                "WHERE ts >= date_trunc('month', NOW())")
+                    _rm = cur.fetchone()
+                    _cost_mese = round(float(_rm[0]) * _R, 2)
+                    _oggi = _dt.date.today()
+                    _gtot = _cal.monthrange(_oggi.year, _oggi.month)[1]
+                    _proj = round(_cost_mese / _oggi.day * _gtot, 2) if _oggi.day else _cost_mese
+                    cur.execute("SELECT model, COALESCE(SUM(cost_usd),0), COUNT(*) FROM ai_usage_log "
+                                "WHERE ts >= date_trunc('month', NOW()) GROUP BY model "
+                                "ORDER BY SUM(cost_usd) DESC LIMIT 10")
+                    _perm = [{"modello": r[0], "cost_eur": round(float(r[1]) * _R, 2), "chiamate": int(r[2])}
+                             for r in cur.fetchall()]
+                    out["ai_costs"] = {
+                        "stima": True, "valuta": "EUR",
+                        "cost_eur_24h": round(float(_r24[0]) * _R, 2),
+                        "tokens_24h": int(_r24[1]), "chiamate_24h": int(_r24[2]),
+                        "cost_eur_mese": _cost_mese, "chiamate_mese": int(_rm[1]),
+                        "proiezione_mese_eur": _proj, "per_modello_mese": _perm,
+                    }
                 except Exception:
                     pass
         except Exception:

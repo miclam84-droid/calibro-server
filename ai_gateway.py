@@ -205,6 +205,7 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
         method="POST")
     # accumulatori per i blocchi tool_use (input arriva a pezzi JSON)
     _tool_acc = {}
+    _tin = 0; _tout = 0; _t0 = time.time()   # per il log spesa (lo stream prima non loggava)
     try:
         _stream_ctx = urllib.request.urlopen(req, timeout=90)
     except urllib.error.HTTPError as _he:
@@ -214,47 +215,69 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
         except Exception:
             _errbody = str(_he)
         raise ValueError(f"Anthropic API {_he.code}: {_errbody}")
-    with _stream_ctx as r:
-        for raw in r:
-            line = raw.decode("utf-8", "ignore").strip()
-            if not line or not line.startswith("data:"):
-                continue
-            dato = line[5:].strip()
-            if dato == "[DONE]":
-                break
-            try:
-                ev = json.loads(dato)
-            except Exception:
-                continue
-            etype = ev.get("type", "")
-            if etype == "content_block_start":
-                blk = ev.get("content_block", {})
-                if blk.get("type") == "tool_use":
-                    idx = ev.get("index", 0)
-                    _tool_acc[idx] = {"id": blk.get("id", ""), "name": blk.get("name", ""), "json": ""}
-            elif etype == "content_block_delta":
-                d = ev.get("delta", {})
-                if d.get("type") == "text_delta":
-                    yield {"tipo": "testo", "delta": d.get("text", "")}
-                elif d.get("type") == "input_json_delta":
+    try:
+        with _stream_ctx as r:
+            for raw in r:
+                line = raw.decode("utf-8", "ignore").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                dato = line[5:].strip()
+                if dato == "[DONE]":
+                    break
+                try:
+                    ev = json.loads(dato)
+                except Exception:
+                    continue
+                etype = ev.get("type", "")
+                if etype == "message_start":
+                    try:
+                        _u = ev.get("message", {}).get("usage", {}) or {}
+                        _tin = int(_u.get("input_tokens", 0) or 0)
+                        _tout = int(_u.get("output_tokens", 0) or 0)
+                    except Exception:
+                        pass
+                elif etype == "content_block_start":
+                    blk = ev.get("content_block", {})
+                    if blk.get("type") == "tool_use":
+                        idx = ev.get("index", 0)
+                        _tool_acc[idx] = {"id": blk.get("id", ""), "name": blk.get("name", ""), "json": ""}
+                elif etype == "content_block_delta":
+                    d = ev.get("delta", {})
+                    if d.get("type") == "text_delta":
+                        yield {"tipo": "testo", "delta": d.get("text", "")}
+                    elif d.get("type") == "input_json_delta":
+                        idx = ev.get("index", 0)
+                        if idx in _tool_acc:
+                            _tool_acc[idx]["json"] += d.get("partial_json", "")
+                elif etype == "content_block_stop":
                     idx = ev.get("index", 0)
                     if idx in _tool_acc:
-                        _tool_acc[idx]["json"] += d.get("partial_json", "")
-            elif etype == "content_block_stop":
-                idx = ev.get("index", 0)
-                if idx in _tool_acc:
-                    t = _tool_acc[idx]
+                        t = _tool_acc[idx]
+                        try:
+                            t_input = json.loads(t["json"]) if t["json"] else {}
+                        except Exception:
+                            t_input = {}
+                        yield {"tipo": "tool_use", "id": t["id"], "name": t["name"], "input": t_input}
+                elif etype == "message_delta":
                     try:
-                        t_input = json.loads(t["json"]) if t["json"] else {}
+                        _ud = ev.get("usage", {}) or {}
+                        if _ud.get("output_tokens") is not None:
+                            _tout = int(_ud.get("output_tokens") or 0)
                     except Exception:
-                        t_input = {}
-                    yield {"tipo": "tool_use", "id": t["id"], "name": t["name"], "input": t_input}
-            elif etype == "message_delta":
-                sr = ev.get("delta", {}).get("stop_reason")
-                if sr:
-                    yield {"tipo": "stop", "stop_reason": sr}
-            elif etype == "message_stop":
-                yield {"tipo": "stop", "stop_reason": "end_turn"}
+                        pass
+                    sr = ev.get("delta", {}).get("stop_reason")
+                    if sr:
+                        yield {"tipo": "stop", "stop_reason": sr}
+                elif etype == "message_stop":
+                    yield {"tipo": "stop", "stop_reason": "end_turn"}
+    finally:
+        # LOG SPESA: prima lo streaming non loggava -> la chat Sonnet (la spesa principale di Matter)
+        # era invisibile al pannello/costi. Logghiamo sempre, anche su stop anticipato del consumer.
+        try:
+            _log("anthropic", model, "chiedi_stream", (time.time() - _t0) * 1000.0,
+                 tokens_in=_tin, tokens_out=_tout)
+        except Exception:
+            pass
 
 
 def _batch_headers():
