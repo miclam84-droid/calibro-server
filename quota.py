@@ -51,9 +51,11 @@ def verifica_prenota(account, piano="free", turn_id=None):
     Idempotente: se turn_id e' gia' registrato, non riprenota."""
     account = (account or "anon")[:120]
     limite = _limite_messaggi(piano)
-    conn = _get_conn()
-    cur = conn.cursor()
+    conn = None
+    cur = None
     try:
+        conn = _get_conn()
+        cur = conn.cursor()
         _assicura(cur)
         # Idempotenza: un retry dello stesso turno non consuma un secondo messaggio.
         if turn_id:
@@ -82,11 +84,13 @@ def verifica_prenota(account, piano="free", turn_id=None):
             conn.rollback()
         except Exception:
             pass
-        # FAIL-OPEN: la quota non deve mai rompere la chat.
+        # FAIL-OPEN: la quota non deve mai rompere la chat (anche se manca la connessione).
         return (True, "errore_quota_failopen")
     finally:
-        cur.close()
-        _release_conn(conn)
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            _release_conn(conn)
 
 
 def registra_token(account, token):
@@ -97,9 +101,11 @@ def registra_token(account, token):
         token = int(token or 0)
     except Exception:
         token = 0
-    conn = _get_conn()
-    cur = conn.cursor()
+    conn = None
+    cur = None
     try:
+        conn = _get_conn()
+        cur = conn.cursor()
         _assicura(cur)
         cur.execute("""INSERT INTO quota_account(account, giorno, token_usati)
             VALUES(%s, CURRENT_DATE, %s)
@@ -112,8 +118,10 @@ def registra_token(account, token):
         except Exception:
             pass
     finally:
-        cur.close()
-        _release_conn(conn)
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            _release_conn(conn)
 
 
 def rimborsa(account, turn_id):
@@ -123,9 +131,11 @@ def rimborsa(account, turn_id):
     NON tocca i costi (ai_usage_log): i token gia' spesi dal provider restano."""
     if not turn_id:
         return False
-    conn = _get_conn()
-    cur = conn.cursor()
+    conn = None
+    cur = None
     try:
+        conn = _get_conn()
+        cur = conn.cursor()
         _assicura(cur)
         cur.execute("UPDATE quota_turni SET stato='rimborsato' "
                     "WHERE turn_id=%s AND stato='prenotato' RETURNING account", (turn_id,))
@@ -142,16 +152,20 @@ def rimborsa(account, turn_id):
             pass
         return False
     finally:
-        cur.close()
-        _release_conn(conn)
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            _release_conn(conn)
 
 
 def stato(account):
     """Lettura dello stato quota di oggi per un account (per il pannello/diagnostica)."""
     account = (account or "anon")[:120]
-    conn = _get_conn()
-    cur = conn.cursor()
+    conn = None
+    cur = None
     try:
+        conn = _get_conn()
+        cur = conn.cursor()
         _assicura(cur)
         cur.execute("SELECT messaggi_usati, token_usati FROM quota_account "
                     "WHERE account=%s AND giorno=CURRENT_DATE", (account,))
@@ -162,5 +176,7 @@ def stato(account):
     except Exception:
         return {"account": account, "messaggi_usati": 0, "token_usati": 0}
     finally:
-        cur.close()
-        _release_conn(conn)
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            _release_conn(conn)
