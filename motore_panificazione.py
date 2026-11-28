@@ -35,6 +35,20 @@ STR = {
     "n_impasto": {"it": "Impasta, poi puntata {h}h",
                   "en": "Mix, then bulk ferment {h}h",
                   "es": "Amasa, luego fermentación en masa {h}h"},
+    # fase FRIGO (retard a freddo) — per gli impasti lunghi
+    "f_frigo": {"it": "IN FRIGO", "en": "INTO FRIDGE", "es": "A LA NEVERA"},
+    "n_frigo": {"it": "Metti la massa in frigo a {tf}°C per {h}h (maturazione a freddo). Copri bene.",
+                "en": "Put the dough in the fridge at {tf}°C for {h}h (cold maturation). Cover well.",
+                "es": "Mete la masa en la nevera a {tf}°C durante {h}h (maduración en frío). Cúbrela bien."},
+    "n_impasto_frigo": {"it": "Impasta, puntata {h}h a temperatura ambiente, poi in frigo",
+                        "en": "Mix, {h}h bulk at room temperature, then into the fridge",
+                        "es": "Amasa, {h}h de masa a temperatura ambiente, luego a la nevera"},
+    "n_staglio_frigo": {"it": "Tira fuori dal frigo e forma i panetti, poi appretto {h}h a temperatura ambiente",
+                        "en": "Take out of the fridge and shape, then final proof {h}h at room temperature",
+                        "es": "Saca de la nevera y forma los bollos, luego fermentación final {h}h a temperatura ambiente"},
+    "note_frigo": {"it": "Maturazione in frigo: {pu}h a {ta}°C, poi {fr}h in frigo a {tf}°C, poi {ap}h a {ta}°C. Il freddo rallenta la fermentazione ~{riduz}× (a {tf}°C), quindi il lievito è PIÙ alto che a sola temperatura ambiente, non più basso. Temperatura acqua per centrare {tfin}°C finali.",
+                   "en": "Cold maturation: {pu}h at {ta}°C, then {fr}h in the fridge at {tf}°C, then {ap}h at {ta}°C. Cold slows fermentation ~{riduz}× (at {tf}°C), so yeast is HIGHER than at room temperature only, not lower. Water temperature to hit {tfin}°C final.",
+                   "es": "Maduración en frío: {pu}h a {ta}°C, luego {fr}h en la nevera a {tf}°C, luego {ap}h a {ta}°C. El frío ralentiza la fermentación ~{riduz}× (a {tf}°C), por eso la levadura es MÁS alta que solo a temperatura ambiente, no más baja. Temperatura del agua para alcanzar {tfin}°C finales."},
     "n_biga": {"it": "Impasta la biga (16-18h a 18°C)",
                "en": "Mix the biga (16-18h at 18°C)",
                "es": "Amasa la biga (16-18h a 18°C)"},
@@ -51,6 +65,25 @@ def _lievito_per_temperatura(temp_c, ore, base_pct=0.3):
     fattore_tempo = 8.0 / max(ore, 1)
     lievito = base_pct / fattore_temp * fattore_tempo
     return max(0.01, round(lievito, 3))
+
+TEMP_FRIGO = 4.0        # °C del frigo per il retard a freddo
+SOGLIA_FRIGO = 10.0     # oltre queste ore, un impasto DIRETTO non regge a temperatura ambiente: va in frigo
+
+def _piano_fermentazione(temp_ambiente, ore, metodo):
+    """Decide se la fermentazione sta tutta a temperatura ambiente o va in frigo (retard).
+    Un impasto diretto lungo (>SOGLIA) non si fa a 22-24°C: stramatura. Va messo in frigo.
+    Ritorna (piano, ore_effettive_ambiente). piano=None -> tutto ambiente (modello attuale);
+    altrimenti dict con le fasi. ore_effettive = ore ambiente-equivalenti per calcolare il lievito:
+    il freddo conta poco (fattore Hamelman a 4°C), quindi il lievito NON va spinto a zero."""
+    if metodo != "diretto" or ore <= SOGLIA_FRIGO:
+        return None, ore
+    puntata = 2.0       # avvio fermentazione a temperatura ambiente
+    appretto = 2.0      # risveglio e lievitazione finale fuori dal frigo
+    frigo = max(1.0, ore - puntata - appretto)
+    fattore_frigo = 3.0 ** ((TEMP_FRIGO - temp_ambiente) / 9.0)   # <1: a 4°C la fermentazione è molto lenta
+    ore_eff = puntata + appretto + frigo * fattore_frigo
+    return ({"puntata": puntata, "frigo": frigo, "appretto": appretto,
+             "fattore_frigo": fattore_frigo, "ore_eff": round(ore_eff, 1)}, ore_eff)
 
 def _temp_acqua(temp_finale_voluta, temp_farina, temp_ambiente, calore_impasto=6):
     """Temperatura dell'acqua per centrare la temperatura finale impasto.
@@ -77,9 +110,10 @@ METODI = {
                 "pre_tempo": {"it": "8-24h secondo maturazione", "en": "8-24h depending on ripeness", "es": "8-24h según maduración"}},
 }
 
-def _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang="it"):
+def _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang="it", piano_frigo=None):
     """Genera la timeline oraria INVERTITA: dall'ora di sfornata a ritroso.
-    'Il capolavoro' - vale l'abbonamento. Restituisce lista di tappe con orario."""
+    'Il capolavoro' - vale l'abbonamento. Restituisce lista di tappe con orario.
+    Con piano_frigo attivo, inserisce la fase FRIGO (retard a freddo)."""
     from datetime import datetime, timedelta
     try:
         h, m = map(int, ora_sfornata.split(":"))
@@ -92,6 +126,17 @@ def _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang="it"):
     cottura_min = 2 if "pizza" in str(tp) else 45
     t = t - timedelta(minutes=cottura_min)
     tappe.append((t, _L(STR["f_inforna"], lang), tp.get("cottura", "")))
+    if piano_frigo:
+        # appretto fuori dal frigo -> FRIGO -> puntata breve a ambiente -> impasto
+        ap = piano_frigo["appretto"]; fr = piano_frigo["frigo"]; pu = piano_frigo["puntata"]
+        t = t - timedelta(hours=ap)
+        tappe.append((t, _L(STR["f_staglio"], lang), _L(STR["n_staglio_frigo"], lang).format(h=_num(ap))))
+        t = t - timedelta(hours=fr)
+        tappe.append((t, _L(STR["f_frigo"], lang), _L(STR["n_frigo"], lang).format(tf=_num(TEMP_FRIGO), h=_num(fr))))
+        t = t - timedelta(hours=pu)
+        tappe.append((t, _L(STR["f_impasto"], lang), _L(STR["n_impasto_frigo"], lang).format(h=_num(pu))))
+        tappe.reverse()
+        return [{"ora": tp2[0].strftime("%d/%m %H:%M"), "fase": tp2[1], "nota": tp2[2]} for tp2 in tappe]
     appretto_h = 5
     t = t - timedelta(hours=appretto_h)
     tappe.append((t, _L(STR["f_staglio"], lang), _L(STR["n_staglio"], lang).format(h=appretto_h)))
@@ -133,8 +178,10 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
     sale = round(farina_tot * tp["sale"]/100, 1)
     olio = round(farina_tot * tp["olio"]/100, 1) if tp["olio"] else 0
 
-    # 2. LIEVITO sulla temperatura (Hamelman)
-    lievito_pct = _lievito_per_temperatura(temp_ambiente, ore_lievitazione)
+    # 2. LIEVITO sulla temperatura (Hamelman). Se l'impasto va in frigo (retard), il lievito si
+    #    calcola sulle ore AMBIENTE-EQUIVALENTI: il freddo conta poco, quindi il lievito NON crolla.
+    piano_frigo, ore_eff = _piano_fermentazione(temp_ambiente, ore_lievitazione, metodo)
+    lievito_pct = _lievito_per_temperatura(temp_ambiente, ore_eff)
     lievito_g = round(farina_tot * lievito_pct/100, 2)
 
     # 3. TEMPERATURA ACQUA
@@ -162,8 +209,14 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
         "temp_finale_impasto": _temp_fin,
         "prefermento": prefermento,
         "cottura": tp["cottura"],
-        "timeline": _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang),
-        "note": _L(STR["note"], lang).format(ta=_num(temp_ambiente), ore=_num(ore_lievitazione), tf=tp["temp_finale"]),
+        "timeline": _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang, piano_frigo),
+        "note": (_L(STR["note_frigo"], lang).format(
+                     pu=_num(piano_frigo["puntata"]), fr=_num(piano_frigo["frigo"]),
+                     ap=_num(piano_frigo["appretto"]), ta=_num(temp_ambiente), tf=_num(TEMP_FRIGO),
+                     riduz=max(2, round(1 / piano_frigo["fattore_frigo"])), tfin=tp["temp_finale"])
+                 if piano_frigo else
+                 _L(STR["note"], lang).format(ta=_num(temp_ambiente), ore=_num(ore_lievitazione), tf=tp["temp_finale"])),
+        "frigo": bool(piano_frigo),
         "diagnosi_disponibile": True,
     }
 
