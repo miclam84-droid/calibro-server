@@ -2962,6 +2962,59 @@ def admin_quota_selftest():
     return jsonify(esiti)
 
 
+@bp.route("/admin/classificatore-test")
+def admin_classificatore_test():
+    """Collaudo del classificatore d'intento (isolato, non tocca la chat):
+    fast-path sui casi del revisore (deterministico) + ramo LLM sui casi colloquiali
+    (gira sul gateway reale). ?llm=0 per saltare il ramo LLM."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import classificatore as C
+
+    def _tipi(d, usa_llm):
+        return [i["tipo"] for i in C.classifica(d, usa_llm=usa_llm)["intenti"]]
+
+    # 1) FAST-PATH deterministico (intento != argomento, IT/EN/ES + misto + conflitti)
+    fast = [
+        ("Perché la panna impazzisce?", ["scienza"]),
+        ("Calcolami le proporzioni per stabilizzare la panna", ["calcolo"]),
+        ("Dove trovo lo strumento per la panna?", ["navigazione"]),
+        ("Why does the cream split?", ["scienza"]),
+        ("¿Dónde encuentro la herramienta para emulsiones?", ["navigazione"]),
+        ("Spiegami perché si separa e calcolami le proporzioni", ["scienza", "calcolo"]),
+        ("Quanto costa oggi il burro?", ["web"]),
+        ("Quanto lievito per 1kg di farina?", ["calcolo"]),
+        ("Fammi un Excel con 3 ricette col food cost", ["file"]),
+    ]
+    fp = []
+    for d, att in fast:
+        got = _tipi(d, False)
+        fp.append({"domanda": d, "atteso": att, "ottenuto": got, "ok": got == att})
+    fp_ok = all(x["ok"] for x in fp)
+
+    out = {"fast_path": {"casi": fp, "pass": fp_ok}}
+
+    # 2) RAMO LLM — casi colloquiali senza parola-chiave forte (classifica sul significato)
+    if request.args.get("llm", "1") != "0":
+        llm_casi = [
+            ("La mia maionese è venuta liquida, come la salvo?", "scienza"),
+            ("Mi servono le quantità esatte per 20 coperti", "calcolo"),
+            ("Fammi vedere come ci si muove tra le sezioni dell'app", "navigazione"),
+            ("My mayo turned out runny, what went wrong?", "scienza"),
+        ]
+        llm = []
+        for d, atteso in llm_casi:
+            r = C.classifica(d, usa_llm=True)
+            got = [i["tipo"] for i in r["intenti"]]
+            via = r["intenti"][0]["via"] if r["intenti"] else "?"
+            llm.append({"domanda": d, "atteso_plausibile": atteso, "ottenuto": got,
+                        "via": via, "plausibile": atteso in got})
+        out["llm"] = {"casi": llm, "plausibili": sum(x["plausibile"] for x in llm), "totale": len(llm)}
+
+    out["tutto_ok_fastpath"] = fp_ok
+    return jsonify(out)
+
+
 @bp.route("/admin/traduci-ricette")
 def admin_traduci_ricette():
     """Traduce nome/procedimento/applicazioni/punto_critico delle ricette in EN e ES via Haiku.
