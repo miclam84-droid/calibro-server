@@ -2899,6 +2899,69 @@ def admin_traduci_nodi_stato():
     return jsonify(_TRAD_NODI_STATO)
 
 
+# ── QUOTA UNIFICATA (step 2) — modulo isolato, collaudo prima del cablaggio ──
+@bp.route("/admin/quota-stato")
+def admin_quota_stato():
+    """Stato quota di oggi per un account. ?account=<id>"""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import quota
+    return jsonify(quota.stato(request.args.get("account", "anon")))
+
+
+@bp.route("/admin/quota-selftest")
+def admin_quota_selftest():
+    """Collaudo del modulo quota sul Postgres reale (isolato, non tocca la chat):
+    cap atomico del limite, idempotenza su turn_id, rimborso idempotente.
+    Usa un account usa-e-getta e poi lo ripulisce."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import quota, uuid, time as _t
+    acc = "selftest-" + uuid.uuid4().hex[:12]
+    limite = quota._limite_messaggi("free")
+    esiti = {}
+    # 1) CAP: prenoto limite+3 volte, devono passarne esattamente 'limite'.
+    ok_count = 0
+    for _ in range(limite + 3):
+        ok, _m = quota.verifica_prenota(acc, "free", turn_id="t-" + uuid.uuid4().hex)
+        if ok:
+            ok_count += 1
+    esiti["cap"] = {"limite": limite, "prenotazioni_riuscite": ok_count,
+                    "pass": ok_count == limite}
+    st1 = quota.stato(acc)
+    # 2) IDEMPOTENZA: stesso turn_id due volte -> una sola prenotazione.
+    acc2 = "selftest-" + uuid.uuid4().hex[:12]
+    tid = "turn-" + uuid.uuid4().hex
+    o1, _ = quota.verifica_prenota(acc2, "free", turn_id=tid)
+    o2, m2 = quota.verifica_prenota(acc2, "free", turn_id=tid)
+    s2 = quota.stato(acc2)
+    esiti["idempotenza"] = {"prima": o1, "seconda": o2, "motivo_seconda": m2,
+                            "messaggi_usati": s2["messaggi_usati"],
+                            "pass": o1 and o2 and s2["messaggi_usati"] == 1}
+    # 3) RIMBORSO idempotente: prenoto, rimborso due volte -> -1 una sola volta.
+    acc3 = "selftest-" + uuid.uuid4().hex[:12]
+    tid3 = "turn-" + uuid.uuid4().hex
+    quota.verifica_prenota(acc3, "free", turn_id=tid3)
+    pre = quota.stato(acc3)["messaggi_usati"]
+    r1 = quota.rimborsa(acc3, tid3)
+    r2 = quota.rimborsa(acc3, tid3)
+    post = quota.stato(acc3)["messaggi_usati"]
+    esiti["rimborso"] = {"prima": pre, "primo_rimborso": r1, "secondo_rimborso": r2,
+                         "dopo": post, "pass": pre == 1 and r1 is True and r2 is False and post == 0}
+    # pulizia degli account di test
+    try:
+        from db import _get_conn, _release_conn
+        _c = _get_conn(); _cur = _c.cursor()
+        _cur.execute("DELETE FROM quota_account WHERE account LIKE 'selftest-%'")
+        _cur.execute("DELETE FROM quota_turni WHERE account LIKE 'selftest-%'")
+        _c.commit(); _cur.close(); _release_conn(_c)
+        esiti["pulizia"] = "ok"
+    except Exception as _e:
+        esiti["pulizia"] = "saltata: " + str(_e)[:80]
+    esiti["tutto_ok"] = all(v.get("pass") for v in esiti.values() if isinstance(v, dict))
+    return jsonify(esiti)
+
+
 @bp.route("/admin/traduci-ricette")
 def admin_traduci_ricette():
     """Traduce nome/procedimento/applicazioni/punto_critico delle ricette in EN e ES via Haiku.
