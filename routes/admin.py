@@ -3015,6 +3015,63 @@ def admin_classificatore_test():
     return jsonify(out)
 
 
+@bp.route("/admin/orchestratore-test")
+def admin_orchestratore_test():
+    """Collaudo dell'orchestratore su quota+classificatore REALI (adattatori-stub, non
+    chiama i motori veri): misto in sequenza, contesto per intento, degrado parziale."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import orchestratore as ORC, uuid
+    visti = {}
+
+    def mk(nome, errore=False):
+        def ad(ctx_i, acc):
+            visti[nome] = {"tipo_contesto": ctx_i.get("tipo_contesto"),
+                           "ha_grounding": "grounding" in ctx_i,
+                           "accumulato": [a["intento"] for a in acc]}
+            return {"errore": "stub"} if errore else {"testo": "[%s] ok" % nome, "tokens": 10}
+        return ad
+
+    def _ctx(domanda):
+        return {"domanda": domanda, "lingua": "it",
+                "identita": {"account": "orctest-" + uuid.uuid4().hex[:8], "piano": "pro"},
+                "storico": [], "turn_id": "orc-" + uuid.uuid4().hex}
+
+    esiti = {}
+    # misto reale: il classificatore (vero) deve dare [scienza, calcolo]
+    r = ORC.esegui(_ctx("Spiegami perché la panna si separa e calcolami le proporzioni"),
+                   {"scienza": mk("S"), "calcolo": mk("C"), "_default": mk("D")}, usa_llm=False)
+    esiti["misto"] = {"intenti": r["intenti"], "passi": [p["tipo"] for p in r["passi"]],
+                      "scienza_grounding": visti.get("S", {}).get("ha_grounding"),
+                      "calcolo_senza_grounding": visti.get("C", {}).get("ha_grounding") is False,
+                      "calcolo_vide_scienza": visti.get("C", {}).get("accumulato") == ["scienza"],
+                      "pass": r["intenti"] == ["scienza", "calcolo"]
+                      and visti.get("S", {}).get("ha_grounding") is True
+                      and visti.get("C", {}).get("ha_grounding") is False}
+    visti.clear()
+    # degrado parziale: scienza ok, calcolo rotto -> tiene scienza + avviso
+    r = ORC.esegui(_ctx("Spiegami perché si separa e calcolami le proporzioni"),
+                   {"scienza": mk("S"), "calcolo": mk("C", errore=True), "_default": mk("D")}, usa_llm=False)
+    esiti["degrado_parziale"] = {"passi_riusciti": [p["tipo"] for p in r["passi"]],
+                                 "fallito": (r.get("fallito") or {}).get("tipo"),
+                                 "scienza_nel_testo": "[S] ok" in r["testo"],
+                                 "avviso": bool(r["avviso"]),
+                                 "pass": [p["tipo"] for p in r["passi"]] == ["scienza"]
+                                 and bool(r["avviso"])}
+    # pulizia quota di test
+    try:
+        from db import _get_conn, _release_conn
+        _c = _get_conn(); _cur = _c.cursor()
+        _cur.execute("DELETE FROM quota_account WHERE account LIKE 'orctest-%'")
+        _cur.execute("DELETE FROM quota_turni WHERE account LIKE 'orctest-%'")
+        _c.commit(); _cur.close(); _release_conn(_c)
+        esiti["pulizia"] = "ok"
+    except Exception as _e:
+        esiti["pulizia"] = "saltata: " + str(_e)[:80]
+    esiti["tutto_ok"] = all(v.get("pass") for v in esiti.values() if isinstance(v, dict))
+    return jsonify(esiti)
+
+
 @bp.route("/admin/traduci-ricette")
 def admin_traduci_ricette():
     """Traduce nome/procedimento/applicazioni/punto_critico delle ricette in EN e ES via Haiku.
