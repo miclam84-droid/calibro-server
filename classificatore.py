@@ -101,15 +101,19 @@ def _via_llm(domanda):
     try:
         import ai_gateway as GW
         prompt = (
-            "Classifica l'INTENTO di questa richiesta utente in UNA sola parola tra: "
+            "Sei il classificatore d'intento di Matter, app scientifica per cucina, bar e "
+            "panificazione. Classifica l'INTENTO di questa richiesta in UNA parola tra: "
             "scienza, navigazione, generale, web, calcolo, file.\n"
-            "Guarda l'AZIONE richiesta, non l'argomento.\n"
-            "- scienza: vuole capire/spiegare un perche', un fenomeno, una causa.\n"
+            "Guarda l'AZIONE richiesta, non solo l'argomento.\n"
+            "- scienza: vuole capire, spiegare o RISOLVERE un fenomeno o un problema di "
+            "cucina/bar/panificazione (perche' succede, cosa non va, come rimediare: una salsa "
+            "impazzita, un impasto che non lievita, un'emulsione separata). E' il dominio di "
+            "Matter: nel dubbio tra scienza e generale su un tema di cucina/mestiere, scegli scienza.\n"
             "- navigazione: chiede dove/come usare una funzione dell'app.\n"
             "- calcolo: chiede un numero, proporzioni, dosi, una conversione.\n"
             "- file: chiede di generare un PDF/Excel/Word/documento.\n"
             "- web: chiede informazioni attuali (prezzi, oggi, notizie, meteo).\n"
-            "- generale: tutto il resto.\n"
+            "- generale: SOLO se non riguarda cucina/bar/panificazione.\n"
             "Rispondi SOLO con la parola.\nRichiesta: " + str(domanda)[:500]
         )
         out = (GW.route_fast(prompt, max_tokens=6) or "").strip().lower()
