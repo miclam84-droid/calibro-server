@@ -32,9 +32,11 @@
   .inp .unit{flex:0 0 auto; padding:0 14px; font-size:13px; color:var(--ink-soft); font-weight:600}
   .res-head{font-family:var(--display); font-weight:700; font-size:17px; color:var(--ink); margin:8px 0 10px}
   .res-card{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r); box-shadow:var(--shadow); padding:2px 16px}
-  .res-row{display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--riga)}
+  .res-row{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--riga)}
   .res-row:last-child{border-bottom:0}
   .res-k{font-size:14px; color:var(--ink-soft)}
+  .res-vbox{display:flex; flex-direction:column; align-items:flex-end; min-width:0}
+  .res-sub{font-family:var(--sans); font-weight:400; font-size:12.5px; color:var(--ink-soft); text-align:right; line-height:1.35; margin-top:3px}
   .res-v{font-family:var(--display); font-weight:700; font-size:18px; color:var(--ink); text-align:right; font-variant-numeric:tabular-nums}
   .tecnica-card{margin-top:14px; background:var(--panel); border:1px solid var(--riga); border-radius:var(--r); padding:14px 16px}
   .tec-top{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
@@ -134,7 +136,7 @@ const $state = document.getElementById('state');
 // ultima azione da ripetere quando cambia la lingua (ridisegna messaggi/risultati generati da JS)
 let redraw = null;
 function setState(m,err){ $state.hidden=false; $state.className='state'+(err?' err':''); $state.innerHTML=m; }
-function riga(k,v){ return `<div class="res-row"><span class="res-k">${esc(k)}</span><span class="res-v">${esc(v)}</span></div>`; }
+function riga(k,v){ v=String(v==null?"":v); var m=v.match(/^(.*?)\s*\(([^)]*)\)\s*$/); var main=m?m[1].trim():v, sub=m?m[2].trim():""; var vb=`<span class="res-v">${esc(main)}</span>`+(sub?`<span class="res-sub">${esc(sub)}</span>`:""); return `<div class="res-row"><span class="res-k">${esc(k)}</span><span class="res-vbox">${vb}</span></div>`; }
 
 function render(d){
   redraw = function(){ render(d); };
