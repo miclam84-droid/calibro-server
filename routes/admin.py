@@ -3038,6 +3038,8 @@ def admin_classificatore_test():
         ("Quanto costa oggi il burro?", ["web"]),
         ("Quanto lievito per 1kg di farina?", ["calcolo"]),
         ("Fammi un Excel con 3 ricette col food cost", ["file"]),
+        ("Come uso i calcolatori?", ["navigazione"]),   # fix revisore: gesto nav, non calcolo
+        ("Dove trovo i calcolatori nell'app?", ["navigazione"]),
     ]
     fp = []
     for d, att in fast:

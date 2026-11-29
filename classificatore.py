@@ -78,8 +78,12 @@ def _fast_path(dl):
     (scienza prima = capire, poi l'operazione). Vuota se nessun segnale forte.
     Priorita' dello slot operazione: file > web > calcolo. Esempi del conflitto:
       'quanto costa oggi il burro' -> web (prezzo/oggi), non calcolo (nonostante 'quanto');
-      'calcolami le dosi'          -> calcolo; 'fammi un pdf dei prezzi' -> file."""
+      'calcolami le dosi'          -> calcolo; 'fammi un pdf dei prezzi' -> file.
+    Un GESTO di navigazione ('come uso / dove trovo ...') sopprime il calcolo: chiedere come
+    usare 'i calcolatori' e' navigazione, non un calcolo, anche se il sostantivo-sezione
+    'calcolatori' contiene il verbo 'calcola' (intento = gesto, non argomento)."""
     accesi = []
+    nav = _match(dl, _SIG_NAV)
     if _match(dl, _SIG_SCIENZA):          # VETO SCIENZA: se c'e', va in testa.
         accesi.append("scienza")
     # Slot operazione/info: UNO solo, in ordine di priorita'.
@@ -87,10 +91,10 @@ def _fast_path(dl):
         accesi.append("file")
     elif _match(dl, _SIG_WEB):            # web prima di calcolo: 'quanto costa oggi' = prezzo
         accesi.append("web")
-    elif _match(dl, _SIG_CALCOLO):
+    elif _match(dl, _SIG_CALCOLO) and not nav:   # un gesto di navigazione non e' un calcolo
         accesi.append("calcolo")
-    # Navigazione solo se nient'altro di forte (il veto scienza/operazione vince).
-    if not accesi and _match(dl, _SIG_NAV):
+    # Navigazione: se c'e' il gesto e nessuno slot operazione ha vinto.
+    if nav and not any(t in ("file", "web", "calcolo") for t in accesi):
         accesi.append("navigazione")
     return accesi
 
