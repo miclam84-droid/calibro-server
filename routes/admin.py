@@ -3072,6 +3072,170 @@ def admin_orchestratore_test():
     return jsonify(esiti)
 
 
+@bp.route("/admin/adattatori-test")
+def admin_adattatori_test():
+    """Collaudo in ISOLAMENTO degli adattatori reali (step 2). Equivalenza FUNZIONALE
+    (funzione corretta, parametri, widget/errori/metadati) + checklist streaming Sonnet
+    (ordine eventi, tool_use+completamento, stop, errori, interruzione, buffering misto).
+    Lo stream Anthropic e' FINTO e iniettato -> deterministico e a COSTO ZERO (nessun
+    Sonnet); i motori deterministici (Motore, grafo, Quaderno) girano REALI. NON cabla
+    nulla: la chat viva non viene toccata."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import adattatori as A
+    out = {}
+
+    class FakeStream:
+        """Stream Anthropic finto: code diverse per chiamata (1a = tool, 2a = continuazione)."""
+        def __init__(self, sequenze):
+            self.sequenze = list(sequenze); self.i = 0; self.chiamate = []
+        def __call__(self, model, messages, max_tokens=1500, tools=None):
+            self.chiamate.append({"model": model, "max_tokens": max_tokens,
+                                  "ha_tools": bool(tools), "n_messaggi": len(messages)})
+            seq = self.sequenze[self.i] if self.i < len(self.sequenze) else []
+            self.i += 1
+            for ev in seq:
+                yield ev
+
+    base = {"domanda": "emulsione", "lingua": "it", "device_id": "selftest-dev", "storico": []}
+
+    # 1) STREAMING — caso semplice (solo testo): ordine SSE + args Sonnet corretti
+    fs = FakeStream([[{"tipo": "testo", "delta": "Ecco "}, {"tipo": "testo", "delta": "la risposta."}, {"tipo": "stop"}]])
+    ev = list(A.flusso_scienza({**base, "_stream_fn": fs}))
+    tipi = [e["tipo"] for e in ev]
+    tok = "".join(e["delta"] for e in ev if e["tipo"] == "token")
+    c0 = fs.chiamate[0] if fs.chiamate else {}
+    out["streaming_semplice"] = {
+        "ordine": tipi, "prima_status": tipi[:1] == ["status"],
+        "token_in_ordine": tok == "Ecco la risposta.", "finisce_done": tipi[-1:] == ["done"],
+        "niente_error": "error" not in tipi, "sonnet_args": c0,
+        "pass": tipi[:1] == ["status"] and tok == "Ecco la risposta." and tipi[-1:] == ["done"]
+        and "error" not in tipi and c0.get("ha_tools") is True and c0.get("max_tokens") == 8192}
+
+    # 2) STREAMING — tool calcola: tool_use + completamento + widget + continuazione senza tools
+    fs2 = FakeStream([
+        [{"tipo": "tool_use", "id": "t1", "name": "calcola",
+          "input": {"calcolo": "idratazione_pane", "parametri": {"farina": 1000, "idratazione": 70}}}, {"tipo": "stop"}],
+        [{"tipo": "testo", "delta": "Fatto."}, {"tipo": "stop"}]])
+    ev2 = list(A.flusso_scienza({**base, "_stream_fn": fs2}))
+    w2 = [e for e in ev2 if e["tipo"] == "widget" and e.get("widget") == "calcolatore"]
+    testo2 = "".join(e.get("delta", "") for e in ev2 if e["tipo"] == "token")
+    out["streaming_tool_calcola"] = {
+        "widget_calcolatore": bool(w2), "ha_dati": bool(w2) and isinstance(w2[0].get("dati"), dict),
+        "testo_dopo_tool": "Fatto." in testo2, "due_chiamate_stream": len(fs2.chiamate) == 2,
+        "continuazione_senza_tools": len(fs2.chiamate) > 1 and fs2.chiamate[1]["ha_tools"] is False,
+        "finisce_done": ev2[-1:][0]["tipo"] == "done" if ev2 else False,
+        "pass": bool(w2) and "Fatto." in testo2 and len(fs2.chiamate) == 2
+        and fs2.chiamate[1]["ha_tools"] is False and ev2[-1]["tipo"] == "done"}
+
+    # 3) STREAMING — tool genera_file: widget download (deposito Postgres: su prod deve passare)
+    fs3 = FakeStream([
+        [{"tipo": "tool_use", "id": "t2", "name": "genera_file",
+          "input": {"tipo": "pdf", "titolo": "Test", "blocchi": [{"tipo": "titolo", "testo": "X"}]}}, {"tipo": "stop"}],
+        [{"tipo": "testo", "delta": "Pronto."}, {"tipo": "stop"}]])
+    ev3 = list(A.flusso_scienza({**base, "_stream_fn": fs3}))
+    w3 = [e for e in ev3 if e["tipo"] == "widget" and e.get("widget") == "download"]
+    out["streaming_tool_file"] = {
+        "widget_download": bool(w3),
+        "ha_id_e_formato": bool(w3) and bool(w3[0].get("id")) and bool(w3[0].get("formato")),
+        "finisce_done": ev3[-1:][0]["tipo"] == "done" if ev3 else False,
+        "nota": "widget_download=false in locale = deposito Postgres non raggiungibile; su prod deve passare",
+        "pass": bool(w3) and ev3[-1]["tipo"] == "done"}
+
+    # 4) STREAMING — errore durante lo stream -> evento error (nessuna eccezione propagata)
+    def _boom(model, messages, max_tokens=1500, tools=None):
+        yield {"tipo": "testo", "delta": "inizio"}
+        raise RuntimeError("stream rotto")
+    ev4 = list(A.flusso_scienza({**base, "_stream_fn": _boom}))
+    out["streaming_errore"] = {"ordine": [e["tipo"] for e in ev4],
+                               "pass": bool(ev4) and ev4[-1]["tipo"] == "error" and bool(ev4[-1].get("messaggio"))}
+
+    # 5) STREAMING — interruzione connessione (GeneratorExit) gestita pulita
+    def _lungo(model, messages, max_tokens=1500, tools=None):
+        for i in range(100):
+            yield {"tipo": "testo", "delta": str(i)}
+        yield {"tipo": "stop"}
+    gen = A.flusso_scienza({**base, "_stream_fn": _lungo})
+    disc_ok = True; disc_err = None
+    try:
+        next(gen); next(gen); next(gen)
+        gen.close()
+    except Exception as _e:
+        disc_ok = False; disc_err = str(_e)[:120]
+    out["streaming_interruzione"] = {"pass": disc_ok, "errore": disc_err}
+
+    # 6) MISTO — raccogli() non perde gli eventi widget degli strumenti
+    fs6 = FakeStream([
+        [{"tipo": "tool_use", "id": "t3", "name": "calcola",
+          "input": {"calcolo": "idratazione_pane", "parametri": {"farina": 1000, "idratazione": 70}}}, {"tipo": "stop"}],
+        [{"tipo": "testo", "delta": "ok"}, {"tipo": "stop"}]])
+    racc = A.raccogli(A.flusso_scienza({**base, "_stream_fn": fs6}))
+    out["misto_buffering"] = {
+        "testo_non_vuoto": bool(racc["testo"]),
+        "widget_preservati": any(x.get("widget") == "calcolatore" for x in racc.get("widget", [])),
+        "pass": any(x.get("widget") == "calcolatore" for x in racc.get("widget", []))}
+
+    # 7) NAVIGAZIONE — guida risponde vs veto scienza
+    g1 = A.ad_navigazione({"domanda": "come uso i calcolatori nell'app?", "lingua": "it"}, [])
+    g2 = A.ad_navigazione({"domanda": "come misuro il bersaglio al banco", "lingua": "it"}, [])
+    out["ad_navigazione"] = {
+        "guida_risponde": bool(g1.get("testo")), "veto_scienza": g2.get("meta", {}).get("nessuna_guida") is True,
+        "pass": bool(g1.get("testo")) and g2.get("meta", {}).get("nessuna_guida") is True}
+
+    # 8) CALCOLO — spia su Motore.esegui: funzione corretta + stessi parametri
+    import motore
+    _orig = motore.esegui; _rec = {}
+    def _spy(nome, parm):
+        _rec["args"] = (nome, parm); return _orig(nome, parm)
+    motore.esegui = _spy
+    try:
+        c = A.ad_calcolo({"parametri": {"calcolo": "idratazione_pane", "parametri": {"farina": 1000, "idratazione": 70}}}, [])
+    finally:
+        motore.esegui = _orig
+    out["ad_calcolo"] = {
+        "chiamato_con": _rec.get("args"), "funzione_corretta": (_rec.get("args") or ["", ""])[0] == "idratazione_pane",
+        "widget_calcolatore": (c.get("widget") or {}).get("tipo") == "calcolatore",
+        "pass": (_rec.get("args") or ["", ""])[0] == "idratazione_pane" and (c.get("widget") or {}).get("tipo") == "calcolatore"}
+
+    # 9) GENERALE — route_chat iniettato: parametri (domanda + history) + testo
+    _rg = {}
+    def _fake_chat(domanda, history=None):
+        _rg["domanda"] = domanda; _rg["history"] = history; return "risposta generale"
+    g = A.ad_generale({"domanda": "chi ha inventato lo spritz?", "lingua": "it",
+                       "storico": [{"q": "ciao", "r": "ciao a te"}], "_chat_fn": _fake_chat}, [])
+    out["ad_generale"] = {
+        "domanda_passata": _rg.get("domanda") == "chi ha inventato lo spritz?",
+        "history_passata": isinstance(_rg.get("history"), list) and len(_rg.get("history") or []) == 2,
+        "testo": g.get("testo"),
+        "pass": g.get("testo") == "risposta generale" and isinstance(_rg.get("history"), list) and len(_rg.get("history") or []) == 2}
+
+    # 10) WEB — _ricerca_web_openai iniettato: parametri (domanda + modello) + testo
+    _rw = {}
+    def _fake_web(domanda, modello="gpt-4o-mini"):
+        _rw["args"] = (domanda, modello); return ("prezzo oggi: X", None)
+    wd = A.ad_web({"domanda": "quanto costa il burro oggi", "lingua": "it", "_web_fn": _fake_web}, [])
+    out["ad_web"] = {
+        "chiamato_con": _rw.get("args"), "modello_corretto": (_rw.get("args") or ["", ""])[1] == "gpt-4o-mini",
+        "testo": wd.get("testo"),
+        "pass": (_rw.get("args") or ["", ""])[1] == "gpt-4o-mini" and wd.get("testo") == "prezzo oggi: X"}
+
+    # 11) FILE — generazione reale + deposito (su prod deve passare; in locale senza Postgres no)
+    f = A.ad_file({"parametri": {"tipo": "pdf", "titolo": "Self Test", "blocchi": [{"tipo": "titolo", "testo": "Ciao"}]}}, [])
+    out["ad_file"] = {"widget_download": (f.get("widget") or {}).get("tipo") == "download",
+                      "errore": f.get("errore"), "pass": (f.get("widget") or {}).get("tipo") == "download"}
+
+    # 12) PULL SCIENZA — grafo + Quaderno (contesto reale, non solo storico)
+    ps = A.pull_scienza({"domanda": "perché la maionese si separa", "lingua": "it", "device_id": "selftest-dev"})
+    out["pull_scienza"] = {"ha_prompt": bool(ps.get("prompt")),
+                           "ha_grounding_o_fen": bool(ps.get("grounding")) or bool(ps.get("fen_ids")),
+                           "errore": ps.get("errore"), "pass": bool(ps.get("prompt"))}
+
+    out["tutto_ok"] = all(v.get("pass") for v in out.values() if isinstance(v, dict))
+    out["nota_globale"] = ("Stream Sonnet FINTO (costo zero). I motori deterministici sono reali. "
+                           "La chat viva NON e' toccata: nessuna porta cablata.")
+    return jsonify(out)
+
+
 @bp.route("/admin/traduci-ricette")
 def admin_traduci_ricette():
     """Traduce nome/procedimento/applicazioni/punto_critico delle ricette in EN e ES via Haiku.
