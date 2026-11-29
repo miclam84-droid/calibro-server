@@ -2899,6 +2899,59 @@ def admin_traduci_nodi_stato():
     return jsonify(_TRAD_NODI_STATO)
 
 
+@bp.route("/admin/traduci-copertura")
+def admin_traduci_copertura():
+    """SOLA LETTURA: copertura reale EN/ES nel DB (ricette + schede dei nodi), senza tradurre
+    nulla. Risponde a 'a che punto sono le traduzioni' in modo affidabile, indipendentemente
+    dai contatori di /traduci-*-stato (che sono in memoria e si azzerano a ogni deploy).
+    Nessuna scrittura, nessun costo Haiku."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import json as _json
+    from db import _get_conn, _release_conn
+    out = {}
+    conn = None
+    try:
+        conn = _get_conn(); cur = conn.cursor()
+        # RICETTE — 'tradotta' = ha nome/esperimento in EN e ES (stessi sentinelli del worker)
+        cur.execute("SELECT COUNT(*) FROM ricette")
+        ric_tot = cur.fetchone()[0]
+        cur.execute("""SELECT COUNT(*) FROM ricette
+                       WHERE nome_en IS NOT NULL AND esperimento_en IS NOT NULL
+                         AND nome_es IS NOT NULL AND esperimento_es IS NOT NULL""")
+        ric_done = cur.fetchone()[0]
+        out["ricette"] = {"totale": ric_tot, "complete_en_es": ric_done, "mancanti": ric_tot - ric_done,
+                          "copertura_pct": round(ric_done * 100.0 / ric_tot, 1) if ric_tot else None}
+        # SCHEDE NODI (Fenomeno/Tecnica/Principio) — stessa logica del worker, ma solo conteggio
+        cur.execute("SELECT data FROM nodes WHERE type IN ('Fenomeno','Tecnica','Principio')")
+        tot_it = con_en = con_es = complete = 0
+        for (data,) in cur.fetchall():
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            sch = dd.get("scheda", "")
+            it = (sch.get("it") if isinstance(sch, dict) else sch) or ""
+            if not str(it).strip():
+                continue
+            tot_it += 1
+            en = sch.get("en") if isinstance(sch, dict) else ""
+            es = sch.get("es") if isinstance(sch, dict) else ""
+            has_en = bool(str(en or "").strip()); has_es = bool(str(es or "").strip())
+            if has_en: con_en += 1
+            if has_es: con_es += 1
+            if has_en and has_es: complete += 1
+        out["nodi_schede"] = {"con_it": tot_it, "con_en": con_en, "con_es": con_es,
+                              "complete_en_es": complete, "mancanti": tot_it - complete,
+                              "copertura_pct": round(complete * 100.0 / tot_it, 1) if tot_it else None}
+        cur.close()
+        out["nota"] = ("Sola lettura. 'mancanti' = quanti un rilancio idempotente di "
+                       "/admin/traduci-bg (ricette) o /admin/traduci-nodi-bg (schede) tradurrebbe.")
+    except Exception as e:
+        out["errore"] = str(e)[:160]
+    finally:
+        if conn is not None:
+            _release_conn(conn)
+    return jsonify(out)
+
+
 # ── QUOTA UNIFICATA (step 2) — modulo isolato, collaudo prima del cablaggio ──
 @bp.route("/admin/quota-stato")
 def admin_quota_stato():
