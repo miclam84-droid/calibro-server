@@ -4910,6 +4910,47 @@ def composer_diagnosi():
         return jsonify({"errore": str(e)[:150]})
 
 
+def _fab_orchestratore(domanda, lang, account, storico_rc, energia):
+    """STEP 2 — Porta B dietro feature flag. Percorso orchestratore per il FAB (non-streaming):
+    classifica l'intento e instrada ai motori ESISTENTI via adattatori; la scienza riceve
+    grafo + Quaderno (che il FAB oggi non ha). Bufferizza lo stream. Ritorna il dict risposta
+    FAB, oppure None per cadere sul percorso attuale (fallback SICURO). L'energia cap e il
+    logging restano al chiamante. La quota unificata NON e' cablata (salta_quota=True)."""
+    try:
+        import orchestratore as _ORC
+        import adattatori as _AD
+        # storico [{role,content}] -> [{q,r}] (forma attesa dagli adattatori)
+        pairs = []; _u = None
+        for _m in (storico_rc or []):
+            if _m.get("role") == "user":
+                _u = _m.get("content")
+            elif _m.get("role") == "assistant" and _u is not None:
+                pairs.append({"q": _u, "r": _m.get("content")}); _u = None
+        ctx = {"domanda": domanda, "lingua": lang or "it",
+               "identita": {"account": account, "piano": "free"},
+               "storico": pairs, "device_id": account, "turn_id": None}
+        r = _ORC.esegui(ctx, _AD.registro(), pull_scienza=_AD.pull_scienza,
+                        usa_llm=True, salta_quota=True)
+        testo = (r.get("testo") or "").strip()
+        widget = []
+        for _p in r.get("passi", []):
+            _w = _p.get("widget")
+            if isinstance(_w, dict): widget.append(_w)
+            elif isinstance(_w, list): widget.extend(_w)
+        if not testo and not widget:
+            return None   # niente di utile -> fallback al percorso attuale
+        out = {"risposta": testo, "energia": energia, "autorizzato": True,
+               "web": "web" in (r.get("intenti") or []),
+               "orchestratore": True, "intenti": r.get("intenti"),
+               # lo stato del grounding: un contesto vuoto NON e' grounding riuscito (condizione revisore)
+               "stato_grounding": r.get("stato_grounding")}
+        if widget:
+            out["widget"] = widget
+        return out
+    except Exception:
+        return None   # qualunque errore -> fallback sicuro al percorso attuale (chat viva protetta)
+
+
 @bp.route("/v1/assistente/galileo", methods=["POST"])
 def assistente_galileo():
     """ASSISTENTE GALILEO: chat generalista inclusa nell'abbonamento. Modello economico, cap ENERGIA
@@ -4951,6 +4992,19 @@ def assistente_galileo():
                             "messaggio": "Hai esaurito l'energia dell'Assistente per oggi. Si ricarica a mezzanotte. I motori scientifici (Diagnosi, Composer, Atlante) restano attivi al 100%."})
         resto = BUDGET_TOKEN_GIORNO - usati
         energia = "alta" if resto > BUDGET_TOKEN_GIORNO*0.6 else ("normale" if resto > BUDGET_TOKEN_GIORNO*0.25 else "bassa")
+        # ── FEATURE FLAG Porta B (step 2) — OFF di default. Flag off => il codice sottostante
+        # (percorso attuale del FAB) resta INTATTO ed e' quello che gira. Rollback = env a off,
+        # nessun deploy. L'energia cap (sopra) e' gia' verificato e vale per entrambi i percorsi.
+        if os.environ.get("MATTER_ORCHESTRATORE_FAB", "off").lower() in ("on", "1", "true"):
+            _ro = _fab_orchestratore(domanda, request.args.get("lang", "it"), account, _st, energia)
+            if _ro is not None:
+                # energia cap: scala la stima (il costo REALE lo loggano i motori in ai_usage_log)
+                cur.execute("""INSERT INTO assistente_uso (account,giorno,token_usati) VALUES (%s,%s,%s)
+                               ON CONFLICT (account,giorno) DO UPDATE SET token_usati=assistente_uso.token_usati+%s""",
+                            (account, oggi, stima, stima))
+                conn.commit(); cur.close()
+                return jsonify(_ro)
+            # _ro is None -> fallback: prosegue sul percorso attuale, intatto
         dom_l = domanda.lower()
         di_dominio = any(k in dom_l for k in ["impasto","lievit","fermentaz","maillard","emulsion","coagula",
                          "temperatura di","ph ","brix","abbatt","haccp","conservazione","cottura sottovuoto",

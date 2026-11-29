@@ -3353,6 +3353,70 @@ def admin_adattatori_test():
     return jsonify(out)
 
 
+@bp.route("/admin/portab-test")
+def admin_portab_test():
+    """Collaudo in ISOLAMENTO del percorso orchestratore di Porta B (step 2). NON cabla il FAB
+    live: il flag MATTER_ORCHESTRATORE_FAB resta quello che e'. Stream Sonnet FINTO (costo zero),
+    motori deterministici reali. Verifica: instradamento, stato del grounding (incl. anomalia
+    cerca_contesto sulle domande colloquiali multi-parola), buffering del misto, quota non cablata."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import orchestratore as ORC, adattatori as A
+
+    def _stream_finto(model, messages, max_tokens=1500, tools=None):
+        for e in ({"tipo": "testo", "delta": "Risposta."}, {"tipo": "stop"}):
+            yield e
+    def _chat(d, history=None): return "risposta generale"
+    def _web(d, modello="gpt-4o-mini"): return ("dato dal web", None)
+
+    def run(dom):
+        ctx = {"domanda": dom, "lingua": "it",
+               "identita": {"account": "portab-test", "piano": "free"},
+               "storico": [], "device_id": "portab-dev", "turn_id": None,
+               "_stream_fn": _stream_finto, "_chat_fn": _chat, "_web_fn": _web}
+        return ORC.esegui(ctx, A.registro(), pull_scienza=A.pull_scienza, usa_llm=False, salta_quota=True)
+
+    out = {}
+    # 1) INSTRADAMENTO base
+    casi = {"scienza": "perché la panna si separa", "generale": "chi ha inventato lo spritz",
+            "web": "quanto costa il burro oggi", "navigazione": "dove trovo il quaderno nell'app"}
+    instrad = {}
+    for nome, dom in casi.items():
+        r = run(dom)
+        instrad[nome] = {"intenti": r.get("intenti"), "ha_testo": bool(r.get("testo")),
+                         "no_error": r.get("fallito") is None, "quota": r.get("quota")}
+    out["instradamento"] = instrad
+
+    # 2) ANOMALIA cerca_contesto: domande colloquiali multi-parola -> nessun crash + stato grounding
+    #    (un contesto vuoto NON deve essere spacciato per grounding riuscito: lo stato lo distingue)
+    colloquiali = ["perché la maionese si separa", "come mai la panna monta male",
+                   "perché il pane non cresce", "la crema pasticcera è venuta liquida come la salvo"]
+    guard = []
+    for dom in colloquiali:
+        r = run(dom)
+        guard.append({"domanda": dom, "no_error": r.get("fallito") is None,
+                      "ha_testo": bool(r.get("testo")), "stato_grounding": r.get("stato_grounding")})
+    # La GARANZIA del guard e': niente crash + risposta sempre presente, qualunque sia il routing.
+    # Lo stato del grounding e' riportato per-caso: pieno/parziale/assente quando gira la scienza,
+    # None quando il classificatore instrada altrove (generale/web) — li' non c'e' grounding, ed e'
+    # corretto non dichiararne uno. (Su prod con usa_llm=True le colloquiali vanno alla scienza.)
+    out["guard_cerca_contesto"] = {"casi": guard,
+        "pass": all(g["no_error"] and g["ha_testo"] for g in guard)}
+
+    # 3) MISTO: il buffering non perde i widget degli strumenti
+    rm = run("spiegami perché si separa e calcolami le proporzioni")
+    _wids = [w for p in rm.get("passi", []) for w in ([p["widget"]] if isinstance(p.get("widget"), dict) else (p.get("widget") or []))]
+    out["misto"] = {"intenti": rm.get("intenti"), "widget_presenti": bool(_wids),
+                    "testo_non_vuoto": bool(rm.get("testo"))}
+
+    out["quota_non_cablata"] = all(instrad[k]["quota"] == "quota_non_cablata" for k in instrad)
+    out["nota"] = ("Isolato: il FAB live NON e' toccato. Stream Sonnet finto. Il flag "
+                   "MATTER_ORCHESTRATORE_FAB resta invariato: questo endpoint non lo accende.")
+    out["tutto_ok"] = (out["guard_cerca_contesto"]["pass"] and out["quota_non_cablata"]
+                       and all(v.get("no_error", True) for v in instrad.values()))
+    return jsonify(out)
+
+
 @bp.route("/admin/traduci-ricette")
 def admin_traduci_ricette():
     """Traduce nome/procedimento/applicazioni/punto_critico delle ricette in EN e ES via Haiku.
