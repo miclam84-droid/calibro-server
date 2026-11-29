@@ -3091,7 +3091,9 @@ def admin_adattatori_test():
             self.sequenze = list(sequenze); self.i = 0; self.chiamate = []
         def __call__(self, model, messages, max_tokens=1500, tools=None):
             self.chiamate.append({"model": model, "max_tokens": max_tokens,
-                                  "ha_tools": bool(tools), "n_messaggi": len(messages)})
+                                  "ha_tools": bool(tools),
+                                  "tools_nomi": [t.get("name") for t in (tools or [])],
+                                  "n_messaggi": len(messages), "messaggi": messages})
             seq = self.sequenze[self.i] if self.i < len(self.sequenze) else []
             self.i += 1
             for ev in seq:
@@ -3230,9 +3232,71 @@ def admin_adattatori_test():
                            "ha_grounding_o_fen": bool(ps.get("grounding")) or bool(ps.get("fen_ids")),
                            "errore": ps.get("errore"), "pass": bool(ps.get("prompt"))}
 
+    # ── Requisito aggiuntivo del revisore: l'adattatore NON deve alterare contesto,
+    #    identificativi utente, permessi degli strumenti, metadati ──────────────
+    import routes.chat as RC
+    from ai import _TOOLS
+
+    # 13) IDENTITA' UTENTE — il device_id dell'utente non viene confuso tra richieste.
+    #     Spio _contesto_memoria_utente (il Quaderno): deve ricevere ESATTAMENTE il
+    #     device_id del ctx, e due utenti diversi non devono mescolarsi.
+    _orig_q = RC._contesto_memoria_utente
+    _vis_q = []
+    def _spy_q(device_id):
+        _vis_q.append(device_id)
+        return _orig_q(device_id)
+    RC._contesto_memoria_utente = _spy_q
+    try:
+        list(A.flusso_scienza({"domanda": "emulsione", "lingua": "it",
+                               "device_id": "utente-A-123", "storico": [], "_stream_fn": FakeStream([[{"tipo": "stop"}]])}))
+        list(A.flusso_scienza({"domanda": "emulsione", "lingua": "it",
+                               "device_id": "utente-B-456", "storico": [], "_stream_fn": FakeStream([[{"tipo": "stop"}]])}))
+    finally:
+        RC._contesto_memoria_utente = _orig_q
+    out["identita_utente"] = {
+        "chiamato_con": _vis_q, "utente_A": "utente-A-123" in _vis_q, "utente_B": "utente-B-456" in _vis_q,
+        "nessuna_confusione": _vis_q == ["utente-A-123", "utente-B-456"],
+        "pass": _vis_q == ["utente-A-123", "utente-B-456"]}
+
+    # 14) CONTESTO + 15) PERMESSI STRUMENTI — cattura i messaggi e i tools passati a Sonnet.
+    fsC = FakeStream([[{"tipo": "stop"}]])
+    list(A.flusso_scienza({"domanda": "emulsione", "lingua": "it", "device_id": "tester", "storico": [], "_stream_fn": fsC}))
+    _c = fsC.chiamate[0] if fsC.chiamate else {}
+    _ultimo = (_c.get("messaggi") or [{}])[-1].get("content", "") if _c.get("messaggi") else ""
+    out["contesto_passato"] = {
+        "marker_grafo": "CONTESTO DAL GRAFO" in _ultimo, "marker_domanda": "DOMANDA:" in _ultimo,
+        "lunghezza_prompt": len(_ultimo) if isinstance(_ultimo, str) else 0,
+        "pass": isinstance(_ultimo, str) and "CONTESTO DAL GRAFO" in _ultimo and "DOMANDA:" in _ultimo}
+    _nomi_tools = [t.get("name") for t in _TOOLS]
+    out["permessi_strumenti"] = {
+        "tools_attesi": _nomi_tools, "tools_passati": _c.get("tools_nomi"),
+        "pass": _c.get("tools_nomi") == _nomi_tools and bool(_nomi_tools)}
+
+    # 16) METADATI — l'id del tool_use viaggia INTATTO fino al tool_result della continuazione,
+    #     e il widget porta il nome del calcolo corretto.
+    fsM = FakeStream([
+        [{"tipo": "tool_use", "id": "ID-UNICO-9", "name": "calcola",
+          "input": {"calcolo": "idratazione_pane", "parametri": {"farina": 1000, "idratazione": 70}}}, {"tipo": "stop"}],
+        [{"tipo": "testo", "delta": "ok"}, {"tipo": "stop"}]])
+    evM = list(A.flusso_scienza({"domanda": "emulsione", "lingua": "it", "device_id": "tester", "storico": [], "_stream_fn": fsM}))
+    _cont = (fsM.chiamate[1].get("messaggi") if len(fsM.chiamate) > 1 else []) or []
+    _id_ok = False
+    for _m in _cont:
+        _ct = _m.get("content")
+        if isinstance(_ct, list):
+            for _blk in _ct:
+                if _blk.get("type") == "tool_result" and _blk.get("tool_use_id") == "ID-UNICO-9":
+                    _id_ok = True
+    _wM = [e for e in evM if e["tipo"] == "widget" and e.get("widget") == "calcolatore"]
+    out["metadati_preservati"] = {
+        "id_tooluse_nel_tool_result": _id_ok,
+        "widget_porta_nome_calcolo": bool(_wM) and _wM[0].get("calcolo") == "idratazione_pane",
+        "pass": _id_ok and bool(_wM) and _wM[0].get("calcolo") == "idratazione_pane"}
+
     out["tutto_ok"] = all(v.get("pass") for v in out.values() if isinstance(v, dict))
     out["nota_globale"] = ("Stream Sonnet FINTO (costo zero). I motori deterministici sono reali. "
-                           "La chat viva NON e' toccata: nessuna porta cablata.")
+                           "La chat viva NON e' toccata: nessuna porta cablata. Verificati anche "
+                           "contesto, identita' utente, permessi strumenti e metadati (requisito revisore).")
     return jsonify(out)
 
 
