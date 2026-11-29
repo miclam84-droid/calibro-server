@@ -56,6 +56,13 @@ def assembla_contesto_scienza(db, domanda, lingua="it", device_id=""):
     if not contesto:
         contesto = cerca_contesto(db, domanda)
 
+    # GUARD anomalia cerca_contesto: None -> contesto vuoto ma VALIDO (la forma che
+    # costruisci_prompt gia' regge), cosi' non solleva mai. Ma distinguiamo lo STATO del
+    # grounding (condizione del revisore): un contesto vuoto NON e' un grounding riuscito.
+    _had_contesto = bool(contesto and contesto.get("fenomeni"))
+    if not contesto:
+        contesto = {"fenomeni": []}
+
     prompt = costruisci_prompt(domanda, contesto, lang=lingua)
 
     grounding_note = []
@@ -83,8 +90,17 @@ def assembla_contesto_scienza(db, domanda, lingua="it", device_id=""):
         except Exception:
             pass
 
+    # Stato del grounding: pieno (contesto reale + fenomeni dal retrieval), parziale (solo
+    # uno dei segnali, o solo note verificate), assente (nessun contesto pertinente).
+    if _had_contesto and fen_ids:
+        stato_grounding = "pieno"
+    elif _had_contesto or fen_ids or grounding_note:
+        stato_grounding = "parziale"
+    else:
+        stato_grounding = "assente"
+
     return {"prompt": prompt, "fen_ids": fen_ids, "contesto": contesto,
-            "grounding": grounding_note}
+            "grounding": grounding_note, "stato_grounding": stato_grounding}
 
 
 def _messaggi_da_storico(storico, prompt):
@@ -130,6 +146,9 @@ def flusso_scienza(ctx):
         asm = assembla_contesto_scienza(db, domanda, lingua, device_id)
         prompt = asm["prompt"]
         fen_ids = asm["fen_ids"]
+        # Stato del grounding esposto al consumatore (il buffer / la porta lo usa per NON
+        # spacciare un contesto vuoto come grounding scientifico riuscito — condizione revisore).
+        yield {"tipo": "meta", "stato_grounding": asm.get("stato_grounding", "assente")}
         messages = _messaggi_da_storico(storico, prompt)
         _min = GW._MODEL_SONNET
 
@@ -216,15 +235,19 @@ def raccogli(flusso):
     testo_parti = []
     widget = []
     errore = None
+    stato_grounding = None
     for ev in flusso:
         t = ev.get("tipo")
         if t == "token":
             testo_parti.append(ev.get("delta", ""))
         elif t == "widget":
             widget.append({k: v for k, v in ev.items() if k != "tipo"})
+        elif t == "meta":
+            stato_grounding = ev.get("stato_grounding")
         elif t == "error":
             errore = ev.get("messaggio")
-    out = {"testo": "".join(testo_parti), "tokens": 0, "widget": widget}
+    out = {"testo": "".join(testo_parti), "tokens": 0, "widget": widget,
+           "stato_grounding": stato_grounding}
     if errore:
         out["errore"] = errore
     return out
@@ -322,7 +345,8 @@ def pull_scienza(ctx):
         db = carica_grafo()
         asm = assembla_contesto_scienza(db, domanda, lingua, device_id)
         return {"prompt": asm["prompt"], "fen_ids": asm["fen_ids"],
-                "grounding": asm["grounding"], "ha_contesto": bool(asm["contesto"])}
+                "grounding": asm["grounding"], "ha_contesto": bool(asm["contesto"]),
+                "stato_grounding": asm.get("stato_grounding", "assente")}
     except Exception as e:
         return {"errore": str(e)[:140]}
 

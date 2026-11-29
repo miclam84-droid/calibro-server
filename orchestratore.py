@@ -43,7 +43,13 @@ def _ctx_per_intento(tipo, ctx, pull_scienza=None):
     base = {"lingua": ctx.get("lingua", "it"),
             "identita": ctx.get("identita", {}),
             "storico": ctx.get("storico", []),
-            "domanda": ctx.get("domanda", "")}
+            "domanda": ctx.get("domanda", ""),
+            "device_id": ctx.get("device_id", ""),      # serve al Quaderno (identita' utente)
+            "parametri": ctx.get("parametri", {})}
+    # ganci di iniezione per i test (None in produzione): li si inoltra se presenti
+    for _k in ("_stream_fn", "_web_fn", "_chat_fn"):
+        if ctx.get(_k) is not None:
+            base[_k] = ctx[_k]
     if tipo in ("scienza", "specialista"):
         extra = {}
         if pull_scienza:
@@ -58,7 +64,32 @@ def _ctx_per_intento(tipo, ctx, pull_scienza=None):
     return base
 
 
-def esegui(ctx, adattatori, pull_scienza=None, usa_llm=True):
+def _bufferizza(flusso):
+    """Porta NON-streaming (es. FAB): accumula uno stream di eventi normalizzati in un
+    risultato unico, SENZA perdere widget degli strumenti ne' lo stato del grounding.
+    Decoupled: l'orchestratore non importa adattatori, itera il generatore iniettato."""
+    testo = []
+    widget = []
+    errore = None
+    stato_grounding = None
+    for ev in flusso:
+        t = ev.get("tipo")
+        if t == "token":
+            testo.append(ev.get("delta", ""))
+        elif t == "widget":
+            widget.append({k: v for k, v in ev.items() if k != "tipo"})
+        elif t == "meta":
+            stato_grounding = ev.get("stato_grounding")
+        elif t == "error":
+            errore = ev.get("messaggio")
+    out = {"testo": "".join(testo), "tokens": 0, "widget": widget or None,
+           "stato_grounding": stato_grounding}
+    if errore:
+        out["errore"] = errore
+    return out
+
+
+def esegui(ctx, adattatori, pull_scienza=None, usa_llm=True, salta_quota=False):
     """ctx = ContestoChat: {domanda, lingua, identita:{account,piano}, storico, porta,
     sezione_corrente, turn_id}. adattatori = {tipo: callable(ctx_intento, accumulato)
     -> {testo, tokens, widget?, errore?}}; '_default' per i tipi non coperti.
@@ -69,11 +100,15 @@ def esegui(ctx, adattatori, pull_scienza=None, usa_llm=True):
     turn_id = ctx.get("turn_id")
     lang = ctx.get("lingua", "it")
 
-    # 1) QUOTA (per account, non per porta; atomica; fail-open se la quota si rompe)
-    ok_q, motivo_q = quota.verifica_prenota(account, piano, turn_id)
-    if not ok_q:
-        return {"ok": False, "motivo": "quota", "quota": motivo_q,
-                "testo": _msg_limite(lang), "passi": [], "intenti": []}
+    # 1) QUOTA (per account, non per porta; atomica; fail-open se la quota si rompe).
+    # salta_quota=True quando la porta ha gia' il suo limitatore (es. il FAB con l'energia cap):
+    # in step 2 la quota unificata NON e' ancora cablata (decisione del revisore).
+    motivo_q = "quota_non_cablata"
+    if not salta_quota:
+        ok_q, motivo_q = quota.verifica_prenota(account, piano, turn_id)
+        if not ok_q:
+            return {"ok": False, "motivo": "quota", "quota": motivo_q,
+                    "testo": _msg_limite(lang), "passi": [], "intenti": []}
 
     # 2) CLASSIFICA
     ris = classificatore.classifica(ctx.get("domanda", ""), lang, usa_llm=usa_llm)
@@ -88,15 +123,21 @@ def esegui(ctx, adattatori, pull_scienza=None, usa_llm=True):
         tipo = it.get("tipo", "generale")
         ad = adattatori.get(tipo) or adattatori.get("_default")
         ctx_i = _ctx_per_intento(tipo, ctx, pull_scienza)
+        if it.get("parametri"):          # parametri estratti dal classificatore (calcolo/file)
+            ctx_i["parametri"] = it["parametri"]
         try:
             if not ad:
                 raise RuntimeError("nessun adattatore per intento '%s'" % tipo)
             res = ad(ctx_i, accumulato) or {}
+            # Adattatore streaming (scienza): per una porta non-streaming lo bufferizziamo.
+            if res.get("streaming") and res.get("stream") is not None:
+                res = _bufferizza(res["stream"])
             if res.get("errore"):
                 fallito = {"tipo": tipo, "errore": str(res["errore"])[:160]}
                 break
             token_tot += int(res.get("tokens", 0) or 0)
-            passi.append({"tipo": tipo, "testo": res.get("testo", ""), "widget": res.get("widget")})
+            passi.append({"tipo": tipo, "testo": res.get("testo", ""), "widget": res.get("widget"),
+                          "stato_grounding": res.get("stato_grounding")})
             # il contesto accumulato alimenta il passo successivo (misto)
             accumulato.append({"intento": tipo, "sintesi": (res.get("testo", "") or "")[:500],
                                "valori": res.get("valori")})
@@ -104,11 +145,13 @@ def esegui(ctx, adattatori, pull_scienza=None, usa_llm=True):
             fallito = {"tipo": tipo, "errore": str(e)[:160]}
             break
 
-    # 4) token (costi) + eventuale RIMBORSO del messaggio se NIENTE e' riuscito
-    if token_tot:
-        quota.registra_token(account, token_tot)
-    if fallito and not passi:
-        quota.rimborsa(account, turn_id)   # errore nostro, nessun output -> l'utente non paga
+    # 4) token (costi) + eventuale RIMBORSO del messaggio se NIENTE e' riuscito.
+    # Saltato quando la quota unificata non e' cablata (la porta ha il suo limitatore).
+    if not salta_quota:
+        if token_tot:
+            quota.registra_token(account, token_tot)
+        if fallito and not passi:
+            quota.rimborsa(account, turn_id)   # errore nostro, nessun output -> l'utente non paga
 
     # 5) ASSEMBLA (onesto: successo parziale, mai fallimento totale se un passo e' riuscito)
     testo = "\n\n".join(p["testo"] for p in passi if p.get("testo"))
@@ -117,7 +160,11 @@ def esegui(ctx, adattatori, pull_scienza=None, usa_llm=True):
         avviso = _msg_passo_fallito(lang, fallito["tipo"])
         testo = (testo + "\n\n" + avviso).strip()
 
+    # stato del grounding del passo scientifico (per NON spacciare un contesto vuoto come
+    # grounding riuscito): il primo passo che lo riporta.
+    _grounding = next((p.get("stato_grounding") for p in passi if p.get("stato_grounding")), None)
+
     return {"ok": bool(passi) and fallito is None,
             "testo": testo, "passi": passi, "avviso": avviso, "fallito": fallito,
-            "intenti": [i.get("tipo") for i in intenti],
+            "intenti": [i.get("tipo") for i in intenti], "stato_grounding": _grounding,
             "token": token_tot, "quota": motivo_q, "motivo_classif": ris.get("motivo")}
