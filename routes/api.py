@@ -4995,7 +4995,12 @@ def assistente_galileo():
         # ── FEATURE FLAG Porta B (step 2) — OFF di default. Flag off => il codice sottostante
         # (percorso attuale del FAB) resta INTATTO ed e' quello che gira. Rollback = env a off,
         # nessun deploy. L'energia cap (sopra) e' gia' verificato e vale per entrambi i percorsi.
-        if os.environ.get("MATTER_ORCHESTRATORE_FAB", "off").lower() in ("on", "1", "true"):
+        # Attivazione: globale (MATTER_ORCHESTRATORE_FAB=on) OPPURE solo per un device admin
+        # (MATTER_ORCHESTRATORE_FAB_DEVICE=<account/device_id>), per il test UI sicuro richiesto
+        # dal revisore senza esporre gli altri utenti. Entrambi assenti = percorso attuale.
+        _flag_on = os.environ.get("MATTER_ORCHESTRATORE_FAB", "off").strip().lower() in ("on", "1", "true")
+        _flag_dev = os.environ.get("MATTER_ORCHESTRATORE_FAB_DEVICE", "").strip()
+        if _flag_on or (_flag_dev and account == _flag_dev):
             _ro = _fab_orchestratore(domanda, request.args.get("lang", "it"), account, _st, energia)
             if _ro is not None:
                 # energia cap: scala la stima (il costo REALE lo loggano i motori in ai_usage_log)
