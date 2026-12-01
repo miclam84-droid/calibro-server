@@ -11241,3 +11241,57 @@ def admin_vedi_tipo_base(nome):
 # 120 endpoint one-shot (popola-*/genera-*/migra-*/ripara-*...) sono stati spostati in
 # routes/admin_migrazioni.py: erano 6.280 righe di script gia eseguiti, caricate a ogni
 # avvio senza mai servire. Si riattivano con ABILITA_MIGRAZIONI=1. Nulla e' stato perso.
+
+
+@bp.route("/admin/traduci-protocolli-anteprima")
+def admin_traduci_protocolli_anteprima():
+    """SOLA LETTURA: mostra la struttura dei nodi Protocollo e quali campi testuali IT il
+    worker tradurrebbe (EN/ES), piu' quanti hanno gia' i18n. Serve a capire la forma reale
+    di diagnosi/sensori prima di costruire il worker di traduzione. Nessuna scrittura."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import os, json as _json, psycopg2
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT id, name, data FROM nodes WHERE type='Protocollo' ORDER BY id")
+        rows = cur.fetchall()
+        tot = len(rows)
+        chiavi = {}
+        gia_i18n = 0
+        campione = []
+        for nid, nome, data in rows:
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            for k in dd.keys():
+                chiavi[k] = chiavi.get(k, 0) + 1
+            i18n = dd.get("i18n") or {}
+            if isinstance(i18n, dict) and i18n.get("en") and i18n.get("es"):
+                gia_i18n += 1
+            if len(campione) < 6:
+                campione.append({
+                    "id": nid, "nome": nome,
+                    "ipotesi": str(dd.get("ipotesi", ""))[:220],
+                    "variabile_critica": str(dd.get("variabile_critica", ""))[:220],
+                    "punto_critico_originale": str(dd.get("punto_critico_originale", ""))[:220],
+                    "diagnosi": dd.get("diagnosi"),
+                    "sensori": dd.get("sensori"),
+                    "bersaglio": dd.get("bersaglio"),
+                })
+        cur.close()
+        return jsonify({
+            "totale_protocolli": tot,
+            "gia_tradotti_i18n": gia_i18n,
+            "da_tradurre": tot - gia_i18n,
+            "chiavi_presenti_nel_data": chiavi,
+            "nota": "Sola lettura. Il campione serve a vedere la forma reale di diagnosi/sensori "
+                    "prima di scrivere il worker. I campi numerici (bersaglio) NON si traducono.",
+            "campione": campione,
+        })
+    except Exception as e:
+        return jsonify({"errore": str(e)[:200]})
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
