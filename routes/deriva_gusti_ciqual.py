@@ -327,6 +327,17 @@ _MATCH = {
     # NON in questa ondata (richiedono scelta/forma): "olio"/"vino"/"tè" generici (ambigui);
     # tagli di manzo e forme cotte/stagionate (manzo arrosto, pancetta, maiale stagionato);
     # "soia" (CIQUAL non ha il fagiolo di soia puro); aromi e sciroppi.
+
+    # ONDATA 9 (ampiezza, 01/12) — secondo lotto, alim_code verificato sul nome_eng, forma base.
+    "burro di arachidi": 15202,         # Peanut butter or peanut paste
+    "arachide cruda": 15001,            # Peanut, no added salt (naturale)
+    "arachide tostata": 15053,          # Peanut, grilled, no added salt (tostata)
+    "pane": 7001,                       # Bread, French bread, baguette (pane comune)
+    "pasta": 9810,                      # Pasta, dry, regular, raw (forma secca base)
+    "latte intero": 19016,              # Milk, whole (average) — latte intero di consumo
+    # NON in questa ondata: fiocchi di latte/cream cheese (CIQUAL ha solo petit-suisse, forma
+    # diversa), salsa di soia (assente), fagioli (scelta secco vs cotto da decidere),
+    # varietà di pomodoro DOP (stesso record generico -> evitato per non gonfiare copertura).
 }
 
 _ASSI = ("dolce", "salato", "grasso", "acido")
