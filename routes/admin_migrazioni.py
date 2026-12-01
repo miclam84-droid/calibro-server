@@ -6641,21 +6641,63 @@ def admin_forza_nomi_scientifici_comuni():
 
 
 
+import re as _re_composti
+
+# Liste condivise fra eredita-composti-v2 e la ripulitura (unica fonte di verita').
+_MADRI_COMPOSTI = [
+    "aceto", "acciughe", "pomodoro", "cipolla", "peperone", "olio", "vino", "formaggio",
+    "pepe", "sale", "zucchero", "farina", "latte", "burro", "miele", "limone", "arancia",
+    "mela", "pera", "funghi", "fungo", "basilico", "prezzemolo", "menta", "cioccolato",
+    "caffè", "riso", "pane", "pasta", "birra", "aglio", "zenzero", "cannella", "vaniglia",
+    "senape",
+    "manzo", "maiale", "pollo", "tacchino", "agnello", "vitello", "pesce", "tonno",
+    "salmone", "arachid", "nocciol", "mandorl", "noce", "uva", "fagiol", "pecorino",
+    "parmigiano", "mozzarella", "ricotta", "yogurt", "panna", "tè", "cacao", "oliva",
+    "mandarino", "pompelmo", "gamberi", "gambero",
+]
+_ESCLUDI_COMPOSTI = (
+    "arrost", "grigli", "frit", "bollit", "lessad", "lessat", "al forno", "cotto", "cotta",
+    "tostat", "affumicat", "stagionat", "essiccat", "secco", "secca", "disidratat",
+    "fermentat", "brasat", "caramellat",
+    "garum", "bitter", "aroma di", "aroma naturale", "estratto", "essenza", "liquore",
+    "analcolic", "amaro all",
+)
+# "Contenitori": l'aroma e' dato dal CONTENUTO, non dal contenitore. "pasta di curry",
+# "farina di pistacchio" NON devono ereditare dalla pasta/farina di grano: se il complemento
+# non e' una madre nota, non si eredita (resta per le fonti CC-BY).
+_CONTENITORI_COMPOSTI = ("pasta", "farina", "olio", "burro", "latte", "crema", "sciroppo", "salsa", "purea")
+
+
+def _tok_madre(m, testo):
+    """True se la radice-madre `m` INIZIA una parola di `testo` (match per parola, non
+    sottostringa): evita falsi positivi come 'menta' dentro 'ali-menta-re'. Le radici
+    (arachid, nocciol...) matchano il plurale perche' confrontano l'inizio del token."""
+    for tok in _re_composti.split(r"[^0-9a-zàèéìòùç']+", (testo or "").lower()):
+        if tok and tok.startswith(m):
+            return True
+    return False
+
+
 def _scegli_madre(nomev, madri):
-    """Sceglie la madre da cui ereditare i composti aromatici. Per il pattern 'X di Y'
-    preferisce Y (il complemento specifica l'aroma: 'burro di cacao' -> cacao,
-    'olio di oliva' -> oliva, 'pasta di nocciola' -> nocciola), EVITANDO l'errore del
-    semplice match 'prima parola nel nome'. Eccezione: l'ACETO (fermentato) domina sempre
-    l'aroma, quindi 'aceto di X' -> aceto. Ritorna None se nessuna madre combacia."""
-    nomev = (nomev or "").strip()
+    """Sceglie la madre da cui ereditare i composti aromatici.
+    - 'X di Y' preferisce Y (il complemento specifica l'aroma: 'burro di cacao' -> cacao,
+      'olio di oliva' -> oliva, 'pasta di nocciola' -> nocciola);
+    - se Y non e' una madre nota e X e' un CONTENITORE (pasta/farina/olio...), NON si eredita
+      (es. 'pasta di curry', 'farina di pistacchio' -> None: aroma del contenuto ignoto);
+    - eccezione ACETO (fermentato): 'aceto di X' -> aceto;
+    - match per PAROLA (vedi _tok_madre), cosi' 'anidride carbonica alimentare' non prende 'menta'.
+    Ritorna None se nessuna madre valida."""
+    nomev = (nomev or "").strip().lower()
     if nomev.startswith("aceto"):
         return "aceto" if "aceto" in madri else None
     if " di " in nomev:
-        coda = nomev.split(" di ", 1)[1]
-        m = next((x for x in madri if x in coda), None)
+        testa, coda = nomev.split(" di ", 1)
+        m = next((x for x in madri if _tok_madre(x, coda)), None)
         if m:
             return m
-    return next((x for x in madri if x in nomev), None)
+        if any(testa.strip().startswith(c) for c in _CONTENITORI_COMPOSTI):
+            return None
+    return next((x for x in madri if _tok_madre(x, nomev)), None)
 
 
 @bp.route("/admin/eredita-composti-v2")
@@ -6678,27 +6720,8 @@ def admin_eredita_composti_v2():
     except ValueError:
         n = 80
     esegui = request.args.get("esegui") == "1"
-    MADRI = [
-        "aceto", "acciughe", "pomodoro", "cipolla", "peperone", "olio", "vino", "formaggio",
-        "pepe", "sale", "zucchero", "farina", "latte", "burro", "miele", "limone", "arancia",
-        "mela", "pera", "funghi", "fungo", "basilico", "prezzemolo", "menta", "cioccolato",
-        "caffè", "riso", "pane", "pasta", "birra", "aglio", "zenzero", "cannella", "vaniglia",
-        "senape",
-        # ampliamento composti (01/12): madri per cui le VARIANTI condividono l'aroma base
-        "manzo", "maiale", "pollo", "tacchino", "agnello", "vitello", "pesce", "tonno",
-        "salmone", "arachid", "nocciol", "mandorl", "noce", "uva", "fagiol", "pecorino",
-        "parmigiano", "mozzarella", "ricotta", "yogurt", "panna", "tè", "cacao", "oliva",
-        "mandarino", "pompelmo", "gamberi", "gambero",
-    ]
-    # Forme COTTE/TRASFORMATE: l'aroma non e' quello del crudo -> niente ereditarieta'.
-    ESCLUDI_FORME = (
-        "arrost", "grigli", "frit", "bollit", "lessad", "lessat", "al forno", "cotto", "cotta",
-        "tostat", "affumicat", "stagionat", "essiccat", "secco", "secca", "disidratat",
-        "fermentat", "brasat", "caramellat",
-        # prodotti compositi/trasformati: aroma non riconducibile a una madre cruda
-        "garum", "bitter", "aroma di", "aroma naturale", "estratto", "essenza", "liquore",
-        "analcolic", "amaro all",
-    )
+    MADRI = _MADRI_COMPOSTI
+    ESCLUDI_FORME = _ESCLUDI_COMPOSTI
     conn = None
     try:
         conn = psycopg2.connect(os.environ["DATABASE_URL"])
@@ -6775,6 +6798,71 @@ def admin_eredita_composti_v2():
             "nota": ("DRY-RUN: nessuna scrittura. Aggiungi &esegui=1 per collegare." if not esegui
                      else "ESEGUITO: varianti collegate ai genitori (escluse le forme cotte/trasformate)."),
             "campione": campione,
+        })
+    except Exception as e:
+        try:
+            if conn:
+                conn.rollback()
+        except Exception:
+            pass
+        return jsonify({"errore": str(e)[:200]})
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
+@bp.route("/admin/eredita-composti-ripulisci")
+def admin_eredita_composti_ripulisci():
+    """Rimuove gli archi contiene_composto ereditati PER ERRORE dai giri precedenti di
+    eredita-composti-v2 (prima del fix della scelta-madre): varianti 'ing-%' la cui madre,
+    RICALCOLATA con la logica corretta, e' None oppure che ricadono nelle forme escluse
+    (es. 'anidride carbonica' -> 'menta' per 'aliMENTAre'; 'pasta di curry' -> 'pasta';
+    'farina di pistacchio' -> 'farina'). DRY-RUN di default; &esegui=1 cancella.
+    Sicurezza: tocca SOLO nodi 'ing-%' (le varianti), mai i nodi 'ahn_%' della rete Ahn
+    originale; e solo quelli la cui madre corretta e' None. Guarda il campione prima di eseguire."""
+    from flask import request, jsonify
+    import os, psycopg2
+    if not _admin_ok(request):
+        return jsonify({"errore": "non autorizzato"}), 403
+    esegui = request.args.get("esegui") == "1"
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"])
+        cur = conn.cursor()
+        # tutte le varianti ing-% che HANNO composti
+        cur.execute(
+            """SELECT n.id, LOWER(n.name),
+                      (SELECT COUNT(*) FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')
+               FROM nodes n
+               WHERE n.type IN ('Ingrediente','Prodotto') AND n.id LIKE 'ing-%%'
+                 AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')"""
+        )
+        righe = cur.fetchall()
+        da_pulire = []
+        for nid, nome, n_comp in righe:
+            escluso = any(x in nome for x in _ESCLUDI_COMPOSTI)
+            madre = _scegli_madre(nome, _MADRI_COMPOSTI)
+            if madre is None or escluso:
+                da_pulire.append((nid, nome, n_comp, "escluso" if escluso else "nessuna madre valida"))
+        archi_rimossi = 0
+        if esegui:
+            for nid, nome, n_comp, motivo in da_pulire:
+                cur.execute("DELETE FROM edges WHERE from_id=%s AND relation='contiene_composto'", (nid,))
+                archi_rimossi += cur.rowcount
+            conn.commit()
+        cur.close()
+        return jsonify({
+            "dry_run": (not esegui),
+            "varianti_da_ripulire": len(da_pulire),
+            "archi_da_rimuovere": sum(r[2] for r in da_pulire),
+            "archi_rimossi": archi_rimossi,
+            "nota": ("DRY-RUN: nessuna cancellazione. &esegui=1 per rimuovere." if not esegui
+                     else "ESEGUITO: archi contiene_composto errati rimossi dalle varianti ing-%."),
+            "campione": [{"id": r[0], "nome": r[1], "composti": r[2], "motivo": r[3]}
+                         for r in da_pulire[:60]],
         })
     except Exception as e:
         try:
