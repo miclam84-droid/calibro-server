@@ -11295,3 +11295,109 @@ def admin_traduci_protocolli_anteprima():
                 conn.close()
         except Exception:
             pass
+
+
+_CAMPI_PROT_STR = ("ipotesi", "variabile_critica", "punto_critico_originale", "il_punto", "cosa_voglio_ottenere")
+
+
+def _traduci_protocollo_campi(dd, lname):
+    """Traduce i soli campi testuali di un protocollo in `lname`, preservando struttura,
+    numeri e unita'. Una chiamata Haiku per lingua (JSON in -> JSON out). {} se nulla/errore."""
+    import json as _json, re as _re
+    from ai import _haiku_raw
+    blob = {}
+    for k in _CAMPI_PROT_STR:
+        v = dd.get(k)
+        if isinstance(v, str) and v.strip():
+            blob[k] = v
+    dg = dd.get("diagnosi")
+    if isinstance(dg, list) and dg:
+        blob["diagnosi"] = [{kk: d.get(kk, "") for kk in ("sintomo", "causa", "correzione")}
+                            for d in dg if isinstance(d, dict)]
+    se = dd.get("sensori")
+    if isinstance(se, dict) and se:
+        blob["sensori"] = {kk: vv for kk, vv in se.items() if isinstance(vv, str) and vv.strip()}
+    if not blob:
+        return {}
+    prompt = (
+        f"Translate the VALUES of this JSON (an Italian food-science protocol) to {lname}. "
+        f"Keep the JSON structure and all keys EXACTLY. Keep every number and unit "
+        f"(°C, pH, %, g, ml, min, h) EXACTLY as written. Translate only the human text. "
+        f"Return ONLY valid JSON, no comments:\n\n" + _json.dumps(blob, ensure_ascii=False)
+    )
+    out = (_haiku_raw(prompt, max_tokens=1600) or "").strip()
+    try:
+        m = _re.search(r"\{.*\}", out, _re.DOTALL)
+        return _json.loads(m.group(0)) if m else {}
+    except Exception:
+        return {}
+
+
+@bp.route("/admin/traduci-protocolli")
+def admin_traduci_protocolli():
+    """Traduce i campi testuali dei protocolli in EN/ES -> data['i18n']['en'|'es'].
+    DRY-RUN di default (traduce <limite> protocolli e li MOSTRA senza salvare). &esegui=1 salva.
+    &limite=N: in dry default 3; in esegui default 40 (a lotti, sotto il timeout). Idempotente:
+    salta i protocolli gia' con i18n en+es. NON tocca i campi italiani: aggiunge solo 'i18n'."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import os, json as _json, psycopg2
+    esegui = request.args.get("esegui") == "1"
+    try:
+        limite = int(request.args.get("limite", "40" if esegui else "3"))
+    except ValueError:
+        limite = 40 if esegui else 3
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT id, name, data FROM nodes WHERE type='Protocollo' ORDER BY id")
+        rows = cur.fetchall()
+        fatti = 0; gia = 0; errori = 0; campione = []
+        for nid, nome, data in rows:
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            i18n = dd.get("i18n") or {}
+            if isinstance(i18n, dict) and i18n.get("en") and i18n.get("es"):
+                gia += 1
+                continue
+            if limite and fatti >= limite:
+                break
+            en = _traduci_protocollo_campi(dd, "English")
+            es = _traduci_protocollo_campi(dd, "Spanish")
+            if not en and not es:
+                errori += 1
+                continue
+            nuovo = dict(i18n) if isinstance(i18n, dict) else {}
+            if en:
+                nuovo["en"] = en
+            if es:
+                nuovo["es"] = es
+            if esegui:
+                dd["i18n"] = nuovo
+                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
+                            (_json.dumps(dd, ensure_ascii=False), nid))
+                conn.commit()
+            fatti += 1
+            if len(campione) < 8:
+                campione.append({"id": nid, "nome": nome, "en": en, "es": es})
+        cur.close()
+        return jsonify({
+            "dry_run": (not esegui), "tradotti": fatti, "gia_tradotti": gia, "errori": errori,
+            "totale_protocolli": len(rows),
+            "nota": ("DRY-RUN: niente salvato. &esegui=1 per scrivere; rilancia a lotti (&limite=40) "
+                     "finche' 'tradotti' va a 0." if not esegui else
+                     "ESEGUITO: i18n salvato (campi IT invariati). Rilancia finche' 'tradotti'=0."),
+            "campione": campione,
+        })
+    except Exception as e:
+        try:
+            if conn:
+                conn.rollback()
+        except Exception:
+            pass
+        return jsonify({"errore": str(e)[:200]})
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
