@@ -184,7 +184,7 @@ window.I18N_DICT = {
 
   function carica(){
     $('state').hidden=false; $('state').textContent=L({it:"Carico…",en:"Loading…",es:"Cargando…"});
-    fetch('/v1/fenomeni-madre',{headers:{'Accept':'application/json'}})
+    fetch('/v1/fenomeni-madre?lang='+encodeURIComponent(window._lang||'it'),{headers:{'Accept':'application/json'}})
       .then(function(r){ if(!r.ok) throw new Error('http '+r.status); return r.json(); })
       .then(function(d){ CACHE=(d&&d.fenomeni_madre)||[]; render(); })
       .catch(function(){ $('state').hidden=false; $('state').className='state err'; $('state').textContent=L({it:"Non riesco a caricare i fenomeni adesso. Riprova tra poco.",en:"I can't load the phenomena right now. Try again shortly.",es:"No puedo cargar los fenómenos ahora. Inténtalo de nuevo en un momento."}); });
