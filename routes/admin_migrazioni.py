@@ -6678,6 +6678,21 @@ def _tok_madre(m, testo):
     return False
 
 
+def _madre_666(nomev, madri):
+    """La VECCHIA scelta-madre (match per sottostringa, 'X di Y' -> Y, fallback prima madre):
+    serve SOLO alla ripulitura per capire se una variante fu collegata dal v2 vecchio. Se
+    ritorna None, il v2 NON l'aveva collegata -> eventuali composti sono pre-esistenti."""
+    nomev = (nomev or "").strip().lower()
+    if nomev.startswith("aceto"):
+        return "aceto" if "aceto" in madri else None
+    if " di " in nomev:
+        coda = nomev.split(" di ", 1)[1]
+        m = next((x for x in madri if x in coda), None)
+        if m:
+            return m
+    return next((x for x in madri if x in nomev), None)
+
+
 def _scegli_madre(nomev, madri):
     """Sceglie la madre da cui ereditare i composti aromatici.
     - 'X di Y' preferisce Y (il complemento specifica l'aroma: 'burro di cacao' -> cacao,
@@ -6814,6 +6829,23 @@ def admin_eredita_composti_v2():
             pass
 
 
+# Errori verificati a mano sui campioni DRY-RUN (01/12): varianti che l'ereditarieta' v2 ha
+# collegato a un genitore INCOERENTE col nome. Solo questi vengono ripuliti (lista chiusa).
+_IDS_COMPOSTI_ERRATI = {
+    "ing-anidride-carbonica-alimentare",
+    "ing-pasta-di-noci-di-macadamia", "ing-pasta-di-sesamo-tahini", "ing-pasta-di-azuki-anko",
+    "ing-pasta-di-cocco", "ing-pasta-di-curry-giallo", "ing-pasta-di-curry-rosso",
+    "ing-pasta-di-curry-verde", "ing-pasta-di-dattero",
+    "ing-latte-di-soia", "ing-latte-di-soia-barista", "ing-latte-di-avena", "ing-latte-cocco-gel",
+    "ing-olio-di-girasole", "ing-olio-di-cocco-deodorato",
+    "ing-farina-di-pistacchio", "ing-farina-di-semi-di-carrube-lbg", "ing-farina-di-semola-integrale",
+    "ing-farina-di-segale-integrale", "ing-farina-di-grano-saraceno", "ing-farina-di-soia-attiva",
+    "ing-farina-di-farro-monococco",
+    "ing-pisello-fresco", "ing-malto-di-segale", "ing-radicchio-di-treviso-igp",
+    "ing-radicchio-di-chioggia", "ing-baccala-merluzzo-salato", "ing-rum-scuro-invecchiato",
+}
+
+
 @bp.route("/admin/eredita-composti-ripulisci")
 def admin_eredita_composti_ripulisci():
     """Rimuove gli archi contiene_composto ereditati PER ERRORE dai giri precedenti di
@@ -6841,31 +6873,13 @@ def admin_eredita_composti_ripulisci():
                  AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')"""
         )
         righe = cur.fetchall()
-        # Mappa from_id -> set(to_id) per OGNI ingrediente con composti, per riconoscere
-        # le COPIE: un'ereditarieta' sbagliata lascia un set di composti IDENTICO al genitore
-        # (anidride carbonica ha gli stessi archi della menta), mentre un ingrediente con
-        # composti PROPRI (orata, matcha, tartufo) ha un set unico -> non si tocca.
-        from collections import defaultdict as _dd
-        cur.execute("SELECT from_id, to_id FROM edges WHERE relation='contiene_composto'")
-        da_from = _dd(set)
-        for f, t in cur.fetchall():
-            da_from[f].add(t)
-        idx = _dd(list)
-        for f, s in da_from.items():
-            idx[frozenset(s)].append(f)
-        da_pulire = []
-        for nid, nome, n_comp in righe:
-            escluso = any(x in nome for x in _ESCLUDI_COMPOSTI)
-            madre = _scegli_madre(nome, _MADRI_COMPOSTI)
-            if not (madre is None or escluso):
-                continue
-            s = da_from.get(nid)
-            if not s:
-                continue
-            gemelli = [f for f in idx.get(frozenset(s), ()) if f != nid]
-            if gemelli:  # set identico a un altro ingrediente = ereditato per errore
-                motivo = ("escluso" if escluso else "madre None") + f"; copia di {gemelli[0]}"
-                da_pulire.append((nid, nome, n_comp, motivo))
+        # LISTA ESPLICITA degli errori verificati a mano sui campioni DRY-RUN (copie palesemente
+        # incoerenti col nome: pasta/latte/olio/farina di X -> genitore sbagliato, CO2 -> menta,
+        # radicchio -> ago di pino...). Niente euristica: si toccano SOLO questi id. I casi giusti
+        # (orata->pesce, finocchio->fennel, cicoria->chicory, tagli->filetto, scorza d'arancia->arancia)
+        # NON sono in lista e restano intatti.
+        da_pulire = [(nid, nome, n_comp, "errore verificato: copia incoerente da ereditarieta' v2")
+                     for nid, nome, n_comp in righe if nid in _IDS_COMPOSTI_ERRATI]
         archi_rimossi = 0
         if esegui:
             for nid, nome, n_comp, motivo in da_pulire:
