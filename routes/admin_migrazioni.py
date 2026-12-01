@@ -6841,12 +6841,31 @@ def admin_eredita_composti_ripulisci():
                  AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')"""
         )
         righe = cur.fetchall()
+        # Mappa from_id -> set(to_id) per OGNI ingrediente con composti, per riconoscere
+        # le COPIE: un'ereditarieta' sbagliata lascia un set di composti IDENTICO al genitore
+        # (anidride carbonica ha gli stessi archi della menta), mentre un ingrediente con
+        # composti PROPRI (orata, matcha, tartufo) ha un set unico -> non si tocca.
+        from collections import defaultdict as _dd
+        cur.execute("SELECT from_id, to_id FROM edges WHERE relation='contiene_composto'")
+        da_from = _dd(set)
+        for f, t in cur.fetchall():
+            da_from[f].add(t)
+        idx = _dd(list)
+        for f, s in da_from.items():
+            idx[frozenset(s)].append(f)
         da_pulire = []
         for nid, nome, n_comp in righe:
             escluso = any(x in nome for x in _ESCLUDI_COMPOSTI)
             madre = _scegli_madre(nome, _MADRI_COMPOSTI)
-            if madre is None or escluso:
-                da_pulire.append((nid, nome, n_comp, "escluso" if escluso else "nessuna madre valida"))
+            if not (madre is None or escluso):
+                continue
+            s = da_from.get(nid)
+            if not s:
+                continue
+            gemelli = [f for f in idx.get(frozenset(s), ()) if f != nid]
+            if gemelli:  # set identico a un altro ingrediente = ereditato per errore
+                motivo = ("escluso" if escluso else "madre None") + f"; copia di {gemelli[0]}"
+                da_pulire.append((nid, nome, n_comp, motivo))
         archi_rimossi = 0
         if esegui:
             for nid, nome, n_comp, motivo in da_pulire:
