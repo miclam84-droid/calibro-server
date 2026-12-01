@@ -11504,21 +11504,30 @@ def admin_traduci_schede_scienza():
     """Traduce i campi IT-piatti dei nodi Fenomeno/Tecnica in EN/ES -> data['i18n']['en'|'es'].
     ADDITIVO: i campi italiani NON si toccano (restano stringhe, nessun lettore si rompe); si
     aggiunge solo 'i18n'. `scheda` e' gia' trilingue inline e viene saltato. DRY-RUN di default
-    (traduce <limite> schede e le MOSTRA senza salvare); &esegui=1 salva. &limite=N: dry 3,
-    esegui 40. Idempotente: salta chi ha gia' i18n en+es. Rilancia a lotti finche' 'tradotti'=0."""
+    (traduce <limite> schede e le MOSTRA senza salvare); &esegui=1 salva. In esegui il limite vero
+    e' il TEMPO (~90s, sotto i 120s di gunicorn): si ferma e salva il fatto (commit per nodo), si
+    rilancia. Idempotente: salta chi ha gia' i18n en+es. Rilancia lo stesso URL finche' 'tradotti'=0."""
     if not _admin_ok(request):
         return "Forbidden", 403
-    import os, json as _json, psycopg2
+    import os, json as _json, psycopg2, time
     esegui = request.args.get("esegui") == "1"
+    # Lotto alto: il vero limite e' il TEMPO (le schede hanno `spiegazione` lunghe, 40 sforavano
+    # i 120s di gunicorn -> 500). Si ferma a ~90s e salva quello fatto (commit per nodo). Rilancia.
     try:
-        limite = int(request.args.get("limite", "40" if esegui else "3"))
+        limite = int(request.args.get("limite", "200" if esegui else "3"))
     except ValueError:
-        limite = 40 if esegui else 3
+        limite = 200 if esegui else 3
+    try:
+        budget_s = float(request.args.get("secondi", "90"))
+    except ValueError:
+        budget_s = 90.0
     conn = None
+    troncato_tempo = False
     try:
         conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
         cur.execute("SELECT id, name, data FROM nodes WHERE type IN ('Fenomeno','Tecnica') ORDER BY id")
         rows = cur.fetchall()
+        t0 = time.monotonic()
         fatti = 0; gia = 0; errori = 0; senza_testo = 0; campione = []
         for nid, nome, data in rows:
             dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
@@ -11530,6 +11539,9 @@ def admin_traduci_schede_scienza():
                 senza_testo += 1
                 continue
             if limite and fatti >= limite:
+                break
+            if esegui and (time.monotonic() - t0) > budget_s:
+                troncato_tempo = True
                 break
             en = _traduci_scheda_campi(dd, "English")
             es = _traduci_scheda_campi(dd, "Spanish")
@@ -11553,8 +11565,10 @@ def admin_traduci_schede_scienza():
         return jsonify({
             "dry_run": (not esegui), "tradotti": fatti, "gia_tradotti": gia,
             "senza_testo_it": senza_testo, "errori": errori, "totale_nodi": len(rows),
-            "nota": ("DRY-RUN: niente salvato. &esegui=1 per scrivere; rilancia a lotti (&limite=40) "
-                     "finche' 'tradotti'=0." if not esegui else
+            "fermato_per_tempo": troncato_tempo,
+            "nota": ("DRY-RUN: niente salvato. &esegui=1 per scrivere." if not esegui else
+                     ("ESEGUITO (fermato a ~%ds per sicurezza, il resto e' salvato): rilancia lo stesso "
+                      "URL finche' 'tradotti'=0." % int(budget_s)) if troncato_tempo else
                      "ESEGUITO: i18n salvato (campi IT invariati). Rilancia finche' 'tradotti'=0."),
             "campione": campione,
         })
