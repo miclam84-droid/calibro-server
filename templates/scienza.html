@@ -219,7 +219,7 @@ function registraMisura(){
 }
 
 function caricaDettaglio(slug){
-  fetch('/v1/scheda-scienza/'+encodeURIComponent(slug), {headers:{'Accept':'application/json'}})
+  fetch('/v1/scheda-scienza/'+encodeURIComponent(slug)+'?lang='+encodeURIComponent(window._lang||'it'), {headers:{'Accept':'application/json'}})
     .then(function(r){ return r.ok?r.json():null; })
     .then(function(d){
       var _back='<a class="back" href="/scienza">'+_L({it:'← Tutte le schede',en:'← All sheets',es:'← Todas las fichas'})+'</a>';

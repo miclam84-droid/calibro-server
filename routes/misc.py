@@ -1196,12 +1196,31 @@ def cifra_ingrediente(nodo_id):
 
 
 # ═══ SCHEDE SCIENZA — leggono i FENOMENI/TECNICHE reali del grafo (nessun dizionario) ═══
-def _fenomeno_a_scheda(dd, nome, nid):
+def _pick_lang(v, lang="it"):
+    """Se v e' un dict multilingua {it/en/es} ritorna la lingua richiesta (fallback it->en->es->primo).
+    Se v e' gia' stringa la ritorna. Altrimenti ''. Cosi' i campi gia' tradotti (es. `scheda`) escono
+    nella lingua giusta e quelli IT-piatti restano IT (fallback onesto finche' non tradotti)."""
+    if isinstance(v, dict):
+        if any(k in v for k in ("it", "en", "es")):
+            return str(v.get(lang) or v.get("it") or v.get("en") or v.get("es") or "")
+        return ""
+    return str(v) if isinstance(v, str) else ""
+
+
+def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
     cs = dd.get("contenuto_strutturato") or {}
     if isinstance(cs, str):
         import json as _j
         try: cs = _j.loads(cs)
         except: cs = {}
+    L = lang if lang in ("it", "en", "es") else "it"
+    def p(*vals):
+        """Prima sorgente non vuota, risolta nella lingua L (sbuccia i dict multilingua)."""
+        for v in vals:
+            s = _pick_lang(v, L)
+            if s and s.strip():
+                return s
+        return ""
     return {
         "slug": nid, "nome": nome,
         "categoria": dd.get("disciplina") or dd.get("dominio") or cs.get("dominio") or "",
@@ -1215,17 +1234,17 @@ def _fenomeno_a_scheda(dd, nome, nid):
         "header_bersaglio": dd.get("header_bersaglio") or "",
         "header_label": dd.get("header_label") or "",
         "target_chips": dd.get("target_chips") or [],
-        "scheda": dd.get("scheda") or cs.get("spiegazione") or cs.get("principio") or dd.get("risposta_cache_it") or "",
-        "principio": cs.get("principio") or dd.get("principio") or dd.get("scheda") or "",
-        "cosa_sapere": (cs.get("spiegazione") or dd.get("scheda") or cs.get("principio") or dd.get("risposta_cache_it") or "")[:280],
-        "punto_critico": cs.get("punto_critico") or dd.get("punto_critico") or cs.get("errore_critico") or "",
-        "errori_comuni": dd.get("errori_comuni") or cs.get("errori_comuni") or "",
-        "esecuzione": dd.get("esecuzione") or cs.get("esecuzione") or "",
+        "scheda": p(dd.get("scheda"), cs.get("spiegazione"), cs.get("principio"), dd.get("risposta_cache_it")),
+        "principio": p(cs.get("principio"), dd.get("principio"), dd.get("scheda")),
+        "cosa_sapere": p(cs.get("spiegazione"), dd.get("scheda"), cs.get("principio"), dd.get("risposta_cache_it"))[:280],
+        "punto_critico": p(cs.get("punto_critico"), dd.get("punto_critico"), cs.get("errore_critico")),
+        "errori_comuni": p(dd.get("errori_comuni"), cs.get("errori_comuni")),
+        "esecuzione": p(dd.get("esecuzione"), cs.get("esecuzione")),
         "strumento": dd.get("strumento") or "",
-        "gancio": dd.get("gancio") or "",
+        "gancio": p(dd.get("gancio")),
         "causalita": dd.get("causalita") or None,
         "evidence": dd.get("evidence") or [],
-        "esperienza": cs.get("esperienza") or "",
+        "esperienza": p(cs.get("esperienza")),
         "livello_accesso": dd.get("livello_accesso") or "",
         "provabile": dd.get("provabile", False),
         "livello_tassonomia": dd.get("livello_tassonomia") or "",
@@ -1234,14 +1253,14 @@ def _fenomeno_a_scheda(dd, nome, nid):
         # I 3 LIVELLI (faccio/capisco/approfondisco) - raggruppa i campi per il frontend
         "livelli": {
             "faccio": {
-                "il_punto": cs.get("punto_critico") or dd.get("punto_critico") or "",
+                "il_punto": p(cs.get("punto_critico"), dd.get("punto_critico")),
                 "numero_bersaglio": dd.get("numero_bersaglio") or cs.get("numero_bersaglio") or "",
-                "cosa_osservare": cs.get("esperienza") or "",
+                "cosa_osservare": p(cs.get("esperienza")),
             },
             "capisco": {
-                "principio": cs.get("principio") or dd.get("principio") or "",
-                "perche": (cs.get("spiegazione") or dd.get("scheda") or "")[:300],
-                "errori_comuni": dd.get("errori_comuni") or cs.get("errori_comuni") or "",
+                "principio": p(cs.get("principio"), dd.get("principio")),
+                "perche": p(cs.get("spiegazione"), dd.get("scheda"))[:300],
+                "errori_comuni": p(dd.get("errori_comuni"), cs.get("errori_comuni")),
             },
             "approfondisco": {
                 "causalita": dd.get("causalita") or None,
@@ -1255,8 +1274,9 @@ def _fenomeno_a_scheda(dd, nome, nid):
 @bp.route("/v1/scheda-scienza/<slug>", methods=["GET"])
 def scheda_scienza(slug):
     """Scheda scienza = il fenomeno/tecnica reale del grafo (legge i FENOMENI, non un dizionario)."""
-    from flask import jsonify
+    from flask import jsonify, request
     import json as _j
+    lang = (request.args.get("lang") or "it").strip().lower()
     try:
         from db import carica_grafo
         db = carica_grafo()
@@ -1267,15 +1287,18 @@ def scheda_scienza(slug):
         r = rows[0]
         dd = _c(r,"data",2)
         dd = dd if isinstance(dd, dict) else (_j.loads(dd) if dd else {})
-        return jsonify(_fenomeno_a_scheda(dd, _c(r,"name",1), _c(r,"id",0)))
+        return jsonify(_fenomeno_a_scheda(dd, _c(r,"name",1), _c(r,"id",0), lang))
     except Exception as e:
         return jsonify({"errore": str(e)[:120]}), 500
 
 @bp.route("/v1/schede-scienza", methods=["GET"])
 def schede_scienza_lista():
     """Lista schede scienza = i fenomeni/tecniche reali del grafo."""
-    from flask import jsonify
+    from flask import jsonify, request
     import json as _j
+    _lang = (request.args.get("lang") or "it").strip().lower()
+    if _lang not in ("it", "en", "es"):
+        _lang = "it"
     try:
         from db import carica_grafo
         db = carica_grafo()
@@ -1289,10 +1312,8 @@ def schede_scienza_lista():
                 try: cs = _j.loads(cs)
                 except: cs = {}
             princ = cs.get("principio") or dd.get("principio") or dd.get("scheda") or cs.get("spiegazione") or ""
-            # scheda puo essere un dict multilingua {it/en/es}
-            if isinstance(princ, dict):
-                princ = princ.get("it") or princ.get("en") or princ.get("es") or next(iter(princ.values()), "")
-            princ = str(princ) if princ else ""
+            # scheda/principio possono essere dict multilingua {it/en/es}: scegli la lingua richiesta
+            princ = _pick_lang(princ, _lang)
             schede.append({"slug": _c(r,"id",0), "nome": _c(r,"name",1),
                            "categoria": dd.get("categoria") or dd.get("disciplina") or dd.get("dominio") or "trasversale",
                            "stato_editoriale": dd.get("stato_editoriale") or "",
