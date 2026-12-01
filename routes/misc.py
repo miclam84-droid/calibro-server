@@ -1214,6 +1214,8 @@ def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
         try: cs = _j.loads(cs)
         except: cs = {}
     L = lang if lang in ("it", "en", "es") else "it"
+    _tr = (dd.get("i18n") or {}).get(L) if L != "it" else None
+    _tr = _tr if isinstance(_tr, dict) else {}
     def p(*vals):
         """Prima sorgente non vuota, risolta nella lingua L (sbuccia i dict multilingua)."""
         for v in vals:
@@ -1221,6 +1223,13 @@ def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
             if s and s.strip():
                 return s
         return ""
+    def pf(campo, *vals):
+        """Come p(), ma se il worker ha tradotto 'campo' in i18n[L] usa quella (campi IT-piatti).
+        Altrimenti ricade su p() (che sbuccia comunque gli eventuali dict multilingua inline)."""
+        t = _tr.get(campo)
+        if isinstance(t, str) and t.strip():
+            return t
+        return p(*vals)
     return {
         "slug": nid, "nome": nome,
         "categoria": dd.get("disciplina") or dd.get("dominio") or cs.get("dominio") or "",
@@ -1235,16 +1244,16 @@ def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
         "header_label": dd.get("header_label") or "",
         "target_chips": dd.get("target_chips") or [],
         "scheda": p(dd.get("scheda"), cs.get("spiegazione"), cs.get("principio"), dd.get("risposta_cache_it")),
-        "principio": p(cs.get("principio"), dd.get("principio"), dd.get("scheda")),
-        "cosa_sapere": p(cs.get("spiegazione"), dd.get("scheda"), cs.get("principio"), dd.get("risposta_cache_it"))[:280],
+        "principio": pf("principio", cs.get("principio"), dd.get("principio"), dd.get("scheda")),
+        "cosa_sapere": pf("spiegazione", cs.get("spiegazione"), dd.get("scheda"), cs.get("principio"), dd.get("risposta_cache_it"))[:280],
         "punto_critico": p(cs.get("punto_critico"), dd.get("punto_critico"), cs.get("errore_critico")),
-        "errori_comuni": p(dd.get("errori_comuni"), cs.get("errori_comuni")),
-        "esecuzione": p(dd.get("esecuzione"), cs.get("esecuzione")),
+        "errori_comuni": pf("errori_comuni", dd.get("errori_comuni"), cs.get("errori_comuni")),
+        "esecuzione": pf("esecuzione", dd.get("esecuzione"), cs.get("esecuzione")),
         "strumento": dd.get("strumento") or "",
-        "gancio": p(dd.get("gancio")),
+        "gancio": pf("gancio", dd.get("gancio")),
         "causalita": dd.get("causalita") or None,
         "evidence": dd.get("evidence") or [],
-        "esperienza": p(cs.get("esperienza")),
+        "esperienza": pf("esperienza", cs.get("esperienza")),
         "livello_accesso": dd.get("livello_accesso") or "",
         "provabile": dd.get("provabile", False),
         "livello_tassonomia": dd.get("livello_tassonomia") or "",
@@ -1255,12 +1264,12 @@ def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
             "faccio": {
                 "il_punto": p(cs.get("punto_critico"), dd.get("punto_critico")),
                 "numero_bersaglio": dd.get("numero_bersaglio") or cs.get("numero_bersaglio") or "",
-                "cosa_osservare": p(cs.get("esperienza")),
+                "cosa_osservare": pf("esperienza", cs.get("esperienza")),
             },
             "capisco": {
-                "principio": p(cs.get("principio"), dd.get("principio")),
-                "perche": p(cs.get("spiegazione"), dd.get("scheda"))[:300],
-                "errori_comuni": p(dd.get("errori_comuni"), cs.get("errori_comuni")),
+                "principio": pf("principio", cs.get("principio"), dd.get("principio")),
+                "perche": pf("spiegazione", cs.get("spiegazione"), dd.get("scheda"))[:300],
+                "errori_comuni": pf("errori_comuni", dd.get("errori_comuni"), cs.get("errori_comuni")),
             },
             "approfondisco": {
                 "causalita": dd.get("causalita") or None,
