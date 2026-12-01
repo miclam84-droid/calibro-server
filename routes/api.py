@@ -5249,6 +5249,58 @@ def scoperta_molecolare(ingrediente):
     except Exception as e:
         return jsonify({"errore":str(e)[:120]})
 
+def _lang_valida(req):
+    """Lingua richiesta, normalizzata. Solo it/en/es; tutto il resto -> it."""
+    l = (req.args.get("lang") or "it").strip().lower()
+    return l if l in ("it", "en", "es") else "it"
+
+
+def _vista_protocollo_lingua(dd, lang):
+    """Sovrappone le traduzioni data['i18n'][lang] sui campi italiani del protocollo.
+    FILL-ONLY: ogni campo tradotto mancante resta in italiano (niente buchi, niente
+    italiano inventato). NON muta dd (ritorna una copia superficiale). I campi con
+    numeri/unita/struttura (bersaglio, fenomeni, ingredienti) restano IT: il worker
+    non li traduce e questo helper non li tocca."""
+    if lang == "it":
+        return dd
+    i18n = dd.get("i18n") or {}
+    tr = i18n.get(lang) if isinstance(i18n, dict) else None
+    if not isinstance(tr, dict) or not tr:
+        return dd
+    out = dict(dd)
+    # campi testuali semplici
+    for k in ("ipotesi", "variabile_critica", "punto_critico_originale",
+              "il_punto", "cosa_voglio_ottenere"):
+        v = tr.get(k)
+        if isinstance(v, str) and v.strip():
+            out[k] = v
+    # sensori: merge per-chiave (preserva chiavi non tradotte)
+    sens_tr = tr.get("sensori")
+    if isinstance(sens_tr, dict) and isinstance(out.get("sensori"), dict):
+        merged = dict(out["sensori"])
+        for kk, vv in sens_tr.items():
+            if isinstance(vv, str) and vv.strip():
+                merged[kk] = vv
+        out["sensori"] = merged
+    # diagnosi: merge per-indice (preserva chiavi extra e la lunghezza originale)
+    diag_tr = tr.get("diagnosi")
+    diag_it = out.get("diagnosi")
+    if isinstance(diag_tr, list) and isinstance(diag_it, list) and len(diag_tr) == len(diag_it):
+        nuova = []
+        for orig, t in zip(diag_it, diag_tr):
+            if isinstance(orig, dict) and isinstance(t, dict):
+                m = dict(orig)
+                for kk in ("sintomo", "causa", "correzione"):
+                    vv = t.get(kk)
+                    if isinstance(vv, str) and vv.strip():
+                        m[kk] = vv
+                nuova.append(m)
+            else:
+                nuova.append(orig)
+        out["diagnosi"] = nuova
+    return out
+
+
 @bp.route("/v1/protocolli")
 def lista_protocolli():
     """Lista dei protocolli (gli esperimenti). Filtro opzionale per disciplina e ricerca per nome."""
@@ -5256,6 +5308,7 @@ def lista_protocolli():
     import os, psycopg2, json
     disc = request.args.get("disc", "")
     q = request.args.get("q", "")
+    lang = _lang_valida(request)
     limit = min(int(request.args.get("limit", "50")), 200)
     try:
         from db import connessione
@@ -5272,6 +5325,7 @@ def lista_protocolli():
             protocolli = []
             for pid, nome, data in cur.fetchall():
                 dd = data if isinstance(data, dict) else (json.loads(data) if data else {})
+                dd = _vista_protocollo_lingua(dd, lang)
                 ip = dd.get("il_punto") or {}
                 protocolli.append({
                     "id": pid, "nome": nome, "disciplina": dd.get("disciplina",""),
@@ -5395,7 +5449,7 @@ def protocolli_di_ingrediente(ingrediente):
 def leggi_protocollo(pid):
     """La SCHEDA PROTOCOLLO completa (per il frontend, board design 3). Tutti i campi dell'esperimento:
     ipotesi, variabile critica, bersaglio, reagenti, fenomeni (con causalita), sensori, diagnosi."""
-    from flask import jsonify
+    from flask import jsonify, request
     import os, psycopg2, json
     try:
         from db import connessione
@@ -5405,6 +5459,7 @@ def leggi_protocollo(pid):
             r = cur.fetchone()
             if not r: cur.close(); return jsonify({"errore":"protocollo non trovato"}), 404
             dd = r[2] if isinstance(r[2], dict) else json.loads(r[2])
+            dd = _vista_protocollo_lingua(dd, _lang_valida(request))
             # arricchisco i fenomeni con la loro causalita (per il Composer/Diagnosi nella scheda)
             fenomeni_ricchi = []
             for f in dd.get("fenomeni", []):
