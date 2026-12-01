@@ -11499,35 +11499,99 @@ def _traduci_scheda_campi(dd, lname):
     return {k: res[k] for k in attesi if isinstance(res.get(k), str) and res[k].strip()}
 
 
-@bp.route("/admin/traduci-schede-scienza")
-def admin_traduci_schede_scienza():
-    """Traduce i campi IT-piatti dei nodi Fenomeno/Tecnica in EN/ES -> data['i18n']['en'|'es'].
-    ADDITIVO: i campi italiani NON si toccano (restano stringhe, nessun lettore si rompe); si
-    aggiunge solo 'i18n'. `scheda` e' gia' trilingue inline e viene saltato. DRY-RUN di default
-    (traduce <limite> schede e le MOSTRA senza salvare); &esegui=1 salva. In esegui il limite vero
-    e' il TEMPO (~90s, sotto i 120s di gunicorn): si ferma e salva il fatto (commit per nodo), si
-    rilancia. Idempotente: salta chi ha gia' i18n en+es. Rilancia lo stesso URL finche' 'tradotti'=0."""
-    if not _admin_ok(request):
-        return "Forbidden", 403
-    import os, json as _json, psycopg2, time
-    esegui = request.args.get("esegui") == "1"
-    # Lotto alto: il vero limite e' il TEMPO (le schede hanno `spiegazione` lunghe, 40 sforavano
-    # i 120s di gunicorn -> 500). Si ferma a ~90s e salva quello fatto (commit per nodo). Rilancia.
-    try:
-        limite = int(request.args.get("limite", "200" if esegui else "3"))
-    except ValueError:
-        limite = 200 if esegui else 3
-    try:
-        budget_s = float(request.args.get("secondi", "90"))
-    except ValueError:
-        budget_s = 90.0
+_SCHEDE_I18N_STATO = {"attivo": False, "fatte": 0, "totale": 0, "errori": 0, "corrente": ""}
+
+
+def _trad_schede_i18n_worker():
+    """Thread di sfondo: traduce i campi IT-piatti dei nodi Fenomeno/Tecnica in EN/ES dentro
+    data['i18n']. Connessione propria, commit per nodo, idempotente. Non dipende da una singola
+    richiesta HTTP: cosi' niente timeout del proxy Railway. Stato in _SCHEDE_I18N_STATO."""
+    import os, json as _json, psycopg2
+    global _SCHEDE_I18N_STATO
     conn = None
-    troncato_tempo = False
     try:
         conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
         cur.execute("SELECT id, name, data FROM nodes WHERE type IN ('Fenomeno','Tecnica') ORDER BY id")
         rows = cur.fetchall()
-        t0 = time.monotonic()
+        da_fare = []
+        for nid, nome, data in rows:
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            i18n = dd.get("i18n") or {}
+            if isinstance(i18n, dict) and i18n.get("en") and i18n.get("es"):
+                continue
+            if not _it_scheda_sorgenti(dd):
+                continue
+            da_fare.append((nid, nome, dd, i18n))
+        _SCHEDE_I18N_STATO.update({"attivo": True, "fatte": 0, "totale": len(da_fare),
+                                   "errori": 0, "corrente": ""})
+        for nid, nome, dd, i18n in da_fare:
+            _SCHEDE_I18N_STATO["corrente"] = str(nome)[:60]
+            try:
+                en = _traduci_scheda_campi(dd, "English")
+                es = _traduci_scheda_campi(dd, "Spanish")
+                if not en and not es:
+                    _SCHEDE_I18N_STATO["errori"] += 1
+                    continue
+                nuovo = dict(i18n) if isinstance(i18n, dict) else {}
+                if en:
+                    nuovo["en"] = en
+                if es:
+                    nuovo["es"] = es
+                dd["i18n"] = nuovo
+                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
+                            (_json.dumps(dd, ensure_ascii=False), nid))
+                conn.commit()
+                _SCHEDE_I18N_STATO["fatte"] += 1
+            except Exception:
+                _SCHEDE_I18N_STATO["errori"] += 1
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+        _SCHEDE_I18N_STATO["corrente"] = "completato"
+    except Exception as _e:
+        _SCHEDE_I18N_STATO["errore_fatale"] = str(_e)[:160]
+    finally:
+        _SCHEDE_I18N_STATO["attivo"] = False
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
+@bp.route("/admin/traduci-schede-scienza")
+def admin_traduci_schede_scienza():
+    """Traduce i campi IT-piatti dei nodi Fenomeno/Tecnica in EN/ES -> data['i18n']['en'|'es'].
+    ADDITIVO: i campi italiani NON si toccano; si aggiunge solo 'i18n'. `scheda` e' gia' trilingue
+    inline e viene saltato. SENZA parametri = DRY-RUN (traduce <limite=3> schede e le MOSTRA, non
+    salva). &esegui=1 = avvia un THREAD DI SFONDO che traduce TUTTE le schede rimaste e risponde
+    subito (niente timeout del proxy): segui l'avanzamento su /admin/traduci-schede-stato o
+    ricaricando il DRY-RUN (sale 'gia_tradotti'). Idempotente: salta chi ha gia' i18n en+es."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import os, json as _json, psycopg2
+    esegui = request.args.get("esegui") == "1"
+    if esegui:
+        global _SCHEDE_I18N_STATO
+        if _SCHEDE_I18N_STATO.get("attivo"):
+            return jsonify({"gia_in_corso": True, "stato": _SCHEDE_I18N_STATO})
+        import threading
+        threading.Thread(target=_trad_schede_i18n_worker, daemon=True).start()
+        return jsonify({"avviato": True,
+                        "nota": "Traduzione schede in background: va avanti da sola fino alla fine. "
+                                "Controlla /admin/traduci-schede-stato (o ricarica questo URL senza "
+                                "&esegui per vedere salire 'gia_tradotti'). Non serve rilanciare."})
+    # DRY-RUN sincrono (veloce): anteprima di <limite> schede, nessuna scrittura.
+    try:
+        limite = int(request.args.get("limite", "3"))
+    except ValueError:
+        limite = 3
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT id, name, data FROM nodes WHERE type IN ('Fenomeno','Tecnica') ORDER BY id")
+        rows = cur.fetchall()
         fatti = 0; gia = 0; errori = 0; senza_testo = 0; campione = []
         for nid, nome, data in rows:
             dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
@@ -11539,45 +11603,25 @@ def admin_traduci_schede_scienza():
                 senza_testo += 1
                 continue
             if limite and fatti >= limite:
-                break
-            if esegui and (time.monotonic() - t0) > budget_s:
-                troncato_tempo = True
-                break
+                continue
             en = _traduci_scheda_campi(dd, "English")
             es = _traduci_scheda_campi(dd, "Spanish")
             if not en and not es:
                 errori += 1
                 continue
-            nuovo = dict(i18n) if isinstance(i18n, dict) else {}
-            if en:
-                nuovo["en"] = en
-            if es:
-                nuovo["es"] = es
-            if esegui:
-                dd["i18n"] = nuovo
-                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
-                            (_json.dumps(dd, ensure_ascii=False), nid))
-                conn.commit()
             fatti += 1
             if len(campione) < 8:
                 campione.append({"id": nid, "nome": nome, "en": en, "es": es})
         cur.close()
         return jsonify({
-            "dry_run": (not esegui), "tradotti": fatti, "gia_tradotti": gia,
+            "dry_run": True, "anteprima_tradotte": fatti, "gia_tradotti": gia,
             "senza_testo_it": senza_testo, "errori": errori, "totale_nodi": len(rows),
-            "fermato_per_tempo": troncato_tempo,
-            "nota": ("DRY-RUN: niente salvato. &esegui=1 per scrivere." if not esegui else
-                     ("ESEGUITO (fermato a ~%ds per sicurezza, il resto e' salvato): rilancia lo stesso "
-                      "URL finche' 'tradotti'=0." % int(budget_s)) if troncato_tempo else
-                     "ESEGUITO: i18n salvato (campi IT invariati). Rilancia finche' 'tradotti'=0."),
+            "da_tradurre": len(rows) - gia - senza_testo,
+            "nota": "DRY-RUN: niente salvato. &esegui=1 avvia la traduzione in background di tutte "
+                    "le schede rimaste; segui /admin/traduci-schede-stato.",
             "campione": campione,
         })
     except Exception as e:
-        try:
-            if conn:
-                conn.rollback()
-        except Exception:
-            pass
         return jsonify({"errore": str(e)[:200]})
     finally:
         try:
@@ -11585,6 +11629,14 @@ def admin_traduci_schede_scienza():
                 conn.close()
         except Exception:
             pass
+
+
+@bp.route("/admin/traduci-schede-stato")
+def admin_traduci_schede_stato():
+    """Stato del thread di traduzione schede (quante fatte / totale / errori / corrente)."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    return jsonify(_SCHEDE_I18N_STATO)
 
 
 @bp.route("/admin/traduci-protocolli")
