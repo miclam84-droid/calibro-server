@@ -6641,6 +6641,23 @@ def admin_forza_nomi_scientifici_comuni():
 
 
 
+def _scegli_madre(nomev, madri):
+    """Sceglie la madre da cui ereditare i composti aromatici. Per il pattern 'X di Y'
+    preferisce Y (il complemento specifica l'aroma: 'burro di cacao' -> cacao,
+    'olio di oliva' -> oliva, 'pasta di nocciola' -> nocciola), EVITANDO l'errore del
+    semplice match 'prima parola nel nome'. Eccezione: l'ACETO (fermentato) domina sempre
+    l'aroma, quindi 'aceto di X' -> aceto. Ritorna None se nessuna madre combacia."""
+    nomev = (nomev or "").strip()
+    if nomev.startswith("aceto"):
+        return "aceto" if "aceto" in madri else None
+    if " di " in nomev:
+        coda = nomev.split(" di ", 1)[1]
+        m = next((x for x in madri if x in coda), None)
+        if m:
+            return m
+    return next((x for x in madri if x in nomev), None)
+
+
 @bp.route("/admin/eredita-composti-v2")
 def admin_eredita_composti_v2():
     """Composti aromatici — ereditarieta' per VARIANTI (ampiezza, 01/12). Collega gli ingredienti
@@ -6669,7 +6686,7 @@ def admin_eredita_composti_v2():
         "senape",
         # ampliamento composti (01/12): madri per cui le VARIANTI condividono l'aroma base
         "manzo", "maiale", "pollo", "tacchino", "agnello", "vitello", "pesce", "tonno",
-        "salmone", "arachide", "nocciola", "mandorla", "noce", "uva", "fagiolo", "pecorino",
+        "salmone", "arachid", "nocciol", "mandorl", "noce", "uva", "fagiol", "pecorino",
         "parmigiano", "mozzarella", "ricotta", "yogurt", "panna", "tè", "cacao", "oliva",
         "mandarino", "pompelmo", "gamberi", "gambero",
     ]
@@ -6678,6 +6695,9 @@ def admin_eredita_composti_v2():
         "arrost", "grigli", "frit", "bollit", "lessad", "lessat", "al forno", "cotto", "cotta",
         "tostat", "affumicat", "stagionat", "essiccat", "secco", "secca", "disidratat",
         "fermentat", "brasat", "caramellat",
+        # prodotti compositi/trasformati: aroma non riconducibile a una madre cruda
+        "garum", "bitter", "aroma di", "aroma naturale", "estratto", "essenza", "liquore",
+        "analcolic", "amaro all",
     )
     conn = None
     try:
@@ -6700,7 +6720,7 @@ def admin_eredita_composti_v2():
             if any(x in nomev for x in ESCLUDI_FORME):
                 saltate_forma += 1
                 continue
-            madre_nome = next((m for m in MADRI if m in nomev), None)
+            madre_nome = _scegli_madre(nomev, MADRI)
             if not madre_nome:
                 senza_madre += 1
                 continue
