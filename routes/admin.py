@@ -11442,6 +11442,137 @@ def _traduci_protocollo_campi(dd, lname):
     return res or {}
 
 
+_CAMPI_SCHEDA_TRAD = ("principio", "errori_comuni", "esecuzione", "esperienza", "gancio", "spiegazione")
+
+
+def _it_scheda_sorgenti(dd):
+    """Stringhe IT-piatte di un nodo Fenomeno/Tecnica da tradurre (le stesse sorgenti che
+    _fenomeno_a_scheda mostra). `scheda` NON entra: e' gia' {it/en/es} inline. Solo stringhe
+    non vuote: i campi gia' multilingua o assenti sono esclusi."""
+    import json as _json
+    cs = dd.get("contenuto_strutturato") or {}
+    if isinstance(cs, str):
+        try: cs = _json.loads(cs)
+        except Exception: cs = {}
+    if not isinstance(cs, dict):
+        cs = {}
+    def _s(v):
+        return v if (isinstance(v, str) and v.strip()) else ""
+    out = {
+        "principio":     _s(cs.get("principio")) or _s(dd.get("principio")),
+        "errori_comuni": _s(dd.get("errori_comuni")) or _s(cs.get("errori_comuni")),
+        "esecuzione":    _s(dd.get("esecuzione")) or _s(cs.get("esecuzione")),
+        "esperienza":    _s(cs.get("esperienza")),
+        "gancio":        _s(dd.get("gancio")),
+        "spiegazione":   _s(cs.get("spiegazione")),
+    }
+    return {k: v for k, v in out.items() if v}
+
+
+def _traduci_scheda_campi(dd, lname):
+    """Traduce in `lname` i campi IT-piatti di una scheda-scienza. Una chiamata Haiku (JSON->JSON),
+    retry una volta se vuoto o mancano chiavi. {} se nulla da tradurre o errore."""
+    import json as _json, re as _re
+    from ai import _haiku_raw
+    blob = _it_scheda_sorgenti(dd)
+    if not blob:
+        return {}
+    attesi = set(blob.keys())
+    def _una_volta():
+        prompt = (
+            f"Translate the VALUES of this JSON (an Italian food-science card) to {lname}. "
+            f"Keep the JSON keys EXACTLY. Keep every number and unit (C, pH, %, g, ml, min, h) "
+            f"EXACTLY as written. Translate EVERY value into {lname}; leave NOTHING in Italian. "
+            f"Return ONLY valid JSON, no comments:\n\n" + _json.dumps(blob, ensure_ascii=False)
+        )
+        out = (_haiku_raw(prompt, max_tokens=1800) or "").strip()
+        try:
+            m = _re.search(r"\{.*\}", out, _re.DOTALL)
+            return _json.loads(m.group(0)) if m else {}
+        except Exception:
+            return {}
+    res = _una_volta()
+    if not res or not attesi.issubset(set(res.keys())):
+        res2 = _una_volta()
+        if res2 and attesi.issubset(set(res2.keys())):
+            res = res2
+    return {k: res[k] for k in attesi if isinstance(res.get(k), str) and res[k].strip()}
+
+
+@bp.route("/admin/traduci-schede-scienza")
+def admin_traduci_schede_scienza():
+    """Traduce i campi IT-piatti dei nodi Fenomeno/Tecnica in EN/ES -> data['i18n']['en'|'es'].
+    ADDITIVO: i campi italiani NON si toccano (restano stringhe, nessun lettore si rompe); si
+    aggiunge solo 'i18n'. `scheda` e' gia' trilingue inline e viene saltato. DRY-RUN di default
+    (traduce <limite> schede e le MOSTRA senza salvare); &esegui=1 salva. &limite=N: dry 3,
+    esegui 40. Idempotente: salta chi ha gia' i18n en+es. Rilancia a lotti finche' 'tradotti'=0."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import os, json as _json, psycopg2
+    esegui = request.args.get("esegui") == "1"
+    try:
+        limite = int(request.args.get("limite", "40" if esegui else "3"))
+    except ValueError:
+        limite = 40 if esegui else 3
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT id, name, data FROM nodes WHERE type IN ('Fenomeno','Tecnica') ORDER BY id")
+        rows = cur.fetchall()
+        fatti = 0; gia = 0; errori = 0; senza_testo = 0; campione = []
+        for nid, nome, data in rows:
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            i18n = dd.get("i18n") or {}
+            if isinstance(i18n, dict) and i18n.get("en") and i18n.get("es"):
+                gia += 1
+                continue
+            if not _it_scheda_sorgenti(dd):
+                senza_testo += 1
+                continue
+            if limite and fatti >= limite:
+                break
+            en = _traduci_scheda_campi(dd, "English")
+            es = _traduci_scheda_campi(dd, "Spanish")
+            if not en and not es:
+                errori += 1
+                continue
+            nuovo = dict(i18n) if isinstance(i18n, dict) else {}
+            if en:
+                nuovo["en"] = en
+            if es:
+                nuovo["es"] = es
+            if esegui:
+                dd["i18n"] = nuovo
+                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
+                            (_json.dumps(dd, ensure_ascii=False), nid))
+                conn.commit()
+            fatti += 1
+            if len(campione) < 8:
+                campione.append({"id": nid, "nome": nome, "en": en, "es": es})
+        cur.close()
+        return jsonify({
+            "dry_run": (not esegui), "tradotti": fatti, "gia_tradotti": gia,
+            "senza_testo_it": senza_testo, "errori": errori, "totale_nodi": len(rows),
+            "nota": ("DRY-RUN: niente salvato. &esegui=1 per scrivere; rilancia a lotti (&limite=40) "
+                     "finche' 'tradotti'=0." if not esegui else
+                     "ESEGUITO: i18n salvato (campi IT invariati). Rilancia finche' 'tradotti'=0."),
+            "campione": campione,
+        })
+    except Exception as e:
+        try:
+            if conn:
+                conn.rollback()
+        except Exception:
+            pass
+        return jsonify({"errore": str(e)[:200]})
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
 @bp.route("/admin/traduci-protocolli")
 def admin_traduci_protocolli():
     """Traduce i campi testuali dei protocolli in EN/ES -> data['i18n']['en'|'es'].
