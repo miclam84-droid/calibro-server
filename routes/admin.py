@@ -11320,17 +11320,31 @@ def _traduci_protocollo_campi(dd, lname):
     if not blob:
         return {}
     prompt = (
-        f"Translate the VALUES of this JSON (an Italian food-science protocol) to {lname}. "
-        f"Keep the JSON structure and all keys EXACTLY. Keep every number and unit "
-        f"(°C, pH, %, g, ml, min, h) EXACTLY as written. Translate only the human text. "
+        f"Translate this JSON (an Italian food-science protocol) to {lname}. "
+        f"Translate EVERY value into {lname}; leave NOTHING in Italian. "
+        f"Keep the JSON structure and all keys EXACTLY as they are (keys stay in their original form). "
+        f"Keep every number and unit (°C, pH, %, g, ml, min, h) EXACTLY as written. "
         f"Return ONLY valid JSON, no comments:\n\n" + _json.dumps(blob, ensure_ascii=False)
     )
-    out = (_haiku_raw(prompt, max_tokens=1600) or "").strip()
-    try:
-        m = _re.search(r"\{.*\}", out, _re.DOTALL)
-        return _json.loads(m.group(0)) if m else {}
-    except Exception:
-        return {}
+    attesi = set(blob.keys())
+
+    def _una_volta():
+        out = (_haiku_raw(prompt, max_tokens=1600) or "").strip()
+        try:
+            m = _re.search(r"\{.*\}", out, _re.DOTALL)
+            return _json.loads(m.group(0)) if m else {}
+        except Exception:
+            return {}
+
+    res = _una_volta()
+    # retry se vuoto o se mancano chiavi top-level (Haiku ha saltato un campo/rotto l'output)
+    if not res or not attesi.issubset(set(res.keys())):
+        res2 = _una_volta()
+        if res2 and attesi.issubset(set(res2.keys())):
+            res = res2
+        elif len(res2) > len(res or {}):
+            res = res2
+    return res or {}
 
 
 @bp.route("/admin/traduci-protocolli")
