@@ -6639,3 +6639,133 @@ def admin_forza_nomi_scientifici_comuni():
         return jsonify({"errore":str(e)[:200]})
 
 
+
+
+@bp.route("/admin/eredita-composti-v2")
+def admin_eredita_composti_v2():
+    """Composti aromatici — ereditarieta' per VARIANTI (ampiezza, 01/12). Collega gli ingredienti
+    'ing-%' SENZA composti al loro ingrediente-madre, ereditandone gli archi contiene_composto.
+    Rispetto al vecchio /admin/collega-varianti-genitore:
+      - DRY-RUN di default (scrive solo con &esegui=1), cancello ADMIN_SECRET;
+      - lista MADRI ampliata (carni, pesci, frutta secca, latticini, te', cacao...);
+      - ESCLUDE le forme COTTE/TRASFORMATE: la cottura/affumicatura/stagionatura crea aromi
+        nuovi (Maillard) che il crudo non ha, quindi NON si ereditano dal crudo — quelle
+        restano scoperte e andranno con dati propri (fonti CC-BY), non per ereditarieta'.
+    Non crea composti nuovi: aggancia solo a molecole gia' nel grafo (rete Ahn)."""
+    from flask import request, jsonify
+    import os, psycopg2, json
+    if not _admin_ok(request):
+        return jsonify({"errore": "non autorizzato"}), 403
+    try:
+        n = min(int(request.args.get("n", "80")), 400)
+    except ValueError:
+        n = 80
+    esegui = request.args.get("esegui") == "1"
+    MADRI = [
+        "aceto", "acciughe", "pomodoro", "cipolla", "peperone", "olio", "vino", "formaggio",
+        "pepe", "sale", "zucchero", "farina", "latte", "burro", "miele", "limone", "arancia",
+        "mela", "pera", "funghi", "fungo", "basilico", "prezzemolo", "menta", "cioccolato",
+        "caffè", "riso", "pane", "pasta", "birra", "aglio", "zenzero", "cannella", "vaniglia",
+        "senape",
+        # ampliamento composti (01/12): madri per cui le VARIANTI condividono l'aroma base
+        "manzo", "maiale", "pollo", "tacchino", "agnello", "vitello", "pesce", "tonno",
+        "salmone", "arachide", "nocciola", "mandorla", "noce", "uva", "fagiolo", "pecorino",
+        "parmigiano", "mozzarella", "ricotta", "yogurt", "panna", "tè", "cacao", "oliva",
+        "mandarino", "pompelmo", "gamberi", "gambero",
+    ]
+    # Forme COTTE/TRASFORMATE: l'aroma non e' quello del crudo -> niente ereditarieta'.
+    ESCLUDI_FORME = (
+        "arrost", "grigli", "frit", "bollit", "lessad", "lessat", "al forno", "cotto", "cotta",
+        "tostat", "affumicat", "stagionat", "essiccat", "secco", "secca", "disidratat",
+        "fermentat", "brasat", "caramellat",
+    )
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"])
+        cur = conn.cursor()
+        cur.execute(
+            """SELECT n.id, LOWER(n.name) FROM nodes n
+               WHERE n.type IN ('Ingrediente','Prodotto') AND n.id LIKE 'ing-%%'
+               AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')
+               LIMIT %s""",
+            (n,),
+        )
+        senza = cur.fetchall()
+        collegate = 0
+        archi = 0
+        saltate_forma = 0
+        senza_madre = 0
+        campione = []
+        for idv, nomev in senza:
+            if any(x in nomev for x in ESCLUDI_FORME):
+                saltate_forma += 1
+                continue
+            madre_nome = next((m for m in MADRI if m in nomev), None)
+            if not madre_nome:
+                senza_madre += 1
+                continue
+            cur.execute(
+                """SELECT n.id FROM nodes n
+                   WHERE n.type IN ('Ingrediente','Prodotto') AND LOWER(n.name) LIKE %s
+                   AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')
+                   ORDER BY (SELECT COUNT(*) FROM edges e2 WHERE e2.from_id=n.id AND e2.relation='contiene_composto') DESC
+                   LIMIT 1""",
+                (f"%{madre_nome}%",),
+            )
+            rmadre = cur.fetchone()
+            if not rmadre:
+                senza_madre += 1
+                continue
+            id_madre = rmadre[0]
+            cur.execute(
+                "SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'",
+                (id_madre,),
+            )
+            da_ereditare = cur.fetchall()
+            nuovi = 0
+            for to_id, data in da_ereditare:
+                cur.execute(
+                    "SELECT 1 FROM edges WHERE from_id=%s AND to_id=%s AND relation='contiene_composto' LIMIT 1",
+                    (idv, to_id),
+                )
+                if cur.fetchone():
+                    continue
+                if esegui:
+                    dstr = json.dumps(data, ensure_ascii=False) if isinstance(data, (dict, list)) else (data or "{}")
+                    cur.execute(
+                        "INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)",
+                        (idv, to_id, dstr),
+                    )
+                nuovi += 1
+            if nuovi:
+                collegate += 1
+                archi += nuovi
+                if len(campione) < 40:
+                    campione.append({"variante": nomev, "madre": madre_nome, "composti": nuovi})
+            if esegui:
+                conn.commit()
+        cur.close()
+        return jsonify({
+            "dry_run": (not esegui),
+            "varianti_collegabili": collegate,
+            "composti_da_ereditare": archi,
+            "saltate_forma_cotta": saltate_forma,
+            "senza_madre": senza_madre,
+            "esaminate": len(senza),
+            "nota": ("DRY-RUN: nessuna scrittura. Aggiungi &esegui=1 per collegare." if not esegui
+                     else "ESEGUITO: varianti collegate ai genitori (escluse le forme cotte/trasformate)."),
+            "campione": campione,
+        })
+    except Exception as e:
+        try:
+            if conn:
+                conn.rollback()
+        except Exception:
+            pass
+        return jsonify({"errore": str(e)[:200]})
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
