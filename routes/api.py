@@ -5970,8 +5970,9 @@ def maneggiare_materia():
 @bp.route("/v1/fenomeni-madre")
 def lista_fenomeni_madre():
     """P2c - ATLANTE nuovo: la lista dei FENOMENI MADRE (solo i veri, is_fenomeno_madre)."""
-    from flask import jsonify
+    from flask import jsonify, request
     import os, psycopg2, json
+    lang = _lang_valida(request)
     try:
         from db import connessione
         with connessione() as conn:
@@ -5982,10 +5983,16 @@ def lista_fenomeni_madre():
                 dd = data if isinstance(data,dict) else json.loads(data)
                 cur.execute("SELECT COUNT(*) FROM edges WHERE to_id=%s AND relation='manifestazione_di'",(sid,))
                 n_manif = cur.fetchone()[0]
+                # principio tradotto se disponibile (il worker schede scrive i18n[lang].principio)
+                pr = dd.get("principio") or ""
+                if lang != "it":
+                    _tr = (dd.get("i18n") or {}).get(lang)
+                    if isinstance(_tr, dict) and isinstance(_tr.get("principio"), str) and _tr["principio"].strip():
+                        pr = _tr["principio"]
                 madre.append({"slug":sid,"nome":name,"stato":dd.get("stato_editoriale",""),
                               "strati":dd.get("strati",{}),"n_manifestazioni":n_manif,
                               "categoria":dd.get("categoria") or "trasversale",
-                              "principio":(dd.get("principio") or "")[:160]})
+                              "principio":pr[:160]})
             cur.close()
         return jsonify({"fenomeni_madre":madre,"n":len(madre)})
     except Exception as e:
