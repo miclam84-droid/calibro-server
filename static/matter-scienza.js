@@ -53,7 +53,8 @@ window.apriSchedeScienza = function(){
 
 window.apriSchedaScienza = function(slug){
   _apriVista('Scheda', '<div class="vista-loading">Carico la scienza…</div>');
-  fetch('/v1/scheda-scienza/'+encodeURIComponent(slug)).then(function(r){return r.json();}).then(function(d){
+  var _L = (typeof _vistaLang==='function' ? _vistaLang() : 'it');
+  fetch('/v1/scheda-scienza/'+encodeURIComponent(slug)+'?lang='+encodeURIComponent(_L)).then(function(r){return r.json();}).then(function(d){
     if(d.errore || !d.nome){ var b=document.getElementById('vista-body'); if(b) b.innerHTML='<div class="vista-empty">Scheda non disponibile.</div>'; return; }
     _scRender(d);
   }).catch(function(){ var b=document.getElementById('vista-body'); if(b) b.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
