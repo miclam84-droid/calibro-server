@@ -11639,20 +11639,90 @@ def admin_traduci_schede_stato():
     return jsonify(_SCHEDE_I18N_STATO)
 
 
+_PROT_I18N_STATO = {"attivo": False, "fatte": 0, "totale": 0, "errori": 0, "corrente": ""}
+
+
+def _trad_protocolli_i18n_worker():
+    """Thread di sfondo: traduce i campi testuali dei protocolli in EN/ES dentro data['i18n'].
+    Connessione propria, commit per nodo, idempotente. Nessun timeout del proxy. Stato in
+    _PROT_I18N_STATO."""
+    import os, json as _json, psycopg2
+    global _PROT_I18N_STATO
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT id, name, data FROM nodes WHERE type='Protocollo' ORDER BY id")
+        rows = cur.fetchall()
+        da_fare = []
+        for nid, nome, data in rows:
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            i18n = dd.get("i18n") or {}
+            if isinstance(i18n, dict) and i18n.get("en") and i18n.get("es"):
+                continue
+            da_fare.append((nid, nome, dd, i18n))
+        _PROT_I18N_STATO.update({"attivo": True, "fatte": 0, "totale": len(da_fare),
+                                 "errori": 0, "corrente": ""})
+        for nid, nome, dd, i18n in da_fare:
+            _PROT_I18N_STATO["corrente"] = str(nome)[:60]
+            try:
+                en = _traduci_protocollo_campi(dd, "English")
+                es = _traduci_protocollo_campi(dd, "Spanish")
+                if not en and not es:
+                    _PROT_I18N_STATO["errori"] += 1
+                    continue
+                nuovo = dict(i18n) if isinstance(i18n, dict) else {}
+                if en:
+                    nuovo["en"] = en
+                if es:
+                    nuovo["es"] = es
+                dd["i18n"] = nuovo
+                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
+                            (_json.dumps(dd, ensure_ascii=False), nid))
+                conn.commit()
+                _PROT_I18N_STATO["fatte"] += 1
+            except Exception:
+                _PROT_I18N_STATO["errori"] += 1
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+        _PROT_I18N_STATO["corrente"] = "completato"
+    except Exception as _e:
+        _PROT_I18N_STATO["errore_fatale"] = str(_e)[:160]
+    finally:
+        _PROT_I18N_STATO["attivo"] = False
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
 @bp.route("/admin/traduci-protocolli")
 def admin_traduci_protocolli():
-    """Traduce i campi testuali dei protocolli in EN/ES -> data['i18n']['en'|'es'].
-    DRY-RUN di default (traduce <limite> protocolli e li MOSTRA senza salvare). &esegui=1 salva.
-    &limite=N: in dry default 3; in esegui default 40 (a lotti, sotto il timeout). Idempotente:
-    salta i protocolli gia' con i18n en+es. NON tocca i campi italiani: aggiunge solo 'i18n'."""
+    """Traduce i campi testuali dei protocolli in EN/ES -> data['i18n']['en'|'es']. ADDITIVO: i
+    campi italiani NON si toccano. SENZA parametri = DRY-RUN (traduce <limite=3> e MOSTRA, non
+    salva). &esegui=1 = avvia un THREAD DI SFONDO che traduce TUTTI i protocolli rimasti e risponde
+    subito (niente timeout del proxy): avanzamento su /admin/traduci-protocolli-stato o ricaricando
+    il DRY-RUN. Idempotente: salta chi ha gia' i18n en+es."""
     if not _admin_ok(request):
         return "Forbidden", 403
     import os, json as _json, psycopg2
     esegui = request.args.get("esegui") == "1"
+    if esegui:
+        global _PROT_I18N_STATO
+        if _PROT_I18N_STATO.get("attivo"):
+            return jsonify({"gia_in_corso": True, "stato": _PROT_I18N_STATO})
+        import threading
+        threading.Thread(target=_trad_protocolli_i18n_worker, daemon=True).start()
+        return jsonify({"avviato": True,
+                        "nota": "Traduzione protocolli in background: va avanti da sola fino alla fine. "
+                                "Controlla /admin/traduci-protocolli-stato. Non serve rilanciare."})
+    # DRY-RUN sincrono (veloce)
     try:
-        limite = int(request.args.get("limite", "40" if esegui else "3"))
+        limite = int(request.args.get("limite", "3"))
     except ValueError:
-        limite = 40 if esegui else 3
+        limite = 3
     conn = None
     try:
         conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
@@ -11666,40 +11736,24 @@ def admin_traduci_protocolli():
                 gia += 1
                 continue
             if limite and fatti >= limite:
-                break
+                continue
             en = _traduci_protocollo_campi(dd, "English")
             es = _traduci_protocollo_campi(dd, "Spanish")
             if not en and not es:
                 errori += 1
                 continue
-            nuovo = dict(i18n) if isinstance(i18n, dict) else {}
-            if en:
-                nuovo["en"] = en
-            if es:
-                nuovo["es"] = es
-            if esegui:
-                dd["i18n"] = nuovo
-                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
-                            (_json.dumps(dd, ensure_ascii=False), nid))
-                conn.commit()
             fatti += 1
             if len(campione) < 8:
                 campione.append({"id": nid, "nome": nome, "en": en, "es": es})
         cur.close()
         return jsonify({
-            "dry_run": (not esegui), "tradotti": fatti, "gia_tradotti": gia, "errori": errori,
-            "totale_protocolli": len(rows),
-            "nota": ("DRY-RUN: niente salvato. &esegui=1 per scrivere; rilancia a lotti (&limite=40) "
-                     "finche' 'tradotti' va a 0." if not esegui else
-                     "ESEGUITO: i18n salvato (campi IT invariati). Rilancia finche' 'tradotti'=0."),
+            "dry_run": True, "anteprima_tradotte": fatti, "gia_tradotti": gia, "errori": errori,
+            "totale_protocolli": len(rows), "da_tradurre": len(rows) - gia,
+            "nota": "DRY-RUN: niente salvato. &esegui=1 avvia la traduzione in background di tutti "
+                    "i protocolli rimasti; segui /admin/traduci-protocolli-stato.",
             "campione": campione,
         })
     except Exception as e:
-        try:
-            if conn:
-                conn.rollback()
-        except Exception:
-            pass
         return jsonify({"errore": str(e)[:200]})
     finally:
         try:
@@ -11707,3 +11761,11 @@ def admin_traduci_protocolli():
                 conn.close()
         except Exception:
             pass
+
+
+@bp.route("/admin/traduci-protocolli-stato")
+def admin_traduci_protocolli_stato():
+    """Stato del thread di traduzione protocolli."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    return jsonify(_PROT_I18N_STATO)
