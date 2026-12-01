@@ -900,3 +900,58 @@ def nodi_doppioni():
         except Exception:
             pass
         return jsonify({"errore": str(e)[:200]}), 500
+
+
+@bp_gusti_ciqual.route("/admin/ampiezza-candidati")
+def ampiezza_candidati():
+    """Elenca gli ingredienti del grafo NON ancora mappati in _MATCH, ordinati per uso
+    (numero di archi), per guidare le ONDATE di estensione dei match CIQUAL verificati.
+    Popolare per priorita' d'uso (principio del revisore), non a tappeto. Sola lettura, secret."""
+    sec = os.environ.get("ADMIN_SECRET")
+    if not sec or request.args.get("s") != sec:
+        return jsonify({"errore": "non autorizzato"}), 403
+    from db import _get_conn, _release_conn
+    try:
+        limite = int(request.args.get("limite", "150"))
+    except ValueError:
+        limite = 150
+    if limite < 1 or limite > 1000:
+        limite = 150
+    match_set = sorted(set(k.lower() for k in _MATCH))
+    conn = None
+    try:
+        conn = _get_conn()
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT n.name, n.id, COUNT(e.from_id) AS usi
+            FROM nodes n
+            LEFT JOIN edges e ON (e.from_id = n.id OR e.to_id = n.id)
+            WHERE n.type IN ('Ingrediente', 'Prodotto')
+              AND LOWER(n.name) <> ALL(%s)
+            GROUP BY n.id, n.name
+            ORDER BY usi DESC, n.name
+            LIMIT %s
+            """,
+            (match_set, limite),
+        )
+        candidati = [{"nome": r[0], "id": r[1], "usi": r[2]} for r in cur.fetchall()]
+        cur.execute("SELECT COUNT(*) FROM nodes WHERE type IN ('Ingrediente', 'Prodotto')")
+        tot = cur.fetchone()[0]
+        cur.close()
+        return jsonify({
+            "totale_ingredienti": tot,
+            "gia_mappati_in_match": len(_MATCH),
+            "candidati_mostrati": len(candidati),
+            "nota": "Ingredienti non in _MATCH, ordinati per n. archi (uso reale). "
+                    "Base per le ondate di match CIQUAL verificati a mano, per priorita' d'uso.",
+            "candidati": candidati,
+        })
+    except Exception as e:
+        return jsonify({"errore": str(e)[:200]}), 500
+    finally:
+        try:
+            if conn:
+                _release_conn(conn)
+        except Exception:
+            pass
