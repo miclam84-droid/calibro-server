@@ -69,8 +69,124 @@ def _auth_cifra():
     return _utente_da_token(auth)
 
 
+# ── CLASSIFICAZIONE TCS (modello definitivo zona_pericolo) — ADDITIVA, gated da flag ──
+# Pura: nessun I/O, nessun effetto collaterale. Implementa la SPEC-FINALE (tabelle FDA Food
+# Code 2022 §1-201.10(B) A/B, pre-check TCS per definizione, due campi separati, qualita' delle
+# misure). NON tocca zona_pericolo/shelf_life: usata solo se MATTER_TCS_CLASSIFICAZIONE e' ON.
+
+# Categorie TCS per definizione (FDA §1-201.10(B)(2)(a)) — documentazione del pre-check.
+# La classificazione effettiva usa il flag di input `categoria` (si|no|ignoto): Matter non
+# deduce la categoria dal nome. Elenco: alimenti animali crudi/trattati; vegetali trattati
+# termicamente; germogli di semi crudi; meloni tagliati; ortaggi a foglia tagliati; pomodori
+# tagliati/miscele; aglio-in-olio e MISCELE DI ERBE FRESCHE IN OLIO (salvo modifica che
+# impedisca la crescita dei patogeni o la formazione di tossine).
+_TCS_CATEGORIE_PER_DEFINIZIONE = (
+    "animale_crudo_o_trattato", "vegetale_trattato_termicamente", "germogli_semi_crudi",
+    "meloni_tagliati", "ortaggi_foglia_tagliati", "pomodori_tagliati",
+    "aglio_in_olio", "erbe_fresche_in_olio",
+)
+
+_NOTE_MICRO_TCS = [
+    "muffe/lieviti possono crescere sotto le soglie batteriche",
+    "micotossine non valutabili da aw/pH/T",
+    "sopravvivenza di spore non valutata",
+    "PA = trattare come TCS finché uno studio/evidenza accettabile non dimostri il contrario",
+    "non-TCS tabellare non e' un verdetto sul prodotto se la categoria TCS per definizione non e' nota",
+    "orientamento tecnico (modello FDA Food Code): non e' una classificazione normativa UE/IT "
+    "e non sostituisce il piano HACCP (Reg. CE 852/2004) ne' i criteri del Reg. CE 2073/2005",
+]
+
+
+def _cella_tabella_A(aw, ph):
+    # chiamata con aw>0.92 e ph>4.6 (le soglie singole aw-sola/pH-sola sono gia' gestite a monte)
+    if aw <= 0.95:
+        return "non_tcs" if ph <= 5.6 else "pa"
+    return "pa"
+
+
+def _cella_tabella_B(aw, ph):
+    # chiamata con aw>=0.88 e ph>=4.2
+    if aw <= 0.90:
+        return "non_tcs" if ph <= 5.0 else "pa"
+    if aw <= 0.92:
+        return "non_tcs" if ph <= 4.6 else "pa"
+    return "pa"
+
+
+def _esito_parametri(tab, aw_u, ph_u):
+    """(esito, nota). tab in {'A','B'}. aw_u/ph_u = valori USABILI (misurato_documentato) o None.
+    A usa disuguaglianze inclusive (<=), B esclusive (<)."""
+    incl = (tab == "A")
+    aw_th = 0.92 if incl else 0.88
+    ph_th = 4.6 if incl else 4.2
+    seg = "<=" if incl else "<"
+
+    def below(x, th):
+        return (x <= th) if incl else (x < th)
+
+    if aw_u is not None and below(aw_u, aw_th):
+        return "non_tcs", "aw-sola %s%s" % (seg, aw_th)
+    if ph_u is not None and below(ph_u, ph_th):
+        return "non_tcs", "pH-sola %s%s" % (seg, ph_th)
+    if aw_u is None or ph_u is None:
+        return "non_valutabile", "un solo valore e nessun ostacolo singolo: cella non calcolabile"
+    c = (_cella_tabella_A if tab == "A" else _cella_tabella_B)(aw_u, ph_u)
+    return c, "cella (aw %s, pH %s)" % (aw_u, ph_u)
+
+
+def classifica_tcs(aw=None, aw_fonte="assente", ph=None, ph_fonte="assente",
+                   trattamento="ignoto", confezionato="ignoto", categoria="ignoto"):
+    """Modello definitivo zona_pericolo. Ritorna i 5 campi additivi. Pura, nessun I/O.
+    fonte in {misurato_documentato, dichiarato, stimato, assente}: SOLO misurato_documentato
+    entra nelle tabelle. categoria in {si, no, ignoto} (TCS per definizione)."""
+    aw_u = aw if (aw_fonte == "misurato_documentato" and aw is not None) else None
+    ph_u = ph if (ph_fonte == "misurato_documentato" and ph is not None) else None
+    regola = []
+    esito = "non_valutabile"
+    if aw_u is None and ph_u is None:
+        regola.append("nessuna misura documentata")
+    else:
+        prudenziale = False
+        if trattamento == "distrugge_cellule_vegetative" and confezionato == "anti_ricontaminazione":
+            tab = "A"; regola.append("Tab A")
+        elif trattamento in ("altro_trattamento", "nessuno") or confezionato == "altro":
+            tab = "B"; regola.append("Tab B")
+        else:
+            tab = "B"; prudenziale = True
+            regola.append("Tab B prudenziale (trattamento/confezionamento ignoti)")
+        esito, nota = _esito_parametri(tab, aw_u, ph_u)
+        regola.append(nota)
+        if prudenziale and esito == "pa":
+            regola.append("inconclusiva senza trattamento/confezionamento: serve documentazione/Product Assessment")
+
+    # collegamento categoria -> classificazione COMPLESSIVA (separata dall'esito parametri)
+    if categoria == "si":
+        classe = "tcs"; regola.append("TCS per definizione (regola interna prudenziale di Matter)")
+    elif categoria == "no":
+        classe = esito
+    else:
+        classe = "non_valutabile"
+        regola.append("categoria TCS per definizione non verificata: esito riferito ai soli ostacoli aw/pH")
+
+    return {
+        "esito_parametri_aw_ph": esito,
+        "classificazione_tcs": classe,
+        "regola_applicata": " | ".join(regola),
+        "fattori": {
+            "aw": {"valore": aw, "fonte": aw_fonte},
+            "ph": {"valore": ph, "fonte": ph_fonte},
+            "trattamento": trattamento,
+            "confezionato": confezionato,
+            "categoria_tcs_per_definizione": categoria,
+        },
+        "note_microbiologiche": list(_NOTE_MICRO_TCS),
+    }
+
+
 def _calcola_profilo_sicurezza(ph=None, brix=None, aw=None, idratazione=None,
-                               temperatura=4.0, nome=None, disciplina=None):
+                               temperatura=4.0, nome=None, disciplina=None,
+                               aw_fonte="assente", ph_fonte="assente",
+                               trattamento="ignoto", confezionato="ignoto", categoria="ignoto"):
     """Helper condiviso per il calcolo del profilo sicurezza alimentare.
     Usato sia dall'endpoint con ricetta salvata che dall'endpoint stateless Cifra.
     Tutti i parametri sono opzionali — i valori mancanti restano None.
@@ -127,7 +243,7 @@ def _calcola_profilo_sicurezza(ph=None, brix=None, aw=None, idratazione=None,
             + (f" · pH {ph_val}" if ph_val else "")
             + (f" · Aw {aw_stimata}" if aw_stimata else ""))
 
-    return {
+    profilo = {
         "aw_stimata": aw_stimata,
         "ph_stimato": ph_val,
         "temperatura_conservazione_max_c": t_cons,
@@ -142,5 +258,16 @@ def _calcola_profilo_sicurezza(ph=None, brix=None, aw=None, idratazione=None,
             "di un professionista HACCP abilitato."
         )
     }
+
+    # ── Campi additivi TCS (zona_pericolo modello definitivo) — SOLO dietro flag. ──
+    # Flag OFF (default) => profilo IDENTICO a prima: Cifra non vede nulla di nuovo.
+    # Non tocca zona_pericolo/shelf_life/flag_rischio: aggiunge solo 5 chiavi nuove.
+    if os.environ.get("MATTER_TCS_CLASSIFICAZIONE", "off").lower() in ("on", "1", "true"):
+        profilo.update(classifica_tcs(
+            aw=aw, aw_fonte=aw_fonte, ph=ph, ph_fonte=ph_fonte,
+            trattamento=trattamento, confezionato=confezionato, categoria=categoria,
+        ))
+
+    return profilo
 
 

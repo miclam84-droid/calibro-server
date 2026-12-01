@@ -3419,6 +3419,104 @@ def admin_portab_test():
     return jsonify(out)
 
 
+@bp.route("/admin/sicurezza-tcs-test")
+def admin_sicurezza_tcs_test():
+    """Collaudo ISOLATO del modello definitivo di classificazione TCS (zona_pericolo),
+    campi additivi gated da MATTER_TCS_CLASSIFICAZIONE. Esegue i 23 casi della matrice
+    approvata + la regressione (flag OFF = profilo IDENTICO; flag ON = storici invariati
+    + 5 campi nuovi). Pura: nessuna scrittura, nessuna AI. NON cabla nulla sulla chat viva
+    ne' su /v1/sicurezza (il flag resta OFF di default)."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import cifra_utils as CU
+
+    D, DICH, STIM, ASS = "misurato_documentato", "dichiarato", "stimato", "assente"
+    # (n, aw, aw_fonte, ph, ph_fonte, tratt, conf, cat, atteso_esito, atteso_classe)
+    CASI = [
+        (1, 0.80, D, None, ASS, "ignoto", "ignoto", "no", "non_tcs", "non_tcs"),
+        (2, 0.80, D, None, ASS, "ignoto", "ignoto", "ignoto", "non_tcs", "non_valutabile"),
+        (3, 0.80, D, None, ASS, "ignoto", "ignoto", "si", "non_tcs", "tcs"),
+        (4, 0.90, D, None, ASS, "ignoto", "ignoto", "no", "non_valutabile", "non_valutabile"),
+        (5, 0.90, D, 4.0, D, "ignoto", "ignoto", "no", "non_tcs", "non_tcs"),
+        (6, 0.97, D, 5.5, D, "distrugge_cellule_vegetative", "anti_ricontaminazione", "no", "pa", "pa"),
+        (7, 0.97, D, 5.5, D, "ignoto", "ignoto", "no", "pa", "pa"),
+        (8, 0.92, D, 6.5, D, "distrugge_cellule_vegetative", "anti_ricontaminazione", "no", "non_tcs", "non_tcs"),
+        (9, 0.88, D, 6.5, D, "altro_trattamento", "altro", "no", "pa", "pa"),
+        (10, 0.97, D, 4.2, D, "altro_trattamento", "altro", "no", "pa", "pa"),
+        (11, 0.97, D, 4.6, D, "distrugge_cellule_vegetative", "anti_ricontaminazione", "no", "non_tcs", "non_tcs"),
+        (12, 0.80, DICH, None, ASS, "ignoto", "ignoto", "no", "non_valutabile", "non_valutabile"),
+        (13, 0.80, STIM, None, ASS, "ignoto", "ignoto", "no", "non_valutabile", "non_valutabile"),
+        (14, 0.99, D, 6.8, D, "nessuno", "ignoto", "si", "pa", "tcs"),
+        (15, None, ASS, None, ASS, "ignoto", "ignoto", "ignoto", "non_valutabile", "non_valutabile"),
+        (16, 0.93, D, 4.0, D, "altro_trattamento", "altro", "no", "non_tcs", "non_tcs"),
+        (17, 0.93, D, 4.3, D, "altro_trattamento", "altro", "no", "pa", "pa"),
+        (18, 0.95, D, 5.6, D, "distrugge_cellule_vegetative", "anti_ricontaminazione", "no", "non_tcs", "non_tcs"),
+        (19, 0.90, D, 5.0, D, "altro_trattamento", "altro", "no", "non_tcs", "non_tcs"),
+        (20, 0.90, D, 5.1, D, "altro_trattamento", "altro", "no", "pa", "pa"),
+        (21, 0.92, D, 4.6, D, "altro_trattamento", "altro", "no", "non_tcs", "non_tcs"),
+        (22, 0.92, D, 4.7, D, "altro_trattamento", "altro", "no", "pa", "pa"),
+        (23, 0.921, D, 4.6, D, "altro_trattamento", "altro", "no", "pa", "pa"),
+    ]
+    casi_out = []
+    falliti = 0
+    for n, aw, awf, ph, phf, tr, cf, cat, att_e, att_c in CASI:
+        r = CU.classifica_tcs(aw=aw, aw_fonte=awf, ph=ph, ph_fonte=phf,
+                              trattamento=tr, confezionato=cf, categoria=cat)
+        e, c = r["esito_parametri_aw_ph"], r["classificazione_tcs"]
+        ok = (e == att_e and c == att_c)
+        if not ok:
+            falliti += 1
+        casi_out.append({"n": n, "esito": e, "classe": c, "atteso_esito": att_e,
+                         "atteso_classe": att_c, "pass": ok, "regola": r["regola_applicata"]})
+
+    # Regressione: flag OFF = dict identico ai soli campi storici; flag ON = storici invariati + 5 nuovi.
+    import os as _os
+    CAMPI_STORICI = {"aw_stimata", "ph_stimato", "temperatura_conservazione_max_c",
+                     "shelf_life_giorni", "zona_pericolo", "flag_rischio",
+                     "metodo_conservazione", "note_sicurezza", "disclaimer"}
+    CAMPI_NUOVI = {"esito_parametri_aw_ph", "classificazione_tcs", "regola_applicata",
+                   "fattori", "note_microbiologiche"}
+    prove = [dict(ph=4.2, brix=60, nome="gelo di limone"),
+             dict(aw=0.95, ph=5.5, nome="crema"),
+             dict(idratazione=70, nome="impasto", disciplina="panificazione"),
+             dict(nome="vuoto")]
+    _era = _os.environ.get("MATTER_TCS_CLASSIFICAZIONE")
+    reg = {"flag_off_identico": True, "flag_on_storici_invariati": True, "flag_on_nuovi_presenti": True,
+           "dettaglio": []}
+    try:
+        for kw in prove:
+            _os.environ.pop("MATTER_TCS_CLASSIFICAZIONE", None)
+            off = CU._calcola_profilo_sicurezza(**kw)
+            _os.environ["MATTER_TCS_CLASSIFICAZIONE"] = "on"
+            on = CU._calcola_profilo_sicurezza(**kw)
+            off_ident = (set(off.keys()) == CAMPI_STORICI)
+            on_inv = all(on.get(k) == off.get(k) for k in CAMPI_STORICI)
+            on_new = CAMPI_NUOVI.issubset(set(on.keys()))
+            reg["flag_off_identico"] &= off_ident
+            reg["flag_on_storici_invariati"] &= on_inv
+            reg["flag_on_nuovi_presenti"] &= on_new
+            reg["dettaglio"].append({"caso": kw.get("nome"), "off_identico": off_ident,
+                                     "on_storici_invariati": on_inv, "on_nuovi_presenti": on_new,
+                                     "classificazione_tcs": on.get("classificazione_tcs")})
+    finally:
+        if _era is None:
+            _os.environ.pop("MATTER_TCS_CLASSIFICAZIONE", None)
+        else:
+            _os.environ["MATTER_TCS_CLASSIFICAZIONE"] = _era
+
+    regressione_ok = (reg["flag_off_identico"] and reg["flag_on_storici_invariati"]
+                      and reg["flag_on_nuovi_presenti"])
+    return jsonify({
+        "casi_23": casi_out,
+        "casi_passati": len(CASI) - falliti,
+        "casi_totali": len(CASI),
+        "regressione": reg,
+        "regressione_ok": regressione_ok,
+        "flag_attuale": _os.environ.get("MATTER_TCS_CLASSIFICAZIONE", "off"),
+        "tutto_ok": (falliti == 0 and regressione_ok),
+    })
+
+
 @bp.route("/admin/traduci-ricette")
 def admin_traduci_ricette():
     """Traduce nome/procedimento/applicazioni/punto_critico delle ricette in EN e ES via Haiku.
