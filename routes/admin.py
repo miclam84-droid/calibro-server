@@ -11297,6 +11297,101 @@ def admin_traduci_protocolli_anteprima():
             pass
 
 
+def _classi_valore(v):
+    """Classifica un campo per capire il modello di contenuto reale."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return "assente"
+    if isinstance(v, dict):
+        if any(k in v for k in ("it", "en", "es")):
+            ling = "+".join(k for k in ("it", "en", "es") if v.get(k))
+            return f"dict_multilingua[{ling or 'vuoto'}]"
+        return "dict_non_lingua"
+    if isinstance(v, str):
+        return "stringa"
+    return type(v).__name__
+
+
+# campi testuali serviti da _fenomeno_a_scheda, a livello nodo (dd) e dentro contenuto_strutturato (cs)
+_CAMPI_SCHEDA_DD = ("scheda", "principio", "punto_critico", "errori_comuni",
+                    "esecuzione", "gancio", "risposta_cache_it", "strati")
+_CAMPI_SCHEDA_CS = ("principio", "spiegazione", "punto_critico", "errori_comuni",
+                    "esecuzione", "esperienza")
+
+
+@bp.route("/admin/schede-scienza-anteprima")
+def admin_schede_scienza_anteprima():
+    """SOLA LETTURA: misura il modello di contenuto dei nodi Fenomeno/Tecnica (le schede-scienza
+    e i fenomeni serviti nel Lab e nell'Atlante). Per ogni campo testuale dice quanti nodi lo
+    hanno come dict multilingua {it/en/es}, quanti come stringa IT piatta, quanti assente. Serve
+    a decidere se il trilingue delle schede e' uno strato di lettura (se il contenuto e' gia'
+    multilingua) o un worker di traduzione (se e' IT piatto). Nessuna scrittura."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import os, json as _json, psycopg2
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT id, name, data, type FROM nodes WHERE type IN ('Fenomeno','Tecnica') ORDER BY type, name")
+        rows = cur.fetchall()
+        tot = len(rows)
+        per_tipo = {}
+        n_madre = 0
+        stat_dd = {k: {} for k in _CAMPI_SCHEDA_DD}
+        stat_cs = {k: {} for k in _CAMPI_SCHEDA_CS}
+        campione = []
+        for nid, nome, data, tipo in rows:
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            per_tipo[tipo] = per_tipo.get(tipo, 0) + 1
+            if dd.get("is_fenomeno_madre"):
+                n_madre += 1
+            cs = dd.get("contenuto_strutturato") or {}
+            if isinstance(cs, str):
+                try: cs = _json.loads(cs)
+                except Exception: cs = {}
+            if not isinstance(cs, dict):
+                cs = {}
+            for k in _CAMPI_SCHEDA_DD:
+                c = _classi_valore(dd.get(k))
+                stat_dd[k][c] = stat_dd[k].get(c, 0) + 1
+            for k in _CAMPI_SCHEDA_CS:
+                c = _classi_valore(cs.get(k))
+                stat_cs[k][c] = stat_cs[k].get(c, 0) + 1
+            if len(campione) < 5:
+                def _shape(v):
+                    if isinstance(v, dict):
+                        return {kk: (str(vv)[:80] if isinstance(vv, str) else type(vv).__name__) for kk, vv in list(v.items())[:6]}
+                    return str(v)[:140]
+                campione.append({
+                    "id": nid, "nome": nome, "tipo": tipo,
+                    "is_fenomeno_madre": dd.get("is_fenomeno_madre", False),
+                    "dd.scheda": _shape(dd.get("scheda")),
+                    "dd.principio": _shape(dd.get("principio")),
+                    "dd.strati": _shape(dd.get("strati")),
+                    "cs.principio": _shape(cs.get("principio")),
+                    "cs.spiegazione": _shape(cs.get("spiegazione")),
+                })
+        cur.close()
+        return jsonify({
+            "totale_nodi": tot,
+            "per_tipo": per_tipo,
+            "fenomeni_madre": n_madre,
+            "campi_livello_nodo": stat_dd,
+            "campi_livello_contenuto_strutturato": stat_cs,
+            "nota": "Sola lettura. 'dict_multilingua[...]' = gia' tradotto (basta leggere la lingua giusta). "
+                    "'stringa' = IT piatto (serve traduzione). Decido lo strato di lettura o il worker "
+                    "in base a dove cade la massa. I campi numerici (numero_bersaglio) non si contano.",
+            "campione": campione,
+        })
+    except Exception as e:
+        return jsonify({"errore": str(e)[:200]})
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
 _CAMPI_PROT_STR = ("ipotesi", "variabile_critica", "punto_critico_originale", "il_punto", "cosa_voglio_ottenere")
 
 
