@@ -309,6 +309,24 @@ _MATCH = {
     # NON aggiunti di proposito:
     # - "colatura di alici" / "pasta di acciughe": CIQUAL non le ha -> restano vuote o misura al banco.
     # - "olio di girasole" (CIQUAL non ha l'olio di semi puro) e "lardo" (ambiguo) -> niente aggancio incerto.
+
+    # ONDATA 8 (ampiezza, 01/12) — candidati ad alto uso da /admin/ampiezza-candidati,
+    # alim_code verificato sul nome_eng del CSV CIQUAL, forma base corretta (mai crudo->cotto).
+    "tè nero": 18154,                   # Black tea, brewed, no added sugars
+    "tè verde": 18155,                  # Green tea, brewed, no added sugars
+    "birra": 5001,                      # Beer, regular (4-5° alcohol)
+    "vino bianco": 5215,                # Wine, white, dry
+    "vino rosso": 5214,                 # Wine, red
+    "gruyère": 12114,                   # Gruyere cheese, from cow's milk
+    "parmigiano reggiano": 12120,       # Parmesan cheese (stessa forma di "parmigiano")
+    "formaggio comté": 12110,           # Comté cheese, from cow's milk
+    "formaggio svizzero": 12115,        # Emmental cheese (tipo svizzero)
+    "cioccolato fondente 70%": 31074,   # Dark chocolate 70% cocoa (come "cioccolato fondente")
+    "riso integrale": 9102,             # Rice, wholegrain, raw
+    "shiitake essiccato": 20211,        # Shiitake mushroom, dried (forma essiccata, non fresco)
+    # NON in questa ondata (richiedono scelta/forma): "olio"/"vino"/"tè" generici (ambigui);
+    # tagli di manzo e forme cotte/stagionate (manzo arrosto, pancetta, maiale stagionato);
+    # "soia" (CIQUAL non ha il fagiolo di soia puro); aromi e sciroppi.
 }
 
 _ASSI = ("dolce", "salato", "grasso", "acido")
