@@ -32,11 +32,20 @@ _GRASSO = [(0, 0), (3, 2), (10, 4), (20, 6), (35, 8), (60, 10)]            # gra
 _ACIDO = [(0, 0), (0.15, 1), (0.5, 3), (1.0, 5.5), (2.5, 7), (5.0, 8.5), (8.0, 10)]  # acidi org. g
 
 _CSV = os.path.join(os.path.dirname(__file__), "..", "data", "ciqual2025_norm.csv")
+# Campi del PANNELLO nutrizionale completo (etichetta EU 1169/2011) assenti dalla
+# tabella normalizzata storica: energia/proteine/carboidrati/fibre/grassi saturi.
+# Estratti dal CIQUAL 2025 completo (Table Ciqual 2025 ENG), normalizzati (virgola->punto,
+# "-"/traces/"< X" -> mancante). File SEPARATO: non tocca ciqual2025_norm.csv (gusti),
+# si aggancia in join per alim_code. Fonte: ANSES, 2025, CIQUAL (Licence Ouverte 2.0 / CC BY 4.0).
+_CSV_EXTRA = os.path.join(os.path.dirname(__file__), "..", "data", "ciqual2025_nutr_extra.csv")
 _TBL = None
 
 
 def _tabella():
-    """Carica (una volta) la tabella CIQUAL normalizzata: {alim_code: {misure}}."""
+    """Carica (una volta) la tabella CIQUAL normalizzata: {alim_code: {misure}}.
+    I 4 assi del gusto (zuccheri/grasso/sodio/acidi) vengono dal CSV storico, INVARIATO.
+    I 5 campi extra del pannello (energia/proteine/carboidrati/fibre/grassi_saturi) sono
+    aggiunti in join dal file completo, solo sui code gia' presenti: nessun effetto sui gusti."""
     global _TBL
     if _TBL is not None:
         return _TBL
@@ -67,6 +76,35 @@ def _tabella():
                 }
     except FileNotFoundError:
         _TBL = {}
+    # Join additivo del pannello completo (fill dei 5 campi mancanti), SOLO sui code gia'
+    # caricati dal CSV gusti. Un code presente solo nell'extra viene ignorato.
+    try:
+        with open(_CSV_EXTRA, encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                try:
+                    code = int(float(r["alim_code"]))
+                except (ValueError, TypeError, KeyError):
+                    continue
+                base = _TBL.get(code)
+                if base is None:
+                    continue
+
+                def fe(k):
+                    v = (r.get(k) or "").strip()
+                    if v in ("", "nan", "None"):
+                        return None
+                    try:
+                        return float(v)
+                    except ValueError:
+                        return None
+
+                base["energia"] = fe("energia_kcal")
+                base["proteine"] = fe("proteine_g")
+                base["carboidrati"] = fe("carboidrati_g")
+                base["fibre"] = fe("fibre_g")
+                base["grassi_saturi"] = fe("grassi_saturi_g")
+    except FileNotFoundError:
+        pass
     return _TBL
 
 
@@ -297,27 +335,31 @@ def _deriva(row):
     return out
 
 
-# Pannello nutrizionale standard (etichetta) dai campi CIQUAL realmente presenti.
-# ONESTÀ: la tabella CIQUAL normalizzata (data/ciqual2025_norm.csv) espone SOLO le
-# colonne nutrizionali zuccheri_g, grasso_g, sodio_mg, sale_g, acidi_organici_g.
-# Quindi il pannello può contenere soltanto grassi/zuccheri/sodio: energia (kcal),
-# proteine, carboidrati, fibre e grassi saturi NON esistono nella tabella e NON si
-# scrivono mai (niente zero inventato, nessuna conversione). Mappatura
-# chiave_pannello -> (chiave riga interna = colonna CIQUAL reale, unità).
+# Pannello nutrizionale standard (etichetta EU 1169/2011) dai campi CIQUAL presenti.
+# Gli 8 campi dell'etichetta sono tutti coperti: i 4 assi/compositivi vengono dal CSV
+# storico (grasso/zuccheri/sodio), i 5 extra (energia/proteine/carboidrati/fibre/grassi
+# saturi) dal file CIQUAL completo in join (vedi _tabella). ONESTÀ invariata: un campo
+# entra SOLO se CIQUAL ha un valore reale per quell'alimento; dove manca ("-"/traces/<LOQ)
+# non si scrive nulla (niente zero inventato, nessuna conversione). Le chiavi coincidono
+# con PANNELLO_ETICHETTE del lettore (routes/nutrizionale.py). Mappatura
+# chiave_pannello -> (chiave riga interna, unità).
 _PANNELLO = [
-    ("grassi",   "grasso",   "g/100g"),    # colonna CIQUAL: grasso_g
-    ("zuccheri", "zuccheri", "g/100g"),    # colonna CIQUAL: zuccheri_g
-    ("sodio",    "sodio",    "mg/100g"),   # colonna CIQUAL: sodio_mg
+    ("energia_kcal",  "energia",       "kcal/100g"),  # CIQUAL: Energy, Reg. EU 1169/2011
+    ("grassi",        "grasso",        "g/100g"),      # CIQUAL: Fat / grasso_g
+    ("grassi_saturi", "grassi_saturi", "g/100g"),      # CIQUAL: FA saturated
+    ("carboidrati",   "carboidrati",   "g/100g"),      # CIQUAL: Carbohydrate
+    ("zuccheri",      "zuccheri",      "g/100g"),      # CIQUAL: Sugars / zuccheri_g
+    ("fibre",         "fibre",         "g/100g"),      # CIQUAL: Fibres
+    ("proteine",      "proteine",      "g/100g"),      # CIQUAL: Protein
+    ("sodio",         "sodio",         "mg/100g"),     # CIQUAL: Sodium / sodio_mg
 ]
 
 
 def _pannello_nutrienti(row):
-    """Funzione PURA: da una riga CIQUAL normalizzata estrae il pannello
-    nutrizionale standard, includendo SOLO i campi con un valore realmente
-    presente (non None). La tabella CIQUAL normalizzata non contiene energia/
-    proteine/carboidrati/fibre/grassi saturi: quei campi non vengono mai scritti
-    (niente zero inventato). Stessa forma d'uscita del pannello USDA:
-    {chiave: {"valore": x, "unita": u}}."""
+    """Funzione PURA: da una riga CIQUAL (gusti + join nutrienti completo) estrae il
+    pannello nutrizionale dell'etichetta EU 1169/2011, includendo SOLO i campi con un
+    valore realmente presente (non None). Dove CIQUAL non ha il dato, il campo non
+    viene scritto (niente zero inventato). Forma d'uscita: {chiave: {"valore": x, "unita": u}}."""
     out = {}
     for chiave, kriga, unita in _PANNELLO:
         v = (row or {}).get(kriga)
@@ -559,8 +601,9 @@ def deriva_gusti_ciqual():
             "nota": ("DRY RUN: nessun dato modificato. Aggiungi &esegui=1 per scrivere."
                      if not esegui else
                      "ESEGUITO: fill-only in transazione; backup in _backup_gusti_derivati; "
-                     "assi dolce/salato/grasso/acido + pannello nutrienti (grassi/zuccheri/sodio, "
-                     "gli unici campi presenti nella tabella CIQUAL), mai sovrascritto corretto/verificato. "
+                     "assi dolce/salato/grasso/acido + pannello nutrienti etichetta EU 1169/2011 "
+                     "(energia/grassi/saturi/carboidrati/zuccheri/fibre/proteine/sodio, solo i campi "
+                     "con valore reale CIQUAL), mai sovrascritto corretto/verificato. "
                      "Con correggi_acido=1 l'acido-derivato gonfiato viene sostituito e taggato 'corretto'. "
                      "Fonte: Anses. 2025. Ciqual French food composition table."),
             "campione": campione,
