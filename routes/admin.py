@@ -2892,6 +2892,140 @@ def admin_traduci_nodi_bg():
     return jsonify({"avviato": True, "nota": "traduzione schede nodi in background, controlla /admin/traduci-nodi-stato"})
 
 
+# ─────────── TRADUZIONE NOMI INGREDIENTI (EN/ES) — non-distruttiva ───────────
+# Aggiunge data['nome_i18n'] = {'en','es'}. NON tocca mai il campo name (IT resta).
+# I nomi propri / DOP / regionali restano invariati (lo dice il prompt).
+_TRAD_NOMI_STATO = {"attivo": False, "fatte": 0, "totale": 0, "errori": 0, "corrente": "", "lingua": ""}
+
+
+def _tr_nome(nome, lname):
+    from ai import _haiku_raw
+    from contenuto import _pulisci_traduzione
+    if not nome or not str(nome).strip():
+        return ""
+    out = _haiku_raw(
+        f"Translate this Italian food/ingredient name to {lname}. "
+        f"If it is a brand, a proper name, or a protected/regional designation "
+        f"(DOP, IGP, PDO, e.g. 'Parmigiano Reggiano', 'Alici di menaica', 'Colatura di alici'), "
+        f"keep it UNCHANGED. Otherwise give the common culinary name in {lname}. "
+        f"Return ONLY the name, no quotes, no notes, no explanation:\n\n{str(nome)[:200]}",
+        max_tokens=80)
+    return _pulisci_traduzione((out or "").strip())[:200]
+
+
+def _trad_nomi_worker():
+    import os, json as _json, psycopg2
+    global _TRAD_NOMI_STATO
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT id, name, data FROM nodes WHERE type IN ('Ingrediente','Prodotto') ORDER BY id")
+        rows = cur.fetchall()
+        da_fare = []
+        for nid, nome, data in rows:
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            i18n = dd.get("nome_i18n") or {}
+            has_en = bool(str(i18n.get("en") or "").strip())
+            has_es = bool(str(i18n.get("es") or "").strip())
+            if has_en and has_es:
+                continue
+            if not str(nome or "").strip():
+                continue
+            da_fare.append((nid, nome, dd, has_en, has_es))
+        _TRAD_NOMI_STATO.update({"attivo": True, "fatte": 0, "totale": len(da_fare),
+                                 "errori": 0, "corrente": "", "lingua": ""})
+        for nid, nome, dd, has_en, has_es in da_fare:
+            _TRAD_NOMI_STATO["corrente"] = str(nome)[:60]
+            try:
+                i18n = dict(dd.get("nome_i18n") or {})
+                if not has_en:
+                    _TRAD_NOMI_STATO["lingua"] = "en"
+                    t = _tr_nome(nome, "English")
+                    if t:
+                        i18n["en"] = t
+                if not has_es:
+                    _TRAD_NOMI_STATO["lingua"] = "es"
+                    t = _tr_nome(nome, "Spanish")
+                    if t:
+                        i18n["es"] = t
+                dd["nome_i18n"] = i18n
+                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
+                            (_json.dumps(dd, ensure_ascii=False), nid))
+                conn.commit()
+                _TRAD_NOMI_STATO["fatte"] += 1
+            except Exception:
+                _TRAD_NOMI_STATO["errori"] += 1
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+        _TRAD_NOMI_STATO["corrente"] = "completato"
+    except Exception as _e:
+        _TRAD_NOMI_STATO["errore_fatale"] = str(_e)[:160]
+    finally:
+        _TRAD_NOMI_STATO["attivo"] = False
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
+@bp.route("/admin/traduci-nomi-preview")
+def admin_traduci_nomi_preview():
+    """ANTEPRIMA sola-lettura: traduce ~15 nomi ingredienti a campione (EN+ES) e li
+    restituisce, SENZA scrivere. Serve a vagliare la qualita' prima del giro completo."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import os, psycopg2
+    try:
+        n = int(request.args.get("n", "15"))
+    except ValueError:
+        n = 15
+    n = max(3, min(n, 40))
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT name FROM nodes WHERE type IN ('Ingrediente','Prodotto') "
+                    "AND name IS NOT NULL ORDER BY random() LIMIT %s", (n,))
+        nomi = [r[0] for r in cur.fetchall()]
+        out = []
+        for nm in nomi:
+            out.append({"it": nm, "en": _tr_nome(nm, "English"), "es": _tr_nome(nm, "Spanish")})
+        return jsonify({"anteprima": True, "campione": out, "n": len(out),
+                        "nota": "Sola lettura, niente scritto. Il giro vero: /admin/traduci-nomi-ingredienti"})
+    except Exception as e:
+        return jsonify({"errore": str(e)[:200]}), 500
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
+@bp.route("/admin/traduci-nomi-ingredienti")
+def admin_traduci_nomi_ingredienti():
+    """Avvia in background la traduzione EN+ES dei NOMI degli ingredienti.
+    Non-distruttivo (aggiunge data['nome_i18n'], non tocca name). Idempotente.
+    Stato: /admin/traduci-nomi-stato."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    global _TRAD_NOMI_STATO
+    if _TRAD_NOMI_STATO.get("attivo"):
+        return jsonify({"gia_in_corso": True, "stato": _TRAD_NOMI_STATO})
+    import threading
+    threading.Thread(target=_trad_nomi_worker, daemon=True).start()
+    return jsonify({"avviato": True, "nota": "traduzione nomi ingredienti in background, controlla /admin/traduci-nomi-stato"})
+
+
+@bp.route("/admin/traduci-nomi-stato")
+def admin_traduci_nomi_stato():
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    return jsonify(_TRAD_NOMI_STATO)
+
+
 @bp.route("/admin/traduci-nodi-stato")
 def admin_traduci_nodi_stato():
     if not _admin_ok(request):
