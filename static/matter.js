@@ -568,7 +568,7 @@ window._galInvia=function(){
       _galAutonomia(j.energia||'alta');
       risp.scrollIntoView({behavior:'smooth',block:'end'});
     })
-    .catch(function(){ _galBusy=false; risp.innerHTML='<div class="gal-esaurita">Errore di rete. Riprova.</div>'; });
+    .catch(function(){ _galBusy=false; risp.innerHTML='<div class="gal-esaurita">'+_t('err_rete')+'</div>'; });
 };
 function _galAutonomia(en){
   var map={ alta:'Autonomia: Alta', normale:'Autonomia: Media', bassa:'Autonomia: In esaurimento', esaurita:'Autonomia: Esaurita per oggi' };
@@ -1957,6 +1957,7 @@ const _strings = {
     pw_rimasti:'Rimasti: ',
     pw_pag_breve:'Il pagamento sarà attivo a breve',
     pw_reg_continua:'Registrati per continuare — il pagamento sarà attivo a breve',
+    err_rete:'Errore di rete. Riprova.',
   },
   en:{
     payoff:'The science behind the craft',
@@ -2131,6 +2132,7 @@ const _strings = {
     pw_rimasti:'Left: ',
     pw_pag_breve:'Payments will be active shortly',
     pw_reg_continua:'Sign up to continue — payments will be active shortly',
+    err_rete:'Network error. Try again.',
   },
   es:{
     payoff:'Science & Craft',
@@ -2326,7 +2328,8 @@ const _strings = {
     pw_fm:'Founding Member 99 € el primer año',
     pw_rimasti:'Quedan: ',
     pw_pag_breve:'El pago estará activo en breve',
-    pw_reg_continua:'Regístrate para continuar — el pago estará activo en breve'
+    pw_reg_continua:'Regístrate para continuar — el pago estará activo en breve',
+    err_rete:'Error de red. Inténtalo de nuevo.'
   }
 };
 
@@ -5679,7 +5682,7 @@ async function inviaAudio(blob){
     }
   })
   .catch(()=>{
-    alert('Errore di rete. Riprova.');
+    alert(_t('err_rete'));
   });
 })();
 
@@ -5964,7 +5967,7 @@ async function caricaPonti(){
     html += '<div class="ponti-map-wrap">'+svg+'</div>';
     html += '<div class="ponti-map-hint">Tocca una disciplina per aprire il ponte</div>';
     out.innerHTML = html;
-  }catch(e){ out.innerHTML = '<div class="vista-empty">Errore di rete. Riprova.</div>'; }
+  }catch(e){ out.innerHTML = '<div class="vista-empty">'+_t('err_rete')+'</div>'; }
 }
 // LIVELLO 3 — mini-scheda editoriale del ponte
 window._pontiApriDisc = function(idx){
@@ -6186,7 +6189,7 @@ async function mbProposte(){
         '<button class="mbv-prop-cta" onclick="_mbCreaRicetta(\''+_escV((p.ingredienti||[]).join(', '))+'\')">Crea un piatto →</button></div>';
     }).join('');
     out.innerHTML = h;
-  }catch(e){ out.innerHTML = '<div class="vista-empty">Errore di rete. Riprova.</div>'; }
+  }catch(e){ out.innerHTML = '<div class="vista-empty">'+_t('err_rete')+'</div>'; }
 }
 function _mbCreaRicetta(ings){
   chiudiVista();
@@ -6223,7 +6226,7 @@ async function apriAvanzate(){
     });
     out.innerHTML=html;
   }catch(e){
-    var o=document.getElementById('avz-out'); if(o) o.innerHTML='<div class="vista-empty">Errore di rete. Riprova.</div>';
+    var o=document.getElementById('avz-out'); if(o) o.innerHTML='<div class="vista-empty">'+_t('err_rete')+'</div>';
   }
 }
 function apriCalcolatori(){
@@ -6529,7 +6532,7 @@ async function caricaStrumentiVista(disc){
       (s.uso?'<div class="stv-card-uso">'+_escV(s.uso)+'</div>':'')+
       (s.amazon?'<a class="stv-card-cta" href="'+_escV(s.amazon)+'" target="_blank" rel="noopener">Cerca su Amazon →</a>':'')+
       '</div>').join('');
-  }catch(e){ out.innerHTML = '<div class="vista-empty">Errore di rete. Riprova.</div>'; }
+  }catch(e){ out.innerHTML = '<div class="vista-empty">'+_t('err_rete')+'</div>'; }
 }
 
 /* ═══════════════ 5. CREATIVITÀ BAR ═══════════════ */
@@ -6554,7 +6557,7 @@ async function caricaCreativita(spirito){
     if(d.spunti) h += '<div class="cbv-block cbv-spunti"><div class="cbv-block-lab">Spunti per creare</div><div class="cbv-block-txt">'+_escV(d.spunti)+'</div></div>';
     h += '<button class="cbv-cta" onclick="_creativitaCrea(\''+_escV(d.distillato||spirito)+'\')">Crea un cocktail con '+_escV(d.distillato||spirito)+' →</button>';
     out.innerHTML = h;
-  }catch(e){ out.innerHTML = '<div class="vista-empty">Errore di rete. Riprova.</div>'; }
+  }catch(e){ out.innerHTML = '<div class="vista-empty">'+_t('err_rete')+'</div>'; }
 }
 function _creativitaCrea(spirito){
   chiudiVista();

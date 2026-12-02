@@ -113,13 +113,13 @@ window._galInvia = function(){
     fetch('/v1/assistente/galileo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domanda:q, account_id:acc, storico:_galStorico})})
       .then(function(r){return r.json();})
       .then(function(j){ _galRenderGenerale(j,q,f,risp); })
-      .catch(function(){ _gBusy=false; risp.innerHTML='<div class="gal-esaurita">Errore di rete. Riprova.</div>'; });
+      .catch(function(){ _gBusy=false; risp.innerHTML='<div class="gal-esaurita">'+_t('err_rete')+'</div>'; });
   } else {
     // SCIENZA/DEFAULT: stesso motore groundato della pagina (provenienza, non inventa).
     fetch('/chiedi',{method:'POST',headers:{'Content-Type':'application/json','X-Device-Id':acc},body:JSON.stringify({domanda:q, lang:lang, history:_galStorico})})
       .then(function(r){return r.json();})
       .then(function(j){ _galRenderScienza(j,q,f,risp); })
-      .catch(function(){ _gBusy=false; risp.innerHTML='<div class="gal-esaurita">Errore di rete. Riprova.</div>'; });
+      .catch(function(){ _gBusy=false; risp.innerHTML='<div class="gal-esaurita">'+_t('err_rete')+'</div>'; });
   }
 };
 
