@@ -85,16 +85,21 @@
   .grafo-vuoto .gv-nota{font-size:12.5px; color:var(--ink-soft); line-height:1.5; margin-top:8px; max-width:320px}
   .grafo-credito{font-size:11.5px; color:var(--ink-soft); line-height:1.45; margin:10px auto 0; max-width:360px; text-align:center; opacity:.85}
 
-  /* nodi e legami SVG */
+  /* --- Rete dei sapori: indaco = scienza/esplora, rame = identità (centro) --- */
+  :root{ --ind-bordo:#8e9cf2; --ind-arco:#5e6fdc; --contrasto:#c76b63; }
   .nodo{cursor:pointer}
-  /* vicini: disco PIENO caldo + sigla (iniziale), così il grafo sembra finito — mai cerchi-buco */
-  .nodo:not(.nodo-centro) .nodo-disco{fill:#e9e4da; stroke:#d8d2c4; stroke-width:1.5}
-  :root[data-theme="dark"] .nodo:not(.nodo-centro) .nodo-disco{fill:#3a332a; stroke:#4a4236}
-  .nodo .nodo-sigla{font-family:var(--display); font-weight:700; font-size:16px; fill:var(--verde);
-    text-anchor:middle; pointer-events:none; transition:opacity .2s ease}
+  .nodo-alone{fill:var(--ind); fill-opacity:.07; pointer-events:none}
+  .centro-alone{fill:var(--verde); fill-opacity:.09; pointer-events:none}
+  /* parentela molecolare: disco indaco + bordo chiaro (forma leggibile su scuro) + numero bianco */
+  .nodo-mol{fill:var(--ind); stroke:var(--ind-bordo); stroke-width:2}
+  .nodo-num{font-family:var(--display); font-weight:700; font-size:15px; fill:#fff; text-anchor:middle; pointer-events:none}
+  /* contrasto: anello corallo + glifo; tradizione: anello grigio tratteggiato. Nessun numero. */
+  .nodo-contr{fill:var(--surface); stroke:var(--contrasto); stroke-width:2.2}
+  .nodo-glyph{font-family:var(--display); font-weight:700; font-size:14px; fill:var(--contrasto); text-anchor:middle; pointer-events:none}
+  .nodo-trad{fill:var(--surface); stroke:var(--ink-soft); stroke-width:1.6; stroke-dasharray:3 3}
   .nodo .nodo-et{font-family:var(--sans); font-weight:600; font-size:12px; fill:var(--ink)}
   .nodo:focus-visible{outline:none}
-  .nodo:focus-visible .nodo-disco{stroke:var(--verde); stroke-width:2.5}
+  .nodo:focus-visible circle{stroke-width:3}
   .nodo-centro .nodo-disco{fill:var(--verde); stroke:var(--verde)}
   .nodo-centro .nodo-et{fill:#fff; font-family:var(--display); font-weight:700; font-size:13px}
 
@@ -102,12 +107,32 @@
   .legame-hit{fill:none; stroke:transparent; stroke-width:22; cursor:pointer}
   .legame-dot{cursor:pointer; stroke:none}
 
-  .legenda{display:flex; flex-wrap:wrap; gap:10px 16px; margin-top:14px; font-size:12px; color:var(--ink-soft)}
-  .legenda .lg{display:inline-flex; align-items:center; gap:7px}
-  .legenda .lg i{width:22px; height:0; display:inline-block; border-top-width:3px; border-top-style:solid; border-radius:2px}
-  .lg-base i{border-top-color:var(--segnale)}
-  .lg-contr i{border-top-color:var(--oxblood)}
-  .lg-trad i{border-top-color:var(--ink-soft); border-top-style:dashed}
+  /* legenda testuale: tipo di relazione + cosa significa */
+  .legenda{display:flex; flex-direction:column; gap:7px; margin-top:14px; font-size:12.5px; color:var(--ink-soft)}
+  .legenda .lg{display:flex; align-items:center; gap:9px}
+  .legenda .lg strong{color:var(--ink); font-weight:600}
+  .legenda .mk{flex:0 0 16px; height:14px; display:inline-flex; align-items:center; justify-content:center}
+  .legenda .mk .dot{width:13px;height:13px;border-radius:50%;background:var(--ind);border:1.5px solid var(--ind-bordo)}
+  .legenda .mk .ring{width:12px;height:12px;border-radius:50%;border:2px solid var(--contrasto)}
+  .legenda .mk .ringt{width:12px;height:12px;border-radius:50%;border:1.5px dashed var(--ink-soft)}
+
+  /* barre "tutti i legami": seconda modalità di lettura (confronta e ordina) */
+  .barre-wrap[hidden]{display:none !important}
+  .barre-wrap{margin-top:26px}
+  .barre-h{font-family:var(--display); font-weight:700; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-soft); display:flex; align-items:center; gap:12px; margin-bottom:10px}
+  .barre-h::after{content:""; flex:1; height:1px; background:var(--rule)}
+  .barra{display:flex; align-items:center; gap:11px; padding:9px 0; border-bottom:1px solid var(--rule-2); cursor:pointer}
+  .barra-nome{flex:0 0 116px; font-size:13px; font-weight:600; line-height:1.15; color:var(--ink)}
+  .barra-nome small{display:block; font-size:9.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; margin-top:2px}
+  .barra-track{flex:1; height:15px; border-radius:7px; position:relative; background:var(--rule-2); overflow:hidden}
+  .barra-fill{position:absolute; left:0; top:0; bottom:0; border-radius:7px}
+  .barra-fill.mol{background:linear-gradient(90deg,#2d3a9e,var(--ind-arco))}
+  .barra-fill.qual{background:repeating-linear-gradient(90deg,var(--rule) 0 5px,transparent 5px 11px)}
+  .barra-val{flex:0 0 38px; text-align:right; font-family:var(--display); font-weight:700; font-size:14px; color:var(--ind-arco)}
+  .barra-tag{flex:0 0 38px; text-align:right; font-size:9.5px; font-weight:700; text-transform:uppercase}
+  .barra-tag.contr,.lg-contr-c{color:var(--contrasto)} .barra-tag.trad,.lg-trad-c{color:var(--ink-soft)}
+
+  @media (prefers-reduced-motion: reduce){ .legame{transition:none !important} }
 
   /* messaggio onesto */
   .scopri-onesto{
@@ -219,10 +244,15 @@
 
   <div class="grafo-credito" id="grafo-credito" hidden></div>
 
-  <div class="legenda" aria-hidden="true">
-    <span class="lg lg-base"><i></i> <span data-i18n="lg_base">parentela aromatica</span></span>
-    <span class="lg lg-contr"><i></i> <span data-i18n="lg_contr">contrasto</span></span>
-    <span class="lg lg-trad"><i></i> <span data-i18n="lg_trad">tradizione</span></span>
+  <div class="legenda" id="legenda">
+    <span class="lg"><span class="mk"><span class="dot"></span></span><span><strong data-i18n="lg_base">Parentela molecolare</strong> <span data-i18n="lg_base_d">· composti condivisi</span></span></span>
+    <span class="lg"><span class="mk"><span class="ring"></span></span><span><strong data-i18n="lg_contr">Contrasto</strong> <span data-i18n="lg_contr_d">· relazione qualitativa</span></span></span>
+    <span class="lg"><span class="mk"><span class="ringt"></span></span><span><strong data-i18n="lg_trad">Tradizione</strong> <span data-i18n="lg_trad_d">· abbinamento documentato</span></span></span>
+  </div>
+
+  <div class="barre-wrap" id="barre-wrap" hidden>
+    <div class="barre-h" data-i18n="tutti_legami">Tutti i legami</div>
+    <div id="barre"></div>
   </div>
 
 </main>
@@ -251,9 +281,13 @@ window.I18N_DICT = {
   centra_btn: {it:"Centra", en:"Centre", es:"Centrar"},
   al_centro:  {it:"Al centro della rete", en:"At the centre of the map", es:"En el centro de la red"},
   scopri_sub: {it:"Lo spessore di un legame è il numero di composti aromatici che i due ingredienti condividono davvero. Tocca un vicino per ricentrare, tocca un legame per vederne la prova. Mostriamo le relazioni documentate finora: l’assenza di un legame non è una bocciatura.", en:"The thickness of a link is the number of aroma compounds the two ingredients really share. Tap a neighbour to re-centre, tap a link to see its evidence. We show the relations documented so far: a missing link is not a rejection.", es:"El grosor de un vínculo es el número de compuestos aromáticos que los dos ingredientes comparten de verdad. Toca un vecino para recentrar, toca un vínculo para ver su evidencia. Mostramos las relaciones documentadas hasta ahora: la ausencia de un vínculo no es un rechazo."},
-  lg_base:    {it:"parentela aromatica", en:"aromatic kinship", es:"parentesco aromático"},
-  lg_contr:   {it:"contrasto", en:"contrast", es:"contraste"},
-  lg_trad:    {it:"tradizione", en:"tradition", es:"tradición"},
+  lg_base:    {it:"Parentela molecolare", en:"Molecular kinship", es:"Parentesco molecular"},
+  lg_base_d:  {it:"· composti condivisi", en:"· shared compounds", es:"· compuestos compartidos"},
+  lg_contr:   {it:"Contrasto", en:"Contrast", es:"Contraste"},
+  lg_contr_d: {it:"· relazione qualitativa", en:"· qualitative relation", es:"· relación cualitativa"},
+  lg_trad:    {it:"Tradizione", en:"Tradition", es:"Tradición"},
+  lg_trad_d:  {it:"· abbinamento documentato", en:"· documented pairing", es:"· maridaje documentado"},
+  tutti_legami: {it:"Tutti i legami", en:"All the links", es:"Todos los vínculos"},
   legame_h:   {it:"Legame", en:"Link", es:"Vínculo"},
   chiudi:     {it:"Chiudi", en:"Close", es:"Cerrar"},
   foto_fonte_aria: {it:"Mostra la fonte della foto", en:"Show the photo source", es:"Muestra la fuente de la foto"},
@@ -433,8 +467,8 @@ window.I18N_DICT = {
   // ---- COLORE / STILE del legame secondo criterio ----
   function stileLegame(rel){
     var n = composti(rel);
-    if (rel.criterio === "base_aromatica") return {colore: "var(--segnale)", tratteggio: false, haComposti: n !== null && n > 0, n: n};
-    if (rel.criterio === "contrasto")      return {colore: "var(--oxblood)", tratteggio: (n === null), haComposti: n !== null && n > 0, n: n};
+    if (rel.criterio === "base_aromatica") return {colore: "var(--ind-arco)", tratteggio: false, haComposti: n !== null && n > 0, n: n};
+    if (rel.criterio === "contrasto")      return {colore: "var(--contrasto)", tratteggio: true, haComposti: n !== null && n > 0, n: n};
     return {colore: "var(--ink-soft)", tratteggio: true, haComposti: false, n: null}; // tradizione
   }
 
@@ -443,6 +477,7 @@ window.I18N_DICT = {
     // il nodo al centro è anche un ingresso al laboratorio dell'ingrediente (il perno /lab).
     var g = el("g", {"class": "nodo nodo-centro", tabindex: "0", role: "link"});
     g.setAttribute("aria-label", _L({it:"Apri il laboratorio di ", en:"Open the lab of ", es:"Abre el laboratorio de "}) + cap(nome));
+    svg.appendChild(el("circle", {"class": "centro-alone", cx: CX, cy: CY, r: 52}));
     g.appendChild(el("circle", {"class": "nodo-disco", cx: CX, cy: CY, r: 38}));
     var t = el("text", {"class": "nodo-et", x: CX, y: CY + 4, "text-anchor": "middle"});
     t.textContent = tronca(cap(nome), 11);
@@ -490,20 +525,20 @@ window.I18N_DICT = {
       var x = CX + raggio * Math.cos(ang);
       var y = CY + raggio * Math.sin(ang);
       var st = stileLegame(rel);
+      var isBase = rel.criterio === "base_aromatica";
+      // dimensione nodo = rinforzo della forza (non la porta da sola: numero + spessore arco)
+      var nr = isBase ? (15 + (st.haComposti ? (st.n / maxN) : 0.4) * 8) : 16;
 
-      // spessore: vero se abbiamo composti, altrimenti linea sottile (nessun numero finto).
-      // Ripulito: 1.5..5.5 (prima 2..11, troppo gonfio) + leggera trasparenza → linee, non blob.
-      var w = st.haComposti ? (1.5 + (st.n / maxN) * 4) : 1.3;
-
-      // linea
-      var linea = el("line", {"class": "legame", x1: CX, y1: CY, x2: x, y2: y});
+      // ARCO: spessore = composti (forza); colore = TIPO di relazione (non la forza)
+      var w = st.haComposti ? (2 + (st.n / maxN) * 4) : 1.4;
+      var linea = el("line", {"class": "legame" + (isBase ? " legame-base" : ""), x1: CX, y1: CY, x2: x, y2: y});
       linea.style.stroke = st.colore;
       linea.style.strokeWidth = w.toFixed(2);
-      linea.style.strokeOpacity = "0.85";
-      if (st.tratteggio) linea.setAttribute("stroke-dasharray", "3 5");
+      linea.style.strokeOpacity = isBase ? "0.72" : "0.55";
+      if (st.tratteggio) linea.setAttribute("stroke-dasharray", "2 5");
       svg.appendChild(linea);
 
-      // area di tocco larga (tutto il legame) + pallino affordance PICCOLO e discreto
+      // tutto il legame tappabile (prova) + pallino affordance piccolo e discreto
       var mx = CX + (x - CX) * 0.42, my = CY + (y - CY) * 0.42;
       var hit = el("line", {"class": "legame-hit", x1: CX, y1: CY, x2: x, y2: y});
       var dot = el("circle", {"class": "legame-dot", cx: mx, cy: my, r: 3.2, tabindex: "0", role: "button"});
@@ -517,47 +552,24 @@ window.I18N_DICT = {
       svg.appendChild(hit);
       svg.appendChild(dot);
 
-      // etichetta "tradizione" sul legame grigio
-      if (rel.criterio === "tradizione") {
-        var lt = el("text", {x: mx, y: my - 11, "text-anchor": "middle"});
-        lt.setAttribute("font-size", "9.5");
-        lt.setAttribute("fill", "var(--ink-soft)");
-        lt.setAttribute("font-weight", "600");
-        lt.textContent = _L({it:"tradizione", en:"tradition", es:"tradición"});
-        svg.appendChild(lt);
-      }
+      // alone discreto solo sotto i nodi molecolari (mappa, non galassia)
+      if (isBase) svg.appendChild(el("circle", {"class": "nodo-alone", cx: x, cy: y, r: nr + 7}));
 
-      // nodo vicino (tap -> ricentra)
+      // NODO vicino (tap -> ricentra). Niente foto: il nodo È il dato.
       var g = el("g", {"class": "nodo", tabindex: "0", role: "link"});
       g.setAttribute("aria-label", _L({it:"Centra su ", en:"Centre on ", es:"Centra en "}) + cap(rel.ingrediente));
-      g.appendChild(el("circle", {"class": "nodo-disco", cx: x, cy: y, r: NODO_R}));
-      // FOTO dell'ingrediente dentro il nodo, ritagliata a cerchio (niente più sigle-wireframe).
-      // Fallback: il disco pieno resta pulito se la foto manca.
-      var cid = "c" + Math.random().toString(36).slice(2, 9);
-      var cp = el("clipPath", {id: cid});
-      cp.appendChild(el("circle", {cx: x, cy: y, r: NODO_R - 1.5}));
-      g.appendChild(cp);
-      var rr = NODO_R - 1.5;
-      var img = el("image", {"class": "nodo-foto", "clip-path": "url(#" + cid + ")",
-                             x: x - rr, y: y - rr, width: 2 * rr, height: 2 * rr,
-                             preserveAspectRatio: "xMidYMid slice"});
-      img.style.opacity = "0";
-      g.appendChild(img);
-      // sigla (iniziale) visibile finché la foto non carica: il disco non è mai un cerchio vuoto
-      var sig = el("text", {"class": "nodo-sigla", x: x, y: y + 6, "text-anchor": "middle"});
-      sig.textContent = cap(rel.ingrediente).slice(0, 1);
-      g.appendChild(sig);
-      (function(nome, imgEl, sigEl){
-        fetch("/v1/foto-ingrediente/" + encodeURIComponent(nome), {headers:{Accept:"application/json"}})
-          .then(function(r){ return r.ok ? r.json() : null; })
-          .then(function(d){ if (d && d.url) {
-            imgEl.setAttributeNS("http://www.w3.org/1999/xlink", "href", d.url);
-            imgEl.setAttribute("href", d.url); imgEl.style.opacity = "1";
-            sigEl.style.opacity = "0"; } })
-          .catch(function(){});
-      })(rel.ingrediente, img, sig);
-      // etichetta spinta RADIALMENTE fuori dal nodo (lato per i laterali, sopra/sotto per i verticali):
-      // i nodi vicini non accavallano piu' i nomi. fitViewBox allarga la cornice per includerle.
+      if (isBase) {
+        // parentela molecolare: disco indaco + bordo chiaro (forma leggibile) + numero di composti
+        g.appendChild(el("circle", {"class": "nodo-disco nodo-mol", cx: x, cy: y, r: nr}));
+        var num = el("text", {"class": "nodo-num", x: x, y: y + 5.5}); num.textContent = st.n; g.appendChild(num);
+      } else if (rel.criterio === "contrasto") {
+        // contrasto: anello corallo + glifo, NESSUN numero (relazione qualitativa)
+        g.appendChild(el("circle", {"class": "nodo-disco nodo-contr", cx: x, cy: y, r: nr}));
+        var gl = el("text", {"class": "nodo-glyph", x: x, y: y + 5}); gl.textContent = "⇌"; g.appendChild(gl);
+      } else {
+        // tradizione: anello grigio tratteggiato, NESSUN numero
+        g.appendChild(el("circle", {"class": "nodo-disco nodo-trad", cx: x, cy: y, r: nr}));
+      }
       etichettaNodo(g, rel.ingrediente, x, y, x - CX, y - CY);
       function go(){ location.href = "/scopri-nuovo/" + encodeURIComponent(rel.ingrediente); }
       g.addEventListener("click", go);
@@ -567,6 +579,23 @@ window.I18N_DICT = {
 
     nodoCentrale(centro); // sopra i legami
     fitViewBox();         // stringe la cornice sul grafo: niente scatola vuota sotto
+
+    // UN solo momento di movimento: gli archi molecolari si disegnano dal centro. Niente loop.
+    var _reduce = false;
+    try { _reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch(e){}
+    if (!_reduce) {
+      try {
+        Array.prototype.forEach.call(svg.querySelectorAll(".legame-base"), function(ln, idx){
+          var len = Math.hypot(ln.x2.baseVal.value - ln.x1.baseVal.value, ln.y2.baseVal.value - ln.y1.baseVal.value);
+          ln.style.strokeDasharray = len + " " + len;
+          ln.style.strokeDashoffset = len;
+          requestAnimationFrame(function(){
+            ln.style.transition = "stroke-dashoffset .5s ease " + (idx * 0.05) + "s";
+            ln.style.strokeDashoffset = "0";
+          });
+        });
+      } catch(e){}
+    }
   }
 
   // Adatta il viewBox al contenuto REALE (nodi + etichette), con un margine.
@@ -588,6 +617,54 @@ window.I18N_DICT = {
 
   function soloCentro(centro){ cardPiena(); svg.innerHTML = ""; nodoCentrale(centro); fitViewBox(); }
 
+  // ---- BARRE "tutti i legami": seconda modalità di lettura (confronta e ordina) ----
+  function nascondiBarre(){
+    var w = document.getElementById("barre-wrap");
+    if (w) { w.hidden = true; var b = document.getElementById("barre"); if (b) b.innerHTML = ""; }
+    var lg = document.getElementById("legenda"); if (lg) lg.style.display = "none";
+  }
+  function mostraBarre(){ var lg = document.getElementById("legenda"); if (lg) lg.style.display = ""; }
+  function disegnaBarre(centro, rels){
+    var wrap = document.getElementById("barre-wrap"), host = document.getElementById("barre");
+    if (!wrap || !host) return;
+    host.innerHTML = "";
+    var maxN = 1;
+    rels.forEach(function(r){ var n = composti(r); if (r.criterio === "base_aromatica" && n && n > maxN) maxN = n; });
+    var peso = {base_aromatica: 0, contrasto: 1, tradizione: 2};
+    var ord = rels.slice().sort(function(a, b){
+      var pa = peso[a.criterio] != null ? peso[a.criterio] : 3, pb = peso[b.criterio] != null ? peso[b.criterio] : 3;
+      if (pa !== pb) return pa - pb;
+      return (composti(b) || 0) - (composti(a) || 0);
+    });
+    ord.forEach(function(r){
+      var isBase = r.criterio === "base_aromatica", n = composti(r);
+      var row = document.createElement("div"); row.className = "barra";
+      var nome = document.createElement("div"); nome.className = "barra-nome";
+      var tip = isBase ? "" : (r.criterio === "contrasto"
+        ? _L({it:"contrasto", en:"contrast", es:"contraste"})
+        : _L({it:"tradizione", en:"tradition", es:"tradición"}));
+      nome.innerHTML = esc(cap(r.ingrediente)) + (tip ? ('<small class="' + (r.criterio === "contrasto" ? "lg-contr-c" : "lg-trad-c") + '">' + tip + '</small>') : '');
+      var track = document.createElement("div"); track.className = "barra-track";
+      var fill = document.createElement("div");
+      if (isBase && n) { fill.className = "barra-fill mol"; fill.style.width = Math.round((n / maxN) * 100) + "%"; }
+      else { fill.className = "barra-fill qual"; fill.style.width = "100%"; }
+      track.appendChild(fill);
+      var right;
+      if (isBase && n) { right = document.createElement("div"); right.className = "barra-val"; right.textContent = n; }
+      else {
+        right = document.createElement("div");
+        right.className = "barra-tag " + (r.criterio === "contrasto" ? "contr" : "trad");
+        right.textContent = r.criterio === "contrasto" ? _L({it:"qual.", en:"qual.", es:"cual."}) : _L({it:"trad.", en:"trad.", es:"trad."});
+      }
+      row.appendChild(nome); row.appendChild(track); row.appendChild(right);
+      row.setAttribute("role", "button"); row.tabIndex = 0;
+      row.addEventListener("click", function(){ apriPannello(centro, r); });
+      row.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); apriPannello(centro, r); } });
+      host.appendChild(row);
+    });
+    wrap.hidden = false;
+  }
+
   // ---- STATO ESPLICITO DENTRO LA CARD (mai una scatola bianca muta) ----
   function cardPiena(){
     if (svg) svg.style.display = "";
@@ -596,6 +673,7 @@ window.I18N_DICT = {
   }
   function cardStato(nome, msgHtml, notaHtml){
     nascondiOnesto();
+    nascondiBarre();
     if (svg) svg.style.display = "none";
     var box = document.getElementById("grafo-vuoto");
     if (!box) return;
@@ -795,6 +873,8 @@ window.I18N_DICT = {
     }
 
     disegna(d.ingrediente || ing, rel);
+    mostraBarre();
+    disegnaBarre(d.ingrediente || ing, _uniqRel);
     caricaCentroFoto(d.ingrediente || ing);
 
     // CREDITO fonte dei composti (CC-BY: l'attribuzione deve vedersi)
