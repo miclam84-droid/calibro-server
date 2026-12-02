@@ -361,7 +361,6 @@ var _PORTE = {
                 {t:'Fenomeni', d:'I 148 fenomeni del mestiere', act:function(){switchMappaTab('fenomeni');}},
                 {t:'Principi', d:'Le leggi fisiche di fondo', act:function(){switchMappaTab('principi');}},
                 {t:'Tecniche Avanzate', d:'Fat washing, koji, nixtamal…', act:function(){if(typeof apriAvanzate==='function')apriAvanzate();}},
-                {t:'Flavour Network', d:'La rete delle molecole aromatiche', act:function(){if(typeof apriFlavour==='function')apriFlavour();}},
                 {t:'Ponti', d:'Dove vive un ingrediente tra le discipline', act:function(){if(typeof apriPonti==='function')apriPonti();}} ]},
   applica:  { label:'Applica', sub:'Il controllo al banco', voci:[
                 {t:'Composer', d:'Costruisci una ricetta ingrediente per ingrediente', act:function(){ if(typeof _caricaModulo==='function'){ _caricaModulo('composer').then(function(){ if(typeof apriComposer==='function')apriComposer(); }); } }},
@@ -3172,10 +3171,6 @@ function apriCrea(){
     +   '<div class="crea-card-ico"><svg viewBox="0 0 24 24" fill="none" width="26" height="26"><path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>'
     +   '<div class="crea-card-txt"><div class="crea-card-t">Da ingredienti</div><div class="crea-card-d">Scrivi cosa hai, ti do la ricetta coi numeri</div></div>'
     +   '<span class="crea-card-arr">→</span></button>'
-    + '<button class="crea-card" onclick="chiudiVista();setTimeout(function(){apriFlavour();},120)">'
-    +   '<div class="crea-card-ico"><svg viewBox="0 0 24 24" fill="none" width="26" height="26"><circle cx="7" cy="7" r="3" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="17" r="3" stroke="currentColor" stroke-width="2"/><path d="M9.5 9.5l5 5" stroke="currentColor" stroke-width="2"/></svg></div>'
-    +   '<div class="crea-card-txt"><div class="crea-card-t">Da abbinamento</div><div class="crea-card-d">Cosa sta bene insieme? Scopri gli abbinamenti scientifici</div></div>'
-    +   '<span class="crea-card-arr">→</span></button>'
     + '<button class="crea-card" onclick="chiudiVista();setTimeout(function(){apriSceltaMenu();},120)">'
     +   '<div class="crea-card-ico"><svg viewBox="0 0 24 24" fill="none" width="26" height="26"><rect x="4" y="4" width="16" height="16" rx="2" stroke="currentColor" stroke-width="2"/><path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>'
     +   '<div class="crea-card-txt"><div class="crea-card-t">Da menu</div><div class="crea-card-d">Crea il menu del tuo locale (pizzeria, ristorante, bar...)</div></div>'
@@ -4573,7 +4568,6 @@ function _ricercaAzioni(){
     ['Motore Panificazione','chiudiVista();_caricaModulo(\'motori\').then(function(){apriMotorePanificazione&&apriMotorePanificazione()})','🍞'],
     ['Menu Lab','chiudiVista();_caricaModulo(\'menu\').then(function(){apriMenuBuilder&&apriMenuBuilder()})','▦'],
     ['Ponti','chiudiVista();apriPonti&&apriPonti()','⇄'],
-    ['Flavour Network','chiudiVista();_caricaModulo(\'flavour\').then(function(){apriFlavour&&apriFlavour()})','✦'],
     ['Motori operativi','chiudiVista();apriCalcolatori&&apriCalcolatori()','∑'],
     ['Il Quaderno','chiudiVista();switchTab(\'quaderno\')','▤'],
     ['Atlante fenomeni','chiudiVista();switchTab(\'mappa\')','◉']
