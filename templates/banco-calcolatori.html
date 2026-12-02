@@ -93,15 +93,15 @@ footer b{color:var(--ink); font-weight:600}
   </header>
 
   <a href="/banco/profilo" style="display:block; margin:14px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
-    <span style="font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)">Memoria del banco</span>
-    <span style="display:block; margin-top:3px; font-weight:600">Il tuo Profilo Tecnico →</span>
-    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)">Registra una misura e, dopo tre prove dello stesso fenomeno, Matter ti mostra il tuo pattern.</span>
+    <span style="font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)" data-i18n="c_profilo_lbl">Memoria del banco</span>
+    <span style="display:block; margin-top:3px; font-weight:600" data-i18n="c_profilo_t">Il tuo Profilo Tecnico →</span>
+    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)" data-i18n="c_profilo_d">Registra una misura e, dopo tre prove dello stesso fenomeno, Matter ti mostra il tuo pattern.</span>
   </a>
 
   <a href="/banco/conversioni" style="display:block; margin:10px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
-    <span style="font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)">Conversioni</span>
-    <span style="display:block; margin-top:3px; font-weight:600">Densità e calo peso →</span>
-    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)">g ⇄ ml coi pesi reali (il miele non pesa 1,0) e peso cotto dal crudo. Per food cost e porzioni giuste.</span>
+    <span style="font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)" data-i18n="c_conv_lbl">Conversioni</span>
+    <span style="display:block; margin-top:3px; font-weight:600" data-i18n="c_conv_t">Densità e calo peso →</span>
+    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)" data-i18n="c_conv_d">g ⇄ ml coi pesi reali (il miele non pesa 1,0) e peso cotto dal crudo. Per food cost e porzioni giuste.</span>
   </a>
 
   <div id="menu"></div>
@@ -139,7 +139,13 @@ window.I18N_DICT = {
     it:"I calcolatori sono <b>deterministici</b>: stesso ingresso, stesso risultato, sempre. Le formule vengono dalla fisica/chimica del mestiere (diluizione: Dave Arnold; estrazione: SCA; idratazione/Q10: Hamelman). Diluizione cocktail e food-cost vivono nei loro flussi dedicati (Banco cocktail, Menu).",
     en:"The calculators are <b>deterministic</b>: same input, same result, always. The formulas come from the physics/chemistry of the craft (dilution: Dave Arnold; extraction: SCA; hydration/Q10: Hamelman). Cocktail dilution and food-cost live in their own dedicated flows (Banco cocktail, Menu).",
     es:"Las calculadoras son <b>deterministas</b>: misma entrada, mismo resultado, siempre. Las fórmulas vienen de la física/química del oficio (dilución: Dave Arnold; extracción: SCA; hidratación/Q10: Hamelman). La dilución de cócteles y el food-cost viven en sus propios flujos dedicados (Banco cocktail, Menu)."
-  }
+  },
+  c_profilo_lbl:{it:"Memoria del banco", en:"Bench memory", es:"Memoria de la mesa"},
+  c_profilo_t:{it:"Il tuo Profilo Tecnico →", en:"Your Technical Profile →", es:"Tu Perfil Técnico →"},
+  c_profilo_d:{it:"Registra una misura e, dopo tre prove dello stesso fenomeno, Matter ti mostra il tuo pattern.", en:"Record a measurement and, after three trials of the same phenomenon, Matter shows you your pattern.", es:"Registra una medición y, tras tres pruebas del mismo fenómeno, Matter te muestra tu patrón."},
+  c_conv_lbl:{it:"Conversioni", en:"Conversions", es:"Conversiones"},
+  c_conv_t:{it:"Densità e calo peso →", en:"Density & cooking loss →", es:"Densidad y merma de peso →"},
+  c_conv_d:{it:"g ⇄ ml coi pesi reali (il miele non pesa 1,0) e peso cotto dal crudo. Per food cost e porzioni giuste.", en:"g ⇄ ml with real weights (honey isn't 1.0) and cooked weight from raw. For food cost and right portions.", es:"g ⇄ ml con pesos reales (la miel no pesa 1,0) y peso cocido desde crudo. Para food cost y porciones justas."}
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>

@@ -10,6 +10,10 @@
 
 @import url("https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap");
 
+/* reset: l'attributo [hidden] deve sempre nascondere, anche quando una classe
+   imposta display:flex/grid/block con piu' specificita' (fix barra chat 02/12). */
+[hidden]{display:none !important}
+
 :root{
   /* superfici */
   --paper:#f6f6f1;        /* campo */
