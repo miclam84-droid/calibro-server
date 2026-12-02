@@ -165,7 +165,7 @@ window.caricaFlavour = async function(term){
       h += classici.map((a,i)=>_flavourNode(a,'c'+i,false,d.ingrediente||q)).join('');
     }
     out.innerHTML = h;
-  }catch(e){ out.innerHTML = '<div class="vista-empty">Errore di rete. Riprova.</div>'; }
+  }catch(e){ out.innerHTML = '<div class="vista-empty">'+_t('err_rete')+'</div>'; }
 }
 
 window._flavourGrafo = function(centro, nodi){
