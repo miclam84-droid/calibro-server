@@ -2904,10 +2904,14 @@ def _tr_nome(nome, lname):
     if not nome or not str(nome).strip():
         return ""
     out = _haiku_raw(
-        f"Translate this Italian food/ingredient name to {lname}. "
-        f"If it is a brand, a proper name, or a protected/regional designation "
-        f"(DOP, IGP, PDO, e.g. 'Parmigiano Reggiano', 'Alici di menaica', 'Colatura di alici'), "
-        f"keep it UNCHANGED. Otherwise give the common culinary name in {lname}. "
+        f"You translate Italian food/ingredient names to {lname}, very conservatively. "
+        f"Translate ONLY if it is a common, internationally-recognized ingredient with a "
+        f"well-known {lname} name (e.g. pomodoro->tomato, burro->butter, farina di kamut->kamut flour, "
+        f"aceto di vino bianco->white wine vinegar). "
+        f"If it is a brand, a proper name, a DOP/IGP/PDO, a regional or heirloom product, a specific "
+        f"producer's or place's product, or ANYTHING you are not fully sure about, return it UNCHANGED, "
+        f"exactly as written, character for character. NEVER invent, approximate, correct or guess a name. "
+        f"When in doubt, keep the Italian unchanged. "
         f"Return ONLY the name, no quotes, no notes, no explanation:\n\n{str(nome)[:200]}",
         max_tokens=80)
     return _pulisci_traduzione((out or "").strip())[:200]
