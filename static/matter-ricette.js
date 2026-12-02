@@ -23,7 +23,7 @@ window.caricaLeMieRicette = async function(){
         +'</div>';
     }).join('');
   }catch(e){
-    list.innerHTML='<div class="quad-empty"><b>Non riesco a caricare le ricette</b><span>Riprova tra poco.</span></div>';
+    list.innerHTML='<div class="quad-empty"><b>Non riesco a caricare le ricette</b><span>'+_t('riprova_poco')+'</span></div>';
   }
 }
 
@@ -69,7 +69,7 @@ window._vetrinaCarica = async function(){
       }
     }
   }catch(e){
-    if(feed && _vetrinaOffset===0) feed.innerHTML='<div class="vetr-empty"><b>Non riesco a caricare la vetrina</b><span>Riprova tra poco.</span></div>';
+    if(feed && _vetrinaOffset===0) feed.innerHTML='<div class="vetr-empty"><b>Non riesco a caricare la vetrina</b><span>'+_t('riprova_poco')+'</span></div>';
     if(more){ more.textContent='Riprova'; more.disabled=false; }
   }
   _vetrinaBusy=false;
@@ -94,7 +94,7 @@ window.apriRicettario = async function(){
     }
     // carico la prima disciplina di default
     if((j.discipline||[]).length){ _ricettarioDisciplina(j.discipline[0].disciplina, null); }
-  }catch(e){ var o=document.getElementById('ricp-out'); if(o) o.innerHTML='<div class="vista-empty">Errore di rete.</div>'; }
+  }catch(e){ var o=document.getElementById('ricp-out'); if(o) o.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; }
 }
 
 window._ricettarioCarica = async function(query){

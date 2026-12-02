@@ -28,7 +28,7 @@ window.apriBiodiversita = function(){
         + (esempi?'<div class="bio-reg-esempi">'+esempi+'</div>':'')
         + '</button>';
     }).join('');
-  }).catch(function(){ var c=document.getElementById('bio-regioni'); if(c) c.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
+  }).catch(function(){ var c=document.getElementById('bio-regioni'); if(c) c.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; });
 };
 
 window.apriRegioneBio = function(regione){
@@ -48,6 +48,6 @@ window.apriRegioneBio = function(regione){
       }).join('')+'</div>';
     }
     var b=document.getElementById('vista-body'); if(b) b.innerHTML=html;
-  }).catch(function(){ var b=document.getElementById('vista-body'); if(b) b.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
+  }).catch(function(){ var b=document.getElementById('vista-body'); if(b) b.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; });
 };
 })();

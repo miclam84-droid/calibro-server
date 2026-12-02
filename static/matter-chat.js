@@ -237,7 +237,7 @@ window.caricaChatSalvate = async function(){
         + '<div class="chat-salvata-titolo">'+e(c.titolo||'Conversazione')+'</div>'
         + '<div class="chat-salvata-meta">'+tag+'<span class="chat-salvata-data">'+data+'</span></div></div>';
     }).join('');
-  }catch(e){ list.innerHTML='<div class="quad-empty"><b>Errore</b><span>Riprova.</span></div>'; }
+  }catch(e){ list.innerHTML='<div class="quad-empty"><b>'+_t('err_titolo')+'</b><span>'+_t('err_riprova_breve')+'</span></div>'; }
 }
 
 window.riapriChatSalvata = async function(id){
