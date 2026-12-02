@@ -1949,6 +1949,14 @@ const _strings = {
     ct_sic_gate_title:'Modulo sicurezza alimentare',
     ct_sic_gate_desc:'Shelf life orientativa, pastorizzazione e catena del freddo. Disponibile con Matter Bench Pro.',
     ct_sic_gate_btn:'Passa a Pro — €19,99/mese',
+    pw_fs_t:'Posti Founding esauriti',
+    pw_fs_d:'Pro a 19,99 €/mese o 149 €/anno.',
+    pw_sl_pre:'Silent Launch — solo per i primi ',
+    pw_sl_post:' professionisti:',
+    pw_fm:'Founding Member 99 € il primo anno',
+    pw_rimasti:'Rimasti: ',
+    pw_pag_breve:'Il pagamento sarà attivo a breve',
+    pw_reg_continua:'Registrati per continuare — il pagamento sarà attivo a breve',
   },
   en:{
     payoff:'The science behind the craft',
@@ -2115,6 +2123,14 @@ const _strings = {
     ct_sic_gate_title:'Food safety module',
     ct_sic_gate_desc:'Indicative shelf life, pasteurisation and cold chain. Available with Matter Bench Pro.',
     ct_sic_gate_btn:'Upgrade to Pro — €19.99/month',
+    pw_fs_t:'Founding seats sold out',
+    pw_fs_d:'Pro at €19.99/month or €149/year.',
+    pw_sl_pre:'Silent Launch — only for the first ',
+    pw_sl_post:' professionals:',
+    pw_fm:'Founding Member €99 the first year',
+    pw_rimasti:'Left: ',
+    pw_pag_breve:'Payments will be active shortly',
+    pw_reg_continua:'Sign up to continue — payments will be active shortly',
   },
   es:{
     payoff:'Science & Craft',
@@ -2302,7 +2318,15 @@ const _strings = {
     sup_sub:'Describe el problema. Te responderemos enseguida.',
     sup_titolo:'¿Necesitas ayuda?',
     vai_mappa:'Ir al Mapa →',
-    vedi_mappa:'Ver el principio en el Mapa →'
+    vedi_mappa:'Ver el principio en el Mapa →',
+    pw_fs_t:'Plazas Founding agotadas',
+    pw_fs_d:'Pro a 19,99 €/mes o 149 €/año.',
+    pw_sl_pre:'Silent Launch — solo para los primeros ',
+    pw_sl_post:' profesionales:',
+    pw_fm:'Founding Member 99 € el primer año',
+    pw_rimasti:'Quedan: ',
+    pw_pag_breve:'El pago estará activo en breve',
+    pw_reg_continua:'Regístrate para continuar — el pago estará activo en breve'
   }
 };
 
@@ -4913,7 +4937,7 @@ function mostraPopupPro(motivo){
       </div>
       <div class="trial-popup-price">${C.price}</div>
       <div class="trial-popup-price-note">${C.period}</div>
-      <div class="trial-popup-founding" id="pw-founding">Silent Launch — solo per i primi 100 professionisti:<br><b>Founding Member 99 € il primo anno</b></div>
+      <div class="trial-popup-founding" id="pw-founding">${_t('pw_sl_pre')}100${_t('pw_sl_post')}<br><b>${_t('pw_fm')}</b></div>
       <button class="trial-popup-cta" onclick="document.querySelector('.trial-popup-overlay').remove();apriPrezzi()">${C.cta}</button>
       <button class="trial-popup-skip" onclick="${motivo === 'esaurito' ? "document.querySelector('.trial-popup-overlay').remove();switchTab('scopri')" : "document.querySelector('.trial-popup-overlay').remove()"}">${skipLabel}</button>
     </div>`;
@@ -4961,7 +4985,7 @@ function _vaiCheckout(piano){
   // Stripe non ancora attivo (post-P.IVA): i price ID arriveranno. Per ora avvia il flusso login/checkout.
   if(!localStorage.getItem('matter_token')){
     chiudiVista(); switchTab('auth'); if(typeof switchAuthTab==='function') switchAuthTab('reg');
-    _toast('Registrati per continuare — il pagamento sarà attivo a breve');
+    _toast(_t('pw_reg_continua'));
     return;
   }
   var _tk=localStorage.getItem('matter_token')||'';
@@ -4970,8 +4994,8 @@ function _vaiCheckout(piano){
     .then(r=>r.json()).then(j=>{
       if(j.url) window.location.href=j.url;
       else if(j.checkout_url) window.location.href=j.checkout_url;
-      else _toast('Il pagamento sarà attivo a breve');
-    }).catch(()=>_toast('Il pagamento sarà attivo a breve'));
+      else _toast(_t('pw_pag_breve'));
+    }).catch(()=>_toast(_t('pw_pag_breve')));
 }
 // Contatore posti Founding reali (R1)
 async function _caricaPostiFounding(){
@@ -4981,12 +5005,12 @@ async function _caricaPostiFounding(){
     var r=await fetch('/v1/founding/posti');
     var j=await r.json();
     if(j.esauriti){
-      el.innerHTML='<b>Posti Founding esauriti</b><br>Pro a 19,99 €/mese o 149 €/anno.';
+      el.innerHTML='<b>'+_t('pw_fs_t')+'</b><br>'+_t('pw_fs_d');
       return;
     }
     var rimasti = (j.rimasti!=null)?j.rimasti:100;
     var totali = (j.totali!=null)?j.totali:100;
-    el.innerHTML='Silent Launch — solo per i primi '+totali+' professionisti:<br><b>Founding Member 99 € il primo anno</b><br><span class="pw-founding-count">Rimasti: '+rimasti+'/'+totali+'</span>';
+    el.innerHTML=_t('pw_sl_pre')+totali+_t('pw_sl_post')+'<br><b>'+_t('pw_fm')+'</b><br><span class="pw-founding-count">'+_t('pw_rimasti')+rimasti+'/'+totali+'</span>';
   }catch(e){}
 }
 
