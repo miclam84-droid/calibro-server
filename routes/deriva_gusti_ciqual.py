@@ -477,6 +477,8 @@ def deriva_gusti_ciqual():
         reclamati_da_match_ricerca = 0  # assi strappati a un match fuzzy USDA (solo con supera_usda=1)
         corretti_acido = 0  # acido-derivato gonfiato sostituito dal nuovo (solo con correggi_acido=1)
         rimappati = 0  # assi riderivati da un record di forma diversa (solo con rimappa_stato=1)
+        cambi_proposti = []  # elenco leggibile dei soli ingredienti che cambierebbero (anteprima DRY-RUN)
+        nutrienti_scrivibili = 0  # quanti pannelli nutrizionali verrebbero riempiti
 
         for nome_it, code in coppie:
             # 1) nodo italiano (match esatto sul nome, minuscolo)
@@ -568,6 +570,20 @@ def deriva_gusti_ciqual():
             nutr_scrivibile = _nutri_da_scrivere(nutri, dd.get("nutrienti"), dd.get("nutrienti_meta", {}))
             riga["nutrienti"] = nutri
             riga["nutrienti_scrivibile"] = nutr_scrivibile
+            if nutr_scrivibile:
+                nutrienti_scrivibili += 1
+
+            # anteprima leggibile: solo gli ingredienti che cambierebbero davvero
+            if cambi or nutr_scrivibile:
+                cambi_proposti.append({
+                    "nome": nome_it,
+                    "gusti": {a: {"vecchio": riga["assi"][a]["vecchio"],
+                                  "nuovo": v[0],
+                                  "stato_vecchio": riga["assi"][a]["stato_vecchio"],
+                                  "motivo": ("acido-corretto" if v[2] else "rimappa-stato" if v[3] else "reclamo-CIQUAL")}
+                              for a, v in cambi.items()},
+                    "pannello_nutrizionale": bool(nutr_scrivibile),
+                })
 
             if len(campione) < 40:
                 campione.append(riga)
@@ -626,6 +642,9 @@ def deriva_gusti_ciqual():
             "reclamati_da_match_ricerca": reclamati_da_match_ricerca,
             "corretti_acido": corretti_acido,
             "rimappati": rimappati,
+            "nutrienti_scrivibili": nutrienti_scrivibili,
+            "ingredienti_che_cambiano": len(cambi_proposti),
+            "cambi_proposti": cambi_proposti,
             "scritti": scritti if esegui else 0,
             "nota": ("DRY RUN: nessun dato modificato. Aggiungi &esegui=1 per scrivere."
                      if not esegui else
