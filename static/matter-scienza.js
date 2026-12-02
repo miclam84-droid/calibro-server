@@ -48,7 +48,7 @@ window.apriSchedeScienza = function(){
       html+='</div>';
     });
     cont.innerHTML=html;
-  }).catch(function(){ var c=document.getElementById('sc-lista'); if(c) c.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
+  }).catch(function(){ var c=document.getElementById('sc-lista'); if(c) c.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; });
 };
 
 window.apriSchedaScienza = function(slug){
@@ -57,7 +57,7 @@ window.apriSchedaScienza = function(slug){
   fetch('/v1/scheda-scienza/'+encodeURIComponent(slug)+'?lang='+encodeURIComponent(_L)).then(function(r){return r.json();}).then(function(d){
     if(d.errore || !d.nome){ var b=document.getElementById('vista-body'); if(b) b.innerHTML='<div class="vista-empty">Scheda non disponibile.</div>'; return; }
     _scRender(d);
-  }).catch(function(){ var b=document.getElementById('vista-body'); if(b) b.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
+  }).catch(function(){ var b=document.getElementById('vista-body'); if(b) b.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; });
 };
 
 // stato di maturità: badge + 3 strati + messaggio (Board #53, #282/#285)

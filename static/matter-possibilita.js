@@ -25,7 +25,7 @@ window.caricaPossibilita = function(){
   if(out) out.innerHTML='<div class="vista-loading">Costruisco le possibilità…</div>';
   fetch('/v1/possibilita/'+encodeURIComponent(q)+'?contesto=piatto').then(function(r){return r.json();}).then(function(d){
     _psRender(d);
-  }).catch(function(){ if(out) out.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
+  }).catch(function(){ if(out) out.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; });
 };
 
 function _psRender(d){

@@ -249,7 +249,7 @@ window.caricaPalestra = async function(){
     _palQuiz=j.quiz||[]; _palIdx=0; _palRisposto=false;
     if(!_palQuiz.length){ if(body) body.innerHTML='<div class="quad-empty"><b>Ancora nessuna domanda</b><span>Le domande arrivano man mano. Torna tra poco.</span></div>'; return; }
     _renderQuiz();
-  }catch(e){ if(body) body.innerHTML='<div class="quad-empty"><b>Errore</b><span>Riprova.</span></div>'; }
+  }catch(e){ if(body) body.innerHTML='<div class="quad-empty"><b>'+_t('err_titolo')+'</b><span>'+_t('err_riprova_breve')+'</span></div>'; }
 }
 
 window._renderQuiz = function(){

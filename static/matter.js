@@ -349,7 +349,7 @@ async function _caricaPrincipi(){
         + '</button>';
     }).join('');
     cont._caricato=true;
-  }catch(e){ cont.innerHTML='<div class="vista-empty">Errore di rete.</div>'; }
+  }catch(e){ cont.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; }
 }
 
 /* ═══ ATLANTE A 4 PORTE (rifinitura review: da voci sparse a 4 gruppi) ═══
@@ -1957,6 +1957,10 @@ const _strings = {
     pw_pag_breve:'Il pagamento sarà attivo a breve',
     pw_reg_continua:'Registrati per continuare — il pagamento sarà attivo a breve',
     err_rete:'Errore di rete. Riprova.',
+    err_rete_breve:'Errore di rete.',
+    riprova_poco:'Riprova tra poco.',
+    err_titolo:'Errore',
+    err_riprova_breve:'Riprova.',
   },
   en:{
     payoff:'The science behind the craft',
@@ -2132,6 +2136,10 @@ const _strings = {
     pw_pag_breve:'Payments will be active shortly',
     pw_reg_continua:'Sign up to continue — payments will be active shortly',
     err_rete:'Network error. Try again.',
+    err_rete_breve:'Network error.',
+    riprova_poco:'Try again shortly.',
+    err_titolo:'Error',
+    err_riprova_breve:'Try again.',
   },
   es:{
     payoff:'Science & Craft',
@@ -2328,7 +2336,11 @@ const _strings = {
     pw_rimasti:'Quedan: ',
     pw_pag_breve:'El pago estará activo en breve',
     pw_reg_continua:'Regístrate para continuar — el pago estará activo en breve',
-    err_rete:'Error de red. Inténtalo de nuevo.'
+    err_rete:'Error de red. Inténtalo de nuevo.',
+    err_rete_breve:'Error de red.',
+    riprova_poco:'Inténtalo de nuevo en un momento.',
+    err_titolo:'Error',
+    err_riprova_breve:'Inténtalo de nuevo.'
   }
 };
 
@@ -3050,7 +3062,7 @@ async function caricaStoricoMisure(){
         + '</div>';
     }).join('');
   }catch(e){
-    list.innerHTML='<div class="quad-empty"><b>Non riesco a caricare le misure</b><span>Riprova tra poco.</span></div>';
+    list.innerHTML='<div class="quad-empty"><b>Non riesco a caricare le misure</b><span>'+_t('riprova_poco')+'</span></div>';
   }
 }
 async function apriStoricoFenomeno(fenomeno){
@@ -3075,7 +3087,7 @@ async function apriStoricoFenomeno(fenomeno){
     }).join('');
     var body=document.getElementById('vista-body'); if(body) body.innerHTML=html;
   }catch(e){
-    var body=document.getElementById('vista-body'); if(body) body.innerHTML='<div class="quad-empty"><b>Errore</b><span>Riprova.</span></div>';
+    var body=document.getElementById('vista-body'); if(body) body.innerHTML='<div class="quad-empty"><b>'+_t('err_titolo')+'</b><span>'+_t('err_riprova_breve')+'</span></div>';
   }
 }
 // Misura rapida dal modulo home (rituale quotidiano) — riusa il form salva-misura
@@ -4432,10 +4444,10 @@ async function esportaMenu(){
       body:JSON.stringify(Object.assign({titolo:menu.nome||'Menu', locale:menu.locale||'', lingua:(typeof _lang!=='undefined'?_lang:'it'), voci:voci},
         window._filosofiaCorrente ? {tipo_menu:'wine', filosofia:window._filosofiaCorrente.filosofia_riassunto, tema_grafico:window._filosofiaCorrente.tema_grafico} : {}))});
     var j=await r.json();
-    if(!j || !j.id){ var bd=document.getElementById('vista-body'); if(bd) bd.innerHTML='<div class="quad-empty"><b>Non riesco a creare il menu</b><span>Riprova tra poco.</span></div>'; return; }
+    if(!j || !j.id){ var bd=document.getElementById('vista-body'); if(bd) bd.innerHTML='<div class="quad-empty"><b>Non riesco a creare il menu</b><span>'+_t('riprova_poco')+'</span></div>'; return; }
     _mostraMenuPronto(j.id, accent.replace('#',''));
   }catch(e){
-    var bd2=document.getElementById('vista-body'); if(bd2) bd2.innerHTML='<div class="quad-empty"><b>Errore</b><span>Riprova.</span></div>';
+    var bd2=document.getElementById('vista-body'); if(bd2) bd2.innerHTML='<div class="quad-empty"><b>'+_t('err_titolo')+'</b><span>'+_t('err_riprova_breve')+'</span></div>';
   }
 }
 function _mostraMenuPronto(id, accent){
@@ -4622,7 +4634,7 @@ function _ricercaLive(q){
         html+='</div>';
       });
       if(out) out.innerHTML=html;
-    }catch(err){ if(out) out.innerHTML='<div class="ric-glob-hint">Errore di rete.</div>'; }
+    }catch(err){ if(out) out.innerHTML='<div class="ric-glob-hint">'+_t('err_rete_breve')+'</div>'; }
   }, 300);
 }
 function _ricercaApri(tipo, id, nome){
@@ -5897,7 +5909,7 @@ window.caricaSostituti = async function(){
         return '<div class="sost-card"><div class="sost-card-top"><span class="sost-card-nome">'+e(x.nome)+'</span><span class="sost-card-aff">'+(x.affinita||'')+'</span></div>'
           + (x.note?'<div class="sost-card-note">'+e(x.note)+'</div>':'')+'</div>';
       }).join('');
-  }catch(e){ out.innerHTML='<div class="vista-empty">Errore di rete.</div>'; }
+  }catch(e){ out.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; }
 };
 function apriPonti(){
   var e=_escV;
@@ -6096,7 +6108,7 @@ async function apriScarti(){
         + '</div>'
         + '</div>';
     }).join('');
-  }catch(e){ var o=document.getElementById('scarti-out'); if(o) o.innerHTML='<div class="vista-empty">Errore di rete.</div>'; }
+  }catch(e){ var o=document.getElementById('scarti-out'); if(o) o.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; }
 }
 // ═══ CARTA VINI — flusso filosofia (brief → filo conduttore → crea) ═══
 var _cartaFilosofia = null;

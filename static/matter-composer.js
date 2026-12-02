@@ -44,7 +44,7 @@ function _coCalcola(){
   fetch('/v1/composer/prossimi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ingredienti:_co.ingredienti})})
     .then(function(r){return r.json();})
     .then(function(j){ _co.dati=j; var o=document.getElementById('co-out'); if(o) o.innerHTML=_coProfilo(j); })
-    .catch(function(){ var o=document.getElementById('co-out'); if(o) o.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
+    .catch(function(){ var o=document.getElementById('co-out'); if(o) o.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; });
 }
 
 function _coProfilo(d){
@@ -88,7 +88,7 @@ window._coDaObiettivo=function(ob){
       var ful=(j.ingredienti_fulcro||[])[0];
       if(ful && ful.nome){ _coAggiungi(ful.nome); }
       else if(out){ out.innerHTML='<div class="vista-empty">Nessun ingrediente per questo obiettivo.</div>'; }
-    }).catch(function(){ if(out) out.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
+    }).catch(function(){ if(out) out.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; });
 };
 window._coDiagnosi=function(){
   var out=document.getElementById('co-out');

@@ -7,7 +7,7 @@ window.apriProtocollo = function(id){
   fetch('/v1/protocollo/'+encodeURIComponent(id)).then(function(r){return r.json();}).then(function(d){
     if(!d || !d.nome){ var h=document.getElementById('prot-host'); if(h) h.innerHTML='<div class="vista-empty">Esperimento non trovato.</div>'; return; }
     _protRender(d);
-  }).catch(function(){ var h=document.getElementById('prot-host'); if(h) h.innerHTML='<div class="vista-empty">Errore di rete.</div>'; });
+  }).catch(function(){ var h=document.getElementById('prot-host'); if(h) h.innerHTML='<div class="vista-empty">'+_t('err_rete_breve')+'</div>'; });
 };
 
 function _protRender(d){
