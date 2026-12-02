@@ -31,7 +31,7 @@ function _mbStep1(){
   var e=_escV;
   return '<div class="mb-head"><span class="mb-num">2/5</span><span class="mb-eyebrow">— IL MENU</span></div>'
     + '<div class="mb-h">Come si chiama<br>questo menu?</div>'
-    + '<div class="mb-field"><input id="mb-nome" placeholder="es. Menu Autunno — Trattoria" value="'+e(_mb.nome)+'" onkeydown="if(event.key===\'Enter\')_mbVai2()"></div>'
+    + '<div class="mb-field"><input id="mb-nome" placeholder="'+_t('ph_menu_nome')+'" value="'+e(_mb.nome)+'" onkeydown="if(event.key===\'Enter\')_mbVai2()"></div>'
     + '<button class="mb-avanti" onclick="_mbVai2()">Avanti · Aggiungi voci →</button>';
 }
 window._mbVai2=function(){ var i=document.getElementById('mb-nome'); _mb.nome=(i?i.value.trim():'')||'Nuovo menu'; _mb.step=2; _mbRR(); };
@@ -198,7 +198,7 @@ window._mbAccostamenti=function(){
   var body=ov.querySelector('#mb-acc-body');
   if(ings.length<2){
     body.innerHTML='<div class="mb-adv-fonte">Servono almeno 2 ingredienti. Aggiungi voci col loro contenuto, oppure scrivili qui:</div>'
-      + '<input class="mb-adv-input" id="mb-acc-in" placeholder="es. pomodoro, basilico, mozzarella">'
+      + '<input class="mb-adv-input" id="mb-acc-in" placeholder="'+_t('ph_ing_esempi2')+'">'
       + '<button class="mb-adv-go" onclick="_mbAccostaDa()">Trova accostamenti</button>';
     return;
   }
@@ -253,7 +253,7 @@ window._mbFilo=function(){
   var ov=_mbOv('<div class="mb-adv-lab">◇ Filo conduttore</div>'
     + '<div class="mb-adv-fonte" style="margin-top:0;margin-bottom:10px">Scegli attorno a cosa ruota la carta. Matter ti mostra quali preparazioni dell\'archivio reggono quel filo.</div>'
     + '<div class="mb-adv-seg"><button id="mb-filo-ing" class="on" onclick="_mbFiloSeg(\'ingrediente\')">Ingrediente</button><button id="mb-filo-fen" onclick="_mbFiloSeg(\'fenomeno\')">Fenomeno</button></div>'
-    + '<input class="mb-adv-input" id="mb-filo-in" placeholder="es. pomodoro — oppure Maillard" onkeydown="if(event.key===\'Enter\')_mbFiloGo()">'
+    + '<input class="mb-adv-input" id="mb-filo-in" placeholder="'+_t('ph_filo_pomodoro')+'" onkeydown="if(event.key===\'Enter\')_mbFiloGo()">'
     + '<button class="mb-adv-go" onclick="_mbFiloGo()">Trova il filo</button>'
     + '<div id="mb-filo-body" style="margin-top:12px"></div>');
 };

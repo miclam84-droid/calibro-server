@@ -13,7 +13,7 @@ function _diagInput(pre){
   return '<div id="diag-host"><div class="diag-intro ds-grid-bg">'
     + '<div class="ds-eyebrow">◎ COSA NON FUNZIONA AL BANCO?</div>'
     + '<div class="diag-intro-t">Dimmi cosa vedi.<br>Matter risale alla causa.</div>'
-    + '<div class="diag-intro-search"><input id="diag-input" placeholder="es. la carbonara è impazzita" value="'+e(pre)+'" onkeydown="if(event.key===\'Enter\')_diagVai()"><button onclick="_diagVai()">→</button></div>'
+    + '<div class="diag-intro-search"><input id="diag-input" placeholder="'+_t('ph_diag')+'" value="'+e(pre)+'" onkeydown="if(event.key===\'Enter\')_diagVai()"><button onclick="_diagVai()">→</button></div>'
     + '<div class="diag-intro-hint">Descrivi il problema come lo diresti a un collega</div>'
     + '</div><div id="diag-esito"></div></div>';
 }

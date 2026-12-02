@@ -60,7 +60,7 @@ window.apriGalileo = function(){
           ].map(function(x){ return '<button class="gal-esempio" onclick="_galChiedi(\''+e(x).replace(/'/g,"\\'")+'\')">'+e(x)+'</button>'; }).join('')+'</div>'
     +   '</div>'
     + '</div>'
-    + '<div class="gal-bar"><input id="gal-input" placeholder="Chiedi qualsiasi cosa…" onkeydown="if(event.key===\'Enter\')_galInvia()"><button onclick="_galInvia()" aria-label="Invia">↑</button></div>'
+    + '<div class="gal-bar"><input id="gal-input" placeholder="'+_t('ph_chiedi_qualsiasi')+'" onkeydown="if(event.key===\'Enter\')_galInvia()"><button onclick="_galInvia()" aria-label="Invia">↑</button></div>'
     + '</div>';
   document.body.appendChild(ov);
   _gAperto=true;
@@ -129,7 +129,7 @@ window._galRenderGenerale = function(j,q,f,risp){
   var e=_escV;
   if(j.autorizzato===false || j.energia==='esaurita'){
     risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio||'Autonomia esaurita per oggi. Torna domani.')+'</div>';
-    var b=f.closest('.galileo-sheet').querySelector('.gal-bar input'); if(b){ b.disabled=true; b.placeholder='Autonomia esaurita per oggi'; }
+    var b=f.closest('.galileo-sheet').querySelector('.gal-bar input'); if(b){ b.disabled=true; b.placeholder=_t('ph_autonomia_off'); }
     return;
   }
   var html=_fmt(j.risposta||'');

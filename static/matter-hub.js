@@ -52,7 +52,7 @@ function _hubRender(ing, esp, varieta){
     }).join('')+'</div>';
   }
   // ricerca altro ingrediente
-  html+='<div class="hub-cerca"><input id="hub-cerca-input" placeholder="Un altro ingrediente…" onkeydown="if(event.key===\'Enter\')_hubCerca()"><button onclick="_hubCerca()">→</button></div>';
+  html+='<div class="hub-cerca"><input id="hub-cerca-input" placeholder="'+_t('ph_altro_ing')+'" onkeydown="if(event.key===\'Enter\')_hubCerca()"><button onclick="_hubCerca()">→</button></div>';
   host.innerHTML=html;
 }
 function _cap(s){ s=String(s||''); return s.charAt(0).toUpperCase()+s.slice(1); }
