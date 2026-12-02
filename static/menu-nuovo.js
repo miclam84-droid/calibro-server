@@ -707,7 +707,7 @@
     if (ings.length < 2) {
       out.innerHTML = '<div class="strum-box">' + lab +
         '<div class="strum-fonte" style="margin-top:0;margin-bottom:9px">' + L({ it: "Servono almeno 2 ingredienti. Aggancia preparazioni profilate, o scrivili qui:", en: "Need at least 2 ingredients. Link profiled preparations, or type them:", es: "Hacen falta al menos 2 ingredientes. Vincula preparaciones perfiladas, o escríbelos:" }) + "</div>" +
-        '<input class="strum-in" id="strum-acc-in" placeholder="pomodoro, basilico, mozzarella"><button class="strum-go" id="strum-acc-go">' + L({ it: "Trova", en: "Find", es: "Buscar" }) + "</button></div>";
+        '<input class="strum-in" id="strum-acc-in" placeholder="'+_t('ph_ing_esempi4')+'"><button class="strum-go" id="strum-acc-go">' + L({ it: "Trova", en: "Find", es: "Buscar" }) + "</button></div>";
       $("strum-acc-go").addEventListener("click", function () {
         var v = ($("strum-acc-in").value || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
         if (v.length >= 2) strumAccFetch(v);
@@ -750,7 +750,7 @@
     out.innerHTML = '<div class="strum-box"><div class="strum-lab">◇ ' + L({ it: "Filo conduttore", en: "Through-line", es: "Hilo conductor" }) + "</div>" +
       '<div class="strum-fonte" style="margin-top:0;margin-bottom:9px">' + L({ it: "Scegli attorno a cosa ruota la carta. Matter mostra le preparazioni che reggono il filo.", en: "Pick what the card revolves around. Matter shows the preparations that hold the through-line.", es: "Elige en torno a qué gira la carta." }) + "</div>" +
       '<div class="strum-seg"><button id="strum-filo-ing" class="on" type="button">' + L({ it: "Ingrediente", en: "Ingredient", es: "Ingrediente" }) + '</button><button id="strum-filo-fen" type="button">' + L({ it: "Fenomeno", en: "Phenomenon", es: "Fenómeno" }) + "</button></div>" +
-      '<input class="strum-in" id="strum-filo-in" placeholder="es. pomodoro — oppure Maillard"><button class="strum-go" id="strum-filo-go">' + L({ it: "Trova il filo", en: "Find the through-line", es: "Buscar el hilo" }) + "</button>" +
+      '<input class="strum-in" id="strum-filo-in" placeholder="'+_t('ph_filo_pomodoro')+'"><button class="strum-go" id="strum-filo-go">' + L({ it: "Trova il filo", en: "Find the through-line", es: "Buscar el hilo" }) + "</button>" +
       '<div id="strum-filo-body" style="margin-top:11px"></div></div>';
     _filoTipo = "ingrediente";
     $("strum-filo-ing").addEventListener("click", function () { _filoTipo = "ingrediente"; $("strum-filo-ing").className = "on"; $("strum-filo-fen").className = ""; });

@@ -559,7 +559,7 @@ window._galInvia=function(){
       if(j.autorizzato===false || j.energia==='esaurita'){
         risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio||'Autonomia esaurita per oggi. Torna domani.')+'</div>';
         _galAutonomia('esaurita');
-        var b=document.querySelector('.gal-bar input'); if(b){ b.disabled=true; b.placeholder='Autonomia esaurita per oggi'; }
+        var b=document.querySelector('.gal-bar input'); if(b){ b.disabled=true; b.placeholder=_t('ph_autonomia_off'); }
         return;
       }
       risp.innerHTML = _formattaRispostaChat ? _formattaRispostaChat(j.risposta||'') : e(j.risposta||'');
@@ -1961,6 +1961,33 @@ const _strings = {
     riprova_poco:'Riprova tra poco.',
     err_titolo:'Errore',
     err_riprova_breve:'Riprova.',
+    ph_cerca_ing:'cerca un ingrediente (es. guanciale)',
+    ph_diag:'es. la carbonara è impazzita',
+    ph_chiedi_qualsiasi:'Chiedi qualsiasi cosa…',
+    ph_autonomia_off:'Autonomia esaurita per oggi',
+    ph_ing_esempi1:'pomodoro, maionese, lievitazione…',
+    ph_altro_ing:'Un altro ingrediente…',
+    ph_vibe:'es. bistrot di mare, osteria moderna…',
+    ph_territorio:'es. Costiera Amalfitana, Langhe…',
+    ph_filo:'es. agrumi e affumicato, montagna e selvaggina…',
+    ph_aggiungi_ing:'aggiungi un ingrediente…',
+    ph_menu_nome:'es. Menu Autunno — Trattoria',
+    ph_ing_esempi2:'es. pomodoro, basilico, mozzarella',
+    ph_filo_pomodoro:'es. pomodoro — oppure Maillard',
+    ph_escludi:'es. pesce, maiale (separati da virgola)',
+    ph_ing_esempi3:'pomodoro, guanciale, limone…',
+    ph_cerca_scheda:'Cerca una scheda tecnica…',
+    ph_misurato:'es. Temperatura impasto',
+    ph_nota_es:'es. impasto brioche',
+    ph_crea_ing:'es. branzino, finocchio e arancia — oppure: una carbonara',
+    ph_nome:'Come ti chiami',
+    ph_postazione:'es. barman, pizzaiolo, pastry chef',
+    ph_contatto:'numero, @username o URL',
+    ph_ric_glob:'Cerca o esegui un\'azione…',
+    ph_sost:'burro, uova, panna…',
+    ph_pomodoro_es:'Pomodoro',
+    ph_ingrediente:'ingrediente',
+    ph_ing_esempi4:'pomodoro, basilico, mozzarella',
   },
   en:{
     payoff:'The science behind the craft',
@@ -2140,6 +2167,33 @@ const _strings = {
     riprova_poco:'Try again shortly.',
     err_titolo:'Error',
     err_riprova_breve:'Try again.',
+    ph_cerca_ing:'search an ingredient (e.g. guanciale)',
+    ph_diag:'e.g. the carbonara split',
+    ph_chiedi_qualsiasi:'Ask anything…',
+    ph_autonomia_off:'Daily limit reached',
+    ph_ing_esempi1:'tomato, mayonnaise, leavening…',
+    ph_altro_ing:'Another ingredient…',
+    ph_vibe:'e.g. seaside bistro, modern tavern…',
+    ph_territorio:'e.g. Amalfi Coast, Langhe…',
+    ph_filo:'e.g. citrus and smoke, mountain and game…',
+    ph_aggiungi_ing:'add an ingredient…',
+    ph_menu_nome:'e.g. Autumn Menu — Trattoria',
+    ph_ing_esempi2:'e.g. tomato, basil, mozzarella',
+    ph_filo_pomodoro:'e.g. tomato — or Maillard',
+    ph_escludi:'e.g. fish, pork (comma-separated)',
+    ph_ing_esempi3:'tomato, guanciale, lemon…',
+    ph_cerca_scheda:'Search a tech sheet…',
+    ph_misurato:'e.g. Dough temperature',
+    ph_nota_es:'e.g. brioche dough',
+    ph_crea_ing:'e.g. sea bass, fennel and orange — or: a carbonara',
+    ph_nome:'Your name',
+    ph_postazione:'e.g. bartender, pizza chef, pastry chef',
+    ph_contatto:'number, @username or URL',
+    ph_ric_glob:'Search or run an action…',
+    ph_sost:'butter, eggs, cream…',
+    ph_pomodoro_es:'Tomato',
+    ph_ingrediente:'ingredient',
+    ph_ing_esempi4:'tomato, basil, mozzarella',
   },
   es:{
     payoff:'Science & Craft',
@@ -2340,7 +2394,34 @@ const _strings = {
     err_rete_breve:'Error de red.',
     riprova_poco:'Inténtalo de nuevo en un momento.',
     err_titolo:'Error',
-    err_riprova_breve:'Inténtalo de nuevo.'
+    err_riprova_breve:'Inténtalo de nuevo.',
+    ph_cerca_ing:'busca un ingrediente (p. ej. guanciale)',
+    ph_diag:'p. ej. la carbonara se cortó',
+    ph_chiedi_qualsiasi:'Pregunta lo que quieras…',
+    ph_autonomia_off:'Límite diario alcanzado',
+    ph_ing_esempi1:'tomate, mayonesa, fermentación…',
+    ph_altro_ing:'Otro ingrediente…',
+    ph_vibe:'p. ej. bistró de mar, taberna moderna…',
+    ph_territorio:'p. ej. Costa Amalfitana, Langhe…',
+    ph_filo:'p. ej. cítricos y ahumado, montaña y caza…',
+    ph_aggiungi_ing:'añade un ingrediente…',
+    ph_menu_nome:'p. ej. Menú de otoño — Trattoria',
+    ph_ing_esempi2:'p. ej. tomate, albahaca, mozzarella',
+    ph_filo_pomodoro:'p. ej. tomate — o Maillard',
+    ph_escludi:'p. ej. pescado, cerdo (separados por comas)',
+    ph_ing_esempi3:'tomate, guanciale, limón…',
+    ph_cerca_scheda:'Busca una ficha técnica…',
+    ph_misurato:'p. ej. Temperatura de la masa',
+    ph_nota_es:'p. ej. masa de brioche',
+    ph_crea_ing:'p. ej. lubina, hinojo y naranja — o: una carbonara',
+    ph_nome:'Tu nombre',
+    ph_postazione:'p. ej. barman, pizzero, pastelero',
+    ph_contatto:'número, @username o URL',
+    ph_ric_glob:'Busca o ejecuta una acción…',
+    ph_sost:'mantequilla, huevos, nata…',
+    ph_pomodoro_es:'Tomate',
+    ph_ingrediente:'ingrediente',
+    ph_ing_esempi4:'tomate, albahaca, mozzarella'
   }
 };
 
@@ -3096,9 +3177,9 @@ function apriMisuraRapida(){
   var e=_escV;
   _apriVista('Misura adesso',
     '<div class="sm-intro">Registra una misura che hai fatto al banco. La ritrovi nel Quaderno con la sua evoluzione nel tempo.</div>'
-    + '<div class="sm-field"><label>Cosa hai misurato</label><input type="text" id="sm-fenomeno" placeholder="es. Temperatura impasto"></div>'
+    + '<div class="sm-field"><label>Cosa hai misurato</label><input type="text" id="sm-fenomeno" placeholder="'+_t('ph_misurato')+'"></div>'
     + '<div class="sm-field"><label>Il valore</label><div class="sm-val-row"><input type="text" inputmode="decimal" id="sm-valore" placeholder="es. 24"><input type="text" id="sm-unita" class="sm-u-input" placeholder="°C" maxlength="6"></div></div>'
-    + '<div class="sm-field"><label>Nota (facoltativa)</label><input type="text" id="sm-nota" placeholder="es. impasto brioche"></div>'
+    + '<div class="sm-field"><label>Nota (facoltativa)</label><input type="text" id="sm-nota" placeholder="'+_t('ph_nota_es')+'"></div>'
     + '<button class="rg-btn rg-btn-salva" style="width:100%" onclick="_salvaMisuraRapida()">Salva nel Quaderno</button>');
   setTimeout(function(){ var i=document.getElementById('sm-fenomeno'); if(i) i.focus(); }, 200);
 }
@@ -3124,7 +3205,7 @@ function apriSalvaMisura(fenomeno, bersaglio, unita){
   _apriVista('Salva la tua misura',
     '<div class="sm-intro">Hai misurato <b>'+e(fenomeno||'un valore')+'</b>'+(bersaglio?' (bersaglio '+e(bersaglio)+')':'')+'. Salva quello che hai letto: vedrai come cambia nel tempo.</div>'
     + '<div class="sm-field"><label>Il valore che hai misurato</label><div class="sm-val-row"><input type="text" inputmode="decimal" id="sm-valore" placeholder="es. 24"><span class="sm-u">'+e(unita||'')+'</span></div></div>'
-    + '<div class="sm-field"><label>Nota (facoltativa)</label><input type="text" id="sm-nota" placeholder="es. impasto brioche"></div>'
+    + '<div class="sm-field"><label>Nota (facoltativa)</label><input type="text" id="sm-nota" placeholder="'+_t('ph_nota_es')+'"></div>'
     + '<button class="rg-btn rg-btn-salva" style="width:100%" onclick="_salvaMisura()">Salva nel Quaderno</button>');
   setTimeout(function(){ var i=document.getElementById('sm-valore'); if(i) i.focus(); }, 200);
 }
@@ -3200,7 +3281,7 @@ function _creaDaIngredienti(){
   var html=
     '<div class="crea-intro">Scrivi gli ingredienti o il piatto che vuoi. Ti do la ricetta con dosi, procedimento e numeri-bersaglio.</div>'
     + '<div class="crea-input-wrap">'
-    +   '<textarea class="crea-input" id="crea-ing-input" placeholder="es. branzino, finocchio e arancia — oppure: una carbonara"></textarea>'
+    +   '<textarea class="crea-input" id="crea-ing-input" placeholder="'+_t('ph_crea_ing')+'"></textarea>'
     +   '<button class="rg-btn rg-btn-salva" style="width:100%;margin-top:12px" onclick="_creaGenera()">Genera la ricetta →</button>'
     + '</div>';
   _apriVista('Da ingredienti', html);
@@ -3287,12 +3368,12 @@ function apriProfiloMio(datiPost, ridPost){
   var e=_escV;
   var html=
     '<div class="vetr-intro">Come ti vedono gli altri professionisti nella Vetrina. Il contatto è un link esterno (WhatsApp, Telegram, LinkedIn, Instagram): le conversazioni avvengono fuori da Matter.</div>'
-    + '<div class="prof-field"><label>Nome</label><input type="text" id="prof-nome" value="'+e(prof.nome||'')+'" placeholder="Come ti chiami"></div>'
-    + '<div class="prof-field"><label>Postazione</label><input type="text" id="prof-post" value="'+e(prof.postazione||'')+'" placeholder="es. barman, pizzaiolo, pastry chef"></div>'
+    + '<div class="prof-field"><label>Nome</label><input type="text" id="prof-nome" value="'+e(prof.nome||'')+'" placeholder="'+_t('ph_nome')+'"></div>'
+    + '<div class="prof-field"><label>Postazione</label><input type="text" id="prof-post" value="'+e(prof.postazione||'')+'" placeholder="'+_t('ph_postazione')+'"></div>'
     + '<div class="prof-field"><label>Tipo di contatto</label><select id="prof-ctipo">'
     +   '<option value="whatsapp">WhatsApp</option><option value="telegram">Telegram</option><option value="linkedin">LinkedIn</option><option value="instagram">Instagram</option>'
     + '</select></div>'
-    + '<div class="prof-field"><label>Contatto</label><input type="text" id="prof-cval" value="'+e(prof.contatto_valore||'')+'" placeholder="numero, @username o URL"></div>'
+    + '<div class="prof-field"><label>Contatto</label><input type="text" id="prof-cval" value="'+e(prof.contatto_valore||'')+'" placeholder="'+_t('ph_contatto')+'"></div>'
     + '<button class="rg-btn rg-btn-salva" style="width:100%" onclick="_salvaProfilo('+(datiPost?'true':'false')+')">Salva profilo'+(datiPost?' e pubblica':'')+'</button>';
   _apriVista('Il tuo profilo', html);
   if(prof.contatto_tipo){ setTimeout(function(){ var s=document.getElementById('prof-ctipo'); if(s) s.value=prof.contatto_tipo; }, 100); }
@@ -3548,7 +3629,7 @@ function _chiudiContesto(){
   var chip=document.getElementById('chat-ctx-chip'); if(chip) chip.remove();
   var ap=document.querySelector('.chat-apertura'); if(ap) ap.remove();
   var inp=document.getElementById('q')||document.getElementById('ask-input');
-  if(inp) inp.placeholder='Rileva un problema al banco (es. maionese, biga)';
+  if(inp) inp.placeholder=_t('chiedi_placeholder');
 }
 window._chiudiContesto=_chiudiContesto;
 async function foodCostRicetta(){
@@ -4569,7 +4650,7 @@ if(!window._cmdkBound){
 }
 function apriRicerca(){
   _apriVista('Cerca',
-    '<div class="ric-glob-search"><input id="ric-glob-input" placeholder="Cerca o esegui un\'azione…" oninput="_ricercaLive(this.value)" autocomplete="off"></div>'
+    '<div class="ric-glob-search"><input id="ric-glob-input" placeholder="'+_t('ph_ric_glob')+'" oninput="_ricercaLive(this.value)" autocomplete="off"></div>'
     + '<div id="ric-glob-out">'+_ricercaAzioni()+'</div>');
   setTimeout(function(){ var i=document.getElementById('ric-glob-input'); if(i) i.focus(); }, 200);
 }
@@ -5883,7 +5964,7 @@ let _pontiTab = 'vino';
 window.apriSostituti = function(ingredienteIniziale){
   _apriVista('Sostituti',
     '<div class="sost-hero"><div class="sost-hero-lab">SOSTITUTI INTELLIGENTI</div><div class="sost-hero-claim">Cosa usare al posto di\u2026</div><div class="sost-hero-sub">Non un elenco a caso: sostituti per funzione culinaria, con affinit\u00e0 e perch\u00e9.</div></div>'
-    + '<div class="ptv-field"><input id="sost-input" placeholder="burro, uova, panna\u2026" onkeydown="if(event.key===\'Enter\')caricaSostituti()"><button class="ptv-go-inline" onclick="caricaSostituti()">\u2192</button></div>'
+    + '<div class="ptv-field"><input id="sost-input" placeholder="'+_t('ph_sost')+'" onkeydown="if(event.key===\'Enter\')caricaSostituti()"><button class="ptv-go-inline" onclick="caricaSostituti()">\u2192</button></div>'
     + '<div class="ponti-chips">'+['burro','uova','panna','zucchero','latte'].map(function(c){return '<button class="ponti-chip" onclick="_sostCerca(\''+c+'\')">'+c+'</button>';}).join('')+'</div>'
     + '<div id="sost-out"></div>');
   var inp=document.getElementById('sost-input');
@@ -5915,7 +5996,7 @@ function apriPonti(){
   var e=_escV;
   _apriVista('Ponti',
     '<div class="ponti-hero"><div class="ponti-hero-lab">PONTI</div><div class="ponti-hero-claim">Scopri dove vive un ingrediente.</div><div class="ponti-hero-sub">Un ingrediente non appartiene a una disciplina sola: dialoga con vino, pane, cocktail, caffè, dolci. Scopri come.</div></div>'
-    + '<div class="ptv-field"><input id="ptv-input" placeholder="Pomodoro" onkeydown="if(event.key===\'Enter\')caricaPonti()"><button class="ptv-go-inline" onclick="caricaPonti()">→</button></div>'
+    + '<div class="ptv-field"><input id="ptv-input" placeholder="'+_t('ph_pomodoro_es')+'" onkeydown="if(event.key===\'Enter\')caricaPonti()"><button class="ptv-go-inline" onclick="caricaPonti()">→</button></div>'
     + '<div class="ponti-esempi-lab">I più connessi del grafo</div>'
     + '<div class="ponti-chips" id="ponti-chips-top"><span class="ponti-chip-skel">…</span></div>'
     + '<div id="ptv-out"></div>');
@@ -6398,7 +6479,7 @@ var _fcpIng=[];
 function _calcRenderFoodCost(){
   _calcBody(
     '<div class="calc-form">'
-    + '<div class="calc-fcp-add"><input type="text" id="fcp-nome" placeholder="ingrediente"><input type="number" inputmode="numeric" id="fcp-g" placeholder="g" class="fcp-mini"><input type="number" inputmode="decimal" id="fcp-pk" placeholder="€/kg" class="fcp-mini"><button onclick="_fcpAdd()">+</button></div>'
+    + '<div class="calc-fcp-add"><input type="text" id="fcp-nome" placeholder="'+_t('ph_ingrediente')+'"><input type="number" inputmode="numeric" id="fcp-g" placeholder="g" class="fcp-mini"><input type="number" inputmode="decimal" id="fcp-pk" placeholder="€/kg" class="fcp-mini"><button onclick="_fcpAdd()">+</button></div>'
     + '<div id="fcp-lista"></div>'
     + '<div class="calc-field"><label>Prezzo di vendita (€)</label><input type="number" inputmode="decimal" id="fcp-pv" placeholder="15"></div>'
     + '<button class="calc-go" onclick="_calcFoodCost()">Calcola il food cost</button>'

@@ -30,7 +30,7 @@ window.renderHome2 = function(){
     // BLOCCO 4 — Protocol Hub
     + '<section class="h2-hub"><div class="ds-eyebrow">◎ IL LABORATORIO</div>'
     +   '<div class="h2-hub-titolo">Cerca un esperimento</div>'
-    +   '<div class="h2-hub-search"><input id="h2-hub-input" placeholder="pomodoro, maionese, lievitazione…" onkeydown="if(event.key===\'Enter\')_h2Hub()"><button onclick="_h2Hub()">→</button></div>'
+    +   '<div class="h2-hub-search"><input id="h2-hub-input" placeholder="'+_t('ph_ing_esempi1')+'" onkeydown="if(event.key===\'Enter\')_h2Hub()"><button onclick="_h2Hub()">→</button></div>'
     +   '<div class="h2-hub-hint">Ingredienti · preparazioni · esperimenti · fenomeni</div>'
     + '</section>'
     // BLOCCO STRUMENTI — Atlante, Menu Builder, Foto (riesposti dopo la rifondazione)

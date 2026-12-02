@@ -8,7 +8,7 @@ window.apriPossibilita = function(ingredienteIniziale){
     '<div class="ps-hero"><div class="ps-hero-lab">ESPLORA · IL PIATTO CHE NASCE</div>'
     + '<div class="ps-hero-claim">Parti da un ingrediente.<br>Costruisci un piatto.</div>'
     + '<div class="ps-hero-sub">Non abbinamenti a caso: i ruoli dell\'ingrediente, e il piatto embrionale che può diventare.</div></div>'
-    + '<div class="ps-field"><input id="ps-input" placeholder="pomodoro, guanciale, limone…" onkeydown="if(event.key===\'Enter\')caricaPossibilita()"><button class="ps-go" onclick="caricaPossibilita()">→</button></div>'
+    + '<div class="ps-field"><input id="ps-input" placeholder="'+_t('ph_ing_esempi3')+'" onkeydown="if(event.key===\'Enter\')caricaPossibilita()"><button class="ps-go" onclick="caricaPossibilita()">→</button></div>'
     + '<div class="ps-chips">'+['pomodoro','guanciale','limone','melanzana','cioccolato'].map(function(c){ return '<button class="ps-chip" onclick="_psCerca(\''+e(c)+'\')">'+e(c)+'</button>'; }).join('')+'</div>'
     + '<div id="ps-out"></div>');
   var inp=document.getElementById('ps-input');

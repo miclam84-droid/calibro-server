@@ -17,7 +17,7 @@ function _coRender(){
     : '<div class="co-vuoto">Aggiungi un ingrediente per iniziare a costruire.</div>';
   var out = _co.dati ? _coProfilo(_co.dati) : '';
   return '<div class="co-hero"><div class="co-hero-lab">IL COMPOSER</div><div class="co-hero-claim">Costruisci una ricetta,<br>ingrediente per ingrediente.</div><div class="co-hero-sub">Aggiungi, togli, guarda l\'equilibrio cambiare in tempo reale. Non è una chat: è un laboratorio.</div></div>'
-    + '<div class="co-add"><input id="co-input" placeholder="cerca un ingrediente (es. guanciale)" onkeydown="if(event.key===\'Enter\')_coAggiungiInput()"><button onclick="_coAggiungiInput()">+</button></div>'
+    + '<div class="co-add"><input id="co-input" placeholder="'+_t('ph_cerca_ing')+'" onkeydown="if(event.key===\'Enter\')_coAggiungiInput()"><button onclick="_coAggiungiInput()">+</button></div>'
     + '<div class="co-esempi-lab">Parti da un ingrediente</div>'
     + '<div class="co-esempi">'+['guanciale','pomodoro','cioccolato','gambero','fragola'].map(function(x){ return '<button class="co-esempio" onclick="_coAggiungi(\''+e(x)+'\')">'+e(x)+'</button>'; }).join('')+'</div>'
     + '<div class="co-esempi-lab">…oppure da un obiettivo</div>'

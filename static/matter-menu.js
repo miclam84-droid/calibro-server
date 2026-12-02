@@ -94,9 +94,9 @@ window.apriCartaFilosofia = function(){
   _apriVista('La tua carta dei vini',
     '<div class="cf-intro">Prima dei vini, il <b>filo conduttore</b>. Raccontami il locale: Matter Bench costruisce la filosofia che tiene insieme la carta.</div>'
     + '<div class="calc-form">'
-    + '<div class="calc-field"><label>Che locale è (vibe)</label><input type="text" id="cf-vibe" placeholder="es. bistrot di mare, osteria moderna…"></div>'
-    + '<div class="calc-field"><label>Territorio</label><input type="text" id="cf-terr" placeholder="es. Costiera Amalfitana, Langhe…"></div>'
-    + '<div class="calc-field"><label>Filo conduttore</label><input type="text" id="cf-filo" placeholder="es. agrumi e affumicato, montagna e selvaggina…"></div>'
+    + '<div class="calc-field"><label>Che locale è (vibe)</label><input type="text" id="cf-vibe" placeholder="'+_t('ph_vibe')+'"></div>'
+    + '<div class="calc-field"><label>Territorio</label><input type="text" id="cf-terr" placeholder="'+_t('ph_territorio')+'"></div>'
+    + '<div class="calc-field"><label>Filo conduttore</label><input type="text" id="cf-filo" placeholder="'+_t('ph_filo')+'"></div>'
     + '<div class="calc-field"><label>Tema grafico del PDF</label><select id="cf-tema" class="calc-select">'
     +   '<option value="enoteca-classica">Enoteca classica (elegante)</option>'
     +   '<option value="minimal-blueprint">Minimal blueprint (tecnico)</option>'
@@ -113,7 +113,7 @@ window.apriMenuBuilder = function(){
     '<div class="ml-hero"><div class="ml-hero-lab">MENU LAB</div>'
     + '<div class="ml-hero-h">Costruisci per composti.</div>'
     + '<div class="ml-hero-sub">Aggiungi gli ingredienti che hai: Matter trova le combinazioni che dialogano davvero, dal grafo aromatico reale.</div></div>'
-    + '<div class="mbv-add"><input id="mbv-input" placeholder="aggiungi un ingrediente\u2026" onkeydown="if(event.key===\'Enter\')mbAdd()"><button onclick="mbAdd()">+</button></div>'
+    + '<div class="mbv-add"><input id="mbv-input" placeholder="'+_t('ph_aggiungi_ing')+'" onkeydown="if(event.key===\'Enter\')mbAdd()"><button onclick="mbAdd()">+</button></div>'
     + '<div class="mbv-chips" id="mbv-chips"></div>'
     + '<button class="mbv-go" id="mbv-go" onclick="mbProposte()" disabled>Trova le combinazioni</button>'
     + '<div id="mbv-out"></div>'
@@ -139,7 +139,7 @@ window._mbWorkspace = function(){
   _apriVista('Menu Lab',
     '<div class="mbv-head"><div class="mbv-h">Costruisci per composti.</div>'+
     '<div class="mbv-sub">Aggiungi ingredienti: Matter trova le combinazioni che dialogano, dal grafo aromatico reale.</div>'+
-    '<div class="mbv-add"><input id="mbv-input" placeholder="aggiungi un ingrediente…" onkeydown="if(event.key===\'Enter\')mbAdd()"><button onclick="mbAdd()">+</button></div>'+
+    '<div class="mbv-add"><input id="mbv-input" placeholder="'+_t('ph_aggiungi_ing')+'" onkeydown="if(event.key===\'Enter\')mbAdd()"><button onclick="mbAdd()">+</button></div>'+
     '<div class="mbv-chips" id="mbv-chips"></div>'+
     '<button class="mbv-go" id="mbv-go" onclick="mbProposte()" disabled>Trova le combinazioni</button></div>'+
     '<div id="mbv-out"></div>');

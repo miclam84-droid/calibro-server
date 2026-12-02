@@ -59,7 +59,7 @@ function _plStep2(){
     + '<div class="pl-lab">FOOD COST TARGET €/GIORNO (opzionale)</div>'
     + '<div class="pl-inp-u"><input type="number" inputmode="decimal" id="pl-budget" placeholder="es. 6" value="'+(_pl.budget!=null?_pl.budget:'')+'"><span>€</span></div>'
     + '<div class="pl-lab">INGREDIENTI DA ESCLUDERE (opzionale)</div>'
-    + '<input class="pl-inp" id="pl-escludi" placeholder="es. pesce, maiale (separati da virgola)" value="'+_escV(_pl.escludi.join(', '))+'">'
+    + '<input class="pl-inp" id="pl-escludi" placeholder="'+_t('ph_escludi')+'" value="'+_escV(_pl.escludi.join(', '))+'">'
     + '<button class="pl-progetta" onclick="_plGenera()">Progetta il menu →</button>';
 }
 window._plGenera=function(){
