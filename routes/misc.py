@@ -982,6 +982,26 @@ def scheda_ingrediente(ingrediente_id):
                     if len(varieta) >= 20: break
         except Exception: pass
         _dd_out = data if isinstance(data, dict) else (_j2.loads(data) if data else {})
+        # strato di lettura: nomi ingredienti in EN/ES (overlay nome_i18n, fallback IT)
+        _lang = (request.args.get("lang") or "it").lower()
+        if _lang in ("en", "es"):
+            try:
+                from routes.criteri import _nomi_tradotti
+                _nomi = [nome] + list(dialoga) \
+                        + [d.get("ingrediente") for d in dialoga_perche if isinstance(d, dict)] \
+                        + [v.get("nome") for v in varieta if isinstance(v, dict)]
+                _tr = _nomi_tradotti(_nomi, _lang)
+                if _tr:
+                    nome = _tr.get(nome, nome)
+                    dialoga = [_tr.get(x, x) for x in dialoga]
+                    for _d in dialoga_perche:
+                        if isinstance(_d, dict) and _d.get("ingrediente"):
+                            _d["ingrediente"] = _tr.get(_d["ingrediente"], _d["ingrediente"])
+                    for _v in varieta:
+                        if isinstance(_v, dict) and _v.get("nome"):
+                            _v["nome"] = _tr.get(_v["nome"], _v["nome"])
+            except Exception:
+                pass
         return jsonify({
             "id": nid, "nome": nome,
             "territorio": _dd_out.get("territorio") or "",
@@ -1074,6 +1094,21 @@ def nodo_completo(nodo_id):
                     if len(varieta) >= 20: break
         except Exception: pass
         _dd_out = data if isinstance(data, dict) else (_j2.loads(data) if data else {})
+        # strato di lettura: nomi ingredienti in EN/ES (overlay nome_i18n, fallback IT)
+        _lang = (request.args.get("lang") or "it").lower()
+        if _lang in ("en", "es"):
+            try:
+                from routes.criteri import _nomi_tradotti
+                _nomi = [nome] + list(dialoga) + [v.get("nome") for v in varieta if isinstance(v, dict)]
+                _tr = _nomi_tradotti(_nomi, _lang)
+                if _tr:
+                    nome = _tr.get(nome, nome)
+                    dialoga = [_tr.get(x, x) for x in dialoga]
+                    for _v in varieta:
+                        if isinstance(_v, dict) and _v.get("nome"):
+                            _v["nome"] = _tr.get(_v["nome"], _v["nome"])
+            except Exception:
+                pass
         return jsonify({
             "id": nid, "nome": nome,
             "territorio": _dd_out.get("territorio") or "",
