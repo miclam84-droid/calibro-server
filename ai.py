@@ -158,6 +158,46 @@ _TOOLS = [
             },
             "required": ["titolo", "voci"]
         }
+    },
+    {
+        "name": "costo_voce",
+        "description": (
+            "Calcola il FOOD COST REALE di un piatto quando l'utente fornisce le GRAMMATURE degli "
+            "ingredienti (es. 'il branzino: filetto 180g, calo cottura 25%, scarto pulizia 10%; "
+            "patate 120g; burro 20g'). Applica la scienza del mestiere: dal peso IMPIATTATO risale "
+            "al PESO CRUDO acquistato tenendo conto del calo di cottura e dello scarto di pulizia, "
+            "poi pesca i prezzi dal LISTINO dell'utente (se c'e') o da prezzi di riferimento, e "
+            "restituisce costo per porzione, food cost % e margine. "
+            "ONESTA': dove manca un prezzo lo DICHIARA, non lo inventa; e dichiara sempre la fonte "
+            "(tuo listino vs stima). "
+            "Usa questo tool SOLO quando l'utente da' grammature e vuole il costo di un piatto — "
+            "NON per comporre o correggere la carta (quello e' 'componi_menu'). "
+            "Per ogni ingrediente: 'grammi' = peso impiattato per porzione; 'calo_perc' = % di calo "
+            "in cottura (opzionale); 'scarto_perc' = % di scarto in pulizia (opzionale)."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "nome": {"type": "string", "description": "Nome del piatto."},
+                "prezzo_vendita": {"type": "number", "description": "Prezzo di vendita della voce, se noto (per food cost % e margine)."},
+                "porzioni": {"type": "integer", "description": "Numero di porzioni delle grammature date. Default 1."},
+                "ingredienti": {
+                    "type": "array",
+                    "description": "Ingredienti con grammature.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "nome": {"type": "string", "description": "Nome dell'ingrediente."},
+                            "grammi": {"type": "number", "description": "Peso IMPIATTATO per porzione, in grammi."},
+                            "calo_perc": {"type": "number", "description": "Calo di cottura in % (opzionale, 0-99)."},
+                            "scarto_perc": {"type": "number", "description": "Scarto di pulizia in % (opzionale, 0-99)."}
+                        },
+                        "required": ["nome", "grammi"]
+                    }
+                }
+            },
+            "required": ["ingredienti"]
+        }
     }
 ]
 

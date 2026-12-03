@@ -1008,6 +1008,88 @@ def chiedi_stream():
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
                             break
+                elif _tname == "costo_voce":
+                    # FOOD COST REALE: grammature -> peso crudo (calo+scarto) -> prezzi (listino tuo
+                    # > grafo > ISMEA) -> costo/porzione + food cost % + margine. Onesto sulla fonte.
+                    try:
+                        from routes.api import _carica_prezzi_cache, _carica_prezzi_utente, _prezzo_kg_src
+                        import motore as _MOT
+                        _cache = _carica_prezzi_cache()
+                        _pu = _carica_prezzi_utente()
+                    except Exception:
+                        _cache = {}; _pu = {}; _MOT = None
+                    _ingr = _inp.get("ingredienti") or []
+                    righe = []; fc_in = []; n_tuo = 0; n_stima = 0; n_manc = 0
+
+                    def _f(x):
+                        try:
+                            return float(str(x).replace(",", ".")) if x not in (None, "") else 0.0
+                        except Exception:
+                            return 0.0
+                    for _i in _ingr:
+                        if not isinstance(_i, dict):
+                            continue
+                        _nm = str(_i.get("nome") or "").strip()
+                        if not _nm:
+                            continue
+                        _g = _f(_i.get("grammi"))
+                        _calo = _f(_i.get("calo_perc"))
+                        _scar = _f(_i.get("scarto_perc"))
+                        # peso crudo acquistato = impiattato / resa cottura / resa pulizia
+                        _fatt = 1.0
+                        if 0 <= _calo < 100:
+                            _fatt *= (1 - _calo / 100.0)
+                        if 0 <= _scar < 100:
+                            _fatt *= (1 - _scar / 100.0)
+                        _graw = (_g / _fatt) if _fatt > 0 else _g
+                        try:
+                            _pk, _fonte = _prezzo_kg_src(_nm, _cache, _pu)
+                        except Exception:
+                            _pk, _fonte = (None, None)
+                        fc_in.append({"nome": _nm, "grammi": round(_graw, 1), "prezzo_kg": _pk})
+                        if _pk is None:
+                            n_manc += 1
+                        elif _fonte == "tuo":
+                            n_tuo += 1
+                        else:
+                            n_stima += 1
+                        righe.append({"nome": _nm, "grammi_porzione": round(_g, 1),
+                                      "grammi_crudo": round(_graw, 1),
+                                      "calo_perc": (_calo or None), "scarto_perc": (_scar or None),
+                                      "prezzo_kg": _pk, "fonte": _fonte})
+                    _fc = _MOT.food_cost_piatto(fc_in, _inp.get("prezzo_vendita")) if _MOT else {}
+                    fonte_txt = ("dal tuo listino" if (n_tuo and not n_stima) else
+                                 "in parte dal tuo listino, in parte stima" if (n_tuo and n_stima) else
+                                 "stima su prezzi di riferimento")
+                    dati_costo = {
+                        "nome": (_inp.get("nome") or "").strip(),
+                        "ingredienti": righe,
+                        "costo_totale": _fc.get("costo_totale"),
+                        "food_cost_perc": _fc.get("food_cost_perc"),
+                        "margine_lordo": _fc.get("margine_lordo"),
+                        "prezzo_vendita": _fc.get("prezzo_vendita"),
+                        "n_tuo": n_tuo, "n_stima": n_stima, "n_mancanti": n_manc,
+                        "fonte": fonte_txt,
+                    }
+                    yield sse({"tipo": "widget", "widget": "costo_voce", "dati": dati_costo})
+                    ris_tool = {"ok": True, "costo_totale": _fc.get("costo_totale"),
+                                "food_cost_perc": _fc.get("food_cost_perc"),
+                                "margine": _fc.get("margine_lordo"), "fonte": fonte_txt,
+                                "mancanti": n_manc,
+                                "nota": ("food cost reale su peso crudo (calo+scarto applicati); i prezzi "
+                                         "mancanti sono dichiarati, mai inventati; fonte dichiarata")}
+                    messages2 = messages + [
+                        {"role": "assistant", "content": [{"type": "tool_use",
+                            "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
+                        {"role": "user", "content": [{"type": "tool_result",
+                            "tool_use_id": tool_da_eseguire["id"],
+                            "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
+                    ]
+                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=500, system=sistema_cache):
+                        if ev["tipo"] == "testo":
+                            yield sse({"tipo": "token", "delta": ev["delta"]})
+                        elif ev["tipo"] == "stop":
+                            break
                 else:
                     calc = _inp.get("calcolo", "")
                     parm = _inp.get("parametri", {})
