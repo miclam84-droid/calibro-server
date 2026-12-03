@@ -3061,6 +3061,36 @@ def _tr_frase(testo, lname):
     return _pulisci_traduzione((out or "").strip())[:400]
 
 
+def _tr_frasi_batch(testi, lname):
+    """Traduce in UN'unica chiamata una lista di descrittori (per l'anteprima veloce,
+    niente timeout proxy). Ritorna lista di stringhe in ordine; [] se il parse fallisce.
+    Il worker vero resta uno-a-uno (qualita' massima): questo e' solo un assaggio."""
+    from ai import _haiku_raw
+    import json as _j
+    testi = [str(t or "").strip() for t in testi]
+    if not any(testi):
+        return []
+    righe = "\n".join(f"{i+1}. {t[:300]}" for i, t in enumerate(testi))
+    out = _haiku_raw(
+        f"Translate each Italian culinary descriptor below to {lname}. "
+        f"Be faithful and concise, keep the same register. "
+        f"KEEP UNCHANGED inside each sentence: place names; DOP/IGP/PDO/STG designations; "
+        f"proper names of products, producers or regional specialties; Latin names. "
+        f"Do NOT add words, notes or explanations. Do NOT invent facts. "
+        f"Return ONLY a JSON array of exactly {len(testi)} strings, in the same order, nothing else:\n\n{righe}",
+        max_tokens=1500)
+    try:
+        s = (out or "").strip()
+        a = s.find("["); b = s.rfind("]")
+        if a >= 0 and b > a:
+            arr = _j.loads(s[a:b+1])
+            if isinstance(arr, list) and len(arr) == len(testi):
+                return [str(x).strip() for x in arr]
+    except Exception:
+        pass
+    return []
+
+
 def _trad_descr_worker():
     import os, json as _json, psycopg2
     global _TRAD_DESCR_STATO
@@ -3132,23 +3162,30 @@ def admin_traduci_descr_preview():
         return "Forbidden", 403
     import os, json as _json, psycopg2
     try:
-        n = int(request.args.get("n", "12"))
+        n = int(request.args.get("n", "10"))
     except ValueError:
-        n = 12
-    n = max(3, min(n, 30))
+        n = 10
+    n = max(3, min(n, 15))
     conn = None
     try:
         conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
         cur.execute("SELECT name, data FROM nodes WHERE type IN ('Ingrediente','Prodotto') "
                     "AND data->>'caratteristica' IS NOT NULL "
                     "AND length(trim(data->>'caratteristica')) > 8 ORDER BY random() LIMIT %s", (n,))
-        out = []
+        nomi, its = [], []
         for nm, data in cur.fetchall():
             dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
-            car = str(dd.get("caratteristica") or "").strip()
-            out.append({"nome": nm, "it": car,
-                        "en": _tr_frase(car, "English"), "es": _tr_frase(car, "Spanish")})
+            nomi.append(nm); its.append(str(dd.get("caratteristica") or "").strip())
+        # 2 sole chiamate (batch EN + batch ES): evita il timeout del proxy
+        en = _tr_frasi_batch(its, "English")
+        es = _tr_frasi_batch(its, "Spanish")
+        out = []
+        for i, nm in enumerate(nomi):
+            out.append({"nome": nm, "it": its[i],
+                        "en": en[i] if i < len(en) else "",
+                        "es": es[i] if i < len(es) else ""})
         return jsonify({"anteprima": True, "campione": out, "n": len(out),
+                        "metodo": "batch (assaggio veloce); il giro vero traduce uno-a-uno",
                         "nota": "Sola lettura, niente scritto. Il giro vero: /admin/traduci-descrittori"})
     except Exception as e:
         return jsonify({"errore": str(e)[:200]}), 500
