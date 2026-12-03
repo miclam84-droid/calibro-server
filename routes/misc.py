@@ -497,6 +497,19 @@ def cerca_universale():
         # Onestà dei dati: la ricerca è fallita -> 500, non un 200 che spaccia
         # risultati parziali per una ricerca completa (manca il campo "totale").
         return jsonify({"query": q, "risultati": risultati, "errore": str(e)[:120]}), 500
+    # strato di lettura: nomi ingredienti in EN/ES (solo i risultati tipo 'ingrediente')
+    _lang = (request.args.get("lang") or "it").lower()
+    if _lang in ("en", "es") and risultati:
+        try:
+            from routes.criteri import _nomi_tradotti
+            _nomi_ing = [r.get("nome") for r in risultati if r.get("tipo") == "ingrediente"]
+            _tr = _nomi_tradotti(_nomi_ing, _lang)
+            if _tr:
+                for r in risultati:
+                    if r.get("tipo") == "ingrediente" and r.get("nome"):
+                        r["nome"] = _tr.get(r["nome"], r["nome"])
+        except Exception:
+            pass
     return jsonify({"query": q, "risultati": risultati, "totale": len(risultati)})
 
 

@@ -538,7 +538,7 @@ window.I18N_DICT = {
   function cerca(q){
     if(ctrl){ try{ctrl.abort();}catch(e){} }
     ctrl=('AbortController' in window)?new AbortController():null;
-    fetch('/v1/cerca?q='+encodeURIComponent(q), {headers:{'Accept':'application/json'}, signal:ctrl?ctrl.signal:undefined})
+    fetch('/v1/cerca?q='+encodeURIComponent(q)+'&lang='+(window._lang||'it'), {headers:{'Accept':'application/json'}, signal:ctrl?ctrl.signal:undefined})
       .then(function(r){ return r.ok?r.json():{risultati:[]}; })
       .then(function(d){ if($in.value.trim()!==q) return; items=(d.risultati||[]).slice(0,10); sel=-1; render(); })
       .catch(function(){});
