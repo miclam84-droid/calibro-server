@@ -3052,6 +3052,8 @@ def _tr_frase(testo, lname):
     out = _haiku_raw(
         f"Translate this short Italian culinary descriptor to {lname}. "
         f"Be faithful and concise, keep the same register (telegraphic notes stay telegraphic). "
+        f"Use correct grammar in {lname}, with proper gender and number agreement, and translate "
+        f"adjectives as adjectives (e.g. 'sciropposo' -> 'almibarado'/'syrupy', NOT the noun 'jarabe'/'syrup'). "
         f"KEEP UNCHANGED inside the sentence: place names; DOP/IGP/PDO/STG designations; "
         f"proper names of specific products, producers or regional specialties (usually Capitalized); "
         f"Latin botanical names. Do NOT add words, notes, explanations or quotation marks. "
@@ -3074,6 +3076,8 @@ def _tr_frasi_batch(testi, lname):
     out = _haiku_raw(
         f"Translate each Italian culinary descriptor below to {lname}. "
         f"Be faithful and concise, keep the same register. "
+        f"Use correct grammar in {lname}, with proper gender and number agreement, and translate "
+        f"adjectives as adjectives (e.g. 'sciropposo' -> 'almibarado'/'syrupy', NOT the noun 'jarabe'/'syrup'). "
         f"KEEP UNCHANGED inside each sentence: place names; DOP/IGP/PDO/STG designations; "
         f"proper names of products, producers or regional specialties; Latin names. "
         f"Do NOT add words, notes or explanations. Do NOT invent facts. "
