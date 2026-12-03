@@ -545,7 +545,7 @@ async function carica(nome){
   try{
     const [pgR, crR] = await Promise.all([
       fetch('/v1/profilo-gusto/'+encodeURIComponent(nome)+'?lang='+(window._lang||'it'), {headers:{'Accept':'application/json'}}),
-      fetch('/v1/criteri/'+encodeURIComponent(nome), {headers:{'Accept':'application/json'}}),
+      fetch('/v1/criteri/'+encodeURIComponent(nome)+'?lang='+(window._lang||'it'), {headers:{'Accept':'application/json'}}),
     ]);
     const pg = pgR.ok ? await pgR.json() : {};
     const cr = crR.ok ? await crR.json() : {};

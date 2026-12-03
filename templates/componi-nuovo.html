@@ -1001,7 +1001,7 @@ window.I18N_DICT = {
     abbinaFirma = firma;
     box.hidden = false;
     chipsEl.innerHTML = '<span class="abbina-attesa">'+_L({it:"cerco gli abbinamenti…", en:"looking for pairings…", es:"buscando las combinaciones…"})+'</span>';
-    fetch("/v1/criteri/" + encodeURIComponent(principale), {headers:{"Accept":"application/json"}})
+    fetch("/v1/criteri/" + encodeURIComponent(principale) + "?lang=" + (window._lang||"it"), {headers:{"Accept":"application/json"}})
       .then(function(r){ return r.json().catch(function(){ return {}; }); })
       .then(function(d){
         if (abbinaFirma !== firma) return;  // composizione cambiata nel frattempo

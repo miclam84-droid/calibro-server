@@ -767,7 +767,7 @@ window.I18N_DICT = {
     cablaLab(ing);
     nascondiOnesto();
     nascondiCentroFoto();
-    fetch("/v1/criteri/" + encodeURIComponent(ing), {headers: {"Accept": "application/json"}})
+    fetch("/v1/criteri/" + encodeURIComponent(ing) + "?lang=" + (window._lang || "it"), {headers: {"Accept": "application/json"}})
       .then(function(r){ return r.json(); })
       .then(function(d){ render(ing, d); })
       .catch(function(){
