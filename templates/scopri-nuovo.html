@@ -786,6 +786,8 @@ window.I18N_DICT = {
     d = d || {};
     cablaComponi(d.ingrediente || ing);
     cablaLab(d.ingrediente || ing);
+    // titolo col nome tradotto (d.ingrediente arriva gia' in lingua dal server)
+    try { document.getElementById("centro-nome").textContent = cap(d.ingrediente || ing); } catch(e){}
     var rel = Array.isArray(d.relazioni) ? d.relazioni : [];
 
     // DB spento / sorgente non disponibile
