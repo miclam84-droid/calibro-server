@@ -327,6 +327,102 @@ window.I18N_DICT = {
     return el;
   }
 
+  // Header identità per /v1/menu/crea (stesso contratto del builder a form).
+  function _menuHeaders(){
+    var h = { "Content-Type": "application/json", "X-Device-Id": devId() };
+    try{ var tk = localStorage.getItem("matter_token"); if(tk) h["X-Token"] = tk; }catch(e){}
+    return h;
+  }
+
+  // ANTEPRIMA MENU: il modello propone una carta; l'utente corregge a parole o approva.
+  // La generazione del PDF avviene SOLO al clic su "Approva e genera".
+  function aggiungiMenuAnteprima(ev){
+    entraInConversazione();
+    var d = (ev && ev.dati) || {};
+    var voci = d.voci || [];
+    if(!voci.length) return null;
+    var accentHex = String(d.accent || "#9e4d1c").replace("#","");
+
+    var el = document.createElement("div");
+    el.className = "bolla bolla--matter";
+    el.style.padding = "0"; el.style.background = "transparent"; el.style.border = "0";
+
+    // raggruppa per sezione, preservando l'ordine
+    var bySez = {}, ordine = [];
+    voci.forEach(function(v){ var s = (v.sezione||"").trim(); if(!(s in bySez)){ bySez[s]=[]; ordine.push(s); } bySez[s].push(v); });
+
+    var vociHtml = "";
+    ordine.forEach(function(s){
+      if(s) vociHtml += '<div style="font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--verde,#9E4D1C);margin:14px 0 6px;">'+escHtml(s)+'</div>';
+      bySez[s].forEach(function(v){
+        var pz = (v.prezzo||"").trim();
+        vociHtml +=
+          '<div style="padding:7px 0;border-bottom:1px solid var(--bordo,#EDEDE4);">'+
+            '<div style="display:flex;align-items:baseline;gap:8px;">'+
+              '<span style="font-weight:600;flex:1;min-width:0;">'+escHtml(v.nome||"")+'</span>'+
+              (pz ? '<span style="font-weight:600;white-space:nowrap;color:var(--verde,#9E4D1C);">'+escHtml(pz)+'</span>' : '')+
+            '</div>'+
+            (v.descrizione ? '<div style="font-size:12.5px;opacity:.72;margin-top:2px;">'+escHtml(v.descrizione)+'</div>' : '')+
+          '</div>';
+      });
+    });
+
+    el.innerHTML =
+      '<div class="menu-ant" style="border:1px solid var(--bordo,#DEDED4);border-radius:14px;background:var(--carta,#fff);padding:14px 16px;">'+
+        '<div style="font-size:11px;letter-spacing:.8px;text-transform:uppercase;opacity:.55;">'+_L({it:"Anteprima carta",en:"Menu preview",es:"Vista previa de la carta"})+'</div>'+
+        '<div style="font-size:19px;font-weight:700;margin:2px 0 2px;">'+escHtml(d.titolo||"Menu")+'</div>'+
+        (d.locale ? '<div style="font-size:13px;opacity:.7;margin-bottom:4px;">'+escHtml(d.locale)+'</div>' : '')+
+        '<div style="font-size:12px;opacity:.7;background:var(--sfondo2,#F6F5EF);border-radius:8px;padding:6px 9px;margin:8px 0 4px;">'+
+          _L({it:"Prezzi suggeriti, da verificare col tuo listino.",en:"Suggested prices, to check against your cost list.",es:"Precios sugeridos, por verificar con tu lista de costes."})+'</div>'+
+        vociHtml+
+        '<button class="menu-ant-genera" style="width:100%;margin-top:14px;padding:12px;border:0;border-radius:11px;background:var(--verde,#9E4D1C);color:#fff;font-weight:700;font-size:14px;cursor:pointer;">'+
+          _L({it:"Approva e genera",en:"Approve and generate",es:"Aprobar y generar"})+'</button>'+
+        '<div style="font-size:11.5px;opacity:.6;text-align:center;margin-top:7px;">'+
+          _L({it:"oppure correggi a parole qui sotto",en:"or correct it in words below",es:"o corrígela con palabras abajo"})+'</div>'+
+        '<div class="menu-ant-esito"></div>'+
+      '</div>';
+
+    var btn = el.querySelector(".menu-ant-genera");
+    var esito = el.querySelector(".menu-ant-esito");
+    btn.addEventListener("click", function(){
+      btn.disabled = true;
+      btn.textContent = _L({it:"Genero…",en:"Generating…",es:"Generando…"});
+      _generaCartaDaMenu(d, accentHex, btn, esito);
+    });
+    lista.appendChild(el);
+    return el;
+  }
+
+  // Approvata: crea il menu (stesso endpoint del form) e mostra PDF + QR + link pubblico.
+  function _generaCartaDaMenu(d, accentHex, btn, esito){
+    var voci = (d.voci||[]).map(function(v){
+      return { nome:v.nome||"", prezzo:v.prezzo||"", descrizione:v.descrizione||"", sezione:v.sezione||"" };
+    });
+    var lang = "it"; try{ lang = (window._lang || localStorage.getItem("matter_lang") || "it"); }catch(e){}
+    fetch("/v1/menu/crea", { method:"POST", headers:_menuHeaders(),
+      body: JSON.stringify({ titolo:d.titolo||"Menu", locale:d.locale||"", lingua:lang, voci:voci }) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(!j || !j.id){ throw new Error("no id"); }
+        var base = "/v1/menu/" + encodeURIComponent(j.id);
+        var pdfUrl = base + "/pdf?accent=" + encodeURIComponent(accentHex || "9e4d1c");
+        var qrUrl = base + "/qr";
+        var cartaUrl = "/carta/" + encodeURIComponent(j.id);
+        btn.style.display = "none";
+        esito.innerHTML =
+          '<div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">'+
+            '<a href="'+pdfUrl+'" target="_blank" rel="noopener" download style="text-align:center;padding:11px;border-radius:10px;background:var(--verde,#9E4D1C);color:#fff;font-weight:700;text-decoration:none;">'+_L({it:"Scarica il PDF",en:"Download PDF",es:"Descargar PDF"})+'</a>'+
+            '<a href="'+qrUrl+'" target="_blank" rel="noopener" download style="text-align:center;padding:11px;border-radius:10px;border:1px solid var(--bordo,#DEDED4);color:inherit;font-weight:600;text-decoration:none;">'+_L({it:"Scarica il QR",en:"Download QR",es:"Descargar QR"})+'</a>'+
+            '<a href="'+cartaUrl+'" target="_blank" rel="noopener" style="text-align:center;font-size:12.5px;opacity:.75;text-decoration:underline;">'+_L({it:"Apri la carta online",en:"Open the menu online",es:"Abrir la carta online"})+'</a>'+
+          '</div>';
+      })
+      .catch(function(){
+        btn.disabled = false;
+        btn.textContent = _L({it:"Approva e genera",en:"Approve and generate",es:"Aprobar y generar"});
+        esito.innerHTML = '<div style="margin-top:8px;font-size:12.5px;color:#b3261e;">'+_L({it:"Non sono riuscito a generare la carta. Riprova.",en:"Couldn't generate the menu. Try again.",es:"No pude generar la carta. Inténtalo de nuevo."})+'</div>';
+      });
+  }
+
   // "Esplora": mostra come chip cliccabili SOLO i connessi con lab non vuoto (navigabile===true).
   // Gli altri non compaiono: nessun link verso una pagina vuota (decisione di prodotto, opzione b).
   function aggiungiConnessi(connessi){
@@ -504,6 +600,11 @@ window.I18N_DICT = {
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
         fileFatto = true;
         aggiungiDownload(ev);
+        scrollGiu();
+      } else if(ev.tipo === "widget" && ev.widget === "menu_anteprima" && ev.dati){
+        if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
+        fileFatto = true;
+        aggiungiMenuAnteprima(ev);
         scrollGiu();
       }
       // altri status / widget: ignorati (il testo è la cosa che conta)
