@@ -491,99 +491,53 @@ def menu_render(mid):
           </div>
         </div>'''
 
-    # raggruppo per sezione (l'utente le nomina liberamente: "Signature", "Vini", "Cibo"...)
-    corpo = ""
+    # raggruppo per sezione preservando l'ordine (per il renderer grafico deterministico)
+    sezioni_ord = []
     if usa_sezioni and any(v.get("sezione") for v in voci):
-        sezioni = {}
-        ordine = []
+        _idx = {}
         for v in voci:
-            sez = v.get("sezione", "") or "​"  # senza sezione -> gruppo vuoto
-            if sez not in sezioni:
-                sezioni[sez] = []; ordine.append(sez)
-            sezioni[sez].append(v)
-        for sez in ordine:
-            titolo_sez = f'<h2 class="menu-sezione">{esc(sez)}</h2>' if sez.strip() else ''
-            voci_html = ''.join(render_voce(v) for v in sezioni[sez])
-            corpo += f'<div class="sezione-blocco">{titolo_sez}{voci_html}</div>'
+            sez = (v.get("sezione") or "").strip()
+            if sez not in _idx:
+                _idx[sez] = len(sezioni_ord); sezioni_ord.append((sez, []))
+            sezioni_ord[_idx[sez]][1].append(v)
     else:
-        corpo = ''.join(render_voce(v) for v in voci)
+        sezioni_ord = [("", list(voci))]
 
-    # legenda allergeni per il menu digitale (obbligo di legge anche online)
+    # legenda allergeni (obbligo UE 1169/2011) dagli allergeni effettivamente usati
     _all_usati = set()
     for _vv in voci:
-        for _aa in (_vv.get('allergeni') or []): _all_usati.add(_aa)
-    _legenda_all_html = ''
+        for _aa in (_vv.get('allergeni') or []):
+            _all_usati.add(_aa)
+    legenda = []
     if _all_usati:
         try:
             from routes.allergeni import ALLERGENI_UE as _AU
             _ml = {a['id']: a for a in _AU}
-            _vl = ['<b>%d</b> %s' % (x, _ml[x]['it']) for x in sorted(_all_usati) if x in _ml]
-            _legenda_all_html = '<div class="menu-allergeni-legenda"><b>ALLERGENI</b><br>' + ' &middot; '.join(_vl) + '<br><span style="opacity:0.7">I numeri accanto a ogni piatto indicano gli allergeni (Reg. UE 1169/2011).</span></div>'
+            legenda = [(x, _ml[x]['it']) for x in sorted(_all_usati) if x in _ml]
         except Exception:
-            # LEGALE (Reg. UE 1169/2011): la legenda allergeni è obbligatoria anche sul menu
-            # digitale (HTML). Non deve sparire in silenzio: si LOGGA l'errore (Sentry lo
-            # intercetta) invece di ingoiarlo. Non si rilancia per non far fallire l'intera
-            # pagina del menu, ma il difetto di conformità è ora visibile.
-            _log.error("menu %s: impossibile costruire la legenda allergeni HTML "
-                       "(obbligo UE 1169/2011); menu reso SENZA legenda, verificare",
+            # LEGALE (Reg. UE 1169/2011): la legenda è obbligatoria anche sul menu digitale.
+            # Si logga (Sentry) invece di ingoiare, ma non si blocca la pagina.
+            _log.error("menu %s: legenda allergeni non costruita (obbligo UE 1169/2011)",
                        mid, exc_info=True)
-            _legenda_all_html = ''
-    html = f'''<!DOCTYPE html>
-<html lang="it"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{esc(titolo)}</title>
-<style>
-  @page {{ size: A4; margin: 18mm; }}
-  * {{ box-sizing: border-box; }}
-  body {{ font-family: {tpl["font"]}; background: {tpl["bg"]}; color: {tpl["ink"]};
-         margin: 0 auto; padding: 40px; max-width: 820px; }}
-  .menu-head {{ text-align: center; border-bottom: 2px solid {tpl["linea"]}; padding-bottom: 20px; margin-bottom: 28px; }}
-  .menu-logo {{ max-width: 140px; max-height: 90px; margin: 0 auto 12px; display: block; object-fit: contain; }}
-  .menu-titolo {{ font-size: 34px; letter-spacing: 2px; margin: 0 0 6px; color: {tpl["accent"]}; }}
-  .menu-locale {{ font-size: 14px; opacity: 0.7; letter-spacing: 1px; text-transform: uppercase; }}
-  .menu-sezione {{ font-size: 20px; color: {tpl["accent"]}; letter-spacing: 1px; text-transform: uppercase;
-                   border-bottom: 1px solid {tpl["linea"]}; padding-bottom: 6px; margin: 28px 0 16px; }}
-  .voce {{ margin-bottom: 18px; }}
-  .voce-con-foto {{ display: flex; gap: 14px; align-items: flex-start; }}
-  .voce-foto img {{ width: 84px; height: 84px; object-fit: cover; border-radius: 8px; }}
-  .voce-testo {{ flex: 1; }}
-  .voce-riga {{ display: flex; align-items: baseline; }}
-  .voce-nome {{ font-size: 18px; font-weight: 600; }}
-  .voce-punti {{ flex: 1; border-bottom: 1px dotted {tpl["linea"]}; margin: 0 8px; transform: translateY(-4px); }}
-  .voce-prezzo {{ font-size: 17px; color: {tpl["accent"]}; font-weight: 600; white-space: nowrap; }}
-  .voce-desc {{ font-size: 13px; opacity: 0.78; margin-top: 3px; font-style: italic; }}
-  .voce-allergeni {{ font-size: 11px; opacity: 0.6; font-weight: 400; }}
-  .voce-badge {{ margin-top: 5px; display: flex; gap: 6px; flex-wrap: wrap; }}
-  .badge-dieta {{ font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 600; letter-spacing: 0.3px; }}
-  .badge-dieta.veg {{ background: #E3F0E5; color: #2E7D4F; }}
-  .badge-dieta.gf {{ background: #EAF1F5; color: #245979; }}
-  .menu-allergeni-legenda {{ margin-top: 26px; padding-top: 12px; border-top: 1px solid {tpl["linea"]}; font-size: 11px; opacity: 0.65; }}
-  .menu-note {{ margin-top: 30px; font-size: 12px; opacity: 0.6; text-align: center; }}
-  .menu-foot {{ text-align: center; margin-top: 36px; font-size: 11px; opacity: 0.45; }}
-  @media print {{ body {{ padding: 0; }} .no-print {{ display: none; }} }}
-</style></head>
-<body>
-  <div class="menu-head">
-    {f'<img class="menu-logo" src="{esc(logo_url)}" alt="logo">' if logo_url else ''}
-    <h1 class="menu-titolo">{esc(titolo)}</h1>
-    {f'<div class="menu-locale">{esc(locale)}</div>' if locale else ''}
-  </div>
-  <div class="menu-corpo">{corpo}</div>
-  {_legenda_all_html}
-  {f'<div class="menu-note">{esc(note)}</div>' if note else ''}
-  <div class="menu-foot">{esc(footer_custom) if footer_custom else 'Creato con Matter'}</div>
-</body></html>'''
+            legenda = []
+
+    # GRAFICA DETERMINISTICA: layout disegnati a mano (routes/menu_grafica), non temi ricolorati.
+    from routes.menu_grafica import render_carta
+    dati = {
+        "titolo": titolo, "locale": locale, "note": note,
+        "logo": logo_url, "footer": footer_custom,
+        "accent": accent_custom,          # hex grezzo; render_carta lo valida
+        "sezioni": sezioni_ord, "legenda": legenda,
+    }
+    html = render_carta(_tema_richiesto, dati)
     from flask import Response
     return Response(html, mimetype="text/html")
 
 @bp_menu.route("/v1/menu/templates", methods=["GET"])
 def menu_templates():
-    """Elenca i template grafici disponibili per il menu."""
-    return jsonify({"templates": [
-        {"id": "elegante", "nome": "Elegante", "descrizione": "Serif classico, crema e blu di Prussia"},
-        {"id": "minimal", "nome": "Minimal", "descrizione": "Sans-serif pulito, bianco e teal"},
-        {"id": "scuro", "nome": "Scuro", "descrizione": "Fondo scuro, accenti terracotta"},
-    ]})
+    """Elenca i template grafici disponibili per il menu (grafiche deterministiche)."""
+    from routes.menu_grafica import TEMPLATES
+    return jsonify({"templates": TEMPLATES})
 
 
 # ── UPLOAD LOGO su Cloudinary (per la personalizzazione del menu) ──
