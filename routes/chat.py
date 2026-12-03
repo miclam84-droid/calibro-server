@@ -954,6 +954,50 @@ def chiedi_stream():
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
                             break
+                elif _tname == "componi_menu":
+                    # La chat propone una carta come ANTEPRIMA editabile (non genera il file).
+                    _voci_in = _inp.get("voci") or []
+                    voci = []
+                    for _v in _voci_in:
+                        if not isinstance(_v, dict):
+                            continue
+                        nm = str(_v.get("nome") or "").strip()
+                        if not nm:
+                            continue
+                        voci.append({
+                            "nome": nm,
+                            "prezzo": str(_v.get("prezzo") or "").strip(),
+                            "descrizione": str(_v.get("descrizione") or "").strip(),
+                            "sezione": str(_v.get("sezione") or "").strip(),
+                        })
+                    _tpl = (_inp.get("template") or "elegante").strip().lower()
+                    if _tpl not in ("elegante", "cibo", "pizze", "drink", "vini"):
+                        _tpl = "elegante"
+                    _acc = (str(_inp.get("accent") or "").strip() or "#9e4d1c")
+                    dati_menu = {
+                        "titolo": (str(_inp.get("titolo") or "Menu")).strip()[:120],
+                        "locale": (str(_inp.get("locale") or "")).strip()[:120],
+                        "template": _tpl,
+                        "accent": _acc,
+                        "voci": voci,
+                        "prezzi": "stima",  # i prezzi proposti sono suggerimenti da verificare
+                    }
+                    yield sse({"tipo": "widget", "widget": "menu_anteprima", "dati": dati_menu})
+                    ris_tool = {"ok": True, "voci_n": len(voci),
+                                "nota": ("anteprima mostrata all'utente; i prezzi sono suggeriti e da "
+                                         "verificare; ora l'utente corregge a parole o approva per generare")}
+                    messages2 = messages + [
+                        {"role": "assistant", "content": [{"type": "tool_use",
+                            "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
+                        {"role": "user", "content": [{"type": "tool_result",
+                            "tool_use_id": tool_da_eseguire["id"],
+                            "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
+                    ]
+                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=400):
+                        if ev["tipo"] == "testo":
+                            yield sse({"tipo": "token", "delta": ev["delta"]})
+                        elif ev["tipo"] == "stop":
+                            break
                 else:
                     calc = _inp.get("calcolo", "")
                     parm = _inp.get("parametri", {})

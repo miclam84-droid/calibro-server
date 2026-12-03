@@ -101,6 +101,52 @@ _TOOLS = [
             },
             "required": ["tipo", "titolo"]
         }
+    },
+    {
+        "name": "componi_menu",
+        "description": (
+            "Componi o CORREGGI una carta/menu a partire dalla descrizione dell'utente, e mostrala "
+            "come ANTEPRIMA editabile (NON genera ancora il file). Usa questo tool quando l'utente "
+            "descrive un menu da creare ('carta d'autunno, bistrot di mare, 6 piatti e 3 drink'), "
+            "o chiede di MODIFICARE un'anteprima gia' proposta ('alza i prezzi del 10%', 'togli il "
+            "terzo', 'rendi vegetariano il secondo', 'aggiungi una sezione dolci'). "
+            "PROPONI voci concrete e sensate per il tipo di locale, con nome, prezzo SUGGERITO, breve "
+            "descrizione e sezione. ONESTA' SUI PREZZI: i prezzi che proponi sono SUGGERIMENTI da "
+            "verificare, mai dati certi — non spacciarli per food cost reale. "
+            "Per una CORREZIONE, riparti dalla bozza che hai in conversazione e RI-EMETTI tutte le "
+            "voci con applicata solo la modifica chiesta, lasciando il resto invariato. "
+            "NON chiamare questo tool per domande generiche sul cibo: solo per creare/correggere una carta. "
+            "PREFERISCI QUESTO tool a 'genera_file' quando l'utente vuole comporre o modificare una "
+            "carta/menu: 'genera_file' resta per documenti, tabelle, schede o listini da scaricare "
+            "subito, non per la composizione conversazionale di una carta con anteprima e approvazione. "
+            "Dopo l'anteprima, l'utente corregge a parole o approva; la generazione del PDF avviene "
+            "SOLO dopo la sua approvazione esplicita, non qui."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "titolo": {"type": "string", "description": "Titolo della carta (es. 'Carta d'autunno')."},
+                "locale": {"type": "string", "description": "Nome/tipo del locale, opzionale (es. 'Bistrot di mare')."},
+                "template": {"type": "string", "enum": ["elegante", "cibo", "pizze", "drink", "vini"],
+                             "description": "Stile della carta in base al contenuto. Default: elegante."},
+                "accent": {"type": "string", "description": "Colore accento esadecimale, opzionale. Default rame #9e4d1c."},
+                "voci": {
+                    "type": "array",
+                    "description": "Le voci della carta, in ordine.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "nome": {"type": "string", "description": "Nome del piatto/drink."},
+                            "prezzo": {"type": "string", "description": "Prezzo SUGGERITO (es. '12' o '12,00'). Suggerimento da verificare, non food cost reale."},
+                            "descrizione": {"type": "string", "description": "Breve descrizione / ingredienti chiave."},
+                            "sezione": {"type": "string", "description": "Sezione (es. 'Antipasti', 'Drink', 'Dolci')."}
+                        },
+                        "required": ["nome"]
+                    }
+                }
+            },
+            "required": ["titolo", "voci"]
+        }
     }
 ]
 
