@@ -763,6 +763,26 @@ def _nomi_tradotti(nomi, lang):
         return {}
 
 
+def _descr_tradotti(nomi, lang):
+    """Mappa {nome_it: caratteristica_tradotta} via data['caratteristica_i18n'][lang].
+    Fallback: assente (il chiamante tiene il testo IT). Strato di sola LETTURA."""
+    if lang not in ("en", "es") or not nomi or not DATABASE_URL:
+        return {}
+    uniq = list({n for n in nomi if n})
+    if not uniq:
+        return {}
+    try:
+        with connessione() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT name, data->'caratteristica_i18n'->>%s FROM nodes WHERE name = ANY(%s)",
+                        (lang, uniq))
+            out = {name: t for name, t in cur.fetchall() if t and str(t).strip()}
+            cur.close()
+        return out
+    except Exception:
+        return {}
+
+
 @bp.route("/v1/criteri/<ingrediente>", methods=["GET"])
 def criteri(ingrediente):
     """Relazioni di un ingrediente, per criterio, con evidenza reale. NIENTE percentuale di abbinabilita'."""

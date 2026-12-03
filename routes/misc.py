@@ -501,13 +501,17 @@ def cerca_universale():
     _lang = (request.args.get("lang") or "it").lower()
     if _lang in ("en", "es") and risultati:
         try:
-            from routes.criteri import _nomi_tradotti
+            from routes.criteri import _nomi_tradotti, _descr_tradotti
             _nomi_ing = [r.get("nome") for r in risultati if r.get("tipo") == "ingrediente"]
             _tr = _nomi_tradotti(_nomi_ing, _lang)
-            if _tr:
-                for r in risultati:
-                    if r.get("tipo") == "ingrediente" and r.get("nome"):
-                        r["nome"] = _tr.get(r["nome"], r["nome"])
+            _trd = _descr_tradotti(_nomi_ing, _lang)
+            for r in risultati:
+                if r.get("tipo") == "ingrediente" and r.get("nome"):
+                    _orig = r["nome"]
+                    if _trd.get(_orig) and r.get("caratteristica"):
+                        r["caratteristica"] = str(_trd[_orig])[:70]
+                    if _tr.get(_orig):
+                        r["nome"] = _tr[_orig]
         except Exception:
             pass
     return jsonify({"query": q, "risultati": risultati, "totale": len(risultati)})
@@ -991,10 +995,14 @@ def scheda_ingrediente(ingrediente_id):
                                     "territorio": _dv.get("territorio") or _dv.get("origine") or "",
                                     "regione": _dv.get("regione") or "",
                                     "tutela": _dv.get("tutela") or _dv.get("presidio") or "",
-                                    "caratteristica": (_dv.get("caratteristica") or "")[:80]})
+                                    "caratteristica": (_dv.get("caratteristica") or "")[:80],
+                                    "_car_i18n": _dv.get("caratteristica_i18n") or {}})
                     if len(varieta) >= 20: break
         except Exception: pass
         _dd_out = data if isinstance(data, dict) else (_j2.loads(data) if data else {})
+        # descrittori: default IT, sovrascritti da *_i18n se lingua EN/ES (fallback IT)
+        car_out = dd.get("caratteristica","")
+        uso_out = dd.get("uso_tipico","")
         # strato di lettura: nomi ingredienti in EN/ES (overlay nome_i18n, fallback IT)
         _lang = (request.args.get("lang") or "it").lower()
         if _lang in ("en", "es"):
@@ -1015,14 +1023,30 @@ def scheda_ingrediente(ingrediente_id):
                             _v["nome"] = _tr.get(_v["nome"], _v["nome"])
             except Exception:
                 pass
+            # descrittori EN/ES dallo stesso nodo (overlay *_i18n, fallback IT)
+            try:
+                _ci = dd.get("caratteristica_i18n") or {}
+                if str(_ci.get(_lang) or "").strip(): car_out = _ci[_lang]
+                _ui = dd.get("uso_tipico_i18n") or {}
+                if str(_ui.get(_lang) or "").strip(): uso_out = _ui[_lang]
+                for _v in varieta:
+                    if isinstance(_v, dict):
+                        _vi = _v.get("_car_i18n") or {}
+                        if str(_vi.get(_lang) or "").strip():
+                            _v["caratteristica"] = str(_vi[_lang])[:80]
+            except Exception:
+                pass
+        for _v in varieta:
+            if isinstance(_v, dict):
+                _v.pop("_car_i18n", None)
         return jsonify({
             "id": nid, "nome": nome,
             "territorio": _dd_out.get("territorio") or "",
             "regione": _dd_out.get("regione") or "",
             "tutela": _dd_out.get("tutela") or "",
             "varieta": varieta,
-            "caratteristica": dd.get("caratteristica",""),
-            "uso_tipico": dd.get("uso_tipico",""),
+            "caratteristica": car_out,
+            "uso_tipico": uso_out,
             "categoria": cat,
             "origine": dd.get("origine",""),
             "proprieta_principali": prop_alte,
@@ -1107,6 +1131,8 @@ def nodo_completo(nodo_id):
                     if len(varieta) >= 20: break
         except Exception: pass
         _dd_out = data if isinstance(data, dict) else (_j2.loads(data) if data else {})
+        car_out = dd.get("caratteristica","")
+        uso_out = dd.get("uso_tipico","")
         # strato di lettura: nomi ingredienti in EN/ES (overlay nome_i18n, fallback IT)
         _lang = (request.args.get("lang") or "it").lower()
         if _lang in ("en", "es"):
@@ -1122,14 +1148,21 @@ def nodo_completo(nodo_id):
                             _v["nome"] = _tr.get(_v["nome"], _v["nome"])
             except Exception:
                 pass
+            try:
+                _ci = dd.get("caratteristica_i18n") or {}
+                if str(_ci.get(_lang) or "").strip(): car_out = _ci[_lang]
+                _ui = dd.get("uso_tipico_i18n") or {}
+                if str(_ui.get(_lang) or "").strip(): uso_out = _ui[_lang]
+            except Exception:
+                pass
         return jsonify({
             "id": nid, "nome": nome,
             "territorio": _dd_out.get("territorio") or "",
             "regione": _dd_out.get("regione") or "",
             "tutela": _dd_out.get("tutela") or "",
             "varieta": varieta,
-            "caratteristica": dd.get("caratteristica",""),
-            "uso_tipico": dd.get("uso_tipico",""),
+            "caratteristica": car_out,
+            "uso_tipico": uso_out,
             "categoria": dd.get("categoria",""),
             "origine": dd.get("origine",""),
             "proprieta_principali": prop_alte,

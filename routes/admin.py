@@ -3034,6 +3034,154 @@ def admin_traduci_nomi_stato():
     return jsonify(_TRAD_NOMI_STATO)
 
 
+# ============================================================================
+# TRADUZIONE DESCRITTORI (caratteristica + uso_tipico) EN/ES
+# Non-distruttivo: aggiunge data['caratteristica_i18n'] / data['uso_tipico_i18n'],
+# NON tocca i campi IT (sorgente di verita'). Idempotente. Modello = worker nomi.
+# ============================================================================
+_TRAD_DESCR_STATO = {"attivo": False, "fatte": 0, "totale": 0, "errori": 0, "corrente": "", "lingua": ""}
+
+
+def _tr_frase(testo, lname):
+    """Traduce una breve frase/descrittore culinario italiano. Fedele, conciso,
+    senza aggiunte. Mantiene nomi di luogo, DOP/IGP, nomi propri di prodotto."""
+    from ai import _haiku_raw
+    from contenuto import _pulisci_traduzione
+    if not testo or not str(testo).strip():
+        return ""
+    out = _haiku_raw(
+        f"Translate this short Italian culinary descriptor to {lname}. "
+        f"Be faithful and concise, keep the same register (telegraphic notes stay telegraphic). "
+        f"KEEP UNCHANGED inside the sentence: place names; DOP/IGP/PDO/STG designations; "
+        f"proper names of specific products, producers or regional specialties (usually Capitalized); "
+        f"Latin botanical names. Do NOT add words, notes, explanations or quotation marks. "
+        f"Do NOT invent facts not in the source. "
+        f"Return ONLY the translation:\n\n{str(testo)[:400]}",
+        max_tokens=180)
+    return _pulisci_traduzione((out or "").strip())[:400]
+
+
+def _trad_descr_worker():
+    import os, json as _json, psycopg2
+    global _TRAD_DESCR_STATO
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT id, data FROM nodes WHERE type IN ('Ingrediente','Prodotto') ORDER BY id")
+        rows = cur.fetchall()
+        da_fare = []
+        for nid, data in rows:
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            car = str(dd.get("caratteristica") or "").strip()
+            uso = str(dd.get("uso_tipico") or "").strip()
+            if not car and not uso:
+                continue
+            car_i = dd.get("caratteristica_i18n") or {}
+            uso_i = dd.get("uso_tipico_i18n") or {}
+            car_fatto = (not car) or (str(car_i.get("en") or "").strip() and str(car_i.get("es") or "").strip())
+            uso_fatto = (not uso) or (str(uso_i.get("en") or "").strip() and str(uso_i.get("es") or "").strip())
+            if car_fatto and uso_fatto:
+                continue
+            da_fare.append((nid, dd, car, uso, car_fatto, uso_fatto))
+        _TRAD_DESCR_STATO.update({"attivo": True, "fatte": 0, "totale": len(da_fare),
+                                  "errori": 0, "corrente": "", "lingua": ""})
+        for nid, dd, car, uso, car_fatto, uso_fatto in da_fare:
+            _TRAD_DESCR_STATO["corrente"] = (car or uso)[:60]
+            try:
+                if not car_fatto:
+                    ci = dict(dd.get("caratteristica_i18n") or {})
+                    if not str(ci.get("en") or "").strip():
+                        _TRAD_DESCR_STATO["lingua"] = "en"; ci["en"] = _tr_frase(car, "English")
+                    if not str(ci.get("es") or "").strip():
+                        _TRAD_DESCR_STATO["lingua"] = "es"; ci["es"] = _tr_frase(car, "Spanish")
+                    dd["caratteristica_i18n"] = ci
+                if not uso_fatto:
+                    ui = dict(dd.get("uso_tipico_i18n") or {})
+                    if not str(ui.get("en") or "").strip():
+                        _TRAD_DESCR_STATO["lingua"] = "en"; ui["en"] = _tr_frase(uso, "English")
+                    if not str(ui.get("es") or "").strip():
+                        _TRAD_DESCR_STATO["lingua"] = "es"; ui["es"] = _tr_frase(uso, "Spanish")
+                    dd["uso_tipico_i18n"] = ui
+                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
+                            (_json.dumps(dd, ensure_ascii=False), nid))
+                conn.commit()
+                _TRAD_DESCR_STATO["fatte"] += 1
+            except Exception:
+                _TRAD_DESCR_STATO["errori"] += 1
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+        _TRAD_DESCR_STATO["corrente"] = "completato"
+    except Exception as _e:
+        _TRAD_DESCR_STATO["errore_fatale"] = str(_e)[:160]
+    finally:
+        _TRAD_DESCR_STATO["attivo"] = False
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
+@bp.route("/admin/traduci-descr-preview")
+def admin_traduci_descr_preview():
+    """ANTEPRIMA sola-lettura: traduce il descrittore (caratteristica) di ~12 ingredienti
+    a campione in EN+ES e li restituisce, SENZA scrivere. Per vagliare la qualita'."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    import os, json as _json, psycopg2
+    try:
+        n = int(request.args.get("n", "12"))
+    except ValueError:
+        n = 12
+    n = max(3, min(n, 30))
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
+        cur.execute("SELECT name, data FROM nodes WHERE type IN ('Ingrediente','Prodotto') "
+                    "AND data->>'caratteristica' IS NOT NULL "
+                    "AND length(trim(data->>'caratteristica')) > 8 ORDER BY random() LIMIT %s", (n,))
+        out = []
+        for nm, data in cur.fetchall():
+            dd = data if isinstance(data, dict) else (_json.loads(data) if data else {})
+            car = str(dd.get("caratteristica") or "").strip()
+            out.append({"nome": nm, "it": car,
+                        "en": _tr_frase(car, "English"), "es": _tr_frase(car, "Spanish")})
+        return jsonify({"anteprima": True, "campione": out, "n": len(out),
+                        "nota": "Sola lettura, niente scritto. Il giro vero: /admin/traduci-descrittori"})
+    except Exception as e:
+        return jsonify({"errore": str(e)[:200]}), 500
+    finally:
+        try:
+            if conn:
+                conn.close()
+        except Exception:
+            pass
+
+
+@bp.route("/admin/traduci-descrittori")
+def admin_traduci_descrittori():
+    """Avvia in background la traduzione EN+ES dei DESCRITTORI (caratteristica + uso_tipico).
+    Non-distruttivo (aggiunge *_i18n, non tocca i campi IT). Idempotente.
+    Stato: /admin/traduci-descr-stato."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    global _TRAD_DESCR_STATO
+    if _TRAD_DESCR_STATO.get("attivo"):
+        return jsonify({"gia_in_corso": True, "stato": _TRAD_DESCR_STATO})
+    import threading
+    threading.Thread(target=_trad_descr_worker, daemon=True).start()
+    return jsonify({"avviato": True, "nota": "traduzione descrittori in background, controlla /admin/traduci-descr-stato"})
+
+
+@bp.route("/admin/traduci-descr-stato")
+def admin_traduci_descr_stato():
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    return jsonify(_TRAD_DESCR_STATO)
+
+
 @bp.route("/admin/traduci-nodi-stato")
 def admin_traduci_nodi_stato():
     if not _admin_ok(request):
