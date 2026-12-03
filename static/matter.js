@@ -4726,7 +4726,7 @@ function _ricercaApri(tipo, id, nome){
 }
 window.apriSchedaIngrediente = function(id, nome){
   _apriVista('Ingrediente', '<div class="vista-loading">Carico la scheda…</div>');
-  fetch('/v1/ingrediente/'+encodeURIComponent(id)).then(function(r){return r.json();}).then(function(d){
+  fetch('/v1/ingrediente/'+encodeURIComponent(id)+'?lang='+(typeof _lang!=='undefined'?_lang:'it')).then(function(r){return r.json();}).then(function(d){
     var e=_escV;
     var props=d.proprieta_principali||{};
     var PLAB={grasso:'Grasso',umami:'Umami',acido:'Acido',salato:'Salato',dolce:'Dolce',amaro:'Amaro',corposita:'Corposità',aroma_fresco:'Aroma fresco',aroma_caldo:'Aroma caldo',croccante:'Croccante',fermentato:'Fermentato',termico:'Termico',astringente:'Astringente'};
