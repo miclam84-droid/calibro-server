@@ -980,9 +980,9 @@ def chiedi_stream():
                             "descrizione": str(_v.get("descrizione") or "").strip(),
                             "sezione": str(_v.get("sezione") or "").strip(),
                         })
-                    _tpl = (_inp.get("template") or "elegante").strip().lower()
-                    if _tpl not in ("elegante", "cibo", "pizze", "drink", "vini"):
-                        _tpl = "elegante"
+                    _tpl = (_inp.get("template") or "essenziale").strip().lower()
+                    if _tpl not in ("essenziale", "osteria"):
+                        _tpl = "essenziale"
                     _acc = (str(_inp.get("accent") or "").strip() or "#9e4d1c")
                     dati_menu = {
                         "titolo": (str(_inp.get("titolo") or "Menu")).strip()[:120],
