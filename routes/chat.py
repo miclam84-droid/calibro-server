@@ -896,6 +896,16 @@ def chiedi_stream():
                     if _ex: prompt += _ex
                 except Exception:
                     pass
+            # PROMPT CACHING: separo le regole STATICHE (prefisso del prompt, identiche per lingua)
+            # dal contesto+domanda VARIABILE. Le regole vanno nel blocco system cacheato (ephemeral,
+            # -90% sul loro costo dopo la 1a chiamata); il resto resta nel messaggio utente. Lo split
+            # usa il separatore fisso prodotto da costruisci_prompt ("\n\nCONTESTO DAL GRAFO:\n").
+            sistema_cache = None
+            _sep_ctx = "\n\nCONTESTO DAL GRAFO:\n"
+            if _sep_ctx in prompt:
+                _pre, _post = prompt.split(_sep_ctx, 1)
+                sistema_cache = _pre
+                prompt = "CONTESTO DAL GRAFO:\n" + _post
             # MEMORIA DI CONVERSAZIONE: inietto i turni precedenti (coppie {q,r} dal client)
             # come veri turni user/assistant PRIMA del prompt corrente. Senza questo il modello
             # non vedeva i turni passati -> "non vedo una domanda precedente" sui follow-up.
@@ -915,7 +925,7 @@ def chiedi_stream():
             # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella
             # come JSON del tool-call; con un tetto basso veniva troncato a meta' JSON, il
             # content_block_stop non arrivava e il file non veniva mai generato (output vuoto).
-            for ev in GW._anthropic_stream(_min, messages, max_tokens=8192, tools=_TOOLS):
+            for ev in GW._anthropic_stream(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
                 if ev["tipo"] == "testo":
                     yield sse({"tipo": "token", "delta": ev["delta"]})
                 elif ev["tipo"] == "tool_use":
@@ -949,7 +959,7 @@ def chiedi_stream():
                             "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
                     ]
                     # continuazione SENZA tools: niente ricorsione, solo una riga di chiusura
-                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=500):
+                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=500, system=sistema_cache):
                         if ev["tipo"] == "testo":
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
@@ -993,7 +1003,7 @@ def chiedi_stream():
                             "tool_use_id": tool_da_eseguire["id"],
                             "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
                     ]
-                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=400):
+                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=400, system=sistema_cache):
                         if ev["tipo"] == "testo":
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
@@ -1010,7 +1020,7 @@ def chiedi_stream():
                             "tool_use_id": tool_da_eseguire["id"],
                             "content": _j.dumps(risultato, ensure_ascii=False)}]},
                     ]
-                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=1400):
+                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=1400, system=sistema_cache):
                         if ev["tipo"] == "testo":
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
