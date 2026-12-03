@@ -831,20 +831,46 @@ def criteri(ingrediente):
         partner = [mappa[k] for k in sorted(ordine, key=lambda k: mappa[k]["ingrediente"].lower())]
         # ATTRIBUZIONE (CC-BY): base_aromatica e contrasto poggiano sui composti Ahn et al. 2011,
         # rilasciato dagli autori come CC-BY-4.0 su Zenodo. La licenza RICHIEDE la citazione.
+        # lingua richiesta (serve sia alle citazioni sia all'overlay nomi)
+        _lang = (request.args.get("lang") or "it").lower()
+        if _lang not in ("en", "es"):
+            _lang = "it"
+        # prefissi citazioni per lingua (il corpo bibliografico resta invariato)
+        _CIT = {
+            "composti": {
+                "it": "Composti aromatici: ",
+                "en": "Aroma compounds: ",
+                "es": "Compuestos aromaticos: ",
+            },
+            "struttura_gusto": {
+                "it": ("Struttura del gusto: bilanciamento fisiologico dai profili "
+                       "gusto 0-10 (alcuni valori ancora stimati). Relazione di equilibrio, "
+                       "non una promessa di bonta'."),
+                "en": ("Taste structure: physiological balance from the 0-10 taste "
+                       "profiles (some values still estimated). A relationship of "
+                       "balance, not a promise of quality."),
+                "es": ("Estructura del gusto: equilibrio fisiologico a partir de los "
+                       "perfiles de sabor 0-10 (algunos valores aun estimados). Una "
+                       "relacion de equilibrio, no una promesa de calidad."),
+            },
+            "tradizione": {
+                "it": "Abbinamenti per tradizione: compilazione Matter (proposti, da verificare).",
+                "en": "Pairings by tradition: Matter compilation (proposed, to be verified).",
+                "es": "Combinaciones por tradicion: recopilacion Matter (propuestas, por verificar).",
+            },
+        }
         fonte = {}
         if (not magro and base) or contr:
-            fonte["composti"] = ("Composti aromatici: Ahn, Ahnert, Bagrow, Barabasi (2011), "
+            fonte["composti"] = (_CIT["composti"][_lang] +
+                                 "Ahn, Ahnert, Bagrow, Barabasi (2011), "
                                  "\"Flavor network and the principles of food pairing\", Scientific Reports. "
                                  "Dataset CC-BY-4.0 (Zenodo 10.5281/zenodo.11449657).")
             fonte["licenza"] = "CC-BY-4.0"
         if gusto:
-            fonte["struttura_gusto"] = ("Struttura del gusto: bilanciamento fisiologico dai profili "
-                                        "gusto 0-10 (alcuni valori ancora stimati). Relazione di equilibrio, "
-                                        "non una promessa di bonta'.")
+            fonte["struttura_gusto"] = _CIT["struttura_gusto"][_lang]
         if trad:
-            fonte["tradizione"] = "Abbinamenti per tradizione: compilazione Matter (proposti, da verificare)."
+            fonte["tradizione"] = _CIT["tradizione"][_lang]
         # strato di lettura: nomi ingredienti in EN/ES (overlay nome_i18n, fallback IT)
-        _lang = (request.args.get("lang") or "it").lower()
         if _lang in ("en", "es"):
             _nomi = [ing_nome] + [p.get("ingrediente") for p in partner] \
                     + [r.get("ingrediente") for r in relazioni]

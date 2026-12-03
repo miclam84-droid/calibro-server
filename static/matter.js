@@ -4693,7 +4693,7 @@ function _ricercaLive(q){
             + '</button></div>';
         }}
       }catch(x){}
-      var r=await fetch('/v1/cerca?q='+encodeURIComponent(q));
+      var r=await fetch('/v1/cerca?q='+encodeURIComponent(q)+'&lang='+(typeof _lang!=='undefined'?_lang:'it'));
       var j=await r.json();
       var ris=j.risultati||[];
       var e=_escV;
@@ -4735,10 +4735,10 @@ window.apriSchedaIngrediente = function(id, nome){
       return '<div class="ing-bar-row"><span class="ing-bar-lab">'+e(PLAB[k]||k)+'</span><div class="ing-bar-track"><div class="ing-bar-fill'+(forte?' forte':'')+'" style="width:'+pct+'%"></div></div><span class="ing-bar-v">'+v+'</span></div>';
     }).join('');
     var dialoga=(d.dialoga_con||[]).map(function(x){ return '<button class="ing-dialoga" onclick="apriPonti&&apriPonti();setTimeout(function(){var i=document.getElementById(\'ptv-input\');if(i){i.value=\''+e(String(x)).replace(/'/g,"\\'")+'\';caricaPonti&&caricaPonti();}},300)">'+e(String(x).replace(/_/g,' '))+'</button>'; }).join('');
-    var html='<div class="ing-hero"><div class="ing-hero-lab">INGREDIENTE'+(d.categoria?' · '+e(d.categoria):'')+'</div><div class="ing-hero-nome">'+e(d.nome||nome)+'</div>'
+    var html='<div class="ing-hero"><div class="ing-hero-lab">'+_L({it:"INGREDIENTE",en:"INGREDIENT",es:"INGREDIENTE"})+(d.categoria?' · '+e(d.categoria):'')+'</div><div class="ing-hero-nome">'+e(d.nome||nome)+'</div>'
       + (d.caratteristica?'<div class="ing-hero-car">'+e(d.caratteristica)+'</div>':'')+'</div>';
-    if(d.uso_tipico) html+='<div class="ing-uso"><span class="ing-uso-lab">Uso tipico</span>'+e(d.uso_tipico)+'</div>';
-    if(barre) html+='<div class="ing-sec-lab">Profilo sensoriale</div><div class="ing-profilo">'+barre+'</div>';
+    if(d.uso_tipico) html+='<div class="ing-uso"><span class="ing-uso-lab">'+_L({it:"Uso tipico",en:"Typical use",es:"Uso tipico"})+'</span>'+e(d.uso_tipico)+'</div>';
+    if(barre) html+='<div class="ing-sec-lab">'+_L({it:"Profilo sensoriale",en:"Sensory profile",es:"Perfil sensorial"})+'</div><div class="ing-profilo">'+barre+'</div>';
     // BLOCCO TERRITORIO (se è una varietà con territorio/tutela)
     if(d.territorio || d.regione || d.tutela){
       var tut=d.tutela?'<span class="bio-badge bio-'+(({'DOP':'dop','IGP':'igp','presidio':'presidio','Presidio Slow Food':'presidio','STG':'stg'})[d.tutela]||'')+'">'+e(d.tutela)+'</span>':'';
