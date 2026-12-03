@@ -186,16 +186,31 @@ def allergeni_ricetta(rid):
 
 # ── FILTRI DIETETICI (come One2One: vegano/vegetariano/senza glutine/senza lattosio) ──
 # Dedotti dagli ingredienti. Ingredienti "esclusori" per ogni regime.
-_NON_VEGANO = ("carne", "manzo", "vitello", "maiale", "pollo", "tacchino", "agnello", "coniglio",
-    "pesce", "acciug", "alici", "salmone", "tonno", "gamber", "cozze", "vongole", "calamar", "polpo",
-    "seppie", "uovo", "uova", "tuorlo", "albume", "latte", "burro", "panna", "formagg", "parmigian",
-    "pecorino", "mozzarella", "ricotta", "mascarpone", "gorgonzola", "yogurt", "miele", "guanciale",
-    "pancetta", "prosciutto", "salame", "salsiccia", "nduja", "lardo", "speck", "bottarga", "colatura",
-    "gelatina", "strutto", "provolone", "caciocavallo", "scamorza", "fontina", "grana", "burrata")
-_NON_VEGETARIANO = ("carne", "manzo", "vitello", "maiale", "pollo", "tacchino", "agnello", "coniglio",
-    "pesce", "acciug", "alici", "salmone", "tonno", "gamber", "cozze", "vongole", "calamar", "polpo",
-    "seppie", "guanciale", "pancetta", "prosciutto", "salame", "salsiccia", "nduja", "lardo", "speck",
-    "bottarga", "colatura", "gelatina", "strutto", "brodo di carne", "brodo di pesce")
+# stem condivisi: carne/selvaggina e pesce/mare. Usati sia per vegano sia per vegetariano.
+# Marcare con stem (es. "cozz" prende cozza/cozze) e abbondare: una sovra-esclusione è
+# conservativa (al massimo si perde un badge), il pericolo è solo il falso-vegano sul pesce.
+_CARNE = ("carne", "manzo", "vitello", "vitella", "bovin", "maiale", "suin", "pollo", "pollame",
+    "tacchino", "agnello", "abbacchio", "capretto", "montone", "coniglio", "lepre", "cinghial",
+    "cervo", "capriol", "daino", "quaglia", "faraona", "anatra", "anatr", "oca", "piccion",
+    "struzzo", "guancial", "pancett", "prosciutt", "salame", "salsicc", "nduja", "'nduja", "lardo",
+    "speck", "strutto", "trippa", "fegat", "rognon", "animell", "cotechin", "zampon", "mortadell",
+    "bresaol", "culatell", "wurstel", "wurstl", "hamburger", "bolognese", "ragu di carne",
+    "ragù di carne", "brodo di carne", "fondo di carne", "gelatina", "sugna", "ciccioli")
+_PESCE = ("pesce", "pescat", "acciug", "alici", "salmone", "tonno", "gamber", "cozz", "vongol",
+    "calamar", "polpo", "polipo", "seppi", "mollusc", "crostace", "frutti di mare", "branzin",
+    "spigola", "orata", "ricciol", "merluzz", "baccal", "stoccafiss", "sgombr", "sardin", "sardell",
+    "ostric", "scamp", "astic", "aragost", "granch", "riccio di mare", "ricci di mare", "totano",
+    "moscardin", "cannolicch", "tellin", "fasolar", "pesce spada", "cerni", "dentic", "sarag",
+    "triglia", "rombo", "sogliol", "nasell", "anguill", "capiton", "aringa", "trota", "persico",
+    "storion", "cavial", "bottarga", "surimi", "colatura", "garum", "fumetto", "brodo di pesce",
+    "lumac", "chiocciol", "rana pescatr")
+_LATTICINI_UOVA = ("uovo", "uova", "tuorlo", "albume", "latte", "burro", "panna", "formagg",
+    "parmigian", "pecorino", "mozzarella", "fiordilatte", "fior di latte", "ricotta", "mascarpone",
+    "gorgonzola", "yogurt", "miele", "provolone", "caciocavallo", "scamorza", "fontina", "grana",
+    "burrata", "stracciatella", "taleggio", "asiago", "emmental", "groviera", "robiola", "crescenza",
+    "squacquer", "feta", "halloumi", "ghee", "kefir", "stracchino", "caciotta", "toma")
+_NON_VEGANO = _CARNE + _PESCE + _LATTICINI_UOVA
+_NON_VEGETARIANO = _CARNE + _PESCE
 
 
 def deduci_dieta(ingredienti):
