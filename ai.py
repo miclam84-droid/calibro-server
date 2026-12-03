@@ -113,6 +113,11 @@ _TOOLS = [
             "PROPONI voci concrete e sensate per il tipo di locale, con nome, prezzo SUGGERITO, breve "
             "descrizione e sezione. ONESTA' SUI PREZZI: i prezzi che proponi sono SUGGERIMENTI da "
             "verificare, mai dati certi — non spacciarli per food cost reale. "
+            "REGISTRO DELLA CARTA: le descrizioni sono per il CLIENTE che legge il menu, non per "
+            "l'operatore. Invitanti, in parole semplici, nominano ingredienti e preparazione. "
+            "VIETATO sulla carta il gergo da banco e i numeri tecnici: niente 'acidita' titolabile', "
+            "rapporti tipo '2:1:1', gradi Brix, temperature target, percentuali, nomi di molecole. "
+            "Quella e' l'analisi per l'operatore, NON va mai nella descrizione di una voce di menu. "
             "Per una CORREZIONE, riparti dalla bozza che hai in conversazione e RI-EMETTI tutte le "
             "voci con applicata solo la modifica chiesta, lasciando il resto invariato. "
             "NON chiamare questo tool per domande generiche sul cibo: solo per creare/correggere una carta. "
@@ -138,7 +143,7 @@ _TOOLS = [
                         "properties": {
                             "nome": {"type": "string", "description": "Nome del piatto/drink."},
                             "prezzo": {"type": "string", "description": "Prezzo SUGGERITO (es. '12' o '12,00'). Suggerimento da verificare, non food cost reale."},
-                            "descrizione": {"type": "string", "description": "Breve descrizione / ingredienti chiave."},
+                            "descrizione": {"type": "string", "description": "Breve descrizione INVITANTE per il cliente: ingredienti e preparazione in parole semplici. Niente gergo tecnico o numeri da banco (acidita' titolabile, rapporti, Brix, temperature, molecole)."},
                             "sezione": {"type": "string", "description": "Sezione (es. 'Antipasti', 'Drink', 'Dolci')."}
                         },
                         "required": ["nome"]
