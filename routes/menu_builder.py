@@ -644,12 +644,55 @@ body{{font-family:{tpl["font"]};background:{tpl["bg"]};color:{tpl["ink"]};margin
     return Response(html, mimetype="text/html")
 
 
+def _pdf_via_pdfshift(source, timeout=35):
+    """HTML->PDF via PDFShift (motore Chrome): il PDF è IDENTICO alla carta web.
+    'source' = URL pubblico della carta (o stringa HTML). Ritorna i bytes del PDF, oppure
+    None se la chiave manca o l'API non risponde (il chiamante ripiega su reportlab).
+    Deterministico: nessuna grafica generata, solo rendering fedele dell'HTML fatto a mano."""
+    import os as _os, json as _j, urllib.request as _u
+    key = _os.environ.get("PDFSHIFT_API_KEY")
+    if not key:
+        return None
+    payload = {"source": source, "format": "A4", "sandbox": False, "delay": 600}
+    body = _j.dumps(payload).encode("utf-8")
+    req = _u.Request("https://api.pdfshift.io/v3/convert/pdf", data=body,
+                     headers={"X-API-Key": key, "Content-Type": "application/json"}, method="POST")
+    try:
+        with _u.urlopen(req, timeout=timeout) as resp:
+            data = resp.read()
+        return data if (data and data[:4] == b"%PDF") else None
+    except Exception:
+        _log.warning("PDFShift: conversione fallita, ripiego su reportlab", exc_info=True)
+        return None
+
+
 @bp_menu.route("/v1/menu/<mid>/pdf", methods=["GET"])
 def menu_pdf(mid):
     """Genera il menu come PDF VERO scaricabile (non 'stampa dal browser').
     Stessi parametri di /render: ?template= ?accent= ?footer= ?logo= (url immagine).
-    Usa reportlab. Il PDF è pronto per la stampa A4."""
+    PDF ad alta fedeltà via PDFShift (= carta web); fallback reportlab se la chiave manca
+    o l'API non risponde. Pronto per la stampa A4."""
     _ensure_menu_table()
+
+    # STRADA VERA: rendo la stessa /carta via PDFShift (HTML->PDF, Chrome) -> PDF = web.
+    try:
+        import os as _os
+        if _os.environ.get("PDFSHIFT_API_KEY"):
+            _acc = (request.args.get("accent") or "").strip()
+            _tpl = (request.args.get("template") or "").strip()
+            _q = []
+            if _acc:
+                _q.append("accent=" + _acc)
+            if _tpl:
+                _q.append("template=" + _tpl)
+            _carta_url = request.host_url.rstrip("/") + "/carta/" + str(mid) + (("?" + "&".join(_q)) if _q else "")
+            _pdf_bytes = _pdf_via_pdfshift(_carta_url)
+            if _pdf_bytes:
+                from flask import Response as _Resp
+                return _Resp(_pdf_bytes, mimetype="application/pdf",
+                             headers={"Content-Disposition": 'attachment; filename="menu.pdf"'})
+    except Exception:
+        _log.warning("menu %s: PDFShift non disponibile, uso reportlab", mid, exc_info=True)
     c = _conn(); cur = c.cursor()
     try:
         cur.execute("SELECT titolo, locale, voci, note FROM menu WHERE id=%s", (mid,))
