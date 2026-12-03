@@ -342,6 +342,7 @@ window.I18N_DICT = {
     var voci = d.voci || [];
     if(!voci.length) return null;
     var accentHex = String(d.accent || "#9e4d1c").replace("#","");
+    var stile = (d.template === "osteria") ? "Osteria" : "Essenziale";
 
     var el = document.createElement("div");
     el.className = "bolla bolla--matter";
@@ -372,6 +373,10 @@ window.I18N_DICT = {
         '<div style="font-size:11px;letter-spacing:.8px;text-transform:uppercase;opacity:.55;">'+_L({it:"Anteprima carta",en:"Menu preview",es:"Vista previa de la carta"})+'</div>'+
         '<div style="font-size:19px;font-weight:700;margin:2px 0 2px;">'+escHtml(d.titolo||"Menu")+'</div>'+
         (d.locale ? '<div style="font-size:13px;opacity:.7;margin-bottom:4px;">'+escHtml(d.locale)+'</div>' : '')+
+        '<div style="display:flex;align-items:center;gap:6px;margin:6px 0 2px;font-size:11px;opacity:.65;">'+
+          '<span style="width:10px;height:10px;border-radius:3px;background:#'+escHtml(accentHex)+';display:inline-block;"></span>'+
+          _L({it:"Stile",en:"Style",es:"Estilo"})+': '+escHtml(stile)+
+        '</div>'+
         '<div style="font-size:12px;opacity:.7;background:var(--sfondo2,#F6F5EF);border-radius:8px;padding:6px 9px;margin:8px 0 4px;">'+
           _L({it:"Prezzi suggeriti, da verificare col tuo listino.",en:"Suggested prices, to check against your cost list.",es:"Precios sugeridos, por verificar con tu lista de costes."})+'</div>'+
         vociHtml+
@@ -399,15 +404,16 @@ window.I18N_DICT = {
       return { nome:v.nome||"", prezzo:v.prezzo||"", descrizione:v.descrizione||"", sezione:v.sezione||"" };
     });
     var lang = "it"; try{ lang = (window._lang || localStorage.getItem("matter_lang") || "it"); }catch(e){}
+    var tema = (d.template === "osteria") ? "osteria" : "essenziale";
     fetch("/v1/menu/crea", { method:"POST", headers:_menuHeaders(),
-      body: JSON.stringify({ titolo:d.titolo||"Menu", locale:d.locale||"", lingua:lang, voci:voci }) })
+      body: JSON.stringify({ titolo:d.titolo||"Menu", locale:d.locale||"", lingua:lang, voci:voci, tema_grafico:tema }) })
       .then(function(r){ return r.json(); })
       .then(function(j){
         if(!j || !j.id){ throw new Error("no id"); }
         var base = "/v1/menu/" + encodeURIComponent(j.id);
         var pdfUrl = base + "/pdf?accent=" + encodeURIComponent(accentHex || "9e4d1c");
         var qrUrl = base + "/qr";
-        var cartaUrl = "/carta/" + encodeURIComponent(j.id);
+        var cartaUrl = "/carta/" + encodeURIComponent(j.id) + "?accent=" + encodeURIComponent(accentHex || "9e4d1c");
         btn.style.display = "none";
         esito.innerHTML =
           '<div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">'+
