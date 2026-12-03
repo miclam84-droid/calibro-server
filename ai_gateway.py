@@ -177,7 +177,7 @@ def _anthropic_call(model, messages, max_tokens=800, temperature=0, tools=None, 
     return data, latency
 
 
-def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=None):
+def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=None, system=None):
     """Chiamata all'API Anthropic in modalità STREAMING. Generatore che fa yield di dict:
       {"tipo":"testo", "delta": "..."}          → token di testo man mano
       {"tipo":"tool_use", "id":.., "name":.., "input":{...}}  → il modello chiama un tool
@@ -195,8 +195,19 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
     # passiamo. Lo manteniamo solo se esplicitamente > 0 (modelli che ancora lo accettano).
     if temperature and temperature > 0:
         payload["temperature"] = temperature
+    if system:
+        # blocco system STATICO con prompt caching (ephemeral): dopo la 1a chiamata la parte
+        # ripetuta (le regole) costa ~-90%. Prima lo streaming non lo usava -> zero riuso.
+        if isinstance(system, str):
+            payload["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+        else:
+            payload["system"] = system
     if tools:
-        payload["tools"] = tools
+        # cache anche le definizioni dei tool (grandi e statiche): breakpoint sull'ultimo tool.
+        # Copia superficiale per NON mutare la lista condivisa _TOOLS del modulo ai.
+        _tp = [dict(t) for t in tools]
+        _tp[-1] = {**_tp[-1], "cache_control": {"type": "ephemeral"}}
+        payload["tools"] = _tp
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         _ANTHROPIC_URL, data=body,
