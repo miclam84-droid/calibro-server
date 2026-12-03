@@ -743,6 +743,26 @@ def _raggruppa_famiglia(relazioni):
     return [migliore[k] for k in sorted(migliore, key=lambda k: pos[k])]
 
 
+def _nomi_tradotti(nomi, lang):
+    """Mappa {nome_it: nome_tradotto} via data['nome_i18n'][lang]. Fallback: nome IT (non in mappa).
+    Strato di LETTURA: non tocca i dati, legge solo nome_i18n gia' scritto dal worker."""
+    if lang not in ("en", "es") or not nomi or not DATABASE_URL:
+        return {}
+    uniq = list({n for n in nomi if n})
+    if not uniq:
+        return {}
+    try:
+        with connessione() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT name, data->'nome_i18n'->>%s FROM nodes WHERE name = ANY(%s)",
+                        (lang, uniq))
+            out = {name: t for name, t in cur.fetchall() if t and str(t).strip() and t != name}
+            cur.close()
+        return out
+    except Exception:
+        return {}
+
+
 @bp.route("/v1/criteri/<ingrediente>", methods=["GET"])
 def criteri(ingrediente):
     """Relazioni di un ingrediente, per criterio, con evidenza reale. NIENTE percentuale di abbinabilita'."""
@@ -823,6 +843,20 @@ def criteri(ingrediente):
                                         "non una promessa di bonta'.")
         if trad:
             fonte["tradizione"] = "Abbinamenti per tradizione: compilazione Matter (proposti, da verificare)."
+        # strato di lettura: nomi ingredienti in EN/ES (overlay nome_i18n, fallback IT)
+        _lang = (request.args.get("lang") or "it").lower()
+        if _lang in ("en", "es"):
+            _nomi = [ing_nome] + [p.get("ingrediente") for p in partner] \
+                    + [r.get("ingrediente") for r in relazioni]
+            _tr = _nomi_tradotti(_nomi, _lang)
+            if _tr:
+                ing_nome = _tr.get(ing_nome, ing_nome)
+                for _p in partner:
+                    _p["ingrediente"] = _tr.get(_p.get("ingrediente"), _p.get("ingrediente"))
+                for _r in relazioni:
+                    _nm = _r.get("ingrediente")
+                    if _nm:
+                        _r["ingrediente"] = _tr.get(_nm, _nm)
         return jsonify({
             "ingrediente": ing_nome,
             "nodo_id": ing_id,
