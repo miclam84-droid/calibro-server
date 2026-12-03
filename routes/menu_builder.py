@@ -115,9 +115,17 @@ def menu_crea():
         for v in voci:
             if not isinstance(v, dict):
                 continue
-            _fonte = v.get("ingredienti") or v.get("descrizione") or v.get("nome") or ""
-            if isinstance(_fonte, str):
-                _fonte = [_fonte]
+            # SICUREZZA: alimenta il detector con TUTTI i segnali (nome + descrizione +
+            # ingredienti), non solo il primo non-vuoto. Il nome spesso è il segnale più chiaro
+            # ("Branzino", "cozze e vongole"): ignorarlo faceva taggare pesce come vegano.
+            _fonte = []
+            for _src in (v.get("ingredienti"), v.get("descrizione"), v.get("nome")):
+                if isinstance(_src, list):
+                    _fonte += [str(x) for x in _src if x]
+                elif _src:
+                    _fonte.append(str(_src))
+            if not _fonte:
+                _fonte = [""]
             if not v.get("allergeni"):
                 _ids, _warn = deduci_allergeni(_fonte, nome_piatto=v.get("nome", ""))
                 v["allergeni"] = _ids
