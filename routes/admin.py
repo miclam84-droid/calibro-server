@@ -3223,6 +3223,102 @@ def admin_traduci_descr_stato():
     return jsonify(_TRAD_DESCR_STATO)
 
 
+# ============================================================================
+# A/B QUALITÀ: Sonnet 5.5 vs Opus 5.5 sulle DIAGNOSI (ragionamento ambiguo).
+# Misura prima di spendere sul premium (principio: la qualità non si assume, si misura).
+# Stesso contesto per i due modelli -> il confronto è onesto. Background (evita timeout proxy).
+# ============================================================================
+_EVAL_OPUS_STATO = {"attivo": False, "fatte": 0, "totale": 0, "risultati": [], "corrente": ""}
+
+# Gold set reale: problemi al banco ambigui e multi-fattore (Buco/Bucolico), dove un
+# modello più forte *potrebbe* contare. Non lookup, non numeri già calcolati.
+_EVAL_GOLD = [
+    "La mia focaccia resta cruda al centro e troppo scura in superficie. Perché, e come la sistemo?",
+    "L'impasto della pizza in frigo a 48h non è quasi cresciuto. Cosa può essere andato storto?",
+    "Il mio Negroni dopo qualche minuto diventa torbido e più amaro del solito. Perché?",
+    "La ganache si è separata, è unta e granulosa. Cosa è successo e come la recupero?",
+    "Il pane ha la mollica gommosa e si sgonfia appena esce dal forno. Perché?",
+    "Un whisky sour con albume non fa più la schiuma, resta liquido. Cosa è cambiato?",
+    "La maionese non si è montata, è rimasta liquida. Posso salvarla e come?",
+    "I miei lievitati il giorno dopo sono sempre troppo asciutti. È la ricetta o la cottura?",
+]
+
+
+def _eval_testo(data):
+    out = []
+    for b in (data or {}).get("content", []):
+        if b.get("type") == "text":
+            out.append(b.get("text", ""))
+    return "".join(out).strip()
+
+
+def _eval_opus_worker():
+    global _EVAL_OPUS_STATO
+    try:
+        from db import carica_grafo
+        from ai import cerca_contesto, costruisci_prompt
+        import ai_gateway as _G
+        _EVAL_OPUS_STATO.update({"attivo": True, "fatte": 0, "totale": len(_EVAL_GOLD),
+                                 "risultati": [], "corrente": ""})
+        sep = "\n\nCONTESTO DAL GRAFO:\n"
+        for q in _EVAL_GOLD:
+            _EVAL_OPUS_STATO["corrente"] = q[:60]
+            voce = {"domanda": q}
+            try:
+                db = carica_grafo()
+                contesto = cerca_contesto(db, q) or {"fenomeni": [], "errori": [], "prodotti_fisici": []}
+                prompt = costruisci_prompt(q, contesto, lang="it")
+                if sep in prompt:
+                    _pre, _post = prompt.split(sep, 1)
+                    sistema = _pre
+                    corpo = "CONTESTO DAL GRAFO:\n" + _post
+                else:
+                    sistema = None
+                    corpo = prompt
+                msgs = [{"role": "user", "content": corpo}]
+                voce["fenomeni"] = [f.get("nome") for f in (contesto.get("fenomeni") or [])][:4]
+                try:
+                    d_s, _ = _G._anthropic_call(_G._MODEL_SONNET, msgs, max_tokens=700, system=sistema, timeout=60)
+                    voce["sonnet"] = _eval_testo(d_s)
+                except Exception as e:
+                    voce["sonnet"] = "ERRORE: " + str(e)[:120]
+                try:
+                    d_o, _ = _G._anthropic_call(_G._MODEL_OPUS, msgs, max_tokens=700, system=sistema, timeout=60)
+                    voce["opus"] = _eval_testo(d_o)
+                except Exception as e:
+                    voce["opus"] = "ERRORE: " + str(e)[:120]
+            except Exception as e:
+                voce["errore"] = str(e)[:150]
+            _EVAL_OPUS_STATO["risultati"].append(voce)
+            _EVAL_OPUS_STATO["fatte"] += 1
+        _EVAL_OPUS_STATO["corrente"] = "completato"
+    except Exception as e:
+        _EVAL_OPUS_STATO["errore_fatale"] = str(e)[:160]
+    finally:
+        _EVAL_OPUS_STATO["attivo"] = False
+
+
+@bp.route("/admin/eval-opus")
+def admin_eval_opus():
+    """Avvia l'A/B Sonnet 5.5 vs Opus 5.5 sul gold set diagnostico (background).
+    Stesso contesto per i due modelli. Stato+risultati: /admin/eval-opus-stato."""
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    global _EVAL_OPUS_STATO
+    if _EVAL_OPUS_STATO.get("attivo"):
+        return jsonify({"gia_in_corso": True, "stato": {k: v for k, v in _EVAL_OPUS_STATO.items() if k != "risultati"}})
+    import threading
+    threading.Thread(target=_eval_opus_worker, daemon=True).start()
+    return jsonify({"avviato": True, "nota": "A/B in corso (~1-2 min), controlla /admin/eval-opus-stato"})
+
+
+@bp.route("/admin/eval-opus-stato")
+def admin_eval_opus_stato():
+    if not _admin_ok(request):
+        return "Forbidden", 403
+    return jsonify(_EVAL_OPUS_STATO)
+
+
 @bp.route("/admin/traduci-nodi-stato")
 def admin_traduci_nodi_stato():
     if not _admin_ok(request):

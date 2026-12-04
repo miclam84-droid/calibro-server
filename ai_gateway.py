@@ -33,7 +33,8 @@ _OPENAI_URL     = "https://api.openai.com/v1"
 _GEMINI_URL     = "https://generativelanguage.googleapis.com/v1beta/models"
 
 _MODEL_SONNET   = "claude-sonnet-5-5"
-_MODEL_HAIKU    = "claude-haiku-4-5"   # Haiku vero (3x piu economico di Sonnet per task rapidi)
+_MODEL_OPUS     = "claude-opus-5-5"     # premium, per ragionamento ambiguo ad alta posta (diagnosi)
+_MODEL_HAIKU    = "claude-haiku-5-5"    # 10x piu economico di 4.5 e migliore, per task rapidi
 _MODEL_MISTRAL  = "mistral-small-latest"
 _MODEL_GEMINI   = "gemini-2.5-flash"
 _MODEL_EMBED    = "text-embedding-3-small"
@@ -44,8 +45,9 @@ _MODEL_MODERAT  = "omni-moderation-latest"
 
 # Costi stimati per MTok (USD) — per logging
 _COSTS = {
-    _MODEL_SONNET:  {"in": 3.00,  "out": 15.00},
-    _MODEL_HAIKU:   {"in": 1.00,  "out": 5.00},
+    _MODEL_SONNET:  {"in": 2.00,  "out": 10.00},   # Sonnet 5.5 (era loggato a 3/15 del vecchio 4.5)
+    _MODEL_OPUS:    {"in": 4.00,  "out": 20.00},    # Opus 5.5
+    _MODEL_HAIKU:   {"in": 0.10,  "out": 0.50},     # Haiku 5.5 (era 1/5 del vecchio 4.5)
     _MODEL_MISTRAL: {"in": 0.10,  "out": 0.30},
     _MODEL_EMBED:   {"in": 0.02,  "out": 0.00},
     _MODEL_VISION:  {"in": 0.15,  "out": 0.60},

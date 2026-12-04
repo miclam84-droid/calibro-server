@@ -920,6 +920,15 @@ def chiedi_stream():
                     messages.append({"role": "assistant", "content": _hr})
             messages.append({"role": "user", "content": prompt})
             _min = GW._MODEL_SONNET
+            # A/B valutazione: override a Opus SOLO con secret admin (Opus non esposto agli utenti).
+            # Serve a misurare se Opus sposta davvero la diagnosi vs Sonnet, a parità di contesto.
+            try:
+                if (request.args.get("modello") or "").strip().lower() == "opus":
+                    from routes.admin import _admin_ok as _ok_opus
+                    if _ok_opus(request):
+                        _min = GW._MODEL_OPUS
+            except Exception:
+                pass
             tool_da_eseguire = None
             yield sse({"tipo": "status", "testo": "Elaboro la risposta..."})
             # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella
