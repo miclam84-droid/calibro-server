@@ -88,6 +88,8 @@
     color:var(--soft); font-size:13.5px; max-width:84%; padding:11px 14px; border-radius:13px; line-height:1.5}
   .bolla--errore{align-self:flex-start; background:var(--panel); border:1px solid var(--err);
     color:var(--err); font-size:14.5px; max-width:84%; padding:12px 15px; border-radius:13px; line-height:1.5}
+  .bolla--errore-retry{margin-top:10px; font:inherit; font-size:13.5px; font-weight:600; cursor:pointer;
+    color:#fff; background:var(--err); border:0; border-radius:9px; padding:7px 16px}
 
   /* puntini "sto pensando" */
   .pensa{align-self:flex-start; display:inline-flex; gap:5px; padding:14px 16px;
@@ -513,10 +515,23 @@ window.I18N_DICT = {
     scrollGiu();
   }
 
-  function aggiungiErrore(testo){
+  function aggiungiErrore(testo, onRetry){
     var el = document.createElement("div");
     el.className = "bolla--errore";
-    el.textContent = testo;
+    var t = document.createElement("div");
+    t.textContent = testo;
+    el.appendChild(t);
+    if(typeof onRetry === "function"){
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "bolla--errore-retry";
+      btn.textContent = _L({it:"Riprova", en:"Retry", es:"Reintentar"});
+      btn.addEventListener("click", function(){
+        if(el.parentNode) el.parentNode.removeChild(el);
+        onRetry();
+      });
+      el.appendChild(btn);
+    }
     lista.appendChild(el);
     scrollGiu();
   }
@@ -564,36 +579,51 @@ window.I18N_DICT = {
     });
   }
 
-  form.addEventListener("submit", function(e){
-    e.preventDefault();
+  var ultimaDomanda = "";
+  // Invio riusabile: dal form (disegnaBolla=true) e dal "Riprova" (false, la bolla c'è già).
+  function inviaDomanda(domanda, disegnaBolla){
     if(inVolo) return;
-
-    var domanda = (input.value || "").trim();
+    domanda = (domanda || "").trim();
     if(!domanda) return;
-
+    ultimaDomanda = domanda;
     nascondiEsempi();
-    aggiungiBolla(domanda, "utente");
-    input.value = "";
-    autosize();
+    if(disegnaBolla !== false) aggiungiBolla(domanda, "utente");
     bloccaInvio(true);
-
     // solo gli ultimi ~6 scambi (il backend ne usa comunque pochi)
     var payload = {
       domanda: domanda,
       lang: (window._lang || "it"),
       history: history.slice(-6)
     };
-
     var pensa = mostraPensa();
     provaStreaming(domanda, payload, pensa);
+  }
+
+  form.addEventListener("submit", function(e){
+    e.preventDefault();
+    if(inVolo) return;
+    var domanda = (input.value || "").trim();
+    if(!domanda) return;
+    input.value = "";
+    autosize();
+    inviaDomanda(domanda, true);
   });
 
   // STREAMING: /chiedi/stream (SSE token-per-token). Qualunque intoppo → fallback al
   // bloccante /chiedi, così la chat non è MAI peggio di prima.
   function provaStreaming(domanda, payload, pensa){
     var acc = "", bolla = null, errore = false, chiuso = false, fallbackFatto = false, fileFatto = false;
+    var ctrl = (window.AbortController ? new AbortController() : null), idle = null;
+    function stopIdle(){ if(idle){ clearTimeout(idle); idle = null; } }
+    // Backstop: se lo stream resta MUTO troppo a lungo (connessione morta), abortisci e ripiega.
+    // 75s è sopra il gap massimo legittimo (~45s al primo token su risposta in prosa).
+    function resetIdle(){ stopIdle(); idle = setTimeout(function(){
+      try{ if(ctrl) ctrl.abort(); }catch(_e){}
+      fallback();
+    }, 75000); }
 
     function fallback(){
+      stopIdle();
       if(fallbackFatto || chiuso) return;
       if(acc || fileFatto){
         // è già arrivato del testo: non duplico con una seconda richiesta, tengo il parziale
@@ -614,13 +644,16 @@ window.I18N_DICT = {
     fetch("/chiedi/stream?lang=" + encodeURIComponent(payload.lang), {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Device-Id": devId() },
-      body: JSON.stringify({ domanda: domanda, history: payload.history })
+      body: JSON.stringify({ domanda: domanda, history: payload.history }),
+      signal: ctrl ? ctrl.signal : undefined
     }).then(function(resp){
       if(!resp.ok || !resp.body){ fallback(); return; }
+      resetIdle();
       var reader = resp.body.getReader(), dec = new TextDecoder(), buf = "";
       function pump(){
         return reader.read().then(function(r){
           if(r.done){ finalizza(); return; }
+          resetIdle();
           buf += dec.decode(r.value, { stream: true });
           var parti = buf.split("\n\n");
           buf = parti.pop();
@@ -675,6 +708,7 @@ window.I18N_DICT = {
     }
 
     function finalizza(){
+      stopIdle();
       if(chiuso || fallbackFatto) return;
       if(!acc && !fileFatto){ fallback(); return; }   // niente testo né file → fallback onesto
       chiuso = true;
@@ -716,7 +750,7 @@ window.I18N_DICT = {
       }
       if(!res.ok || !d || d.errore){
         if(d && d.errore === "domanda_vuota"){ bloccaInvio(false); input.focus(); return; }
-        aggiungiErrore(_L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}));
+        aggiungiErrore(_L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}), function(){ inviaDomanda(domanda, false); });
         bloccaInvio(false); input.focus(); return;
       }
       var risposta = (d.risposta || "").trim();
@@ -724,7 +758,7 @@ window.I18N_DICT = {
         aggiungiBolla(risposta, "matter");
         aggiungiConnessi(d.connessi);
       } else {
-        aggiungiErrore(_L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}));
+        aggiungiErrore(_L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}), function(){ inviaDomanda(domanda, false); });
         bloccaInvio(false); input.focus(); return;
       }
       if(d._azione === "crea_ricetta"){
@@ -734,7 +768,7 @@ window.I18N_DICT = {
       bloccaInvio(false); input.focus();
     }).catch(function(){
       if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
-      aggiungiErrore(_L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}));
+      aggiungiErrore(_L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}), function(){ inviaDomanda(domanda, false); });
       bloccaInvio(false); input.focus();
     });
   }
