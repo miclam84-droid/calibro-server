@@ -60,8 +60,9 @@
     tipoSalvato: null       // tipo_menu con cui il menu e' stato creato (per decidere crea vs salva)
   };
   var design = {
-    template: "matter-verde",
+    template: "essenziale",
     accent: "",             // hex con # (vuoto = usa quello del template)
+    variante: "chiaro",     // chiaro | scuro (token tema del locale)
     logoUrl: "",
     footer: "",
     font: "auto"            // auto | serif | sans
@@ -77,7 +78,7 @@
       lbNome, lbPrezzo, lbDesc, lbSez, btnAddLibera,
       dispStato, dispBox, dispToggle, dispWrap,
       vuoto, lista, btnSalva, salvaEsito,
-      design3, dsTemplate, dsAccent, dsFooter, dsFont, dsLogoInput, dsLogoStato, dsLogoPrev,
+      design3, dsTemplate, dsAccent, dsVariante, dsFooter, dsFont, dsLogoInput, dsLogoStato, dsLogoPrev,
       previewFrame, btnAnteprima, btnPdf, linkRender;
 
   function $(id) { return document.getElementById(id); }
@@ -572,13 +573,11 @@
 
   /* ─── PASSO DESIGN & ESPORT ─── */
   var templatiPDF = [
-    { k: "matter-verde", lab: { it: "Matter (verde)", en: "Matter (green)", es: "Matter (verde)" } },
-    { k: "gastro-bistrot", lab: { it: "Gastro-bistrot", en: "Gastro-bistro", es: "Gastro-bistró" } },
-    { k: "minimal", lab: { it: "Minimal", en: "Minimal", es: "Minimal" } },
-    { k: "elegante", lab: { it: "Elegante", en: "Elegant", es: "Elegante" } },
-    { k: "scuro", lab: { it: "Scuro", en: "Dark", es: "Oscuro" } },
-    { k: "minimal-blueprint", lab: { it: "Blueprint", en: "Blueprint", es: "Blueprint" } },
-    { k: "enoteca-classica", lab: { it: "Enoteca", en: "Wine cellar", es: "Enoteca" } }
+    { k: "essenziale", lab: { it: "Essenziale", en: "Essential", es: "Esencial" } },
+    { k: "osteria", lab: { it: "Osteria", en: "Osteria", es: "Osteria" } },
+    { k: "rivista", lab: { it: "Rivista", en: "Magazine", es: "Revista" } },
+    { k: "griglia", lab: { it: "Griglia", en: "Grid", es: "Cuadrícula" } },
+    { k: "scena", lab: { it: "Scena", en: "Stage", es: "Escena" } }
   ];
   function renderTemplati() {
     if (!dsTemplate) return;
@@ -608,6 +607,7 @@
     var p = new URLSearchParams();
     if (design.template) p.set("template", design.template);
     if (design.accent) p.set("accent", design.accent.replace(/^#/, ""));
+    if (design.variante === "scuro") p.set("variante", "scuro");
     if (design.logoUrl) p.set("logo", design.logoUrl);
     if (design.footer) p.set("footer", design.footer);
     if (design.font && design.font !== "auto") p.set("font", design.font);
@@ -618,6 +618,7 @@
 
   function sincronizzaDesignDaUI() {
     if (dsAccent) design.accent = dsAccent.value || "";
+    if (dsVariante) design.variante = dsVariante.value || "chiaro";
     if (dsFooter) design.footer = (dsFooter.value || "").trim();
     if (dsFont) design.font = dsFont.value || "auto";
   }
@@ -917,6 +918,7 @@
     vuoto = $("mio-vuoto"); lista = $("voci");
     btnSalva = $("btn-salva"); salvaEsito = $("salva-esito");
     design3 = $("design"); dsTemplate = $("ds-template"); dsAccent = $("ds-accent");
+    dsVariante = $("ds-variante");
     dsFooter = $("ds-footer"); dsFont = $("ds-font");
     dsLogoInput = $("ds-logo-input"); dsLogoStato = $("ds-logo-stato"); dsLogoPrev = $("ds-logo-prev");
     previewFrame = $("preview-frame"); btnAnteprima = $("btn-anteprima"); btnPdf = $("btn-pdf"); linkRender = $("link-render");
