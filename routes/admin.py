@@ -3252,6 +3252,15 @@ def _eval_testo(data):
     return "".join(out).strip()
 
 
+def _eval_diag(data):
+    """Diagnostica: stop_reason + tipi di blocco + lunghezza testo, per capire perché
+    una risposta esce vuota (es. blocco 'thinking' che mangia il budget token)."""
+    data = data or {}
+    tipi = [b.get("type") for b in data.get("content", [])]
+    return {"stop": data.get("stop_reason"), "blocchi": tipi,
+            "out_tok": (data.get("usage") or {}).get("output_tokens")}
+
+
 def _eval_opus_worker():
     global _EVAL_OPUS_STATO
     try:
@@ -3278,13 +3287,15 @@ def _eval_opus_worker():
                 msgs = [{"role": "user", "content": corpo}]
                 voce["fenomeni"] = [f.get("nome") for f in (contesto.get("fenomeni") or [])][:4]
                 try:
-                    d_s, _ = _G._anthropic_call(_G._MODEL_SONNET, msgs, max_tokens=700, system=sistema, timeout=60)
+                    d_s, _ = _G._anthropic_call(_G._MODEL_SONNET, msgs, max_tokens=1800, system=sistema, timeout=90)
                     voce["sonnet"] = _eval_testo(d_s)
+                    voce["sonnet_diag"] = _eval_diag(d_s)
                 except Exception as e:
                     voce["sonnet"] = "ERRORE: " + str(e)[:120]
                 try:
-                    d_o, _ = _G._anthropic_call(_G._MODEL_OPUS, msgs, max_tokens=700, system=sistema, timeout=60)
+                    d_o, _ = _G._anthropic_call(_G._MODEL_OPUS, msgs, max_tokens=1800, system=sistema, timeout=90)
                     voce["opus"] = _eval_testo(d_o)
+                    voce["opus_diag"] = _eval_diag(d_o)
                 except Exception as e:
                     voce["opus"] = "ERRORE: " + str(e)[:120]
             except Exception as e:
