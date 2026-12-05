@@ -132,16 +132,20 @@ _TOOLS = [
             "properties": {
                 "titolo": {"type": "string", "description": "Titolo della carta (es. 'Carta d'autunno')."},
                 "locale": {"type": "string", "description": "Nome/tipo del locale, opzionale (es. 'Bistrot di mare')."},
-                "template": {"type": "string", "enum": ["essenziale", "osteria", "notturno"],
-                             "description": ("Stile grafico della carta. 'essenziale' = moderno, grotesk, "
+                "template": {"type": "string", "enum": ["essenziale", "osteria", "rivista", "griglia", "scena"],
+                             "description": ("Impianto grafico della carta. 'essenziale' = moderno, grotesk, "
                                              "struttura pulita (bar, bistrot urbano). 'osteria' = serif caldo, "
-                                             "classico d'autore (trattoria, ristorante). 'notturno' = elegante "
-                                             "da bar/sera, display serif con cornice (cocktail bar, enoteca, "
-                                             "locale serale). Default: essenziale. Cambialo se l'utente lo "
-                                             "chiede a parole ('mettilo osteria', 'stile da bar la sera').")},
+                                             "classico d'autore (trattoria, ristorante). 'rivista' = editoriale, "
+                                             "serif contemporaneo con numeri di portata (locale curato, da menu "
+                                             "stagionale). 'griglia' = svizzero, grotesque con numerali mono, "
+                                             "preciso (caffetteria di specialita, locale di design). 'scena' = "
+                                             "display espressivo, molta scena (cocktail bar, enoteca, locale "
+                                             "serale). Default: essenziale. Cambialo se l'utente lo chiede a "
+                                             "parole ('mettilo osteria', 'stile da rivista', 'da cocktail bar').")},
                 "accent": {"type": "string", "description": ("Colore accento esadecimale (es. '#1b3a6b'), opzionale. "
                              "Impostalo se l'utente chiede un colore ('accento blu notte', 'verde bosco'). "
-                             "Default: rame #9e4d1c per essenziale, vino per osteria.")},
+                             "Default per impianto: rame per essenziale, vino per osteria, bordeaux per rivista, "
+                             "cobalto per griglia, verde per scena.")},
                 "voci": {
                     "type": "array",
                     "description": "Le voci della carta, in ordine.",

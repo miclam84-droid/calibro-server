@@ -452,6 +452,8 @@ def menu_render(mid):
         tpl["font"] = "Georgia, 'Times New Roman', serif"
     elif font_scelta == "sans":
         tpl["font"] = "'Helvetica Neue', Arial, sans-serif"
+    # token tema identità del locale: chiaro (default) | scuro — lo legge render_carta
+    variante = request.args.get("variante", "").strip()
 
     def esc(s):
         return (str(s or "")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -527,6 +529,7 @@ def menu_render(mid):
         "titolo": titolo, "locale": locale, "note": note,
         "logo": logo_url, "footer": footer_custom,
         "accent": accent_custom,          # hex grezzo; render_carta lo valida
+        "variante": variante,             # chiaro|scuro (token tema)
         "sezioni": sezioni_ord, "legenda": legenda,
     }
     html = render_carta(_tema_richiesto, dati)

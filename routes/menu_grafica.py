@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 # Grafiche deterministiche della carta — layout disegnati a mano, applicati dal codice.
 # L'AI mette solo il CONTENUTO; il design è fisso e di qualità garantita.
-# Due template veri: "essenziale" (grotesk moderno) e "osteria" (serif caldo).
-# render_carta(template, dati) -> HTML completo (web/QR; lo stesso HTML può andare a un PDF-service).
+# Template token-driven: struttura (essenziale/osteria/rivista/griglia/scena) + token
+# identità del locale (accent, variante chiaro/scuro). Stesso impianto, identità diverse.
+# render_carta(template, dati) -> HTML completo (web/QR; lo stesso HTML va al PDF-service).
 #
 # dati = {
 #   "titolo": str, "locale": str, "note": str, "logo": url|"", "footer": str|"",
-#   "accent": "#rrggbb"|"",                      # override opzionale del ristoratore
+#   "accent": "#rrggbb"|"",        # override colore brand del ristoratore
+#   "variante": "chiaro"|"scuro",  # token tema (default: chiaro; scena default scuro-friendly)
 #   "sezioni": [ (nome_sezione, [voce, ...]), ... ],
 #   "legenda": [ (id_allergene, nome), ... ],    # già filtrata sugli allergeni usati
 # }
@@ -45,6 +47,15 @@ def _valid_hex(c):
     return ""
 
 
+def _legenda_html(d):
+    leg = " · ".join(f'<b>{i}</b> {_esc(t)}' for i, t in d.get("legenda", []))
+    if not leg:
+        return ""
+    return (f'<div class="foot"><span class="foot-lab">Allergeni</span>{leg}'
+            f'<div class="foot-note">I numeri accanto a ogni piatto indicano gli allergeni '
+            f'(Reg. UE 1169/2011).</div></div>')
+
+
 # ============================================================
 # ESSENZIALE — grotesk moderno, struttura a due colonne, aria
 # ============================================================
@@ -71,12 +82,7 @@ def _essenziale(d):
           <div class="sez-lab">{lab}</div>
           <div class="sez-voci">{righe}</div>
         </section>'''
-    leg = " · ".join(f'<b>{i}</b> {_esc(t)}' for i, t in d.get("legenda", []))
-    legenda_html = ""
-    if leg:
-        legenda_html = (f'<div class="foot"><span class="foot-lab">Allergeni</span>{leg}'
-                        f'<div class="foot-note">I numeri accanto a ogni piatto indicano gli allergeni '
-                        f'(Reg. UE 1169/2011).</div></div>')
+    legenda_html = _legenda_html(d)
     logo_html = f'<img class="logo" src="{_esc(d.get("logo"))}" alt="">' if d.get("logo") else ""
     note_html = f'<div class="note">{_esc(d.get("note"))}</div>' if d.get("note") else ""
     foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
@@ -151,12 +157,7 @@ def _osteria(d):
           {f'<div class="sez-lab"><span>{lab}</span></div>' if lab else ''}
           {righe}
         </section>'''
-    leg = " · ".join(f'<b>{i}</b> {_esc(t)}' for i, t in d.get("legenda", []))
-    legenda_html = ""
-    if leg:
-        legenda_html = (f'<div class="foot"><span class="foot-lab">Allergeni</span>{leg}'
-                        f'<div class="foot-note">I numeri accanto a ogni piatto indicano gli allergeni '
-                        f'(Reg. UE 1169/2011).</div></div>')
+    legenda_html = _legenda_html(d)
     logo_html = f'<img class="logo" src="{_esc(d.get("logo"))}" alt="">' if d.get("logo") else ""
     note_html = f'<div class="note">{_esc(d.get("note"))}</div>' if d.get("note") else ""
     foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
@@ -210,93 +211,108 @@ def _osteria(d):
 
 
 # ============================================================
-# NOTTURNO — elegante da bar/sera: display serif, cornice, fregio, leader puntinati.
-# Variante CHIARA di default (print-safe per autostampa A4); SCURA su richiesta (schermo/QR).
+# Token identità del locale -> palette risolta (base template + variante + override accento)
 # ============================================================
-def _notturno(d):
-    scuro = (d.get("variante") or "").strip().lower() == "scuro"
-    acc = _valid_hex(d.get("accent")) or ("#C8962F" if scuro else "#9E4D1C")
-    if scuro:
-        bg, body_bg, ink, mut, line, acc2 = "#16120D", "#0d0a07", "#ECE2D2", "#a99a84", "#352c21", acc
-        frame1, frame2 = "#352c21", "rgba(200,150,47,.18)"
-    else:
-        bg, body_bg, ink, mut, line, acc2 = "#F7F3EA", "#EDE7DA", "#201A12", "#6B5F4C", "#E0D7C4", acc
-        frame1, frame2 = "#E0D7C4", "rgba(158,77,28,.22)"
+_PALETTE = {
+    "rivista": {
+        "chiaro": dict(bg="#FBFAF6", ink="#211C19", mut="#7c7265", line="#e3dbcb", acc="#7E2B33"),
+        "scuro":  dict(bg="#1C1613", ink="#EFE7DB", mut="#a89a8a", line="#3a2f27", acc="#D98A96"),
+    },
+    "griglia": {
+        "chiaro": dict(bg="#F6F6F3", ink="#17181A", mut="#6a6c70", line="#dcdcd6", acc="#2440C0"),
+        "scuro":  dict(bg="#161719", ink="#ECECE8", mut="#9a9ca2", line="#34363a", acc="#8AA0FF"),
+    },
+    "scena": {
+        "chiaro": dict(bg="#F4F1EA", ink="#1A1A17", mut="#726a5e", line="#ddd6c7", acc="#0E5A4F"),
+        "scuro":  dict(bg="#201A24", ink="#EEE6DC", mut="#a79db0", line="#473c4e", acc="#CF6E7E"),
+    },
+}
+
+
+def _carta_pal(tmpl, variante, accent_in):
+    scuro = (variante or "").strip().lower() in ("scuro", "dark", "notte", "sera")
+    p = dict(_PALETTE[tmpl]["scuro" if scuro else "chiaro"])
+    acc_over = _valid_hex(accent_in)
+    if acc_over:
+        p["acc"] = acc_over
+    return p, scuro
+
+
+_ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]
+
+
+# ============================================================
+# RIVISTA — editoriale: serif contemporaneo, numeri di portata, doppio filetto
+# ============================================================
+def _rivista(d):
+    p, scuro = _carta_pal("rivista", d.get("variante"), d.get("accent"))
     sez_html = ""
-    for nome_sez, voci in d.get("sezioni", []):
+    for i, (nome_sez, voci) in enumerate(d.get("sezioni", [])):
         righe = ""
         for v in voci:
             diet = _diet_txt(v.get("dieta"))
             pz = _esc(v.get("prezzo", ""))
             righe += f'''
-            <div class="v">
-              <div class="v-top">
-                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</span>
-                <span class="v-dot"></span>
-                {f'<span class="v-prezzo">{pz}</span>' if pz else ''}
+            <div class="it">
+              <div class="it-l">
+                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</div>
+                {f'<div class="ds">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
+                {f'<div class="dt">{_esc(diet)}</div>' if diet else ''}
               </div>
-              {f'<div class="v-desc">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
-              {f'<div class="v-diet">{_esc(diet)}</div>' if diet else ''}
+              {f'<div class="pr">{pz}</div>' if pz else ''}
             </div>'''
         lab = _esc(nome_sez) if (nome_sez or "").strip() else ""
+        fol = _ROMAN[i + 1] if (i + 1) < len(_ROMAN) else str(i + 1)
         sez_html += f'''
-        <section class="sez">
-          {f'<div class="sez-lab"><span class="t">{lab}</span><span class="l"></span></div>' if lab else ''}
+        <section class="sz">
+          <div class="sz-h"><span class="fol">{fol}</span><h2>{lab}</h2><span class="hr"></span></div>
           {righe}
         </section>'''
-    leg = " · ".join(f'<b>{i}</b> {_esc(t)}' for i, t in d.get("legenda", []))
-    legenda_html = ""
-    if leg:
-        legenda_html = (f'<div class="foot"><span class="foot-lab">Allergeni</span>{leg}'
-                        f'<div class="foot-note">I numeri accanto a ogni piatto indicano gli allergeni '
-                        f'(Reg. UE 1169/2011).</div></div>')
+    legenda_html = _legenda_html(d)
     logo_html = f'<img class="logo" src="{_esc(d.get("logo"))}" alt="">' if d.get("logo") else ""
     note_html = f'<div class="note">{_esc(d.get("note"))}</div>' if d.get("note") else ""
     foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Archivo:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-  @page {{ size:A4; margin:14mm; }}
-  :root{{ --bg:{bg}; --ink:{ink}; --mut:{mut}; --acc:{acc}; --acc2:{acc2}; --line:{line}; }}
+  @page {{ size:A4; margin:16mm; }}
+  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; }}
   *{{box-sizing:border-box;margin:0;padding:0}}
-  body{{background:{body_bg};color:var(--ink);font-family:'Archivo',system-ui,sans-serif;-webkit-font-smoothing:antialiased}}
-  .wrap{{max-width:700px;margin:0 auto;background:var(--bg);padding:54px 56px 44px;position:relative}}
-  .wrap:before{{content:"";position:absolute;inset:18px;border:1px solid {frame1};pointer-events:none}}
-  .wrap:after{{content:"";position:absolute;inset:23px;border:1px solid {frame2};pointer-events:none}}
-  .masthead{{text-align:center;position:relative;margin-bottom:30px}}
-  .logo{{max-height:70px;max-width:190px;object-fit:contain;margin:0 auto 14px;display:block}}
-  .mast-kick{{font-weight:600;font-size:11px;letter-spacing:.4em;text-transform:uppercase;color:var(--acc);margin-bottom:12px}}
-  .mast-tit{{font-family:'Playfair Display',Georgia,serif;font-weight:700;font-size:46px;line-height:1.0;letter-spacing:.01em}}
-  .orn{{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:18px}}
-  .orn .bar{{height:1px;width:80px;background:linear-gradient(90deg,transparent,var(--acc))}}
-  .orn .bar.r{{background:linear-gradient(90deg,var(--acc),transparent)}}
-  .orn .dia{{width:6px;height:6px;background:var(--acc);transform:rotate(45deg)}}
-  .sez{{margin-top:28px}}
-  .sez-lab{{display:flex;align-items:center;gap:12px;margin-bottom:14px}}
-  .sez-lab .t{{font-weight:600;font-size:12px;letter-spacing:.3em;text-transform:uppercase;color:var(--acc2)}}
-  .sez-lab .l{{flex:1;height:1px;background:var(--line)}}
-  .v{{margin-bottom:16px}}
-  .v-top{{display:flex;align-items:baseline}}
-  .v-nome{{font-family:'Playfair Display',Georgia,serif;font-weight:500;font-size:19px}}
-  .v-dot{{flex:1;border-bottom:1px dotted var(--line);margin:0 9px;transform:translateY(-4px)}}
-  .v-prezzo{{font-family:'Playfair Display',Georgia,serif;font-size:19px;color:var(--acc2);white-space:nowrap}}
-  .v-desc{{font-size:13px;line-height:1.5;color:var(--mut);margin-top:4px;max-width:52ch}}
-  .v-diet{{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);opacity:.8;margin-top:5px}}
+  body{{background:var(--bg);color:var(--ink);font-family:'Hanken Grotesk',system-ui,sans-serif;
+        -webkit-font-smoothing:antialiased;padding:56px 52px 44px}}
+  .wrap{{max-width:660px;margin:0 auto}}
+  .masthead{{margin-bottom:44px}}
+  .logo{{max-height:70px;max-width:200px;object-fit:contain;display:block;margin-bottom:16px}}
+  .nome-l{{font-family:'Fraunces',Georgia,serif;font-style:italic;font-size:17px;color:var(--acc)}}
+  .mast-tit{{font-family:'Fraunces',Georgia,serif;font-weight:420;font-size:52px;line-height:.98;letter-spacing:-.012em;margin-top:6px}}
+  .rule2{{margin-top:20px;border-top:2px solid var(--ink);border-bottom:1px solid var(--line);height:4px}}
+  .sz{{margin-bottom:40px}}
+  .sz-h{{display:flex;align-items:baseline;gap:13px;margin-bottom:20px}}
+  .fol{{font-family:'Fraunces',serif;font-style:italic;font-size:17px;color:var(--acc);min-width:22px}}
+  .sz-h h2{{font-family:'Fraunces',serif;font-style:italic;font-weight:420;font-size:22px}}
+  .sz-h .hr{{flex:1;height:1px;background:var(--line);transform:translateY(-5px)}}
+  .it{{display:flex;gap:22px;align-items:baseline;margin-bottom:22px}}
+  .it:last-child{{margin-bottom:0}}
+  .it-l{{flex:1}}
+  .nm{{font-weight:600;font-size:16px;letter-spacing:.004em}}
+  .ds{{font-size:13.5px;line-height:1.6;color:var(--mut);margin-top:5px;max-width:52ch}}
+  .dt{{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);opacity:.8;margin-top:7px}}
+  .pr{{font-family:'Fraunces',serif;font-size:21px;color:var(--acc);white-space:nowrap}}
   sup.al{{font-size:9px;color:var(--acc);font-weight:600;margin-left:2px;top:-.7em}}
-  .note{{margin-top:26px;font-size:12.5px;line-height:1.5;color:var(--mut);text-align:center;font-family:'Playfair Display',serif;font-style:italic}}
-  .foot{{margin-top:32px;padding-top:15px;border-top:1px solid var(--line);font-size:11px;line-height:1.6;color:var(--mut);text-align:center}}
+  .note{{margin-top:28px;font-size:13px;line-height:1.55;color:var(--mut)}}
+  .foot{{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);font-size:11px;line-height:1.75;color:var(--mut)}}
   .foot b{{color:var(--ink)}}
-  .foot-lab{{font-weight:600;letter-spacing:.2em;text-transform:uppercase;font-size:10px;color:var(--acc);display:block;margin-bottom:5px}}
-  .foot-note{{margin-top:6px;opacity:.8}}
-  .credit{{margin-top:18px;font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--acc);opacity:.7;text-align:center}}
-  @media print{{ body{{background:var(--bg)}} }}
+  .foot-lab{{font-family:'Fraunces',serif;font-style:italic;font-size:13px;color:var(--acc);margin-right:10px;text-transform:none;letter-spacing:0;display:inline}}
+  .foot-note{{margin-top:6px;opacity:.85}}
+  .credit{{margin-top:14px;font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--mut);opacity:.6}}
+  @media print{{ body{{padding:0}} }}
 </style></head><body><div class="wrap">
   <div class="masthead">{logo_html}
-    {f'<div class="mast-kick">{_esc(d.get("locale"))}</div>' if d.get("locale") else ''}
+    {f'<div class="nome-l">{_esc(d.get("locale"))}</div>' if d.get("locale") else ''}
     <h1 class="mast-tit">{_esc(d.get("titolo","Menu"))}</h1>
-    <div class="orn"><span class="bar"></span><span class="dia"></span><span class="bar r"></span></div>
+    <div class="rule2"></div>
   </div>
   {sez_html}
   {note_html}
@@ -305,18 +321,181 @@ def _notturno(d):
 </div></body></html>'''
 
 
-# alias dei vecchi temi -> nuovi design (ogni menu esistente prende la grafica nuova)
+# ============================================================
+# GRIGLIA — svizzero: grotesque, griglia a due colonne con filetto, numerali mono
+# ============================================================
+def _griglia(d):
+    p, scuro = _carta_pal("griglia", d.get("variante"), d.get("accent"))
+    sez_html = ""
+    for nome_sez, voci in d.get("sezioni", []):
+        righe = ""
+        for v in voci:
+            diet = _diet_txt(v.get("dieta"))
+            pz = _esc(v.get("prezzo", ""))
+            desc = _esc(v.get("descrizione", "")) if v.get("descrizione") else ""
+            dt = f' <span class="dt">— {_esc(diet)}</span>' if diet else ""
+            ds_html = f'<div class="ds">{desc}{dt}</div>' if (desc or dt) else ""
+            righe += f'''
+              <div class="it">
+                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</div>
+                {f'<div class="pr">{pz}</div>' if pz else '<div class="pr"></div>'}
+                {ds_html}
+              </div>'''
+        lab = _esc(nome_sez) if (nome_sez or "").strip() else ""
+        sez_html += f'''
+        <section class="sz">
+          <div class="col-l"><span class="tab"></span><span class="lab">{lab}</span></div>
+          <div class="col-r">{righe}</div>
+        </section>'''
+    legenda_html = _legenda_html(d)
+    logo_html = f'<img class="logo" src="{_esc(d.get("logo"))}" alt="">' if d.get("logo") else ""
+    note_html = f'<div class="note">{_esc(d.get("note"))}</div>' if d.get("note") else ""
+    foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
+    return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  @page {{ size:A4; margin:16mm; }}
+  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; }}
+  *{{box-sizing:border-box;margin:0;padding:0}}
+  body{{background:var(--bg);color:var(--ink);font-family:'Archivo',system-ui,sans-serif;
+        -webkit-font-smoothing:antialiased;padding:52px 50px 40px}}
+  .wrap{{max-width:680px;margin:0 auto}}
+  .masthead{{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid var(--ink);padding-bottom:15px;margin-bottom:40px}}
+  .logo{{max-height:60px;max-width:180px;object-fit:contain;display:block;margin-bottom:10px}}
+  .mast-kick{{font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}}
+  .mast-tit{{font-weight:700;font-size:40px;line-height:.92;letter-spacing:-.035em;margin-top:9px}}
+  .mast-meta{{font-family:'Space Mono',monospace;font-size:10px;color:var(--mut);text-align:right;line-height:1.6;text-transform:uppercase;letter-spacing:.05em}}
+  .sz{{display:grid;grid-template-columns:148px 1fr;gap:0;margin-bottom:30px}}
+  .col-l{{padding-top:3px}}
+  .col-l .tab{{display:inline-block;width:20px;height:7px;background:var(--acc);margin-bottom:9px}}
+  .col-l .lab{{display:block;font-weight:700;font-size:12px;letter-spacing:.16em;text-transform:uppercase}}
+  .col-r{{border-left:1px solid var(--line);padding-left:26px}}
+  .it{{display:grid;grid-template-columns:1fr auto;gap:2px 16px;padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line)}}
+  .it:last-child{{border-bottom:0;margin-bottom:0;padding-bottom:0}}
+  .nm{{font-weight:600;font-size:15px;grid-column:1}}
+  .pr{{font-family:'Space Mono',monospace;font-weight:700;font-size:14.5px;color:var(--acc);grid-column:2;text-align:right}}
+  .ds{{grid-column:1/-1;font-size:12.5px;line-height:1.55;color:var(--mut);margin-top:3px;max-width:56ch}}
+  .dt{{color:var(--mut);opacity:.75;text-transform:uppercase;font-size:10px;letter-spacing:.06em}}
+  sup.al{{font-family:'Space Mono',monospace;font-size:9px;color:var(--acc);font-weight:700;margin-left:3px;top:-.6em}}
+  .note{{margin-top:26px;font-size:12.5px;line-height:1.55;color:var(--mut);max-width:60ch}}
+  .foot{{margin-top:18px;padding-top:15px;border-top:2px solid var(--ink);font-family:'Space Mono',monospace;font-size:10px;line-height:1.8;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}}
+  .foot b{{color:var(--ink)}}
+  .foot-lab{{color:var(--acc);margin-right:10px;display:inline;letter-spacing:.04em}}
+  .foot-note{{margin-top:5px}}
+  .credit{{margin-top:11px;font-family:'Space Mono',monospace;font-size:9px;letter-spacing:.1em;color:var(--mut);opacity:.7;text-transform:uppercase}}
+  @media print{{ body{{padding:0}} }}
+</style></head><body><div class="wrap">
+  <div class="masthead">
+    <div>{logo_html}{f'<div class="mast-kick">{_esc(d.get("locale"))}</div>' if d.get("locale") else ''}<h1 class="mast-tit">{_esc(d.get("titolo","Menu"))}</h1></div>
+    <div class="mast-meta">Carta</div>
+  </div>
+  {sez_html}
+  {note_html}
+  {legenda_html}
+  <div class="credit">{foot_txt}</div>
+</div></body></html>'''
+
+
+# ============================================================
+# SCENA — display espressivo (Instrument Serif), aria drammatica, leader puntinati
+# ============================================================
+def _scena(d):
+    p, scuro = _carta_pal("scena", d.get("variante"), d.get("accent"))
+    tit = _esc(d.get("titolo", "Menu"))
+    parts = tit.split(" ")
+    if len(parts) > 1:
+        last = parts.pop()
+        tit_html = " ".join(parts) + f' <em>{last}</em>'
+    else:
+        tit_html = tit
+    sez_html = ""
+    for nome_sez, voci in d.get("sezioni", []):
+        righe = ""
+        for v in voci:
+            diet = _diet_txt(v.get("dieta"))
+            pz = _esc(v.get("prezzo", ""))
+            righe += f'''
+            <div class="it">
+              <div class="it-top"><span class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</span><span class="lead"></span>{f'<span class="pr">{pz}</span>' if pz else ''}</div>
+              {f'<div class="ds">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
+              {f'<div class="dt">{_esc(diet)}</div>' if diet else ''}
+            </div>'''
+        lab = _esc(nome_sez) if (nome_sez or "").strip() else ""
+        sez_html += f'''
+        <section class="sz">
+          <h2 class="sz-t">{lab}<span class="sz-r"></span></h2>
+          {righe}
+        </section>'''
+    legenda_html = _legenda_html(d)
+    logo_html = f'<img class="logo" src="{_esc(d.get("logo"))}" alt="">' if d.get("logo") else ""
+    note_html = f'<div class="note">{_esc(d.get("note"))}</div>' if d.get("note") else ""
+    foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
+    return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  @page {{ size:A4; margin:16mm; }}
+  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; }}
+  *{{box-sizing:border-box;margin:0;padding:0}}
+  body{{background:var(--bg);color:var(--ink);font-family:'Hanken Grotesk',system-ui,sans-serif;
+        -webkit-font-smoothing:antialiased;padding:60px 54px 46px}}
+  .wrap{{max-width:640px;margin:0 auto}}
+  .masthead{{text-align:center;margin-bottom:52px}}
+  .logo{{max-height:66px;max-width:190px;object-fit:contain;margin:0 auto 14px;display:block}}
+  .mast-kick{{font-family:'Instrument Serif',serif;font-style:italic;font-size:17px;color:var(--acc);margin-bottom:6px}}
+  .mast-tit{{font-family:'Instrument Serif',serif;font-weight:400;font-size:70px;line-height:.9;letter-spacing:.004em}}
+  .mast-tit em{{font-style:italic;color:var(--acc)}}
+  .sz{{margin-bottom:42px}}
+  .sz-t{{display:flex;align-items:center;gap:16px;font-family:'Instrument Serif',serif;font-weight:400;font-size:30px;color:var(--acc);margin-bottom:20px;letter-spacing:.01em}}
+  .sz-t .sz-r{{flex:1;height:1px;background:var(--acc);opacity:.35}}
+  .it{{margin-bottom:24px}} .it:last-child{{margin-bottom:0}}
+  .it-top{{display:flex;align-items:baseline}}
+  .nm{{font-weight:600;font-size:16px}}
+  .lead{{flex:1;border-bottom:1px dotted var(--line);margin:0 12px;transform:translateY(-4px)}}
+  .pr{{font-family:'Instrument Serif',serif;font-size:26px;color:var(--acc);white-space:nowrap}}
+  .ds{{font-size:13.5px;line-height:1.6;color:var(--mut);margin-top:5px;max-width:54ch}}
+  .dt{{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);opacity:.8;margin-top:7px}}
+  sup.al{{font-size:9px;color:var(--acc);font-weight:600;margin-left:2px;top:-.7em}}
+  .note{{margin-top:30px;font-size:13px;line-height:1.55;color:var(--mut);text-align:center;font-family:'Instrument Serif',serif;font-style:italic}}
+  .foot{{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);font-size:11px;line-height:1.7;color:var(--mut);text-align:center}}
+  .foot b{{color:var(--ink)}}
+  .foot-lab{{display:block;letter-spacing:.2em;text-transform:uppercase;font-size:10px;color:var(--acc);margin-bottom:6px}}
+  .foot-note{{margin-top:6px;opacity:.85}}
+  .credit{{margin-top:18px;font-family:'Instrument Serif',serif;font-style:italic;font-size:15px;color:var(--acc);opacity:.85;text-align:center}}
+  @media print{{ body{{padding:0}} }}
+</style></head><body><div class="wrap">
+  <div class="masthead">{logo_html}
+    {f'<div class="mast-kick">{_esc(d.get("locale"))}</div>' if d.get("locale") else ''}
+    <h1 class="mast-tit">{tit_html}</h1>
+  </div>
+  {sez_html}
+  {note_html}
+  {legenda_html}
+  <div class="credit">{foot_txt}</div>
+</div></body></html>'''
+
+
+# alias dei vecchi temi -> nuovi design (ogni menu esistente prende una grafica valida)
 _ALIAS = {
     "essenziale": "essenziale", "minimal": "essenziale", "minimal-blueprint": "essenziale",
-    "gastro-bistrot": "essenziale", "scuro": "essenziale", "matter-verde": "essenziale",
+    "gastro-bistrot": "essenziale", "matter-verde": "essenziale",
     "osteria": "osteria", "elegante": "osteria", "enoteca-classica": "osteria",
-    "notturno": "notturno", "bar": "notturno", "notte": "notturno", "cocktail": "notturno",
+    "rivista": "rivista", "editoriale": "rivista", "magazine": "rivista",
+    "griglia": "griglia", "svizzero": "griglia", "laboratorio": "griglia", "grid": "griglia",
+    "scena": "scena", "espressivo": "scena", "display": "scena",
+    # il vecchio "notturno" (bar/sera) confluisce in SCENA, che è l'impianto espressivo
+    "notturno": "scena", "bar": "scena", "notte": "scena", "cocktail": "scena", "scuro": "scena",
 }
 
 TEMPLATES = [
     {"id": "essenziale", "nome": "Essenziale", "descrizione": "Grotesk moderno, struttura a due colonne, molta aria"},
     {"id": "osteria", "nome": "Osteria", "descrizione": "Serif caldo ad alto contrasto, masthead centrato, classico d'autore"},
-    {"id": "notturno", "nome": "Notturno", "descrizione": "Elegante da bar/sera: display serif, cornice, leader puntinati. Chiaro (stampa) o scuro (schermo)."},
+    {"id": "rivista", "nome": "Rivista", "descrizione": "Editoriale: serif contemporaneo, numeri di portata, doppio filetto"},
+    {"id": "griglia", "nome": "Griglia", "descrizione": "Svizzero: grotesque, griglia a due colonne, numerali mono — preciso"},
+    {"id": "scena", "nome": "Scena", "descrizione": "Display espressivo, aria drammatica, leader puntinati. Chiaro o scuro."},
 ]
 
 
@@ -325,6 +504,10 @@ def render_carta(template, dati):
     scelto = _ALIAS.get((template or "").strip().lower(), "essenziale")
     if scelto == "osteria":
         return _osteria(dati)
-    if scelto == "notturno":
-        return _notturno(dati)
+    if scelto == "rivista":
+        return _rivista(dati)
+    if scelto == "griglia":
+        return _griglia(dati)
+    if scelto == "scena":
+        return _scena(dati)
     return _essenziale(dati)
