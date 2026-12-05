@@ -95,6 +95,8 @@
   .pensa span{width:7px; height:7px; border-radius:50%; background:var(--soft); opacity:.4; animation:pensa 1s infinite ease-in-out}
   .pensa span:nth-child(2){animation-delay:.16s}
   .pensa span:nth-child(3){animation-delay:.32s}
+  .pensa .pensa-txt{font-style:normal; font-size:13px; color:var(--soft); margin-right:2px; align-self:center}
+  .pensa .pensa-txt:empty{display:none}
   @keyframes pensa{0%,80%,100%{opacity:.3; transform:translateY(0)}40%{opacity:.9; transform:translateY(-3px)}}
   @media (prefers-reduced-motion:reduce){.pensa span{animation:none}}
 
@@ -523,7 +525,7 @@ window.I18N_DICT = {
     var el = document.createElement("div");
     el.className = "pensa";
     el.setAttribute("aria-label", _L({it:"Matter sta pensando", en:"Matter is thinking", es:"Matter está pensando"}));
-    el.innerHTML = "<span></span><span></span><span></span>";
+    el.innerHTML = '<i class="pensa-txt"></i><span></span><span></span><span></span>';
     lista.appendChild(el);
     scrollGiu();
     return el;
@@ -662,8 +664,14 @@ window.I18N_DICT = {
         fileFatto = true;
         aggiungiCostoVoce(ev);
         scrollGiu();
+      } else if(ev.tipo === "status" && ev.testo){
+        // progresso percepito: mostro il passo in corso nei puntini, invece del vuoto muto
+        if(pensa && pensa.parentNode){
+          var _t = pensa.querySelector(".pensa-txt");
+          if(_t) _t.textContent = ev.testo;
+        }
       }
-      // altri status / widget: ignorati (il testo è la cosa che conta)
+      // altri widget non gestiti: ignorati
     }
 
     function finalizza(){

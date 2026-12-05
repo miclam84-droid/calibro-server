@@ -254,6 +254,10 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
                     if blk.get("type") == "tool_use":
                         idx = ev.get("index", 0)
                         _tool_acc[idx] = {"id": blk.get("id", ""), "name": blk.get("name", ""), "json": ""}
+                        # Segnale precoce: il modello ha iniziato una tool-call (l'input JSON puo'
+                        # scorrere per secondi senza testo). Serve al frontend per mostrare un passo
+                        # concreto ("Sto calcolando…") invece dei puntini muti.
+                        yield {"tipo": "tool_inizio", "name": blk.get("name", "")}
                 elif etype == "content_block_delta":
                     d = ev.get("delta", {})
                     if d.get("type") == "text_delta":

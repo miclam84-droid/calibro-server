@@ -864,7 +864,17 @@ def chiedi_stream():
             import ai_gateway as GW
             import motore as Motore
             from ai import _TOOLS
-            yield sse({"tipo": "status", "testo": "Sto cercando nel grafo scientifico..."})
+            def _st(it, en, es):
+                return {"it": it, "en": en, "es": es}.get(lang, it)
+            def _status_tool(nome):
+                m = {
+                    "componi_menu": _st("Compongo la carta…", "Composing the menu…", "Componiendo la carta…"),
+                    "costo_voce": _st("Calcolo il food cost…", "Calculating food cost…", "Calculando el food cost…"),
+                    "genera_file": _st("Preparo il file…", "Preparing the file…", "Preparando el archivo…"),
+                    "calcola": _st("Eseguo il calcolo…", "Running the calculation…", "Ejecutando el cálculo…"),
+                }
+                return m.get(nome, _st("Preparo la risposta…", "Preparing the answer…", "Preparando la respuesta…"))
+            yield sse({"tipo": "status", "testo": _st("Cerco nel grafo scientifico…", "Searching the scientific graph…", "Busco en el grafo científico…")})
             db = carica_grafo()
             contesto = None; fen_ids = []
             try:
@@ -930,13 +940,15 @@ def chiedi_stream():
             except Exception:
                 pass
             tool_da_eseguire = None
-            yield sse({"tipo": "status", "testo": "Elaboro la risposta..."})
+            yield sse({"tipo": "status", "testo": _st("Elaboro la risposta…", "Working on the answer…", "Elaboro la respuesta…")})
             # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella
             # come JSON del tool-call; con un tetto basso veniva troncato a meta' JSON, il
             # content_block_stop non arrivava e il file non veniva mai generato (output vuoto).
             for ev in GW._anthropic_stream(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
                 if ev["tipo"] == "testo":
                     yield sse({"tipo": "token", "delta": ev["delta"]})
+                elif ev["tipo"] == "tool_inizio":
+                    yield sse({"tipo": "status", "testo": _status_tool(ev.get("name"))})
                 elif ev["tipo"] == "tool_use":
                     tool_da_eseguire = ev
                 elif ev["tipo"] == "stop":
