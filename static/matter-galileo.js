@@ -29,6 +29,9 @@ function _galInjectCss(){
 // crea il pulsante globale persistente (basso a destra)
 window._galileoInit = function(){
   _galInjectCss();
+  // Sulla home nuova (/nuovo) c'è già la CTA primaria "Chiedi a Matter": il FAB sarebbe
+  // ridondante e si sovrappone alle righe → non lo iniettiamo lì.
+  try{ if(/^\/nuovo\/?$/.test(location.pathname||"")) return; }catch(_e){}
   if(document.getElementById('galileo-fab')) return;
   var fab=document.createElement('button');
   fab.id='galileo-fab'; fab.className='galileo-fab'; fab.setAttribute('aria-label','Chiedi a Matter');
