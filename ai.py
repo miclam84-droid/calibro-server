@@ -132,12 +132,13 @@ _TOOLS = [
             "properties": {
                 "titolo": {"type": "string", "description": "Titolo della carta (es. 'Carta d'autunno')."},
                 "locale": {"type": "string", "description": "Nome/tipo del locale, opzionale (es. 'Bistrot di mare')."},
-                "template": {"type": "string", "enum": ["essenziale", "osteria"],
+                "template": {"type": "string", "enum": ["essenziale", "osteria", "notturno"],
                              "description": ("Stile grafico della carta. 'essenziale' = moderno, grotesk, "
                                              "struttura pulita (bar, bistrot urbano). 'osteria' = serif caldo, "
-                                             "classico d'autore (trattoria, ristorante). Default: essenziale. "
-                                             "Cambialo se l'utente lo chiede a parole ('mettilo osteria', "
-                                             "'stile piu' classico/moderno').")},
+                                             "classico d'autore (trattoria, ristorante). 'notturno' = elegante "
+                                             "da bar/sera, display serif con cornice (cocktail bar, enoteca, "
+                                             "locale serale). Default: essenziale. Cambialo se l'utente lo "
+                                             "chiede a parole ('mettilo osteria', 'stile da bar la sera').")},
                 "accent": {"type": "string", "description": ("Colore accento esadecimale (es. '#1b3a6b'), opzionale. "
                              "Impostalo se l'utente chiede un colore ('accento blu notte', 'verde bosco'). "
                              "Default: rame #9e4d1c per essenziale, vino per osteria.")},
