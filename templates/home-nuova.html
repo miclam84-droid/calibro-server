@@ -183,13 +183,6 @@
 
     <div class="onb-onesta">
       <span data-i18n-html="onb_onesta"><strong>Onestà.</strong> Non inventa i numeri. Dove mancano, lo dice.</span>
-      <div class="onb-prov" aria-hidden="true">
-        <span class="pv" data-i18n="pv_derivato">derivato</span>
-        <span class="pv" data-i18n="pv_stimato">stimato</span>
-        <span class="pv" data-i18n="st_misurato">misurato</span>
-        <span class="pv" data-i18n="pv_verificato">verificato</span>
-        <span class="pv" data-i18n="st_nondisp">non disponibile</span>
-      </div>
     </div>
 
     <div class="onb-azioni">
@@ -263,56 +256,50 @@
     <p class="m-lead" data-i18n="hero_lead">Perché un impasto cede, come salvi un drink che non torna, quanto ti costa davvero un piatto.</p>
   </header>
 
-  <!-- TRE PORTE: le tre intenzioni d'uso, con il copy del revisore -->
-  <h2 class="home-q" data-i18n="home_q">Cosa devi risolvere oggi?</h2>
-  <div class="porte-g">
-    <a class="porta-g" href="/causa-nuovo">
-      <span class="pg-k" data-i18n="porta1_k">Ho un problema</span>
-      <span class="pg-d" data-i18n="porta1_d">Un drink sbilanciato, un impasto che non tiene, una ricetta che non riesce.</span>
-      <span class="pg-cta" data-i18n="porta1_cta">Apri Causa →</span>
-    </a>
-    <a class="porta-g" href="/banco/calcolatori">
-      <span class="pg-k" data-i18n="porta2_k">Devo fare un calcolo</span>
-      <span class="pg-d" data-i18n="porta2_d">Idratazione, estrazione, bilanciamento, temperature e quantità.</span>
-      <span class="pg-cta" data-i18n="porta2_cta">Apri il Banco →</span>
-    </a>
-    <a class="porta-g" href="/scopri-nuovo">
-      <span class="pg-k" data-i18n="porta3_k">Voglio capire un ingrediente</span>
-      <span class="pg-d" data-i18n="porta3_d">Profilo sensoriale, composti aromatici, abbinamenti e spiegazioni scientifiche.</span>
-      <span class="pg-cta" data-i18n="porta3_cta">Esplora Matter →</span>
-    </a>
-    <a class="porta-g" href="/analizza">
-      <span class="pg-k" data-i18n="porta4_k">Ho una mia ricetta</span>
-      <span class="pg-d" data-i18n="porta4_d">Scrivi ingredienti e passaggi: Matter ti dice cosa succede davvero e dove migliorarla.</span>
-      <span class="pg-cta" data-i18n="porta4_cta">Analizzala →</span>
-    </a>
-  </div>
+  <!-- PORTA PRINCIPALE: una sola azione ovvia. "Chiedi a Matter" è l'ingresso universale
+       (problema, piatto, ingrediente, costo). Niente bivio a quattro cartoni in apertura. -->
+  <a class="m-btn block" href="/chiedi-nuovo" style="margin-top:28px;padding:17px 20px;font-size:19px;display:block;text-align:center" data-i18n="chiedi_btn">Chiedi a Matter</a>
+  <p class="m-lead" style="font-size:14px;opacity:.72;margin:9px 2px 0;max-width:40ch" data-i18n="home_primary_sub">Descrivi un problema, un piatto o un ingrediente. Ti risponde coi numeri del mestiere — e dove un numero manca, te lo dice.</p>
 
-  <!-- INSTALLA PWA (bar dismissibile; si auto-nasconde se gia' installata).
-       Sotto le tre porte: prima il valore, poi l'invito a installare. -->
-  <div class="pwa-bar" id="pwa-bar" hidden>
+  <!-- CERCA + FOTO: secondarie -->
+  <div class="srch-wrap" style="margin-top:16px">
+    <form class="srch" role="search" onsubmit="var v=(document.getElementById('srch-q').value||'').trim(); if(v){location.href='/lab/'+encodeURIComponent(v);} return false;">
+      <input type="search" id="srch-q" name="q" placeholder="Cerca ingrediente o ricetta" aria-label="Cerca ingrediente o ricetta" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ac-drop" data-i18n-ph="cerca_ph" data-i18n-aria="cerca_ph">
+      <button type="submit" data-i18n="cerca_btn">Cerca</button>
+    </form>
+    <div class="ac-drop" id="ac-drop" role="listbox" hidden></div>
+  </div>
+  <a class="entrata" href="/foto-nuovo" style="margin-top:10px" data-i18n="foto_entrata">Fotografa gli ingredienti sul banco</a>
+
+  <!-- OPPURE PARTI DA QUI: le quattro intenzioni, retrocesse a scoperta (non bivio iniziale).
+       Stesse rotte e stesse chiavi i18n delle vecchie porte, ma come righe sobrie. -->
+  <p class="home-eyebrow" style="margin-top:34px" data-i18n="home_oppure">Oppure parti da qui</p>
+  <a href="/causa-nuovo" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 2px;border-top:1px solid var(--rule);text-decoration:none;color:inherit">
+    <span><span style="display:block;font-weight:700" data-i18n="porta1_k">Ho un problema</span><span style="display:block;font-size:13px;color:var(--soft);margin-top:2px" data-i18n="porta1_d">Un drink sbilanciato, un impasto che non tiene, una ricetta che non riesce.</span></span>
+    <span style="color:var(--ind);font-weight:700;flex:none">→</span>
+  </a>
+  <a href="/banco/calcolatori" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 2px;border-top:1px solid var(--rule);text-decoration:none;color:inherit">
+    <span><span style="display:block;font-weight:700" data-i18n="porta2_k">Devo fare un calcolo</span><span style="display:block;font-size:13px;color:var(--soft);margin-top:2px" data-i18n="porta2_d">Idratazione, estrazione, bilanciamento, temperature e quantità.</span></span>
+    <span style="color:var(--ind);font-weight:700;flex:none">→</span>
+  </a>
+  <a href="/scopri-nuovo" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 2px;border-top:1px solid var(--rule);text-decoration:none;color:inherit">
+    <span><span style="display:block;font-weight:700" data-i18n="porta3_k">Voglio capire un ingrediente</span><span style="display:block;font-size:13px;color:var(--soft);margin-top:2px" data-i18n="porta3_d">Profilo sensoriale, composti aromatici, abbinamenti e spiegazioni scientifiche.</span></span>
+    <span style="color:var(--ind);font-weight:700;flex:none">→</span>
+  </a>
+  <a href="/analizza" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 2px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);text-decoration:none;color:inherit">
+    <span><span style="display:block;font-weight:700" data-i18n="porta4_k">Ho una mia ricetta</span><span style="display:block;font-size:13px;color:var(--soft);margin-top:2px" data-i18n="porta4_d">Scrivi ingredienti e passaggi: Matter ti dice cosa succede davvero e dove migliorarla.</span></span>
+    <span style="color:var(--ind);font-weight:700;flex:none">→</span>
+  </a>
+
+  <!-- INSTALLA PWA (bar dismissibile; si auto-nasconde se gia' installata) -->
+  <div class="pwa-bar" id="pwa-bar" hidden style="margin-top:20px">
     <span class="pwa-txt" data-i18n="pwa_txt">Installa Matter Bench sul telefono</span>
     <button class="m-btn" id="pwa-btn" type="button" data-i18n="pwa_btn">Installa</button>
     <button class="pwa-x" id="pwa-x" type="button" aria-label="Chiudi" data-i18n-aria="pwa_chiudi">✕</button>
   </div>
 
-  <!-- 01 — COME INIZI -->
-  <div class="m-block">
-    <div class="m-label"><span class="n">01</span><h2 data-i18n="inizi_titolo">Cerca</h2><p class="hint" data-i18n="inizi_hint">Trova un ingrediente o una ricetta.</p></div>
-    <div class="m-body">
-      <div class="srch-wrap">
-        <form class="srch" role="search" onsubmit="var v=(document.getElementById('srch-q').value||'').trim(); if(v){location.href='/lab/'+encodeURIComponent(v);} return false;">
-          <input type="search" id="srch-q" name="q" placeholder="Cerca ingrediente o ricetta" aria-label="Cerca ingrediente o ricetta" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ac-drop" data-i18n-ph="cerca_ph" data-i18n-aria="cerca_ph">
-          <button type="submit" data-i18n="cerca_btn">Cerca</button>
-        </form>
-        <div class="ac-drop" id="ac-drop" role="listbox" hidden></div>
-      </div>
-      <a class="entrata" href="/foto-nuovo" style="margin-top:12px" data-i18n="foto_entrata">Fotografa gli ingredienti sul banco</a>
-    </div>
-  </div>
-
-  <!-- 02 — GLI ALTRI STRUMENTI (secondari: peso visivo minore delle tre porte) -->
-  <details class="m-altri">
+  <!-- TUTTI GLI STRUMENTI (scoperta, collassata) -->
+  <details class="m-altri" style="margin-top:24px">
     <summary>
       <span class="t" data-i18n="strumenti_tutti">Tutti gli strumenti</span>
       <svg class="m-altri-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
@@ -334,25 +321,10 @@
     </div>
   </details>
 
-  <!-- 03 — CHIEDI -->
-  <div class="m-block" style="border-bottom:0">
-    <div class="m-label"><span class="n">02</span><h2 data-i18n="chiedi_titolo">Chiedi</h2><p class="hint" data-i18n="chiedi_hint">Quando non sai da dove partire.</p></div>
-    <div class="m-body">
-      <a class="m-btn block" href="/chiedi-nuovo" data-i18n="chiedi_btn">Chiedi a Matter</a>
-      <a class="help-link" href="/help" data-i18n="help_link">Come funziona Matter · Guida →</a>
-    </div>
-  </div>
-
-  <!-- ONESTÀ: la filosofia emerge in fondo mentre l'app aiuta, non in cima (revisore 10/11) -->
+  <!-- ONESTÀ: una riga sola, non la legenda a 5 colori in apertura. Il link alla guida vive qui. -->
   <div class="home-onesta">
     <p data-i18n-html="honesty_frase"><b>Non inventa i numeri.</b> Dove mancano, lo dice.</p>
-    <div class="m-states">
-      <span class="m-st"><span class="mk derivato mk--sm"></span><b data-i18n="pv_derivato">derivato</b></span>
-      <span class="m-st"><span class="mk stimato mk--sm"></span><b data-i18n="pv_stimato">stimato</b></span>
-      <span class="m-st"><span class="mk misurato mk--sm"></span><b data-i18n="st_misurato">misurato</b></span>
-      <span class="m-st"><span class="mk verificato mk--sm"></span><b data-i18n="pv_verificato">verificato</b></span>
-      <span class="m-st"><span class="mk nondisp mk--sm" style="width:10px"></span><b data-i18n="st_nondisp">non disponibile</b></span>
-    </div>
+    <a class="help-link" href="/help" data-i18n="help_link">Come funziona Matter · Guida →</a>
   </div>
 
 </div>
@@ -408,6 +380,8 @@ window.I18N_DICT = {
   hero_eyebrow: {it:"Per chi sta dietro al banco", en:"For the people behind the bench", es:"Para quien está detrás del banco"},
   h1_hero:    {it:"La scienza del tuo mestiere.", en:"The science of your craft.", es:"La ciencia de tu oficio."},
   hero_lead:  {it:"Perché un impasto cede, come salvi un drink che non torna, quanto ti costa davvero un piatto.", en:"Why a dough caves in, how you rescue a drink that's off, what a dish really costs you.", es:"Por qué una masa cede, cómo rescatas un trago que no sale, cuánto te cuesta de verdad un plato."},
+  home_primary_sub: {it:"Descrivi un problema, un piatto o un ingrediente. Ti risponde coi numeri del mestiere — e dove un numero manca, te lo dice.", en:"Describe a problem, a dish or an ingredient. It answers with the numbers of the craft — and where a number is missing, it says so.", es:"Describe un problema, un plato o un ingrediente. Responde con los números del oficio — y donde falta un número, lo dice."},
+  home_oppure: {it:"Oppure parti da qui", en:"Or start here", es:"O empieza aquí"},
   home_q:     {it:"Cosa devi risolvere oggi?", en:"What do you need to solve today?", es:"¿Qué necesitas resolver hoy?"},
   porta1_k:   {it:"Ho un problema", en:"I have a problem", es:"Tengo un problema"},
   porta1_d:   {it:"Un drink sbilanciato, un impasto che non tiene, una ricetta che non riesce.", en:"An unbalanced drink, a dough that won't hold, a recipe that won't come out.", es:"Un trago desequilibrado, una masa que no aguanta, una receta que no sale."},
