@@ -678,20 +678,16 @@ def menu_pdf(mid):
     try:
         import os as _os
         if _os.environ.get("PDFSHIFT_API_KEY"):
-            _acc = (request.args.get("accent") or "").strip()
-            _tpl = (request.args.get("template") or "").strip()
-            _q = []
-            if _acc:
-                _q.append("accent=" + _acc)
-            if _tpl:
-                _q.append("template=" + _tpl)
-            # Dietro il proxy Railway request.host_url torna http:// -> il Chrome di PDFShift
-            # blocca la navigazione insicura (net::ERR_BLOCKED_BY_CLIENT). Forziamo https.
-            _base = request.host_url.rstrip("/")
-            if _base.startswith("http://"):
-                _base = "https://" + _base[len("http://"):]
-            _carta_url = _base + "/carta/" + str(mid) + (("?" + "&".join(_q)) if _q else "")
-            _pdf_bytes = _pdf_via_pdfshift(_carta_url)
+            # Passiamo a PDFShift l'HTML GIA' renderizzato come 'source', NON l'URL della
+            # carta: il Chrome di PDFShift blocca la navigazione verso il nostro dominio
+            # (net::ERR_BLOCKED_BY_CLIENT) e ogni conversione falliva, ripiegando su reportlab.
+            # Con l'HTML non c'e' alcuna pagina da caricare: rende direttamente il markup
+            # (deterministico, con Google Fonts + CSS inline). menu_render legge template/accent
+            # da request.args, gli stessi di questa richiesta.
+            _resp_html = menu_render(mid)
+            _html = (_resp_html.get_data(as_text=True) if hasattr(_resp_html, "get_data")
+                     else (_resp_html if isinstance(_resp_html, str) else None))
+            _pdf_bytes = _pdf_via_pdfshift(_html) if (_html and _html.strip()) else None
             if _pdf_bytes:
                 from flask import Response as _Resp
                 return _Resp(_pdf_bytes, mimetype="application/pdf",
