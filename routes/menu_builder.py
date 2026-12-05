@@ -685,7 +685,12 @@ def menu_pdf(mid):
                 _q.append("accent=" + _acc)
             if _tpl:
                 _q.append("template=" + _tpl)
-            _carta_url = request.host_url.rstrip("/") + "/carta/" + str(mid) + (("?" + "&".join(_q)) if _q else "")
+            # Dietro il proxy Railway request.host_url torna http:// -> il Chrome di PDFShift
+            # blocca la navigazione insicura (net::ERR_BLOCKED_BY_CLIENT). Forziamo https.
+            _base = request.host_url.rstrip("/")
+            if _base.startswith("http://"):
+                _base = "https://" + _base[len("http://"):]
+            _carta_url = _base + "/carta/" + str(mid) + (("?" + "&".join(_q)) if _q else "")
             _pdf_bytes = _pdf_via_pdfshift(_carta_url)
             if _pdf_bytes:
                 from flask import Response as _Resp
