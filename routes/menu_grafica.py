@@ -2,13 +2,14 @@
 # Grafiche deterministiche della carta — layout disegnati a mano, applicati dal codice.
 # L'AI mette solo il CONTENUTO; il design è fisso e di qualità garantita.
 # Template token-driven: struttura (essenziale/osteria/rivista/griglia/scena) + token
-# identità del locale (accent, variante chiaro/scuro). Stesso impianto, identità diverse.
+# identità del locale (accent, variante chiaro/scuro, font). Stesso impianto, identità diverse.
 # render_carta(template, dati) -> HTML completo (web/QR; lo stesso HTML va al PDF-service).
 #
 # dati = {
 #   "titolo": str, "locale": str, "note": str, "logo": url|"", "footer": str|"",
 #   "accent": "#rrggbb"|"",        # override colore brand del ristoratore
 #   "variante": "chiaro"|"scuro",  # token tema (default: chiaro; scena default scuro-friendly)
+#   "font": "classica|grazia|moderna|espressiva"|"",  # coppia font (vuoto = default dell'impianto)
 #   "sezioni": [ (nome_sezione, [voce, ...]), ... ],
 #   "legenda": [ (id_allergene, nome), ... ],    # già filtrata sugli allergeni usati
 # }
@@ -57,10 +58,49 @@ def _legenda_html(d):
 
 
 # ============================================================
+# Coppie font curate (token identità). Ogni impianto ha una coppia di default;
+# l'utente può sceglierne un'altra e la carta si rifà il carattere.
+# ============================================================
+_LINK_CLASSICA = "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Hanken+Grotesk:wght@400;500;600&display=swap"
+_LINK_GRAZIA = "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500;600&display=swap"
+_LINK_MODERNA = "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap"
+_LINK_ESPRESSIVA = "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Hanken+Grotesk:wght@400;500;600&display=swap"
+_LINK_OSTERIA = "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&display=swap"
+_LINK_GRIGLIA = "https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap"
+_LINK_SPACEMONO = "https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap"
+
+# preset -> (link google, font display, font testo)
+_FONT_PRESETS = {
+    "classica":   (_LINK_CLASSICA,   "'Fraunces',Georgia,serif",        "'Hanken Grotesk',system-ui,sans-serif"),
+    "grazia":     (_LINK_GRAZIA,     "'Playfair Display',Georgia,serif", "'Inter',system-ui,sans-serif"),
+    "moderna":    (_LINK_MODERNA,    "'Space Grotesk',system-ui,sans-serif", "'Inter',system-ui,sans-serif"),
+    "espressiva": (_LINK_ESPRESSIVA, "'Instrument Serif',serif",        "'Hanken Grotesk',system-ui,sans-serif"),
+}
+# default per impianto (preset per nome, oppure tripletta custom)
+_FONT_DEFAULT = {
+    "essenziale": "moderna",
+    "osteria":    (_LINK_OSTERIA, "'Fraunces',Georgia,serif", "'Fraunces',Georgia,serif"),
+    "rivista":    "classica",
+    "griglia":    (_LINK_GRIGLIA, "'Archivo',system-ui,sans-serif", "'Archivo',system-ui,sans-serif"),
+    "scena":      "espressiva",
+}
+
+
+def _fonts(d, tmpl):
+    """(link, font_display, font_text) dalla coppia scelta, o dal default dell'impianto."""
+    fid = (d.get("font") or "").strip().lower()
+    if fid in _FONT_PRESETS:
+        return _FONT_PRESETS[fid]
+    dflt = _FONT_DEFAULT.get(tmpl, "classica")
+    return _FONT_PRESETS[dflt] if isinstance(dflt, str) else dflt
+
+
+# ============================================================
 # ESSENZIALE — grotesk moderno, struttura a due colonne, aria
 # ============================================================
 def _essenziale(d):
     acc = _valid_hex(d.get("accent")) or "#9E4D1C"
+    flink, fdisp, ftext = _fonts(d, "essenziale")
     sez_html = ""
     for nome_sez, voci in d.get("sezioni", []):
         righe = ""
@@ -89,32 +129,32 @@ def _essenziale(d):
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<link href="{flink}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
-  :root{{ --bg:#FBFAF7; --ink:#15110D; --mut:#6B655C; --acc:{acc}; --line:#E7E2D8; }}
+  :root{{ --bg:#FBFAF7; --ink:#15110D; --mut:#6B655C; --acc:{acc}; --line:#E7E2D8; --f-display:{fdisp}; --f-text:{ftext}; }}
   *{{box-sizing:border-box;margin:0;padding:0}}
-  body{{background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;
+  body{{background:var(--bg);color:var(--ink);font-family:var(--f-text);
         -webkit-font-smoothing:antialiased;padding:56px 48px 40px}}
   .wrap{{max-width:680px;margin:0 auto}}
   .masthead{{margin-bottom:48px}}
   .logo{{max-height:72px;max-width:200px;object-fit:contain;display:block;margin-bottom:18px}}
-  .mast-kick{{font-family:'Space Grotesk';font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:var(--acc);font-weight:600}}
-  .mast-tit{{font-family:'Space Grotesk';font-weight:700;font-size:48px;line-height:1.0;letter-spacing:-.02em;margin-top:12px}}
+  .mast-kick{{font-family:var(--f-display);font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:var(--acc);font-weight:600}}
+  .mast-tit{{font-family:var(--f-display);font-weight:700;font-size:48px;line-height:1.0;letter-spacing:-.02em;margin-top:12px}}
   .sez{{display:grid;grid-template-columns:140px 1fr;gap:26px;padding:28px 0;border-top:1px solid var(--line)}}
   .sez:first-of-type{{border-top:2px solid var(--ink)}}
-  .sez-lab{{font-family:'Space Grotesk';font-weight:600;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);padding-top:4px}}
+  .sez-lab{{font-family:var(--f-display);font-weight:600;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--acc);padding-top:4px}}
   .v{{margin-bottom:20px}} .v:last-child{{margin-bottom:0}}
   .v-top{{display:flex;justify-content:space-between;align-items:baseline;gap:16px}}
-  .v-nome{{font-family:'Space Grotesk';font-weight:600;font-size:17px;letter-spacing:-.01em}}
-  .v-prezzo{{font-family:'Space Grotesk';font-weight:600;font-size:17px;color:var(--acc);white-space:nowrap}}
+  .v-nome{{font-family:var(--f-display);font-weight:600;font-size:17px;letter-spacing:-.01em}}
+  .v-prezzo{{font-family:var(--f-display);font-weight:600;font-size:17px;color:var(--acc);white-space:nowrap}}
   .v-desc{{font-size:13.5px;line-height:1.5;color:var(--mut);margin-top:5px;max-width:46ch}}
   .v-diet{{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);opacity:.75;margin-top:6px}}
   sup.al{{font-size:9px;color:var(--mut);font-weight:500;margin-left:2px;top:-.6em}}
   .note{{margin-top:30px;font-size:12.5px;line-height:1.5;color:var(--mut)}}
   .foot{{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);font-size:11px;line-height:1.6;color:var(--mut)}}
   .foot b{{color:var(--ink)}}
-  .foot-lab{{font-family:'Space Grotesk';font-weight:600;letter-spacing:.14em;text-transform:uppercase;font-size:10px;color:var(--acc);display:block;margin-bottom:5px}}
+  .foot-lab{{font-family:var(--f-display);font-weight:600;letter-spacing:.14em;text-transform:uppercase;font-size:10px;color:var(--acc);display:block;margin-bottom:5px}}
   .foot-note{{margin-top:6px;opacity:.75}}
   .credit{{margin-top:22px;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);opacity:.5}}
   @media print{{ body{{padding:0}} }}
@@ -135,6 +175,7 @@ def _essenziale(d):
 # ============================================================
 def _osteria(d):
     acc = _valid_hex(d.get("accent")) or "#7A2E2E"
+    flink, fdisp, ftext = _fonts(d, "osteria")
     sez_html = ""
     for nome_sez, voci in d.get("sezioni", []):
         righe = ""
@@ -164,17 +205,17 @@ def _osteria(d):
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Fraunces:ital,opsz,wght@1,9..144,400&display=swap" rel="stylesheet">
+<link href="{flink}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
-  :root{{ --bg:#F6F1E7; --ink:#241C14; --mut:#73685A; --acc:{acc}; --line:#D9CDB8; }}
+  :root{{ --bg:#F6F1E7; --ink:#241C14; --mut:#73685A; --acc:{acc}; --line:#D9CDB8; --f-display:{fdisp}; --f-text:{ftext}; }}
   *{{box-sizing:border-box;margin:0;padding:0}}
-  body{{background:var(--bg);color:var(--ink);font-family:'Fraunces',Georgia,serif;
+  body{{background:var(--bg);color:var(--ink);font-family:var(--f-text);
         -webkit-font-smoothing:antialiased;padding:52px 48px 40px}}
   .wrap{{max-width:660px;margin:0 auto}}
   .masthead{{text-align:center;margin-bottom:44px}}
   .logo{{max-height:76px;max-width:200px;object-fit:contain;margin:0 auto 16px;display:block}}
-  .mast-tit{{font-weight:600;font-size:44px;line-height:1.05;letter-spacing:-.01em}}
+  .mast-tit{{font-family:var(--f-display);font-weight:600;font-size:44px;line-height:1.05;letter-spacing:-.01em}}
   .mast-rule{{width:54px;height:1.5px;background:var(--acc);margin:16px auto 12px}}
   .mast-loc{{font-size:13px;letter-spacing:.28em;text-transform:uppercase;color:var(--mut)}}
   .sez{{margin-bottom:32px}}
@@ -246,6 +287,7 @@ _ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI",
 # ============================================================
 def _rivista(d):
     p, scuro = _carta_pal("rivista", d.get("variante"), d.get("accent"))
+    flink, fdisp, ftext = _fonts(d, "rivista")
     sez_html = ""
     for i, (nome_sez, voci) in enumerate(d.get("sezioni", [])):
         righe = ""
@@ -275,23 +317,23 @@ def _rivista(d):
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="{flink}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
-  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; }}
+  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; --f-display:{fdisp}; --f-text:{ftext}; }}
   *{{box-sizing:border-box;margin:0;padding:0}}
-  body{{background:var(--bg);color:var(--ink);font-family:'Hanken Grotesk',system-ui,sans-serif;
+  body{{background:var(--bg);color:var(--ink);font-family:var(--f-text);
         -webkit-font-smoothing:antialiased;padding:56px 52px 44px}}
   .wrap{{max-width:660px;margin:0 auto}}
   .masthead{{margin-bottom:44px}}
   .logo{{max-height:70px;max-width:200px;object-fit:contain;display:block;margin-bottom:16px}}
-  .nome-l{{font-family:'Fraunces',Georgia,serif;font-style:italic;font-size:17px;color:var(--acc)}}
-  .mast-tit{{font-family:'Fraunces',Georgia,serif;font-weight:420;font-size:52px;line-height:.98;letter-spacing:-.012em;margin-top:6px}}
+  .nome-l{{font-family:var(--f-display);font-style:italic;font-size:17px;color:var(--acc)}}
+  .mast-tit{{font-family:var(--f-display);font-weight:420;font-size:52px;line-height:.98;letter-spacing:-.012em;margin-top:6px}}
   .rule2{{margin-top:20px;border-top:2px solid var(--ink);border-bottom:1px solid var(--line);height:4px}}
   .sz{{margin-bottom:40px}}
   .sz-h{{display:flex;align-items:baseline;gap:13px;margin-bottom:20px}}
-  .fol{{font-family:'Fraunces',serif;font-style:italic;font-size:17px;color:var(--acc);min-width:22px}}
-  .sz-h h2{{font-family:'Fraunces',serif;font-style:italic;font-weight:420;font-size:22px}}
+  .fol{{font-family:var(--f-display);font-style:italic;font-size:17px;color:var(--acc);min-width:22px}}
+  .sz-h h2{{font-family:var(--f-display);font-style:italic;font-weight:420;font-size:22px}}
   .sz-h .hr{{flex:1;height:1px;background:var(--line);transform:translateY(-5px)}}
   .it{{display:flex;gap:22px;align-items:baseline;margin-bottom:22px}}
   .it:last-child{{margin-bottom:0}}
@@ -299,12 +341,12 @@ def _rivista(d):
   .nm{{font-weight:600;font-size:16px;letter-spacing:.004em}}
   .ds{{font-size:13.5px;line-height:1.6;color:var(--mut);margin-top:5px;max-width:52ch}}
   .dt{{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--mut);opacity:.8;margin-top:7px}}
-  .pr{{font-family:'Fraunces',serif;font-size:21px;color:var(--acc);white-space:nowrap}}
+  .pr{{font-family:var(--f-display);font-size:21px;color:var(--acc);white-space:nowrap}}
   sup.al{{font-size:9px;color:var(--acc);font-weight:600;margin-left:2px;top:-.7em}}
   .note{{margin-top:28px;font-size:13px;line-height:1.55;color:var(--mut)}}
   .foot{{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);font-size:11px;line-height:1.75;color:var(--mut)}}
   .foot b{{color:var(--ink)}}
-  .foot-lab{{font-family:'Fraunces',serif;font-style:italic;font-size:13px;color:var(--acc);margin-right:10px;text-transform:none;letter-spacing:0;display:inline}}
+  .foot-lab{{font-family:var(--f-display);font-style:italic;font-size:13px;color:var(--acc);margin-right:10px;text-transform:none;letter-spacing:0;display:inline}}
   .foot-note{{margin-top:6px;opacity:.85}}
   .credit{{margin-top:14px;font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--mut);opacity:.6}}
   @media print{{ body{{padding:0}} }}
@@ -326,6 +368,7 @@ def _rivista(d):
 # ============================================================
 def _griglia(d):
     p, scuro = _carta_pal("griglia", d.get("variante"), d.get("accent"))
+    flink, fdisp, ftext = _fonts(d, "griglia")
     sez_html = ""
     for nome_sez, voci in d.get("sezioni", []):
         righe = ""
@@ -354,18 +397,18 @@ def _griglia(d):
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link href="{flink}" rel="stylesheet"><link href="{_LINK_SPACEMONO}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
-  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; }}
+  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; --f-display:{fdisp}; --f-text:{ftext}; }}
   *{{box-sizing:border-box;margin:0;padding:0}}
-  body{{background:var(--bg);color:var(--ink);font-family:'Archivo',system-ui,sans-serif;
+  body{{background:var(--bg);color:var(--ink);font-family:var(--f-text);
         -webkit-font-smoothing:antialiased;padding:52px 50px 40px}}
   .wrap{{max-width:680px;margin:0 auto}}
   .masthead{{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid var(--ink);padding-bottom:15px;margin-bottom:40px}}
   .logo{{max-height:60px;max-width:180px;object-fit:contain;display:block;margin-bottom:10px}}
   .mast-kick{{font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc)}}
-  .mast-tit{{font-weight:700;font-size:40px;line-height:.92;letter-spacing:-.035em;margin-top:9px}}
+  .mast-tit{{font-family:var(--f-display);font-weight:700;font-size:40px;line-height:.92;letter-spacing:-.035em;margin-top:9px}}
   .mast-meta{{font-family:'Space Mono',monospace;font-size:10px;color:var(--mut);text-align:right;line-height:1.6;text-transform:uppercase;letter-spacing:.05em}}
   .sz{{display:grid;grid-template-columns:148px 1fr;gap:0;margin-bottom:30px}}
   .col-l{{padding-top:3px}}
@@ -403,6 +446,7 @@ def _griglia(d):
 # ============================================================
 def _scena(d):
     p, scuro = _carta_pal("scena", d.get("variante"), d.get("accent"))
+    flink, fdisp, ftext = _fonts(d, "scena")
     tit = _esc(d.get("titolo", "Menu"))
     parts = tit.split(" ")
     if len(parts) > 1:
@@ -435,36 +479,36 @@ def _scena(d):
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="{flink}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
-  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; }}
+  :root{{ --bg:{p['bg']}; --ink:{p['ink']}; --mut:{p['mut']}; --acc:{p['acc']}; --line:{p['line']}; --f-display:{fdisp}; --f-text:{ftext}; }}
   *{{box-sizing:border-box;margin:0;padding:0}}
-  body{{background:var(--bg);color:var(--ink);font-family:'Hanken Grotesk',system-ui,sans-serif;
+  body{{background:var(--bg);color:var(--ink);font-family:var(--f-text);
         -webkit-font-smoothing:antialiased;padding:60px 54px 46px}}
   .wrap{{max-width:640px;margin:0 auto}}
   .masthead{{text-align:center;margin-bottom:52px}}
   .logo{{max-height:66px;max-width:190px;object-fit:contain;margin:0 auto 14px;display:block}}
-  .mast-kick{{font-family:'Instrument Serif',serif;font-style:italic;font-size:17px;color:var(--acc);margin-bottom:6px}}
-  .mast-tit{{font-family:'Instrument Serif',serif;font-weight:400;font-size:70px;line-height:.9;letter-spacing:.004em}}
+  .mast-kick{{font-family:var(--f-display);font-style:italic;font-size:17px;color:var(--acc);margin-bottom:6px}}
+  .mast-tit{{font-family:var(--f-display);font-weight:400;font-size:70px;line-height:.9;letter-spacing:.004em}}
   .mast-tit em{{font-style:italic;color:var(--acc)}}
   .sz{{margin-bottom:42px}}
-  .sz-t{{display:flex;align-items:center;gap:16px;font-family:'Instrument Serif',serif;font-weight:400;font-size:30px;color:var(--acc);margin-bottom:20px;letter-spacing:.01em}}
+  .sz-t{{display:flex;align-items:center;gap:16px;font-family:var(--f-display);font-weight:400;font-size:30px;color:var(--acc);margin-bottom:20px;letter-spacing:.01em}}
   .sz-t .sz-r{{flex:1;height:1px;background:var(--acc);opacity:.35}}
   .it{{margin-bottom:24px}} .it:last-child{{margin-bottom:0}}
   .it-top{{display:flex;align-items:baseline}}
   .nm{{font-weight:600;font-size:16px}}
   .lead{{flex:1;border-bottom:1px dotted var(--line);margin:0 12px;transform:translateY(-4px)}}
-  .pr{{font-family:'Instrument Serif',serif;font-size:26px;color:var(--acc);white-space:nowrap}}
+  .pr{{font-family:var(--f-display);font-size:26px;color:var(--acc);white-space:nowrap}}
   .ds{{font-size:13.5px;line-height:1.6;color:var(--mut);margin-top:5px;max-width:54ch}}
   .dt{{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);opacity:.8;margin-top:7px}}
   sup.al{{font-size:9px;color:var(--acc);font-weight:600;margin-left:2px;top:-.7em}}
-  .note{{margin-top:30px;font-size:13px;line-height:1.55;color:var(--mut);text-align:center;font-family:'Instrument Serif',serif;font-style:italic}}
+  .note{{margin-top:30px;font-size:13px;line-height:1.55;color:var(--mut);text-align:center;font-family:var(--f-display);font-style:italic}}
   .foot{{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);font-size:11px;line-height:1.7;color:var(--mut);text-align:center}}
   .foot b{{color:var(--ink)}}
   .foot-lab{{display:block;letter-spacing:.2em;text-transform:uppercase;font-size:10px;color:var(--acc);margin-bottom:6px}}
   .foot-note{{margin-top:6px;opacity:.85}}
-  .credit{{margin-top:18px;font-family:'Instrument Serif',serif;font-style:italic;font-size:15px;color:var(--acc);opacity:.85;text-align:center}}
+  .credit{{margin-top:18px;font-family:var(--f-display);font-style:italic;font-size:15px;color:var(--acc);opacity:.85;text-align:center}}
   @media print{{ body{{padding:0}} }}
 </style></head><body><div class="wrap">
   <div class="masthead">{logo_html}
@@ -496,6 +540,14 @@ TEMPLATES = [
     {"id": "rivista", "nome": "Rivista", "descrizione": "Editoriale: serif contemporaneo, numeri di portata, doppio filetto"},
     {"id": "griglia", "nome": "Griglia", "descrizione": "Svizzero: grotesque, griglia a due colonne, numerali mono — preciso"},
     {"id": "scena", "nome": "Scena", "descrizione": "Display espressivo, aria drammatica, leader puntinati. Chiaro o scuro."},
+]
+
+# coppie font selezionabili (per il builder / UI)
+FONT_COPPIE = [
+    {"id": "classica", "nome": "Classica", "descrizione": "Fraunces + Hanken Grotesk — serif caldo contemporaneo"},
+    {"id": "grazia", "nome": "Grazia", "descrizione": "Playfair Display + Inter — serif ad alto contrasto, elegante"},
+    {"id": "moderna", "nome": "Moderna", "descrizione": "Space Grotesk + Inter — sans deciso, contemporaneo"},
+    {"id": "espressiva", "nome": "Espressiva", "descrizione": "Instrument Serif + Hanken Grotesk — display scenografico"},
 ]
 
 
