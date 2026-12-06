@@ -58,8 +58,14 @@ def test_reset_richiesta_senza_base_url_503(auth_client):
 
 # ── 3. QR del menu: base URL mancante -> 503, mai un QR verso un host fisso errato ─
 
-def test_menu_qr_senza_base_url_503(menu_client, monkeypatch):
+def test_menu_qr_senza_base_url_usa_host_richiesta(menu_client, monkeypatch):
+    # Cambio deliberato (routes/menu_builder.py): senza PUBLIC_BASE_URL il QR NON fallisce
+    # più con 503, ma ricostruisce l'host pubblico REALE dagli header della richiesta
+    # (X-Forwarded-Host / Host) — così punta al menu giusto invece che a un host fisso
+    # indovinato. Il 503 resta solo quando NESSUN host è ricavabile (caso che il test
+    # client, che manda sempre un Host, non produce). Garanzia originale (mai un QR verso
+    # un host sbagliato) preservata dal nuovo meccanismo.
     monkeypatch.delenv("PUBLIC_BASE_URL", raising=False)
     r = menu_client.get("/v1/menu/menu-abc123/qr")
-    assert r.status_code == 503
-    assert "PUBLIC_BASE_URL" in r.get_json().get("errore", "")
+    assert r.status_code == 200
+    assert r.mimetype == "image/png"
