@@ -29,7 +29,7 @@
   --verde-tint:#e8f1ee;
   --ind:#B5651D;          /* INDACO-strumento — accento scienza/esplora (pills, CTA porte) su chiaro (AA) */
   --ind-testo:#B5651D;
-  --ind-tint:#e7eafb;
+  --ind-tint:#f4e9dd;
   /* strumento scuro — la firma */
   --dark:#15130f;
   --dark-2:#201d17;
@@ -190,8 +190,8 @@ a{color:var(--verde-testo)}
   --verde-testo:#7FD4C4;/* RAME chiaro — testo/link su scuro (AA) */
   --verde-tint:#0f2420; /* hover/chip (rame scurissimo) */
   --ind:#E0945A;        /* INDACO-strumento su scuro (bianco sopra AA) */
-  --ind-testo:#97a6ef;  /* indaco chiaro — testo/link su scuro (AA) */
-  --ind-tint:#181c30;   /* chip indaco scurissimo */
+  --ind-testo:#E0A878;  /* indaco chiaro — testo/link su scuro (AA) */
+  --ind-tint:#241a12;   /* chip indaco scurissimo */
 }
 /* i pochi colori fissi che non passano dai token.
    NB: niente regola generica su `a` — la base `a{color:var(--verde-testo)}` basta e,
