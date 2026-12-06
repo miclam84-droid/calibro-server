@@ -186,7 +186,7 @@ a{color:var(--verde-testo)}
   --faint:#978d7f;      /* terziario / numeri-rail — AA su scuro (era #657367, ~3.5:1) */
   --rule:#322d26;       /* righe forti */
   --rule-2:#27231b;     /* righe interne */
-  --verde:#2FA28E;      /* RAME — azione: fondo bottone su scuro (bianco sopra, AA 5.0:1) */
+  --verde:#17806C;      /* azione: fondo bottone su scuro — bianco sopra 4.84:1 (AA). Era #2FA28E = 3.14:1, sotto AA */
   --verde-testo:#7FD4C4;/* RAME chiaro — testo/link su scuro (AA) */
   --verde-tint:#0f2420; /* hover/chip (rame scurissimo) */
   --ind:#E0945A;        /* INDACO-strumento su scuro (bianco sopra AA) */

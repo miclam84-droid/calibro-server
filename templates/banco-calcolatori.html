@@ -49,6 +49,9 @@
 .banco-nav{flex-wrap:wrap}
 .banco-nav a{flex:1; min-width:120px; text-align:center; padding:10px 12px; border-radius:999px; font-weight:600; text-decoration:none; background:rgba(14,90,79,.08); color:#0E5A4F}
 .banco-nav a[aria-current=page]{font-weight:700; background:#0E5A4F; color:#EEF0EA}
+/* dark: i link inattivi erano #0E5A4F su fondo scuro = 2.3:1, quasi invisibili di sera.
+   Testo verde-chiaro + chip tenue, così passano AA. L'attivo (#0E5A4F + testo chiaro) regge già. */
+:root[data-theme="dark"] .banco-nav a{background:rgba(127,212,196,.12); color:#7FD4C4}
 footer{margin-top:32px; padding-top:16px; border-top:1px solid var(--riga); font-size:12.5px; color:var(--ink-soft); line-height:1.6}
 footer b{color:var(--ink); font-weight:600}
 .calc-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:10px}
