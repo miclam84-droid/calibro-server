@@ -141,7 +141,19 @@ def flusso_scienza(ctx):
         stream_fn = ctx.get("_stream_fn") or GW._anthropic_stream
         from db import carica_grafo
 
-        yield {"tipo": "status", "testo": "Sto cercando nel grafo scientifico..."}
+        def _st(it, en, es):
+            return {"it": it, "en": en, "es": es}.get(lingua, it)
+
+        def _status_tool(nome):
+            m = {
+                "componi_menu": _st("Compongo la carta…", "Composing the menu…", "Componiendo la carta…"),
+                "costo_voce": _st("Calcolo il food cost…", "Calculating food cost…", "Calculando el food cost…"),
+                "genera_file": _st("Preparo il file…", "Preparing the file…", "Preparando el archivo…"),
+                "calcola": _st("Eseguo il calcolo…", "Running the calculation…", "Ejecutando el cálculo…"),
+            }
+            return m.get(nome, _st("Preparo la risposta…", "Preparing the answer…", "Preparando la respuesta…"))
+
+        yield {"tipo": "status", "testo": _st("Cerco nel grafo scientifico…", "Searching the scientific graph…", "Busco en el grafo científico…")}
         db = carica_grafo()
         asm = assembla_contesto_scienza(db, domanda, lingua, device_id)
         prompt = asm["prompt"]
@@ -152,13 +164,15 @@ def flusso_scienza(ctx):
         messages = _messaggi_da_storico(storico, prompt)
         _min = GW._MODEL_SONNET
 
-        yield {"tipo": "status", "testo": "Elaboro la risposta..."}
+        yield {"tipo": "status", "testo": _st("Elaboro la risposta…", "Working on the answer…", "Elaboro la respuesta…")}
         tool_da_eseguire = None
         # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la
         # tabella come JSON del tool-call (altrimenti troncato, output vuoto).
         for ev in stream_fn(_min, messages, max_tokens=8192, tools=_TOOLS):
             if ev["tipo"] == "testo":
                 yield {"tipo": "token", "delta": ev["delta"]}
+            elif ev["tipo"] == "tool_inizio":
+                yield {"tipo": "status", "testo": _status_tool(ev.get("name"))}
             elif ev["tipo"] == "tool_use":
                 tool_da_eseguire = ev
             elif ev["tipo"] == "stop":
@@ -182,6 +196,121 @@ def flusso_scienza(ctx):
                     ris_tool = {"ok": True, "file": f"{titolo}.{ext}", "scaricabile": True}
                 except Exception as _e:
                     ris_tool = {"ok": False, "errore": str(_e)[:140]}
+                messages2 = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use",
+                        "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
+                    {"role": "user", "content": [{"type": "tool_result",
+                        "tool_use_id": tool_da_eseguire["id"],
+                        "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
+                ]
+                for ev in stream_fn(_min, messages2, max_tokens=500):
+                    if ev["tipo"] == "testo":
+                        yield {"tipo": "token", "delta": ev["delta"]}
+                    elif ev["tipo"] == "stop":
+                        break
+            elif _tname == "componi_menu":
+                # Carta come ANTEPRIMA editabile (non genera il file). Mirror della pagina.
+                _voci_in = _inp.get("voci") or []
+                voci = []
+                for _v in _voci_in:
+                    if not isinstance(_v, dict):
+                        continue
+                    nm = str(_v.get("nome") or "").strip()
+                    if not nm:
+                        continue
+                    voci.append({"nome": nm,
+                                 "prezzo": str(_v.get("prezzo") or "").strip(),
+                                 "descrizione": str(_v.get("descrizione") or "").strip(),
+                                 "sezione": str(_v.get("sezione") or "").strip()})
+                _tpl = (_inp.get("template") or "essenziale").strip().lower()
+                if _tpl not in ("essenziale", "osteria"):
+                    _tpl = "essenziale"
+                _acc = (str(_inp.get("accent") or "").strip() or "#9e4d1c")
+                dati_menu = {"titolo": (str(_inp.get("titolo") or "Menu")).strip()[:120],
+                             "locale": (str(_inp.get("locale") or "")).strip()[:120],
+                             "template": _tpl, "accent": _acc, "voci": voci, "prezzi": "stima"}
+                yield {"tipo": "widget", "widget": "menu_anteprima", "dati": dati_menu}
+                ris_tool = {"ok": True, "voci_n": len(voci),
+                            "nota": ("anteprima mostrata all'utente; i prezzi sono suggeriti e da "
+                                     "verificare; ora l'utente corregge a parole o approva per generare")}
+                messages2 = messages + [
+                    {"role": "assistant", "content": [{"type": "tool_use",
+                        "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
+                    {"role": "user", "content": [{"type": "tool_result",
+                        "tool_use_id": tool_da_eseguire["id"],
+                        "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
+                ]
+                for ev in stream_fn(_min, messages2, max_tokens=400):
+                    if ev["tipo"] == "testo":
+                        yield {"tipo": "token", "delta": ev["delta"]}
+                    elif ev["tipo"] == "stop":
+                        break
+            elif _tname == "costo_voce":
+                # FOOD COST REALE (peso crudo: calo+scarto -> prezzi tuo>grafo>ISMEA). Mirror pagina.
+                try:
+                    from routes.api import _carica_prezzi_cache, _carica_prezzi_utente, _prezzo_kg_src
+                    import motore as _MOT
+                    _cache = _carica_prezzi_cache()
+                    _pu = _carica_prezzi_utente()
+                except Exception:
+                    _cache = {}; _pu = {}; _MOT = None
+                _ingr = _inp.get("ingredienti") or []
+                righe = []; fc_in = []; n_tuo = 0; n_stima = 0; n_manc = 0
+
+                def _f(x):
+                    try:
+                        return float(str(x).replace(",", ".")) if x not in (None, "") else 0.0
+                    except Exception:
+                        return 0.0
+                for _i in _ingr:
+                    if not isinstance(_i, dict):
+                        continue
+                    _nm = str(_i.get("nome") or "").strip()
+                    if not _nm:
+                        continue
+                    _g = _f(_i.get("grammi"))
+                    _calo = _f(_i.get("calo_perc"))
+                    _scar = _f(_i.get("scarto_perc"))
+                    _fatt = 1.0
+                    if 0 <= _calo < 100:
+                        _fatt *= (1 - _calo / 100.0)
+                    if 0 <= _scar < 100:
+                        _fatt *= (1 - _scar / 100.0)
+                    _graw = (_g / _fatt) if _fatt > 0 else _g
+                    try:
+                        _pk, _fonte = _prezzo_kg_src(_nm, _cache, _pu)
+                    except Exception:
+                        _pk, _fonte = (None, None)
+                    fc_in.append({"nome": _nm, "grammi": round(_graw, 1), "prezzo_kg": _pk})
+                    if _pk is None:
+                        n_manc += 1
+                    elif _fonte == "tuo":
+                        n_tuo += 1
+                    else:
+                        n_stima += 1
+                    righe.append({"nome": _nm, "grammi_porzione": round(_g, 1),
+                                  "grammi_crudo": round(_graw, 1),
+                                  "calo_perc": (_calo or None), "scarto_perc": (_scar or None),
+                                  "prezzo_kg": _pk, "fonte": _fonte})
+                _fc = _MOT.food_cost_piatto(fc_in, _inp.get("prezzo_vendita")) if _MOT else {}
+                fonte_txt = ("dal tuo listino" if (n_tuo and not n_stima) else
+                             "in parte dal tuo listino, in parte stima" if (n_tuo and n_stima) else
+                             "stima su prezzi di riferimento")
+                dati_costo = {"nome": (_inp.get("nome") or "").strip(),
+                              "ingredienti": righe,
+                              "costo_totale": _fc.get("costo_totale"),
+                              "food_cost_perc": _fc.get("food_cost_perc"),
+                              "margine_lordo": _fc.get("margine_lordo"),
+                              "prezzo_vendita": _fc.get("prezzo_vendita"),
+                              "n_tuo": n_tuo, "n_stima": n_stima, "n_mancanti": n_manc,
+                              "fonte": fonte_txt}
+                yield {"tipo": "widget", "widget": "costo_voce", "dati": dati_costo}
+                ris_tool = {"ok": True, "costo_totale": _fc.get("costo_totale"),
+                            "food_cost_perc": _fc.get("food_cost_perc"),
+                            "margine": _fc.get("margine_lordo"), "fonte": fonte_txt,
+                            "mancanti": n_manc,
+                            "nota": ("food cost reale su peso crudo (calo+scarto applicati); i prezzi "
+                                     "mancanti sono dichiarati, mai inventati; fonte dichiarata")}
                 messages2 = messages + [
                     {"role": "assistant", "content": [{"type": "tool_use",
                         "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
