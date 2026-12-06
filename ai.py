@@ -778,7 +778,11 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "- Non menzionare mai di essere un AI o di usare un grafo.\n"
             "IMPORTANTE: Rispondi SEMPRE in italiano, indipendentemente dalla lingua del contesto tecnico fornito."
         )
-    return f"{regole}\n\nCONTESTO DAL GRAFO:\n{contesto_txt}\n\nDOMANDA: {domanda}\n\nRISPOSTA:"
+    # Direttiva di lingua anche nel messaggio UTENTE (dopo lo split del prompt-caching finisce
+    # qui, non nel system cacheato): posizione più forte, subito prima della risposta. L'istruzione
+    # nel solo blocco system non bastava — il modello scivolava in inglese (riscontrato dal vivo).
+    _dir_lingua = {"en": "Respond in English.", "es": "Responde en español."}.get(lang, "Rispondi in italiano.")
+    return f"{regole}\n\nCONTESTO DAL GRAFO:\n{contesto_txt}\n\nDOMANDA: {domanda}\n\n{_dir_lingua}\n\nRISPOSTA:"
 
 def _mistral_raw(prompt, max_tokens=None):
     """Wrapper retrocompatibile → AI Gateway compat_mistral_raw."""
