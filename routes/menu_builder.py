@@ -530,6 +530,7 @@ def menu_render(mid):
         "logo": logo_url, "footer": footer_custom,
         "accent": accent_custom,          # hex grezzo; render_carta lo valida
         "variante": variante,             # chiaro|scuro (token tema)
+        "font": font_scelta,              # classica|grazia|moderna|espressiva ("" = default impianto)
         "sezioni": sezioni_ord, "legenda": legenda,
     }
     html = render_carta(_tema_richiesto, dati)
