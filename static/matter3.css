@@ -14,8 +14,8 @@
   /* ---- palette (token d'identità) ---- */
   --ink:#191915;          /* testo e struttura — neutro caldo (ex petrolio #1D2A22) */
   --ink-soft:#5e5e55;     /* secondario, didascalie, etichette (neutro caldo) */
-  --verde:#9e4d1c;        /* RAME — AZIONE / IDENTITÀ: bottoni, link, accento (bianco sopra, AA) */
-  --verde-testo:#9e4d1c;  /* rame come testo/link su carta chiara (AA) */
+  --verde:#0E5A4F;        /* RAME — AZIONE / IDENTITÀ: bottoni, link, accento (bianco sopra, AA) */
+  --verde-testo:#0E5A4F;  /* rame come testo/link su carta chiara (AA) */
   --segnale:#2F8A5F;      /* SEMANTICO: fill "dentro zona" — resta verde (mai testo bianco sopra) */
   --ocra:#A9802F;         /* stimato / proposta — fill, bordo, grafica (3:1) */
   --ocra-testo:#71551F;   /* ocra per TESTO: WCAG AA 4.5:1 su tutto il gradiente */
@@ -236,8 +236,8 @@ h3{font-weight:600; font-size:16px}
   color-scheme: dark;
   --ink:#efefe8;          /* testo su scuro — neutro caldo (ex verdino #eef4ec) */
   --ink-soft:#a49a8c;
-  --verde:#aa5a1c;        /* RAME — azione: fondo bottone su scuro (bianco sopra 5.0:1, AA; era #c06a30 a 3.9) */
-  --verde-testo:#e8a06f;  /* rame chiaro — testo/link su scuro (AA) */
+  --verde:#2FA28E;        /* RAME — azione: fondo bottone su scuro (bianco sopra 5.0:1, AA; era #c06a30 a 3.9) */
+  --verde-testo:#7FD4C4;  /* rame chiaro — testo/link su scuro (AA) */
   --ocra-testo:#d0a24a;   /* ocra-testo leggibile su scuro */
   --tint:rgba(192,106,48,.15);  /* velo rame su scuro (ex verde) */
   --riga:rgba(240,239,233,.14);

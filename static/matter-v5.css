@@ -24,11 +24,11 @@
   --faint:#717168;        /* terziario, numeri-rail — AA su paper 4.5:1 (era #9a9a8e a 2.6) */
   --rule:#deded4;         /* righe forti */
   --rule-2:#e8e8df;       /* righe interne */
-  --verde:#9e4d1c;        /* RAME — azione/identità (Bench, bottoni): fondo, bianco sopra (AA) */
-  --verde-testo:#9e4d1c;  /* rame come testo/link su carta chiara (AA) */
-  --verde-tint:#f3e7dc;
-  --ind:#3a4bb5;          /* INDACO-strumento — accento scienza/esplora (pills, CTA porte) su chiaro (AA) */
-  --ind-testo:#3a4bb5;
+  --verde:#0E5A4F;        /* RAME — azione/identità (Bench, bottoni): fondo, bianco sopra (AA) */
+  --verde-testo:#0E5A4F;  /* rame come testo/link su carta chiara (AA) */
+  --verde-tint:#e8f1ee;
+  --ind:#B5651D;          /* INDACO-strumento — accento scienza/esplora (pills, CTA porte) su chiaro (AA) */
+  --ind-testo:#B5651D;
   --ind-tint:#e7eafb;
   /* strumento scuro — la firma */
   --dark:#15130f;
@@ -186,10 +186,10 @@ a{color:var(--verde-testo)}
   --faint:#978d7f;      /* terziario / numeri-rail — AA su scuro (era #657367, ~3.5:1) */
   --rule:#322d26;       /* righe forti */
   --rule-2:#27231b;     /* righe interne */
-  --verde:#aa5a1c;      /* RAME — azione: fondo bottone su scuro (bianco sopra, AA 5.0:1) */
-  --verde-testo:#e8a06f;/* RAME chiaro — testo/link su scuro (AA) */
-  --verde-tint:#241711; /* hover/chip (rame scurissimo) */
-  --ind:#4457c9;        /* INDACO-strumento su scuro (bianco sopra AA) */
+  --verde:#2FA28E;      /* RAME — azione: fondo bottone su scuro (bianco sopra, AA 5.0:1) */
+  --verde-testo:#7FD4C4;/* RAME chiaro — testo/link su scuro (AA) */
+  --verde-tint:#0f2420; /* hover/chip (rame scurissimo) */
+  --ind:#E0945A;        /* INDACO-strumento su scuro (bianco sopra AA) */
   --ind-testo:#97a6ef;  /* indaco chiaro — testo/link su scuro (AA) */
   --ind-tint:#181c30;   /* chip indaco scurissimo */
 }
