@@ -47,7 +47,6 @@
 <script src="/static/matter-diagnosi.js?v={{ mb_ver }}" defer></script>
 <script src="/static/matter-composer2.js?v={{ mb_ver }}" defer></script>
 <script src="/static/matter-quaderno2.js?v={{ mb_ver }}" defer></script>
-<script src="/static/matter-galileo.js?v={{ mb_ver }}" defer onload="window._galileoInit&&window._galileoInit()"></script>
 
 <script>
 if('serviceWorker' in navigator){
@@ -138,13 +137,6 @@ if('serviceWorker' in navigator){
       <button onclick="_diagnosiQuick()" aria-label="Chiedi">◎</button>
     </div>
   </div>
-
-  <!-- CARD GALILEO (incluso, premium) -->
-  <button class="galileo-card" onclick="if(typeof apriGalileo==='function')apriGalileo()">
-    <div class="gal-card-lab">◇ INCLUSO NELL'ABBONAMENTO</div>
-    <div class="gal-card-nome"><i class="ph ph-sparkle"></i> Chiedi a Matter — il tuo AI personale</div>
-    <div class="gal-card-desc">Email, web, traduzioni, documenti e idee. Sempre disponibile.</div>
-  </button>
 
   <!-- 4 PORTE DIFFERENZIATE (non 4 rettangoli uguali) -->
   <div class="porte">
