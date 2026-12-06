@@ -1227,6 +1227,21 @@ window.I18N_DICT = {
 </div>
 <div style="margin-top:8px">Matter — la scienza del mestiere</div>
 </footer>
+<script>
+  // Shim i18n per Galileo (matter-galileo.js usa _t()/_lang, normalmente da matter.js che la
+  // pagina nuova NON carica). Definisco solo le 3 chiavi che Galileo usa, trilingue.
+  (function(){
+    try{ window._lang = window._lang || (new URLSearchParams(location.search).get("lang") || "it"); }catch(e){ window._lang = window._lang || "it"; }
+    if(typeof window._t !== "function"){
+      var _GT = {
+        it:{ph_chiedi_qualsiasi:"Chiedi qualsiasi cosa…", err_rete:"Rete non disponibile. Riprova.", ph_autonomia_off:"Autonomia esaurita per oggi."},
+        en:{ph_chiedi_qualsiasi:"Ask anything…", err_rete:"Network unavailable. Try again.", ph_autonomia_off:"Daily allowance used up."},
+        es:{ph_chiedi_qualsiasi:"Pregunta lo que quieras…", err_rete:"Red no disponible. Inténtalo de nuevo.", ph_autonomia_off:"Autonomía agotada por hoy."}
+      };
+      window._t = function(k){ var d=_GT[window._lang]||_GT.it; return (d && d[k]!=null)?d[k]:k; };
+    }
+  })();
+</script>
 <script src="/static/matter-galileo.js?v=9" defer onload="window._galileoInit&&window._galileoInit()"></script>
 </body>
 </html>
