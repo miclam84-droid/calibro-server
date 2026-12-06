@@ -48,7 +48,7 @@
 
   /* blocco di benvenuto: quando la chat è vuota si centra verticalmente;
      sparisce appena parte la conversazione (shell .conversazione) */
-  .chat-benvenuto{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; justify-content:center; gap:0}
+  .chat-benvenuto{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; justify-content:flex-start; padding-top:7vh; gap:0}
   .chat-shell.conversazione .chat-benvenuto{display:none}
   .chat-shell:not(.conversazione) .chat-lista{flex:0 0 auto}
   /* chip d'esempio */
@@ -167,7 +167,7 @@
   .ms-note a{color:var(--verde-testo); text-decoration:underline; font-weight:600}
 </style>
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#BDA46A">
+<meta name="theme-color" content="#0E5A4F">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Matter Bench">
