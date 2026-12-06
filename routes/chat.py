@@ -1134,7 +1134,58 @@ def chiedi_stream():
         except Exception as e:
             yield sse({"tipo": "error", "messaggio": str(e)[:120]})
 
-    return Response(stream_with_context(genera()), mimetype="text/event-stream",
+    # ── STEP 2 · PORTA A — orchestratore unificato, dietro FEATURE FLAG (OFF di default).
+    # Flag off => gira SOLO genera() qui sopra (percorso attuale, byte-identico). Rollback = env off,
+    # nessun deploy. Attivazione: globale MATTER_ORCHESTRATORE_PAGINA=on, oppure solo per un device
+    # di test MATTER_ORCHESTRATORE_PAGINA_DEVICE=<device_id> (verifica UI sicura, senza esporre altri).
+    # Decisione prodotto (doppia revisione): A + handoff. La pagina resta modo banco; web/generale ->
+    # passaggio contestuale a Galileo. Primo giro: solo intento SINGOLO (misto -> percorso attuale).
+    def genera_orch():
+        # FALLBACK = MACCHINA A STATI: PREPARE (pre-commit) -> fallback integrale UNA volta;
+        # STREAM COMMITTED (dopo il primo evento SSE osservabile) -> solo evento `error`, mai rieseguire.
+        try:
+            import classificatore
+            _ris = classificatore.classifica(domanda, lang, usa_llm=True)
+            _tipi = [i.get("tipo") for i in (_ris.get("intenti") or [])]
+        except Exception:
+            yield from genera(); return            # pre-commit: nessun evento emesso -> ripiego pulito
+        if len(_tipi) != 1:                          # misto fuori dal primo giro
+            yield from genera(); return
+        _primo = _tipi[0]
+        if _primo in ("scienza", "specialista"):
+            # relay dello stream scienza (mirror della pagina, con prompt caching). flusso_scienza
+            # committa subito (status) e gestisce i propri errori (yield error): non solleva.
+            # Filtro `meta` (stato grounding interno: la pagina non lo consuma).
+            import adattatori
+            _ctx = {"domanda": domanda, "lingua": lang, "device_id": device_id, "storico": _hist}
+            _committed = False
+            try:
+                for _ev in adattatori.flusso_scienza(_ctx):
+                    if _ev.get("tipo") == "meta":
+                        continue
+                    _committed = True
+                    yield sse(_ev)
+            except Exception as _e:
+                if not _committed:
+                    yield from genera(); return      # pre-commit: ancora sicuro ripiegare
+                yield sse({"tipo": "error", "messaggio": str(_e)[:120]})  # post-commit: solo error
+            return
+        if _primo in ("calcolo", "file", "navigazione"):
+            # operativi dentro il banco: per ora serviti dal percorso attuale (pre-commit fallback).
+            # Relay dedicato non-scienza = incremento successivo.
+            yield from genera(); return
+        # web / generale -> HANDOFF contestuale a Galileo (pre-commit: nessun token ancora emesso).
+        _htxt = {"it": "Questa richiesta ha bisogno di informazioni esterne o aggiornate, che sono fuori dal modo banco. Posso passarla a Galileo, che può cercarle sul web — con la domanda già pronta.",
+                 "en": "This needs external or up-to-date information, outside bench mode. I can hand it to Galileo, which can search the web — with your question already filled in.",
+                 "es": "Esto necesita información externa o actualizada, fuera del modo banco. Puedo pasarla a Galileo, que puede buscarla en la web — con tu pregunta ya lista."}.get(lang, "")
+        yield sse({"tipo": "token", "delta": _htxt})
+        yield sse({"tipo": "handoff", "a": "galileo", "domanda": domanda, "lingua": lang})
+        yield sse({"tipo": "done"})
+
+    _po_on = os.environ.get("MATTER_ORCHESTRATORE_PAGINA", "off").strip().lower() in ("on", "1", "true")
+    _po_dev = os.environ.get("MATTER_ORCHESTRATORE_PAGINA_DEVICE", "").strip()
+    _gen_scelto = genera_orch if (_po_on or (_po_dev and device_id == _po_dev)) else genera
+    return Response(stream_with_context(_gen_scelto()), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

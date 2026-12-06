@@ -161,6 +161,15 @@ def flusso_scienza(ctx):
         # Stato del grounding esposto al consumatore (il buffer / la porta lo usa per NON
         # spacciare un contesto vuoto come grounding scientifico riuscito — condizione revisore).
         yield {"tipo": "meta", "stato_grounding": asm.get("stato_grounding", "assente")}
+        # PROMPT CACHING (come la pagina): separo le regole STATICHE (prefisso) nel blocco
+        # system cacheato (ephemeral, -90% sul loro costo dopo la 1a chiamata) dal contesto
+        # variabile. Split sul separatore fisso prodotto da costruisci_prompt.
+        sistema_cache = None
+        _sep_ctx = "\n\nCONTESTO DAL GRAFO:\n"
+        if _sep_ctx in prompt:
+            _pre, _post = prompt.split(_sep_ctx, 1)
+            sistema_cache = _pre
+            prompt = "CONTESTO DAL GRAFO:\n" + _post
         messages = _messaggi_da_storico(storico, prompt)
         _min = GW._MODEL_SONNET
 
@@ -168,7 +177,7 @@ def flusso_scienza(ctx):
         tool_da_eseguire = None
         # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la
         # tabella come JSON del tool-call (altrimenti troncato, output vuoto).
-        for ev in stream_fn(_min, messages, max_tokens=8192, tools=_TOOLS):
+        for ev in stream_fn(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
             if ev["tipo"] == "testo":
                 yield {"tipo": "token", "delta": ev["delta"]}
             elif ev["tipo"] == "tool_inizio":
@@ -203,7 +212,7 @@ def flusso_scienza(ctx):
                         "tool_use_id": tool_da_eseguire["id"],
                         "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
                 ]
-                for ev in stream_fn(_min, messages2, max_tokens=500):
+                for ev in stream_fn(_min, messages2, max_tokens=500, system=sistema_cache):
                     if ev["tipo"] == "testo":
                         yield {"tipo": "token", "delta": ev["delta"]}
                     elif ev["tipo"] == "stop":
@@ -240,7 +249,7 @@ def flusso_scienza(ctx):
                         "tool_use_id": tool_da_eseguire["id"],
                         "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
                 ]
-                for ev in stream_fn(_min, messages2, max_tokens=400):
+                for ev in stream_fn(_min, messages2, max_tokens=400, system=sistema_cache):
                     if ev["tipo"] == "testo":
                         yield {"tipo": "token", "delta": ev["delta"]}
                     elif ev["tipo"] == "stop":
@@ -318,7 +327,7 @@ def flusso_scienza(ctx):
                         "tool_use_id": tool_da_eseguire["id"],
                         "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
                 ]
-                for ev in stream_fn(_min, messages2, max_tokens=500):
+                for ev in stream_fn(_min, messages2, max_tokens=500, system=sistema_cache):
                     if ev["tipo"] == "testo":
                         yield {"tipo": "token", "delta": ev["delta"]}
                     elif ev["tipo"] == "stop":
@@ -335,7 +344,7 @@ def flusso_scienza(ctx):
                         "tool_use_id": tool_da_eseguire["id"],
                         "content": _json.dumps(risultato, ensure_ascii=False)}]},
                 ]
-                for ev in stream_fn(_min, messages2, max_tokens=1400):
+                for ev in stream_fn(_min, messages2, max_tokens=1400, system=sistema_cache):
                     if ev["tipo"] == "testo":
                         yield {"tipo": "token", "delta": ev["delta"]}
                     elif ev["tipo"] == "stop":
