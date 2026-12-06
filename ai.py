@@ -775,7 +775,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "fermentato (es. soia, miso) NON e' una domanda di sicurezza. Quando e SOLO quando scatta, "
             "AGGIUNGI in fondo alla risposta, su una riga nuova, esattamente questa nota:\n"
             "HACCP: questo è un principio generale — verifica sempre col tuo piano HACCP e con un consulente qualificato.\n"
-            "- Non menzionare mai di essere un AI o di usare un grafo."
+            "- Non menzionare mai di essere un AI o di usare un grafo.\n"
+            "IMPORTANTE: Rispondi SEMPRE in italiano, indipendentemente dalla lingua del contesto tecnico fornito."
         )
     return f"{regole}\n\nCONTESTO DAL GRAFO:\n{contesto_txt}\n\nDOMANDA: {domanda}\n\nRISPOSTA:"
 

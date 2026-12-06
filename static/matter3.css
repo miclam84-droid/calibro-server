@@ -236,7 +236,7 @@ h3{font-weight:600; font-size:16px}
   color-scheme: dark;
   --ink:#efefe8;          /* testo su scuro — neutro caldo (ex verdino #eef4ec) */
   --ink-soft:#a49a8c;
-  --verde:#2FA28E;        /* RAME — azione: fondo bottone su scuro (bianco sopra 5.0:1, AA; era #c06a30 a 3.9) */
+  --verde:#17806C;        /* azione: fondo bottone su scuro — bianco sopra 4.84:1 (AA). Era #2FA28E = 3.14:1, sotto AA */
   --verde-testo:#7FD4C4;  /* rame chiaro — testo/link su scuro (AA) */
   --ocra-testo:#d0a24a;   /* ocra-testo leggibile su scuro */
   --tint:rgba(192,106,48,.15);  /* velo rame su scuro (ex verde) */
