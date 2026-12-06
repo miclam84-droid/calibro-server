@@ -591,6 +591,7 @@
       b.addEventListener("click", function () {
         design.template = t.k;
         renderTemplati();
+        aggiornaAnteprimaSoft();
       });
       dsTemplate.appendChild(b);
     });
@@ -600,8 +601,8 @@
     design3.hidden = false;
     design3.classList.remove("is-stale");
     renderTemplati();
-    // niente apertura automatica dell'anteprima: la decide l'utente (rete/tempi)
     try { design3.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+    aggiornaAnteprima();   // anteprima live: prima resa all'apertura dello step
   }
   function paramsEsport() {
     var p = new URLSearchParams();
@@ -627,6 +628,14 @@
     sincronizzaDesignDaUI();
     if (previewFrame) { previewFrame.hidden = false; previewFrame.src = urlRender(); }
     if (linkRender) { linkRender.hidden = false; linkRender.href = urlRender(); }
+  }
+  // anteprima LIVE: ridisegna al cambio di leva, con debounce, senza salvataggi
+  // (le leve grafiche sono solo query-string: il menu salvato non cambia)
+  var _antiTimer = null;
+  function aggiornaAnteprimaSoft() {
+    if (!stato.mid || !design3 || design3.hidden) return;
+    clearTimeout(_antiTimer);
+    _antiTimer = setTimeout(aggiornaAnteprima, 300);
   }
   function scaricaPdf() {
     if (!stato.mid) return;
@@ -656,6 +665,7 @@
           dsLogoStato.className = "ds-logo-stato ok";
           dsLogoStato.textContent = L({ it: "Logo caricato ✓", en: "Logo uploaded ✓", es: "Logo subido ✓" });
           if (dsLogoPrev) { dsLogoPrev.hidden = false; dsLogoPrev.src = d.url; }
+          aggiornaAnteprimaSoft();
         } else {
           dsLogoStato.className = "ds-logo-stato err";
           dsLogoStato.textContent = L({ it: "Upload non riuscito: ", en: "Upload failed: ", es: "Subida fallida: " }) + esc(String(d.errore || res.status));
@@ -948,6 +958,11 @@
     if (btnAnteprima) btnAnteprima.addEventListener("click", aggiornaAnteprima);
     if (btnPdf) btnPdf.addEventListener("click", scaricaPdf);
     if (dsLogoInput) dsLogoInput.addEventListener("change", function () { caricaLogo(dsLogoInput.files && dsLogoInput.files[0]); });
+    // anteprima live: ogni leva grafica ridisegna (debounce in aggiornaAnteprimaSoft)
+    if (dsAccent) dsAccent.addEventListener("input", aggiornaAnteprimaSoft);
+    if (dsVariante) dsVariante.addEventListener("change", aggiornaAnteprimaSoft);
+    if (dsFont) dsFont.addEventListener("change", aggiornaAnteprimaSoft);
+    if (dsFooter) dsFooter.addEventListener("input", aggiornaAnteprimaSoft);
 
     // strumenti del banco (builder unico)
     var _s;
