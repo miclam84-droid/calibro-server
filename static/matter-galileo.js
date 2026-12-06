@@ -15,7 +15,15 @@ var _escV = (typeof window!=='undefined' && typeof window._escV==='function') ? 
 // NB: senza questo, sulle pagine nuove _formattaRispostaChat e' un identificatore non dichiarato
 // e il riferimento diretto lancia ReferenceError dentro il .then -> cadeva nel catch ("Errore di rete").
 var _fmt = (typeof window!=='undefined' && typeof window._formattaRispostaChat==='function') ? window._formattaRispostaChat : function(s){
-  return String(s==null?'':s).split(/\n{2,}/).map(function(p){ return '<p>'+_escV(p).replace(/\n/g,'<br>')+'</p>'; }).join('');
+  // fallback: rende il markdown base (grassetto + link) oltre a paragrafi/newline.
+  // XSS-safe: escape PRIMA, poi trasformo; i link solo http(s)/protocollo-relativo.
+  function _md(t){
+    t = _escV(t);
+    t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    t = t.replace(/\[([^\]]+)\]\(((?:https?:)?\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return t.replace(/\n/g, '<br>');
+  }
+  return String(s==null?'':s).split(/\n{2,}/).map(function(p){ return '<p>'+_md(p)+'</p>'; }).join('');
 };
 
 // inietta il CSS del widget una sola volta (scoped a gal-*): funziona su qualsiasi pagina
