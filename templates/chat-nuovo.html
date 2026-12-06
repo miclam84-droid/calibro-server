@@ -84,6 +84,13 @@
     white-space:pre-wrap; word-wrap:break-word; overflow-wrap:anywhere}
   .bolla--utente{align-self:flex-end; background:var(--verde); color:#fff; border-bottom-right-radius:5px}
   .bolla--matter{align-self:flex-start; background:var(--panel); border:1px solid var(--rule); border-bottom-left-radius:5px}
+  /* marcatore di provenienza: stessa logica dei 5 stati del banco, qui per il web */
+  .bolla-fonte{display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:600;
+    letter-spacing:.03em; text-transform:lowercase; margin-bottom:7px; padding-bottom:6px;
+    border-bottom:1px solid var(--rule-2)}
+  .bolla-fonte::before{content:""; width:8px; height:8px; border-radius:50%; flex:none}
+  .bolla-fonte--web{color:var(--ind)}
+  .bolla-fonte--web::before{background:var(--ind)}
   .bolla--nota{align-self:flex-start; background:var(--verde-tint); border:1px solid var(--rule);
     color:var(--soft); font-size:13.5px; max-width:84%; padding:11px 14px; border-radius:13px; line-height:1.5}
   .bolla--errore{align-self:flex-start; background:var(--panel); border:1px solid var(--err);
@@ -165,11 +172,6 @@
   .ms-actions{display:flex; gap:10px; margin-top:16px}
   .ms-note{margin-top:14px; font-size:12px; color:var(--soft); line-height:1.45; text-align:center}
   .ms-note a{color:var(--verde-testo); text-decoration:underline; font-weight:600}
-  .handoff-galileo{margin-top:12px; display:inline-flex; align-items:center; gap:6px;
-    font-family:var(--sans); font-weight:600; font-size:14px; cursor:pointer;
-    color:#fff; background:var(--verde); border:0; border-radius:10px; padding:10px 16px;
-    line-height:1.2}
-  .handoff-galileo:hover{filter:brightness(1.06)}
 </style>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0E5A4F">
@@ -289,6 +291,25 @@ window.I18N_DICT = {
     t = t.replace(/^[\-•]\s+(.+)$/gm, "• $1");
     t = t.replace(/\n/g, "<br>");
     return t;
+  }
+  // DURANTE lo streaming un marcatore markdown non ancora chiuso (**, *, `, [link in
+  // costruzione) verrebbe mostrato grezzo finché non arriva la chiusura: è la roba delle
+  // "virgolette" che si vedeva. safeMd taglia la coda incompleta, così non lampeggia mai
+  // nulla di grezzo — la parola appare un attimo dopo, già formattata.
+  function safeMd(s){
+    var t = String(s == null ? "" : s);
+    var lb = t.lastIndexOf("[");                    // link in costruzione: '[' senza ')' dopo
+    if(lb !== -1 && t.indexOf(")", lb) === -1){ t = t.slice(0, lb); }
+    if((t.split("**").length - 1) % 2 === 1){ t = t.slice(0, t.lastIndexOf("**")); }  // grassetto aperto
+    if((t.split("*").length - 1) % 2 === 1){ t = t.slice(0, t.lastIndexOf("*")); }    // corsivo aperto
+    if((t.split("`").length - 1) % 2 === 1){ t = t.slice(0, t.lastIndexOf("`")); }    // code aperto
+    return t;
+  }
+  // autoscroll gentile: resto incollato in fondo SOLO se l'utente era già in fondo; se è
+  // scrollato su a rileggere non lo strappo giù a ogni frame.
+  function scrollDolce(){
+    var distanza = lista.scrollHeight - lista.scrollTop - lista.clientHeight;
+    if(distanza < 90){ lista.scrollTop = lista.scrollHeight; }
   }
 
   function entraInConversazione(){
@@ -619,6 +640,28 @@ window.I18N_DICT = {
   function provaStreaming(domanda, payload, pensa){
     var acc = "", bolla = null, errore = false, chiuso = false, fallbackFatto = false, fileFatto = false;
     var ctrl = (window.AbortController ? new AbortController() : null), idle = null;
+    // ── MOTORE DI COMPOSE ──────────────────────────────────────────────────────
+    // acc = testo autoritativo dal server. mostrati = quanti caratteri ho già rivelato.
+    // Un loop su requestAnimationFrame fa scorrere `mostrati` verso acc.length a cadenza
+    // regolare (recupera se il server è avanti), rendendo mdToHtml(safeMd(...)) — niente
+    // più re-parse brutale a ogni token, niente markdown grezzo, scorrimento fluido anche
+    // se la risposta web arriva tutta in un blocco solo.
+    var mostrati = 0, raf = null, streamFinito = false, fonteCorrente = null;
+    function compose(){
+      raf = null;
+      if(!bolla){ return; }
+      if(mostrati < acc.length){
+        var step = Math.max(2, Math.ceil((acc.length - mostrati) / 8));  // ~1/8 del backlog
+        mostrati = Math.min(acc.length, mostrati + step);
+        bolla.innerHTML = mdToHtml(safeMd(acc.slice(0, mostrati)));
+        scrollDolce();
+      }
+      if(mostrati < acc.length){ raf = requestAnimationFrame(compose); }
+      else if(streamFinito){ bolla.innerHTML = mdToHtml(acc); scrollDolce(); }  // render finale pulito
+      else { raf = requestAnimationFrame(compose); }                            // aspetto altri token
+    }
+    function tickCompose(){ if(raf == null){ raf = requestAnimationFrame(compose); } }
+    function fermaCompose(){ if(raf != null){ cancelAnimationFrame(raf); raf = null; } }
     function stopIdle(){ if(idle){ clearTimeout(idle); idle = null; } }
     // Backstop: se lo stream resta MUTO troppo a lungo (connessione morta), abortisci e ripiega.
     // 75s è sopra il gap massimo legittimo (~45s al primo token su risposta in prosa).
@@ -681,10 +724,14 @@ window.I18N_DICT = {
       if(!ev || !ev.tipo) return;
       if(ev.tipo === "token"){
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
-        if(!bolla) bolla = aggiungiBolla("", "matter");
+        if(!bolla){ bolla = aggiungiBolla("", "matter"); if(fonteCorrente === "web") marcaFonte(bolla, "web"); }
         acc += (ev.delta || "");
-        bolla.innerHTML = mdToHtml(acc);
-        scrollGiu();
+        tickCompose();                       // il compose rivela acc in modo fluido
+      } else if(ev.tipo === "provenienza"){
+        // arriva PRIMA dei token: questa risposta viene dal web (non dal banco groundato).
+        // Marco la bolla col linguaggio dei 5 stati di provenienza.
+        fonteCorrente = ev.fonte || null;
+        if(bolla && fonteCorrente === "web") marcaFonte(bolla, "web");
       } else if(ev.tipo === "error"){
         errore = true;
       } else if(ev.tipo === "widget" && ev.widget === "download" && ev.id){
@@ -708,21 +755,6 @@ window.I18N_DICT = {
           var _t = pensa.querySelector(".pensa-txt");
           if(_t) _t.textContent = ev.testo;
         }
-      } else if(ev.tipo === "handoff"){
-        // modo banco: una domanda web/generale non si esegue qui -> passaggio contestuale a
-        // Galileo con la domanda GIA' pronta (decisione prodotto A + handoff). Il testo del
-        // rimando e' gia' arrivato come token; qui aggiungo il bottone che trasferisce.
-        if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
-        if(!bolla) bolla = aggiungiBolla(acc || "", "matter");
-        var _dq = ev.domanda || "";
-        var _bh = document.createElement("button");
-        _bh.type = "button"; _bh.className = "handoff-galileo";
-        _bh.textContent = _L({it:"Continua con Galileo →", en:"Continue with Galileo →", es:"Continúa con Galileo →"});
-        _bh.onclick = function(){
-          if(window.apriGalileo){ window.apriGalileo(); setTimeout(function(){ if(window._galChiedi) window._galChiedi(_dq); }, 80); }
-        };
-        bolla.appendChild(_bh);
-        scrollGiu();
       }
       // altri widget non gestiti: ignorati
     }
@@ -732,11 +764,24 @@ window.I18N_DICT = {
       if(chiuso || fallbackFatto) return;
       if(!acc && !fileFatto){ fallback(); return; }   // niente testo né file → fallback onesto
       chiuso = true;
+      streamFinito = true; tickCompose();             // lascio finire la rivelazione, poi render pulito
       if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
       history.push({ q: domanda, r: acc });
       bloccaInvio(false);
       try{ input.focus(); }catch(_e){}
     }
+  }
+
+  // marcatore di provenienza sulla bolla (stesso linguaggio dei 5 stati del banco):
+  // una riga piccola sopra il testo che dice da dove viene la risposta.
+  function marcaFonte(el, fonte){
+    if(!el || el.querySelector(".bolla-fonte")) return;
+    var b = document.createElement("div");
+    b.className = "bolla-fonte bolla-fonte--" + fonte;
+    b.textContent = (fonte === "web")
+      ? _L({it:"dal web", en:"from the web", es:"de la web"})
+      : _L({it:"dal banco", en:"from the bench", es:"del banco"});
+    el.insertBefore(b, el.firstChild);
   }
 
   // BLOCCANTE: il vecchio percorso /chiedi, ora usato come fallback sicuro.
@@ -1228,20 +1273,11 @@ window.I18N_DICT = {
 <div style="margin-top:8px">Matter — la scienza del mestiere</div>
 </footer>
 <script>
-  // Shim i18n per Galileo (matter-galileo.js usa _t()/_lang, normalmente da matter.js che la
-  // pagina nuova NON carica). Definisco solo le 3 chiavi che Galileo usa, trilingue.
+  // init lingua: window._lang serve a tutta la pagina (fetch, i18n). Prima era insieme a uno
+  // shim per il widget Galileo, ora rimosso con esso.
   (function(){
     try{ window._lang = window._lang || (new URLSearchParams(location.search).get("lang") || "it"); }catch(e){ window._lang = window._lang || "it"; }
-    if(typeof window._t !== "function"){
-      var _GT = {
-        it:{ph_chiedi_qualsiasi:"Chiedi qualsiasi cosa…", err_rete:"Rete non disponibile. Riprova.", ph_autonomia_off:"Autonomia esaurita per oggi."},
-        en:{ph_chiedi_qualsiasi:"Ask anything…", err_rete:"Network unavailable. Try again.", ph_autonomia_off:"Daily allowance used up."},
-        es:{ph_chiedi_qualsiasi:"Pregunta lo que quieras…", err_rete:"Red no disponible. Inténtalo de nuevo.", ph_autonomia_off:"Autonomía agotada por hoy."}
-      };
-      window._t = function(k){ var d=_GT[window._lang]||_GT.it; return (d && d[k]!=null)?d[k]:k; };
-    }
   })();
 </script>
-<script src="/static/matter-galileo.js?v=9" defer onload="window._galileoInit&&window._galileoInit()"></script>
 </body>
 </html>

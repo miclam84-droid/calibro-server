@@ -1138,8 +1138,10 @@ def chiedi_stream():
     # Flag off => gira SOLO genera() qui sopra (percorso attuale, byte-identico). Rollback = env off,
     # nessun deploy. Attivazione: globale MATTER_ORCHESTRATORE_PAGINA=on, oppure solo per un device
     # di test MATTER_ORCHESTRATORE_PAGINA_DEVICE=<device_id> (verifica UI sicura, senza esporre altri).
-    # Decisione prodotto (doppia revisione): A + handoff. La pagina resta modo banco; web/generale ->
-    # passaggio contestuale a Galileo. Primo giro: solo intento SINGOLO (misto -> percorso attuale).
+    # Decisione prodotto (rivista 06/12): UNA CHAT SOLA. Il classificatore (resta dalla Porta A)
+    # instrada: scienza/calcolo/file/navigazione -> banco groundato; web/generale -> risposta web
+    # INLINE nello stesso stream, con marcatore di provenienza. Niente seconda superficie, niente
+    # handoff, niente widget Galileo. Primo giro: solo intento SINGOLO (misto -> percorso attuale).
     def genera_orch():
         # FALLBACK = MACCHINA A STATI: PREPARE (pre-commit) -> fallback integrale UNA volta;
         # STREAM COMMITTED (dopo il primo evento SSE osservabile) -> solo evento `error`, mai rieseguire.
@@ -1174,12 +1176,26 @@ def chiedi_stream():
             # operativi dentro il banco: per ora serviti dal percorso attuale (pre-commit fallback).
             # Relay dedicato non-scienza = incremento successivo.
             yield from genera(); return
-        # web / generale -> HANDOFF contestuale a Galileo (pre-commit: nessun token ancora emesso).
-        _htxt = {"it": "Questa richiesta ha bisogno di informazioni esterne o aggiornate, che sono fuori dal modo banco. Posso passarla a Galileo, che può cercarle sul web — con la domanda già pronta.",
-                 "en": "This needs external or up-to-date information, outside bench mode. I can hand it to Galileo, which can search the web — with your question already filled in.",
-                 "es": "Esto necesita información externa o actualizada, fuera del modo banco. Puedo pasarla a Galileo, que puede buscarla en la web — con tu pregunta ya lista."}.get(lang, "")
-        yield sse({"tipo": "token", "delta": _htxt})
-        yield sse({"tipo": "handoff", "a": "galileo", "domanda": domanda, "lingua": lang})
+        # web / generale -> RISPOSTA WEB INLINE (decisione prodotto: una chat sola, niente
+        # seconda superficie, niente handoff). ad_web è bloccante (OpenAI Responses +
+        # web_search_preview, lo stesso canale che usava Galileo); mostro lo stato durante
+        # l'attesa, poi il marcatore di provenienza "dal web" e il testo. Il compose lato
+        # client rivela il testo in modo fluido anche se arriva in un blocco solo.
+        _stw = {"it": "Cerco sul web…", "en": "Searching the web…",
+                "es": "Busco en la web…"}.get(lang, "Cerco sul web…")
+        yield sse({"tipo": "status", "testo": _stw})   # status NON committa testo visibile
+        try:
+            import adattatori as _adw
+            _rw = _adw.ad_web({"domanda": domanda, "lingua": lang, "device_id": device_id})
+        except Exception:
+            yield from genera(); return                # pre-commit: ripiego integrale pulito
+        _txtw = ((_rw or {}).get("testo") or "").strip()
+        if not _txtw:
+            yield from genera(); return                # web muto/errore: nulla di committato -> ripiego
+        # provenienza PRIMA dei token: la pagina marca questa bolla "dal web". Il banco NON
+        # emette provenienza -> resta groundato di default (i 5 stati valgono lì, non qui).
+        yield sse({"tipo": "provenienza", "fonte": "web"})
+        yield sse({"tipo": "token", "delta": _txtw})
         yield sse({"tipo": "done"})
 
     _po_on = os.environ.get("MATTER_ORCHESTRATORE_PAGINA", "off").strip().lower() in ("on", "1", "true")
