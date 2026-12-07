@@ -998,6 +998,15 @@ def _ricerca_web_openai(prompt_input, modello="gpt-4o-mini", timeout=60):
             testo = ddd.get("output_text", "")
         return testo, (None if testo else "risposta vuota dal modello")
     except Exception as e:
+        # Cattura il CORPO della risposta HTTP sugli errori (400/401/429...): urllib su HTTPError
+        # dà solo "HTTP Error 400" senza il messaggio vero di OpenAI, che è ciò che serve per capire.
+        import urllib.error as _ue
+        if isinstance(e, _ue.HTTPError):
+            try:
+                _body = e.read().decode()[:300]
+            except Exception:
+                _body = ""
+            return "", "HTTP %s: %s" % (getattr(e, "code", "?"), _body or getattr(e, "reason", ""))
         return "", str(e)[:200]
 
 def _estrai_json(testo):
