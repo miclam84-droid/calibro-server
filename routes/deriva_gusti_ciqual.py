@@ -110,6 +110,23 @@ def _tabella():
 
 # --- Match CURATO ingrediente italiano -> alim_code CIQUAL (forma base cruda, verificata a mano) ---
 _MATCH = {
+    # --- ONDATA 10 (pasticceria/gelateria/latticini, 08/12) — alto uso da /admin/ampiezza-candidati,
+    #     alim_code CIQUAL 2025 verificato sul nome_eng. Niente forzature (vaniglia, sciroppi
+    #     aromatizzati, latte evaporato, granella di cacao, cream cheese: nessun match pulito -> esclusi).
+    # cacao / cioccolato
+    "cacao cerimoniale": 18100, "cacao in polvere 10-12%": 18100, "cacao in polvere 20-22%": 18100,
+    "cacao nero": 18100, "cacao tostato": 18100, "burro di cacao": 16030, "cioccolato": 31085,
+    # latticini
+    "latte intero fresco": 19016, "latte in polvere intero": 19021, "latte parzialmente scremato": 19033,
+    "latte di soia": 18900, "panna fresca per latte art": 19411, "panna fresca": 19411,
+    "yogurt intero": 19593, "kefir di latte": 19865, "mozzarella di giornata": 19590,
+    "parmigiano reggiano 24 mesi": 12120,
+    # farine / frutta secca
+    "farina 00": 9435, "farina di riso": 9520, "farina di nocciole": 15004,
+    "pasta di nocciola 100% piemonte": 15004, "pasta di nocciola (gelato)": 15004,
+    "mandorle": 15000, "nocciola tostata": 15033,
+    # zucchero / miele
+    "zucchero semolato": 31016, "sciroppo di miele": 31008,
     # --- long-tail curato (ondata 9, 02/12) — CIQUAL verificato a occhio ---
     "crusca di grano": 9621,
     "coppa": 28850,
