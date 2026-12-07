@@ -1191,6 +1191,14 @@ def chiedi_stream():
             yield from genera(); return                # pre-commit: ripiego integrale pulito
         _txtw = ((_rw or {}).get("testo") or "").strip()
         if not _txtw:
+            # DIAGNOSTICA (solo device di test): invece di ripiegare in silenzio, mostra PERCHÉ
+            # ad_web non ha prodotto testo, così si capisce il guasto dal vivo. In produzione
+            # (device reale) ripiega come prima, con una risposta onesta via genera().
+            _pd = os.environ.get("MATTER_ORCHESTRATORE_PAGINA_DEVICE", "").strip()
+            if _pd and device_id == _pd:
+                _errw = (_rw or {}).get("errore") or "nessun risultato"
+                yield sse({"tipo": "token", "delta": "[diag ad_web] " + str(_errw)[:400]})
+                yield sse({"tipo": "done"}); return
             yield from genera(); return                # web muto/errore: nulla di committato -> ripiego
         # provenienza PRIMA dei token: la pagina marca questa bolla "dal web". Il banco NON
         # emette provenienza -> resta groundato di default (i 5 stati valgono lì, non qui).
