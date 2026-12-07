@@ -60,8 +60,10 @@ a{color:var(--verde-testo)}
 
 /* ---- barra ---- */
 .m-top{max-width:var(--maxw); margin:0 auto; padding:18px 28px 0; display:flex; align-items:center; justify-content:space-between; gap:16px}
-.m-wm{font-family:var(--display); font-weight:700; font-size:19px; letter-spacing:-.02em; display:inline-flex; gap:6px; align-items:baseline; text-decoration:none; color:var(--ink)}
-.m-wm .b{background:var(--verde); color:#fff; border-radius:5px; padding:2px 8px 3px; font-size:14px; font-weight:600}
+/* Wordmark B: logotipo impilato — "Matter" display + "Bench" firma rame maiuscola sotto.
+   Niente più scatolina (toglie peso visivo e il contrasto che falliva in dark). */
+.m-wm{font-family:var(--display); font-weight:800; font-size:19px; letter-spacing:-.02em; display:inline-flex; flex-direction:column; align-items:flex-start; gap:0; line-height:.95; text-decoration:none; color:var(--ink)}
+.m-wm .b{background:none; color:var(--ind-testo); font-family:var(--sans); font-size:10px; font-weight:600; letter-spacing:.22em; text-transform:uppercase; padding:0; margin-top:4px; border-radius:0}
 .m-nav{font-size:13.5px; color:var(--soft); text-decoration:none; transition:color .15s}
 .m-nav:hover{color:var(--ink)}
 .m-back{font-size:14px; color:var(--soft); text-decoration:none; border:1px solid var(--rule); border-radius:999px; padding:7px 14px; background:var(--panel); transition:border-color .15s,color .15s}
@@ -198,7 +200,7 @@ a{color:var(--verde-testo)}
    con --verde gia' rimappato, lascia vincere gli override dei componenti
    (es. .m-btn testo bianco su verde), che altrimenti sparirebbero in scuro. */
 :root[data-theme="dark"] .m-back:hover{border-color:#3a4a3f}
-:root[data-theme="dark"] .m-wm .b{background:var(--verde)}
+:root[data-theme="dark"] .m-wm .b{background:none}
 /* i pannelli già scuri (readout/caso del giorno) si staccano dallo sfondo scuro */
 :root[data-theme="dark"] .m-readout,
 :root[data-theme="dark"] .oggi-dark{background:#0f0d0a; border:1px solid var(--rule)}
