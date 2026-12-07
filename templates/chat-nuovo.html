@@ -48,7 +48,9 @@
 
   /* blocco di benvenuto: quando la chat è vuota si centra verticalmente;
      sparisce appena parte la conversazione (shell .conversazione) */
-  .chat-benvenuto{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; justify-content:flex-start; padding-top:7vh; gap:0}
+  /* stato vuoto: intro + esempi centrati verticalmente nell'area libera, invece di appoggiati
+     in alto con un grande vuoto fino alla barra input */
+  .chat-benvenuto{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; justify-content:center; padding:4vh 0; gap:0}
   .chat-shell.conversazione .chat-benvenuto{display:none}
   .chat-shell:not(.conversazione) .chat-lista{flex:0 0 auto}
   /* chip d'esempio */
