@@ -648,18 +648,18 @@ window.I18N_DICT = {
     // regolare (recupera se il server è avanti), rendendo mdToHtml(safeMd(...)) — niente
     // più re-parse brutale a ogni token, niente markdown grezzo, scorrimento fluido anche
     // se la risposta web arriva tutta in un blocco solo.
-    var mostrati = 0, raf = null, streamFinito = false, fonteCorrente = null;
+    var mostrati = 0, raf = null, streamFinito = false, fonteCorrente = null, bollaTxt = null;
     function compose(){
       raf = null;
-      if(!bolla){ return; }
+      if(!bollaTxt){ return; }
       if(mostrati < acc.length){
         var step = Math.max(2, Math.ceil((acc.length - mostrati) / 8));  // ~1/8 del backlog
         mostrati = Math.min(acc.length, mostrati + step);
-        bolla.innerHTML = mdToHtml(safeMd(acc.slice(0, mostrati)));
+        bollaTxt.innerHTML = mdToHtml(safeMd(acc.slice(0, mostrati)));   // scrivo nel figlio testo, non nella bolla
         scrollDolce();
       }
       if(mostrati < acc.length){ raf = requestAnimationFrame(compose); }
-      else if(streamFinito){ bolla.innerHTML = mdToHtml(acc); scrollDolce(); }  // render finale pulito
+      else if(streamFinito){ bollaTxt.innerHTML = mdToHtml(acc); scrollDolce(); }  // render finale pulito
       else { raf = requestAnimationFrame(compose); }                            // aspetto altri token
     }
     function tickCompose(){ if(raf == null){ raf = requestAnimationFrame(compose); } }
@@ -726,7 +726,14 @@ window.I18N_DICT = {
       if(!ev || !ev.tipo) return;
       if(ev.tipo === "token"){
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
-        if(!bolla){ bolla = aggiungiBolla("", "matter"); if(fonteCorrente === "web") marcaFonte(bolla, "web"); }
+        if(!bolla){
+          bolla = aggiungiBolla("", "matter");
+          // il testo va in un figlio dedicato: così il marcatore di provenienza (altro figlio)
+          // non viene cancellato dal compose che riscrive l'HTML a ogni frame.
+          bollaTxt = document.createElement("div"); bollaTxt.className = "bolla-txt";
+          bolla.appendChild(bollaTxt);
+          if(fonteCorrente === "web") marcaFonte(bolla, "web");
+        }
         acc += (ev.delta || "");
         tickCompose();                       // il compose rivela acc in modo fluido
       } else if(ev.tipo === "provenienza"){
