@@ -110,6 +110,106 @@ def _tabella():
 
 # --- Match CURATO ingrediente italiano -> alim_code CIQUAL (forma base cruda, verificata a mano) ---
 _MATCH = {
+    # --- ONDATA 12 (cluster alto-uso, 08/12) — maiale/salumi, formaggi, legumi, frutta.
+    #     alim_code CIQUAL 2025 verificato a mano sul nome_eng. Forme cotte -> record cotto
+    #     corrispondente (arrosto/griglia/bollito), forme crude/base -> record raw. Esclusi senza
+    #     match pulito: maiale fresco (generico ambiguo), lardo di colonnata (grasso puro curato,
+    #     il backfat raw darebbe salato falso), mortadella/nduja (nessun record CIQUAL), tofu
+    #     (nessun record), fagiolo crudo (seme crudo ambiguo), pisello del sud/cowpea, bergamotto,
+    #     cherimoya, litchi (solo sciroppato), scorze (ondata aromi, non gusto). I nodi IGP/DOP
+    #     (arancia rossa IGP, lardo IGP, mortadella IGP) sono già saltati da _ESCLUDI.
+    #   maiale/salumi
+    "maiale (lombo)": 28302,              # Pork, loin, raw
+    "guancia di maiale": 28471,           # Pork, jowl, rind less, raw (guancia fresca)
+    "maiale stagionato": 28812,           # Dry-cured ham
+    "maiale arrosto": 28301,              # Pork, roast, cooked
+    "maiale alla griglia": 28101,         # Pork, chop, grilled/pan-fried
+    "carne di maiale bollita": 28205,     # Pork, meat, cooked (average)
+    "salsiccia di maiale": 30051,         # Sausage meat, pure pork, raw
+    "pancetta": 28858,                    # Pancetta (curata)
+    "pancetta tesa": 28858,               # Pancetta
+    "pancetta cruda": 28002,              # Pork, belly, raw
+    "pancetta affumicata": 28727,         # Bacon, back (affumicato)
+    "pancetta bollita": 28205,            # Pork, meat, cooked (average)
+    "pancetta fritta": 28101,             # Pork, chop, grilled/pan-fried
+    "guanciale": 28858,                   # ~Pancetta: nessun guanciale CIQUAL, pari famiglia curata-grassa
+    "guanciale amatriciano": 28858,       # idem
+    "guanciale fritto": 28727,            # ~Bacon back: cured-grasso fritto
+    "salame milano": 30301,               # Dry sausage, pure pork
+    "frankfurter": 30134,                 # Frankfurter sausage
+    "salsiccia affumicata": 30102,        # Smoked sausage, raw
+    "salsiccia affumicata estiva": 30300, # Dry sausage (summer sausage ~ semi-secca)
+    "fegato di maiale": 40113,            # Liver, pork, cooked
+    #   formaggi
+    "formaggio": 12999,                   # Cheese (average)
+    "formaggio di capra": 12807,          # Cheese, from goat's milk, from raw milk
+    "formaggio cheddar": 12726,           # Cheddar cheese, cow
+    "formaggio erborinato": 12520,        # Blue cheese, cow
+    "fiocchi di latte": 19646,            # Quark, plain, 2-3% fat (~cottage: nessun cottage CIQUAL)
+    "formaggio spalmabile": 12068,        # Uncured soft cheese, spreadable, plain
+    "formaggio cremoso": 12068,           # idem (cream cheese)
+    "formaggio russo": 12755,             # Saint-Paulin semi-hard cow (Rossiysky ~ semidura)
+    "formaggio di munster": 12039,        # Munster cheese, cow
+    "formaggio di pecora": 12122,         # Pecorino cheese, ewe
+    "pecorino di pienza": 12122,          # Pecorino cheese, ewe
+    "latteria turnaria": 12755,           # Saint-Paulin semi-hard cow (Latteria ~ semidura)
+    "formaggio domyati": 12061,           # Feta 100% ewe (~brined white: approssimazione)
+    "formaggio di limburgo": 12039,       # Munster (washed-rind soft cow)
+    "formaggio tilsit": 12755,            # Saint-Paulin semi-hard cow (washed rind)
+    "burrata": 12072,                     # Burrata, cow
+    "formaggio stagionato / erborinato": 12100,  # Hard cheese (average), stagionato
+    #   legumi (attenzione secco vs cotto)
+    "soia": 20901,                        # Soybean, seed, whole
+    "fagiolo": 20502,                     # Haricot bean, boiled/cooked in water
+    "fagiolo rosso": 20503,               # Red kidney bean, boiled/cooked
+    "fagiolo rosso secco": 20525,         # Red kidney bean, dried
+    "fagioli rossi": 20503,               # Red kidney bean, boiled/cooked (rajma)
+    "fagiolo lima": 20318,                # Butter/lima bean, boiled
+    "fagiolo nero": 20502,                # ~Haricot boiled (nessun black bean CIQUAL)
+    "fagiolo mung": 20531,                # Mung bean, fresh, boiled/cooked
+    "fagiolo borlotto": 20293,            # Coco bean, boiled/cooked (borlotto ~ coco)
+    "fagiolo cannellino": 20502,          # Haricot bean, boiled (cannellino ~ haricot bianco)
+    "fagiolo navy": 20502,                # Haricot bean, boiled (navy ~ haricot bianco)
+    "fagiolo pinto": 20502,               # Haricot bean, boiled (pinto ~ fagiolo cotto)
+    "fagiolini": 20061,                   # French bean, raw
+    "fagiolino": 20061,                   # French bean, raw
+    "pisello": 20072,                     # Garden peas, raw
+    "pisello crudo": 20072,               # Garden peas, raw
+    #   frutta — uva
+    "uva concord": 13045,                 # Grape, red, raw
+    "uva muscat": 13621,                  # Grape, red, Muscat, raw
+    "uva cabernet sauvignon": 13045,      # Grape, red, raw
+    "uva fragola": 13045,                 # Grape, red, raw (isabella/fragola)
+    "uva sauvignon blanc": 13044,         # Grape, white, raw
+    "uva muscadina": 13045,               # Grape, red, raw
+    "uva sauvignon": 13044,               # Grape, white, raw
+    #   frutta — agrumi
+    "arancia sanguinella": 13034,         # Orange, flesh, raw (nessuna arancia rossa specifica)
+    "arancia israeliana": 13034,          # Orange, flesh, raw
+    "arancia della california": 13034,    # Orange, flesh, raw
+    "satsuma": 13024,                     # Clementine/Mandarin orange, raw
+    #   frutta — mela/pera/cotogna/melone
+    "mela verde": 13121,                  # Apple, Granny Smith, flesh without skin, raw
+    "mela cotta": 13175,                  # Apple, flesh without skin, roasted/baked
+    "pera bartlett": 13189,               # Pear, var. Williams (Bartlett = Williams)
+    "mela cotogna cinese": 13010,         # Quince, raw (approssimazione)
+    "mela cotogna giapponese": 13010,     # Quince, raw (approssimazione)
+    "cantaloupe": 13026,                  # Melon, cantaloupe, raw
+    "muskmelon": 13026,                   # Melon, cantaloupe, raw
+    #   frutta — bacche e altro
+    "ribes rosso": 13019,                 # Red currant, raw
+    "lampone nero": 13015,                # Raspberry, raw
+    "fragola di bosco": 13014,            # Strawberry, raw
+    "mirtillo palustre": 13028,           # Blueberry, raw
+    "mirtillo rabbiteye": 13028,          # Blueberry, raw
+    "bilberry": 13028,                    # Blueberry, raw
+    "bacche selvatiche": 13997,           # Red berries mix, raw
+    "fico secco": 13013,                  # Fig, dried
+    "fico d'india": 13063,                # Prickly pear, raw
+    "oliva": 13184,                       # Olive (average)
+    "loquat": 13564,                      # Loquat, raw (nespola)
+    "frutto della passione giallo": 13016,# Passion fruit, raw
+    "amara": 13110,                       # Morello cherry, raw (amarena/sour cherry)
     # --- ONDATA 11 (cluster alto-uso, 08/12) — caffè->18004 (brewed), tè->18020/18154/18155,
     #     pomodori->20345, tagli di manzo->6001. alim_code CIQUAL 2025 verificato. Esclusi i
     #     concentrati/essiccati senza match pulito (pomodoro secco) e il maiale (ondata a parte).
@@ -308,7 +408,7 @@ _MATCH = {
     "merluzzo": 26043, "sogliola": 26135, "sgombro": 26051, "acciuga": 26079,
     "sardina": 26065, "gambero": 10021, "cozza": 10014, "vongola": 10017,
     "ostrica": 10011, "polpo": 10018, "seppia": 10016, "calamaro": 10001,
-    "aragosta": 10010, "granchio": 10039, "capesante": 10045,
+    "granchio": 10039, "capesante": 10045,  # "aragosta" -> 10015 (Spiny lobster) più sotto; 10010 era astice, rimosso
     "emmental": 12115, "gruviera": 12114, "provola": 12716, "noce pecan": 15026,
     "orzo": 9320, "quinoa": 9340, "miglio": 9330, "bulgur": 9690,
     "fagioli": 20503, "lupini": 20534,
