@@ -28,7 +28,7 @@
   --verde-testo:#0E5A4F;  /* rame come testo/link su carta chiara (AA) */
   --verde-tint:#e8f1ee;
   --ind:#B5651D;          /* INDACO-strumento — accento scienza/esplora (pills, CTA porte) su chiaro (AA) */
-  --ind-testo:#B5651D;
+  --ind-testo:#985417;  /* rame-testo su chiaro: scurito per AA (4.5:1 su crema e tint; era #B5651D a 3.6-3.9) */
   --ind-tint:#f4e9dd;
   /* strumento scuro — la firma */
   --dark:#15130f;
