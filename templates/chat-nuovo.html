@@ -923,6 +923,98 @@ window.I18N_DICT = {
       else { form.dispatchEvent(new Event("submit",{cancelable:true,bubbles:true})); }
     }
   }catch(_e){}
+  function getTok(){ try{ return localStorage.getItem("matter_token")||""; }catch(e){ return ""; } }
+  function _Lc(o){ return (typeof window._L === "function") ? window._L(o) : (o[(window._lang||"it")] || o.it); }
+  // ── CONVERSAZIONI (account) ─────────────────────────────────────────────
+  // Legate all'account (user_id dal token). Anonimo → nessuno storico.
+  window._convId = window._convId || null;
+  function convLoggato(){ return !!getTok(); }
+  function convHeaders(json){
+    var h = json ? {"Content-Type":"application/json"} : {};
+    var t = getTok(); if(t) h["X-Token"] = t;
+    return h;
+  }
+  // Salva uno scambio a fine risposta (chiamata da finalizza / bloccante). Silenzioso.
+  function convSalva(domanda, risposta, fonte){
+    if(!convLoggato() || !domanda || !risposta) return;
+    try{
+      fetch("/v1/conversazioni/salva", {
+        method:"POST", headers: convHeaders(true),
+        body: JSON.stringify({ conversazione_id: window._convId, domanda: domanda, risposta: risposta, fonte: fonte||null })
+      }).then(function(r){ return r.json(); }).then(function(j){
+        if(j && j.conversazione_id) window._convId = j.conversazione_id;
+      }).catch(function(){});
+    }catch(e){}
+  }
+  function convDrawer(apri){
+    var d = document.getElementById("conv-drawer"), o = document.getElementById("conv-overlay");
+    if(!d || !o) return;
+    d.hidden = !apri; o.hidden = !apri;
+    if(apri) convCaricaLista();
+  }
+  function convCaricaLista(){
+    var box = document.getElementById("conv-lista"); if(!box) return;
+    box.innerHTML = "";
+    fetch("/v1/conversazioni", { headers: convHeaders(false) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var arr = (j && j.conversazioni) || [];
+        if(!arr.length){ box.innerHTML = '<div class="conv-vuoto">'+escHtml(_Lc(window.I18N_DICT.conv_vuoto))+'</div>'; return; }
+        arr.forEach(function(c){
+          var row = document.createElement("div"); row.className = "conv-voce";
+          var btn = document.createElement("button"); btn.type="button"; btn.className="conv-voce-txt";
+          btn.style.cssText = "background:none;border:0;text-align:left;cursor:pointer;color:inherit;padding:0";
+          var meta = c.aggiornato_il ? new Date(c.aggiornato_il).toLocaleDateString() : "";
+          btn.innerHTML = '<div class="conv-voce-tit">'+escHtml(c.titolo||"Conversazione")+'</div>'+
+                          '<div class="conv-voce-meta">'+escHtml(meta)+(c.n?(' · '+Math.floor(c.n/2)+'×'):'')+'</div>';
+          btn.addEventListener("click", function(){ convApri(c.id); });
+          var del = document.createElement("button"); del.type="button"; del.className="conv-del";
+          del.setAttribute("aria-label", _Lc(window.I18N_DICT.conv_elimina)); del.innerHTML = "&times;";
+          del.addEventListener("click", function(ev){ ev.stopPropagation(); convElimina(c.id, row); });
+          row.appendChild(btn); row.appendChild(del);
+          box.appendChild(row);
+        });
+      }).catch(function(){ box.innerHTML = '<div class="conv-vuoto">—</div>'; });
+  }
+  function convApri(cid){
+    fetch("/v1/conversazioni/"+encodeURIComponent(cid), { headers: convHeaders(false) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(!j || !j.messaggi) return;
+        convNuova(true);                         // pulisco senza toccare _convId
+        window._convId = j.conversazione_id || cid;
+        j.messaggi.forEach(function(m){
+          if(m.ruolo === "utente"){ aggiungiBolla(m.testo, "utente"); }
+          else { var el = aggiungiBolla(m.testo, "matter"); if(m.fonte === "web" && typeof marcaFonte==="function") marcaFonte(el, "web"); }
+        });
+        scrollGiu();
+        convDrawer(false);
+      }).catch(function(){});
+  }
+  function convElimina(cid, row){
+    fetch("/v1/conversazioni/"+encodeURIComponent(cid), { method:"DELETE", headers: convHeaders(false) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.eliminata){ if(row && row.parentNode) row.parentNode.removeChild(row);
+          if(window._convId === cid) convNuova(); }
+      }).catch(function(){});
+  }
+  function convNuova(soloPulisci){
+    window._convId = soloPulisci ? window._convId : null;
+    var sh = document.querySelector(".chat-shell"); if(sh) sh.classList.remove("conversazione");
+    if(typeof lista !== "undefined" && lista){ lista.innerHTML = ""; }
+    if(!soloPulisci) convDrawer(false);
+  }
+  function convInit(){
+    var apri = document.getElementById("conv-apri");
+    if(apri && convLoggato()){ apri.hidden = false; apri.addEventListener("click", function(){ convDrawer(true); }); }
+    var x = document.getElementById("conv-x"); if(x) x.addEventListener("click", function(){ convDrawer(false); });
+    var ov = document.getElementById("conv-overlay"); if(ov) ov.addEventListener("click", function(){ convDrawer(false); });
+    var nuova = document.getElementById("conv-nuova"); if(nuova) nuova.addEventListener("click", function(){ convNuova(); });
+  }
+
+  convInit();
+
 })();
 </script>
 
@@ -1285,96 +1377,7 @@ window.I18N_DICT = {
   }
 
   // ---------- cablaggio (identico per entrambe le pagine) ----------
-  // ── CONVERSAZIONI (account) ─────────────────────────────────────────────
-  // Legate all'account (user_id dal token). Anonimo → nessuno storico.
-  window._convId = window._convId || null;
-  function convLoggato(){ return !!getTok(); }
-  function convHeaders(json){
-    var h = json ? {"Content-Type":"application/json"} : {};
-    var t = getTok(); if(t) h["X-Token"] = t;
-    return h;
-  }
-  // Salva uno scambio a fine risposta (chiamata da finalizza / bloccante). Silenzioso.
-  function convSalva(domanda, risposta, fonte){
-    if(!convLoggato() || !domanda || !risposta) return;
-    try{
-      fetch("/v1/conversazioni/salva", {
-        method:"POST", headers: convHeaders(true),
-        body: JSON.stringify({ conversazione_id: window._convId, domanda: domanda, risposta: risposta, fonte: fonte||null })
-      }).then(function(r){ return r.json(); }).then(function(j){
-        if(j && j.conversazione_id) window._convId = j.conversazione_id;
-      }).catch(function(){});
-    }catch(e){}
-  }
-  function convDrawer(apri){
-    var d = document.getElementById("conv-drawer"), o = document.getElementById("conv-overlay");
-    if(!d || !o) return;
-    d.hidden = !apri; o.hidden = !apri;
-    if(apri) convCaricaLista();
-  }
-  function convCaricaLista(){
-    var box = document.getElementById("conv-lista"); if(!box) return;
-    box.innerHTML = "";
-    fetch("/v1/conversazioni", { headers: convHeaders(false) })
-      .then(function(r){ return r.json(); })
-      .then(function(j){
-        var arr = (j && j.conversazioni) || [];
-        if(!arr.length){ box.innerHTML = '<div class="conv-vuoto">'+escHtml(LL(window.I18N_DICT.conv_vuoto))+'</div>'; return; }
-        arr.forEach(function(c){
-          var row = document.createElement("div"); row.className = "conv-voce";
-          var btn = document.createElement("button"); btn.type="button"; btn.className="conv-voce-txt";
-          btn.style.cssText = "background:none;border:0;text-align:left;cursor:pointer;color:inherit;padding:0";
-          var meta = c.aggiornato_il ? new Date(c.aggiornato_il).toLocaleDateString() : "";
-          btn.innerHTML = '<div class="conv-voce-tit">'+escHtml(c.titolo||"Conversazione")+'</div>'+
-                          '<div class="conv-voce-meta">'+escHtml(meta)+(c.n?(' · '+Math.floor(c.n/2)+'×'):'')+'</div>';
-          btn.addEventListener("click", function(){ convApri(c.id); });
-          var del = document.createElement("button"); del.type="button"; del.className="conv-del";
-          del.setAttribute("aria-label", LL(window.I18N_DICT.conv_elimina)); del.innerHTML = "&times;";
-          del.addEventListener("click", function(ev){ ev.stopPropagation(); convElimina(c.id, row); });
-          row.appendChild(btn); row.appendChild(del);
-          box.appendChild(row);
-        });
-      }).catch(function(){ box.innerHTML = '<div class="conv-vuoto">—</div>'; });
-  }
-  function convApri(cid){
-    fetch("/v1/conversazioni/"+encodeURIComponent(cid), { headers: convHeaders(false) })
-      .then(function(r){ return r.json(); })
-      .then(function(j){
-        if(!j || !j.messaggi) return;
-        convNuova(true);                         // pulisco senza toccare _convId
-        window._convId = j.conversazione_id || cid;
-        j.messaggi.forEach(function(m){
-          if(m.ruolo === "utente"){ aggiungiBolla(m.testo, "utente"); }
-          else { var el = aggiungiBolla(m.testo, "matter"); if(m.fonte === "web" && typeof marcaFonte==="function") marcaFonte(el, "web"); }
-        });
-        scrollGiu();
-        convDrawer(false);
-      }).catch(function(){});
-  }
-  function convElimina(cid, row){
-    fetch("/v1/conversazioni/"+encodeURIComponent(cid), { method:"DELETE", headers: convHeaders(false) })
-      .then(function(r){ return r.json(); })
-      .then(function(j){
-        if(j && j.eliminata){ if(row && row.parentNode) row.parentNode.removeChild(row);
-          if(window._convId === cid) convNuova(); }
-      }).catch(function(){});
-  }
-  function convNuova(soloPulisci){
-    window._convId = soloPulisci ? window._convId : null;
-    var sh = document.querySelector(".chat-shell"); if(sh) sh.classList.remove("conversazione");
-    if(typeof lista !== "undefined" && lista){ lista.innerHTML = ""; }
-    if(!soloPulisci) convDrawer(false);
-  }
-  function convInit(){
-    var apri = document.getElementById("conv-apri");
-    if(apri && convLoggato()){ apri.hidden = false; apri.addEventListener("click", function(){ convDrawer(true); }); }
-    var x = document.getElementById("conv-x"); if(x) x.addEventListener("click", function(){ convDrawer(false); });
-    var ov = document.getElementById("conv-overlay"); if(ov) ov.addEventListener("click", function(){ convDrawer(false); });
-    var nuova = document.getElementById("conv-nuova"); if(nuova) nuova.addEventListener("click", function(){ convNuova(); });
-  }
-
   function wire(){
-    convInit();
     msgEl = document.getElementById("media-msg");
     var sintomo = document.getElementById("sintomo");
     var domanda = document.getElementById("domanda");
