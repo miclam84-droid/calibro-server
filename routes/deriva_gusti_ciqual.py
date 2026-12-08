@@ -129,12 +129,12 @@ _MATCH = {
     "pancetta": 28858,                    # Pancetta (curata)
     "pancetta tesa": 28858,               # Pancetta
     "pancetta cruda": 28002,              # Pork, belly, raw
-    "pancetta affumicata": 28727,         # Bacon, back (affumicato)
+    "pancetta affumicata": 28858,         # Pancetta (pancia grassa curata; 28727 era bacon back magro, sbagliato per l'IT)
     "pancetta bollita": 28205,            # Pork, meat, cooked (average)
     "pancetta fritta": 28101,             # Pork, chop, grilled/pan-fried
     "guanciale": 28858,                   # ~Pancetta: nessun guanciale CIQUAL, pari famiglia curata-grassa
     "guanciale amatriciano": 28858,       # idem
-    "guanciale fritto": 28727,            # ~Bacon back: cured-grasso fritto
+    "guanciale fritto": 28858,            # ~Pancetta grassa curata (28727 bacon back era troppo magro)
     "salame milano": 30301,               # Dry sausage, pure pork
     "frankfurter": 30134,                 # Frankfurter sausage
     "salsiccia affumicata": 30102,        # Smoked sausage, raw
@@ -205,7 +205,8 @@ _MATCH = {
     "bilberry": 13028,                    # Blueberry, raw
     "bacche selvatiche": 13997,           # Red berries mix, raw
     "fico secco": 13013,                  # Fig, dried
-    "fico d'india": 13063,                # Prickly pear, raw
+    # "fico d'india" RIMOSSO: CIQUAL 13063 dà zuccheri 1.02g (voce polpa+semi+buccia, diluita) ->
+    #   dolce 0.6, falso-basso per un frutto dolce (~9-14g reali). Meglio un buco che un dato falso.
     "oliva": 13184,                       # Olive (average)
     "loquat": 13564,                      # Loquat, raw (nespola)
     "frutto della passione giallo": 13016,# Passion fruit, raw
@@ -583,7 +584,10 @@ _ASSI = ("dolce", "salato", "grasso", "acido")
 # fresco #26079 al prodotto conservato/salato #26177, già aggiornato in _MATCH).
 # È un match confidente (non fuzzy), quindi supera_usda non lo tocca: si applica solo
 # con &rimappa_stato=1, taggato 'corretto' con la motivazione. Documentabile.
-_RIMAPPA_STATO = {"acciughe"}
+_RIMAPPA_STATO = {"acciughe", "pancetta affumicata", "guanciale fritto"}
+# pancetta affumicata/guanciale fritto: il reclamo supera_usda era girato col vecchio codice
+# 28727 (bacon back magro) scrivendo grasso 1.7. Ora puntano a 28858 (Pancetta grassa);
+# rimappa_stato=1 li riderivata corretti (grasso ~7, salato ~7), taggati 'corretto'.
 
 
 def _deriva(row):
@@ -988,6 +992,10 @@ def disambigua_nodo():
         return jsonify({"errore": "manca id"}), 400
     nuovo_nome = request.args.get("nome", "").strip()
     strip = request.args.get("strip", "").strip()
+    # &ripristina_backup=1: ripristina l'ultimo data_old salvato in _backup_gusti_derivati
+    # per questo id (annulla un reclamo/scrittura sbagliata). Salva prima lo stato corrente
+    # in _backup_disambigua, quindi è reversibile. Usa solo id + questo flag (niente strip/nome).
+    ripristina = request.args.get("ripristina_backup") == "1"
     esegui = request.args.get("esegui") == "1"
     conn = None
     try:
@@ -1002,6 +1010,41 @@ def disambigua_nodo():
         _id, nome_vecchio, data = row
         dd = data if isinstance(data, dict) else (json.loads(data) if data else {})
         meta = dict(dd.get("proprieta_meta", {}) or {})
+
+        # --- ripristino dal backup (ha priorità sullo strip/rename) ---
+        if ripristina:
+            cur.execute("""SELECT data_old FROM _backup_gusti_derivati
+                           WHERE id=%s ORDER BY ts DESC LIMIT 1""", (nid,))
+            brow = cur.fetchone()
+            if not brow:
+                cur.close(); conn.close()
+                return jsonify({"errore": "nessun backup in _backup_gusti_derivati per questo id", "id": nid}), 404
+            data_old = brow[0]
+            dd_old = data_old if isinstance(data_old, dict) else json.loads(data_old)
+            diff = {}
+            for a in ("dolce", "salato", "grasso", "acido"):
+                vo = (dd_old.get("proprieta", {}) or {}).get(a)
+                vn = (dd.get("proprieta", {}) or {}).get(a)
+                if vo != vn:
+                    diff[a] = {"attuale": vn, "ripristinato": vo}
+            azione = {"id": nid, "nome": nome_vecchio, "operazione": "ripristina_backup",
+                      "assi_ripristinati": diff, "dry_run": (not esegui)}
+            if esegui and diff:
+                cur.execute("""CREATE TABLE IF NOT EXISTS _backup_disambigua
+                               (id TEXT, name_old TEXT, data_old JSONB, ts TIMESTAMPTZ DEFAULT NOW())""")
+                cur.execute("INSERT INTO _backup_disambigua (id, name_old, data_old) VALUES (%s,%s,%s)",
+                            (nid, nome_vecchio, json.dumps(dd, ensure_ascii=False)))
+                cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
+                            (json.dumps(dd_old, ensure_ascii=False), nid))
+                conn.commit()
+                azione["scritto"] = True
+            else:
+                azione["scritto"] = False
+            azione["nota"] = ("DRY RUN: aggiungi &esegui=1 per ripristinare."
+                              if not esegui else
+                              "ESEGUITO: nodo riportato all'ultimo data_old; stato precedente in _backup_disambigua.")
+            cur.close(); conn.close()
+            return jsonify(azione)
 
         assi_strippati = []
         if strip:
