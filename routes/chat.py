@@ -354,7 +354,7 @@ def _gate_trial_chat(token_sess, device_id, ip):
             piano_t = rp[0] if rp else "free"
         if piano_t == "pro":
             cur_t.close(); _release_conn(conn_t)
-            return None, 200, {}
+            return None, 200, {"piano": "pro"}
         # conteggio SOLO di oggi (giorno di calendario, ora di Roma): 3 domande/giorno, reset a mezzanotte
         _oggi = "ts >= date_trunc('day', now() AT TIME ZONE 'Europe/Rome') AT TIME ZONE 'Europe/Rome'"
         if user_id_t:
@@ -392,7 +392,7 @@ def _gate_trial_chat(token_sess, device_id, ip):
         # viene dal WEB (non è una domanda del banco) — vedi _rimborsa_trial in genera_orch.
         trial_info = {"trial_attivo": True, "chat_usate": n_usate, "limite": 3, "periodo": "giorno",
                       "chat_rimaste": max(0, 3 - n_usate), "notifica": n_usate == 2, "ultimo": n_usate >= 3,
-                      "trial_row_id": _trial_row_id}
+                      "trial_row_id": _trial_row_id, "piano": "free"}
         cur_t.close(); _release_conn(conn_t)
         return None, 200, trial_info
     except Exception as _te:
@@ -878,6 +878,11 @@ def chiedi_stream():
     _blocco, _status, _tinfo = _gate_trial_chat(_tok_s, device_id, _ip_s)
     if _blocco is not None:
         return jsonify(_blocco), _status
+    # Modello per fascia: Pro -> Sonnet (fine), gratis -> Haiku (~10x piu economico; il banco
+    # e' groundato sul grafo, quindi il modello spiega e non "sa", e Haiku regge bene). Default
+    # prudente = gratis/Haiku (se il gate non ha potuto dire il piano, non spendo da Sonnet).
+    _e_pro = (_tinfo or {}).get("piano") == "pro"
+    _mod_banco = GW._MODEL_SONNET if _e_pro else GW._MODEL_HAIKU
 
     def sse(d):
         import json as _j
@@ -954,7 +959,7 @@ def chiedi_stream():
                     messages.append({"role": "user", "content": _hq})
                     messages.append({"role": "assistant", "content": _hr})
             messages.append({"role": "user", "content": prompt})
-            _min = GW._MODEL_SONNET
+            _min = _mod_banco  # Sonnet (Pro) / Haiku (gratis) — vedi _mod_banco sopra
             # A/B valutazione: override a Opus SOLO con secret admin (Opus non esposto agli utenti).
             # Serve a misurare se Opus sposta davvero la diagnosi vs Sonnet, a parità di contesto.
             try:
@@ -1184,7 +1189,7 @@ def chiedi_stream():
             # committa subito (status) e gestisce i propri errori (yield error): non solleva.
             # Filtro `meta` (stato grounding interno: la pagina non lo consuma).
             import adattatori
-            _ctx = {"domanda": domanda, "lingua": lang, "device_id": device_id, "storico": _hist}
+            _ctx = {"domanda": domanda, "lingua": lang, "device_id": device_id, "storico": _hist, "pro": _e_pro}
             _committed = False
             try:
                 for _ev in adattatori.flusso_scienza(_ctx):

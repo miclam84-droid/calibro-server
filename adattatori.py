@@ -134,6 +134,7 @@ def flusso_scienza(ctx):
     lingua = ctx.get("lingua", "it")
     device_id = (ctx.get("device_id") or "")[:80]
     storico = ctx.get("storico", [])
+    pro = bool(ctx.get("pro"))  # fascia: Pro -> Sonnet, gratis -> Haiku
     try:
         import ai_gateway as GW
         import motore as Motore
@@ -171,7 +172,7 @@ def flusso_scienza(ctx):
             sistema_cache = _pre
             prompt = "CONTESTO DAL GRAFO:\n" + _post
         messages = _messaggi_da_storico(storico, prompt)
-        _min = GW._MODEL_SONNET
+        _min = GW._MODEL_SONNET if pro else GW._MODEL_HAIKU
 
         yield {"tipo": "status", "testo": _st("Elaboro la risposta…", "Working on the answer…", "Elaboro la respuesta…")}
         tool_da_eseguire = None
