@@ -35,6 +35,32 @@
   .wm{font-family:var(--display); font-weight:800; font-size:19px; letter-spacing:-.02em; text-decoration:none; color:var(--ink); display:inline-flex; flex-direction:column; align-items:flex-start; gap:0; line-height:.95}
   .wm .bench{background:none; color:var(--ind-testo); font-family:var(--sans); font-size:10px; font-weight:600; letter-spacing:.22em; text-transform:uppercase; padding:0; margin-top:4px; border-radius:0}
   .eyebrow{font-size:13.5px; color:var(--soft)}
+  /* Conversazioni (account) */
+  .conv-apri{margin-left:auto; display:inline-flex; align-items:center; gap:7px; background:none;
+    border:1px solid var(--rule); border-radius:999px; padding:7px 13px; cursor:pointer;
+    font-family:var(--sans); font-size:13px; font-weight:600; color:var(--verde-testo)}
+  .conv-apri:hover{border-color:var(--verde-testo)}
+  .conv-overlay{position:fixed; inset:0; background:rgba(0,0,0,.28); z-index:40}
+  .conv-drawer{position:fixed; top:0; right:0; bottom:0; width:min(340px,86vw); z-index:41;
+    background:var(--bg,#F4F2EC); border-left:1px solid var(--rule); display:flex; flex-direction:column;
+    padding:16px max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) 16px;
+    box-shadow:-10px 0 30px rgba(0,0,0,.08)}
+  .conv-head{display:flex; align-items:center; justify-content:space-between; margin-bottom:12px}
+  .conv-head strong{font-family:var(--display); font-size:16px}
+  .conv-x{background:none; border:0; font-size:26px; line-height:1; cursor:pointer; color:var(--soft); padding:0 4px}
+  .conv-nuova{width:100%; background:var(--verde); color:#fff; border:0; border-radius:10px; padding:11px;
+    font-family:var(--sans); font-size:14px; font-weight:600; cursor:pointer; margin-bottom:12px}
+  .conv-nuova:hover{background:#0a463d}
+  .conv-lista{flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:2px}
+  .conv-voce{display:flex; align-items:center; gap:8px; width:100%; text-align:left; background:none;
+    border:0; border-radius:9px; padding:10px 10px; cursor:pointer; color:var(--ink)}
+  .conv-voce:hover{background:var(--ind-tint,rgba(0,0,0,.04))}
+  .conv-voce-txt{flex:1; min-width:0}
+  .conv-voce-tit{font-size:13.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .conv-voce-meta{font-size:11.5px; color:var(--soft); margin-top:2px}
+  .conv-del{flex:0 0 auto; background:none; border:0; color:var(--soft); cursor:pointer; font-size:15px; padding:4px; opacity:.5}
+  .conv-del:hover{opacity:1; color:var(--contrasto,#c76b63)}
+  .conv-vuoto{color:var(--soft); font-size:13.5px; padding:12px 4px; text-align:center}
 
   .chat-shell{flex:1 1 auto; display:flex; flex-direction:column; min-height:0;
     max-width:var(--maxw); width:100%; margin:0 auto;
@@ -189,8 +215,23 @@
   <div class="topbar-in">
     <a class="wm" href="/nuovo" aria-label="MatterBench, home">Matter<span class="bench">Bench</span></a>
     <span class="eyebrow" data-i18n="tagline">la scienza del mestiere</span>
+    <button type="button" class="conv-apri" id="conv-apri" hidden aria-label="Le tue conversazioni" data-i18n-aria="conv_apri_aria" title="Le tue conversazioni">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span data-i18n="conv_apri">Conversazioni</span>
+    </button>
   </div>
 </header>
+
+<!-- Drawer conversazioni (account): lista a destra, riapri o nuova. -->
+<div class="conv-overlay" id="conv-overlay" hidden></div>
+<aside class="conv-drawer" id="conv-drawer" hidden aria-label="Le tue conversazioni">
+  <div class="conv-head">
+    <strong data-i18n="conv_titolo">Le tue conversazioni</strong>
+    <button type="button" class="conv-x" id="conv-x" aria-label="Chiudi">&times;</button>
+  </div>
+  <button type="button" class="conv-nuova" id="conv-nuova" data-i18n="conv_nuova">+ Nuova conversazione</button>
+  <div class="conv-lista" id="conv-lista"></div>
+</aside>
 
 <div class="chat-shell" role="main">
   <h1 data-i18n="h1_chat" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0">Chiedi a Matter</h1>
@@ -228,6 +269,12 @@
 window.I18N_TITLE = {it:"Chiedi a Matter", en:"Ask Matter", es:"Pregunta a Matter"};
 window.I18N_DICT = {
   tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
+  conv_apri: {it:"Conversazioni", en:"Conversations", es:"Conversaciones"},
+  conv_apri_aria: {it:"Le tue conversazioni", en:"Your conversations", es:"Tus conversaciones"},
+  conv_titolo: {it:"Le tue conversazioni", en:"Your conversations", es:"Tus conversaciones"},
+  conv_nuova: {it:"+ Nuova conversazione", en:"+ New conversation", es:"+ Nueva conversación"},
+  conv_vuoto: {it:"Ancora nessuna conversazione salvata.", en:"No saved conversations yet.", es:"Aún no hay conversaciones guardadas."},
+  conv_elimina: {it:"Elimina", en:"Delete", es:"Eliminar"},
   h1_chat: {it:"Chiedi a Matter", en:"Ask Matter", es:"Pregunta a Matter"},
   intro: {it:"<strong>Chiedi a Matter</strong> — risponde sulla scienza del mestiere, ancorato ai dati di Matter. È un aiuto, non un oracolo.", en:"<strong>Ask Matter</strong> — it answers on the science of the craft, anchored to Matter's data. It's a help, not an oracle.", es:"<strong>Pregunta a Matter</strong> — responde sobre la ciencia del oficio, anclado a los datos de Matter. Es una ayuda, no un oráculo."},
   lista_aria: {it:"Conversazione con Matter", en:"Conversation with Matter", es:"Conversación con Matter"},
@@ -776,6 +823,7 @@ window.I18N_DICT = {
       streamFinito = true; tickCompose();             // lascio finire la rivelazione, poi render pulito
       if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
       history.push({ q: domanda, r: acc });
+      convSalva(domanda, acc, fonteCorrente);          // storico (solo se loggato)
       bloccaInvio(false);
       try{ input.focus(); }catch(_e){}
     }
@@ -839,6 +887,7 @@ window.I18N_DICT = {
         aggiungiNota(_L({it:"La creazione delle ricette è in Componi.", en:"Recipe creation lives in Compose.", es:"La creación de recetas está en Componer."}));
       }
       history.push({q: domanda, r: risposta});
+      convSalva(domanda, risposta, null);              // storico (solo se loggato)
       bloccaInvio(false); input.focus();
     }).catch(function(){
       if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
@@ -1236,7 +1285,96 @@ window.I18N_DICT = {
   }
 
   // ---------- cablaggio (identico per entrambe le pagine) ----------
+  // ── CONVERSAZIONI (account) ─────────────────────────────────────────────
+  // Legate all'account (user_id dal token). Anonimo → nessuno storico.
+  window._convId = window._convId || null;
+  function convLoggato(){ return !!getTok(); }
+  function convHeaders(json){
+    var h = json ? {"Content-Type":"application/json"} : {};
+    var t = getTok(); if(t) h["X-Token"] = t;
+    return h;
+  }
+  // Salva uno scambio a fine risposta (chiamata da finalizza / bloccante). Silenzioso.
+  function convSalva(domanda, risposta, fonte){
+    if(!convLoggato() || !domanda || !risposta) return;
+    try{
+      fetch("/v1/conversazioni/salva", {
+        method:"POST", headers: convHeaders(true),
+        body: JSON.stringify({ conversazione_id: window._convId, domanda: domanda, risposta: risposta, fonte: fonte||null })
+      }).then(function(r){ return r.json(); }).then(function(j){
+        if(j && j.conversazione_id) window._convId = j.conversazione_id;
+      }).catch(function(){});
+    }catch(e){}
+  }
+  function convDrawer(apri){
+    var d = document.getElementById("conv-drawer"), o = document.getElementById("conv-overlay");
+    if(!d || !o) return;
+    d.hidden = !apri; o.hidden = !apri;
+    if(apri) convCaricaLista();
+  }
+  function convCaricaLista(){
+    var box = document.getElementById("conv-lista"); if(!box) return;
+    box.innerHTML = "";
+    fetch("/v1/conversazioni", { headers: convHeaders(false) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        var arr = (j && j.conversazioni) || [];
+        if(!arr.length){ box.innerHTML = '<div class="conv-vuoto">'+escHtml(LL(window.I18N_DICT.conv_vuoto))+'</div>'; return; }
+        arr.forEach(function(c){
+          var row = document.createElement("div"); row.className = "conv-voce";
+          var btn = document.createElement("button"); btn.type="button"; btn.className="conv-voce-txt";
+          btn.style.cssText = "background:none;border:0;text-align:left;cursor:pointer;color:inherit;padding:0";
+          var meta = c.aggiornato_il ? new Date(c.aggiornato_il).toLocaleDateString() : "";
+          btn.innerHTML = '<div class="conv-voce-tit">'+escHtml(c.titolo||"Conversazione")+'</div>'+
+                          '<div class="conv-voce-meta">'+escHtml(meta)+(c.n?(' · '+Math.floor(c.n/2)+'×'):'')+'</div>';
+          btn.addEventListener("click", function(){ convApri(c.id); });
+          var del = document.createElement("button"); del.type="button"; del.className="conv-del";
+          del.setAttribute("aria-label", LL(window.I18N_DICT.conv_elimina)); del.innerHTML = "&times;";
+          del.addEventListener("click", function(ev){ ev.stopPropagation(); convElimina(c.id, row); });
+          row.appendChild(btn); row.appendChild(del);
+          box.appendChild(row);
+        });
+      }).catch(function(){ box.innerHTML = '<div class="conv-vuoto">—</div>'; });
+  }
+  function convApri(cid){
+    fetch("/v1/conversazioni/"+encodeURIComponent(cid), { headers: convHeaders(false) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(!j || !j.messaggi) return;
+        convNuova(true);                         // pulisco senza toccare _convId
+        window._convId = j.conversazione_id || cid;
+        j.messaggi.forEach(function(m){
+          if(m.ruolo === "utente"){ aggiungiBolla(m.testo, "utente"); }
+          else { var el = aggiungiBolla(m.testo, "matter"); if(m.fonte === "web" && typeof marcaFonte==="function") marcaFonte(el, "web"); }
+        });
+        scrollGiu();
+        convDrawer(false);
+      }).catch(function(){});
+  }
+  function convElimina(cid, row){
+    fetch("/v1/conversazioni/"+encodeURIComponent(cid), { method:"DELETE", headers: convHeaders(false) })
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.eliminata){ if(row && row.parentNode) row.parentNode.removeChild(row);
+          if(window._convId === cid) convNuova(); }
+      }).catch(function(){});
+  }
+  function convNuova(soloPulisci){
+    window._convId = soloPulisci ? window._convId : null;
+    var sh = document.querySelector(".chat-shell"); if(sh) sh.classList.remove("conversazione");
+    if(typeof lista !== "undefined" && lista){ lista.innerHTML = ""; }
+    if(!soloPulisci) convDrawer(false);
+  }
+  function convInit(){
+    var apri = document.getElementById("conv-apri");
+    if(apri && convLoggato()){ apri.hidden = false; apri.addEventListener("click", function(){ convDrawer(true); }); }
+    var x = document.getElementById("conv-x"); if(x) x.addEventListener("click", function(){ convDrawer(false); });
+    var ov = document.getElementById("conv-overlay"); if(ov) ov.addEventListener("click", function(){ convDrawer(false); });
+    var nuova = document.getElementById("conv-nuova"); if(nuova) nuova.addEventListener("click", function(){ convNuova(); });
+  }
+
   function wire(){
+    convInit();
     msgEl = document.getElementById("media-msg");
     var sintomo = document.getElementById("sintomo");
     var domanda = document.getElementById("domanda");
