@@ -7,7 +7,7 @@
 # diluizione per tecnica (% acqua aggiunta al drink finale) - Dave Arnold
 TECNICHE = {
     "stirred": {"diluizione": 22,
-                "nome": {"it": "Mescolato", "en": "Stirred", "es": "Mezclado"},
+                "nome": {"it": "Miscelato", "en": "Stirred", "es": "Removido"},
                 "quando": {"it": "drink alcolici puliti (Martini, Negroni, Manhattan)",
                            "en": "clean spirit-forward drinks (Martini, Negroni, Manhattan)",
                            "es": "tragos espirituosos limpios (Martini, Negroni, Manhattan)"}},
