@@ -129,12 +129,12 @@ _MATCH = {
     "pancetta": 28858,                    # Pancetta (curata)
     "pancetta tesa": 28858,               # Pancetta
     "pancetta cruda": 28002,              # Pork, belly, raw
-    "pancetta affumicata": 28727,         # Bacon, back (affumicato)
+    "pancetta affumicata": 28858,         # Pancetta (pancia grassa curata; 28727 era bacon back magro, sbagliato per l'IT)
     "pancetta bollita": 28205,            # Pork, meat, cooked (average)
     "pancetta fritta": 28101,             # Pork, chop, grilled/pan-fried
     "guanciale": 28858,                   # ~Pancetta: nessun guanciale CIQUAL, pari famiglia curata-grassa
     "guanciale amatriciano": 28858,       # idem
-    "guanciale fritto": 28727,            # ~Bacon back: cured-grasso fritto
+    "guanciale fritto": 28858,            # ~Pancetta grassa curata (28727 bacon back era troppo magro)
     "salame milano": 30301,               # Dry sausage, pure pork
     "frankfurter": 30134,                 # Frankfurter sausage
     "salsiccia affumicata": 30102,        # Smoked sausage, raw
@@ -205,7 +205,8 @@ _MATCH = {
     "bilberry": 13028,                    # Blueberry, raw
     "bacche selvatiche": 13997,           # Red berries mix, raw
     "fico secco": 13013,                  # Fig, dried
-    "fico d'india": 13063,                # Prickly pear, raw
+    # "fico d'india" RIMOSSO: CIQUAL 13063 dà zuccheri 1.02g (voce polpa+semi+buccia, diluita) ->
+    #   dolce 0.6, falso-basso per un frutto dolce (~9-14g reali). Meglio un buco che un dato falso.
     "oliva": 13184,                       # Olive (average)
     "loquat": 13564,                      # Loquat, raw (nespola)
     "frutto della passione giallo": 13016,# Passion fruit, raw
