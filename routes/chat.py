@@ -381,13 +381,18 @@ def _gate_trial_chat(token_sess, device_id, ip):
                     "nota": "L'Atlante, il Mirino e i Calcolatori restano sempre gratuiti."},
                 "trial_esaurito": True}, 402, {})
         if user_id_t:
-            cur_t.execute("INSERT INTO trial_chat (user_id,ip,device_id) VALUES (%s,%s,%s)", (user_id_t, ip, device_id or None))
+            cur_t.execute("INSERT INTO trial_chat (user_id,ip,device_id) VALUES (%s,%s,%s) RETURNING id", (user_id_t, ip, device_id or None))
         else:
-            cur_t.execute("INSERT INTO trial_chat (ip,device_id) VALUES (%s,%s)", (ip, device_id or None))
+            cur_t.execute("INSERT INTO trial_chat (ip,device_id) VALUES (%s,%s) RETURNING id", (ip, device_id or None))
+        _rid = cur_t.fetchone()
+        _trial_row_id = _rid[0] if _rid else None
         conn_t.commit()
         n_usate = n_chat + 1
+        # trial_row_id: la riga appena inserita. Serve a RIMBORSARE la quota se la risposta
+        # viene dal WEB (non è una domanda del banco) — vedi _rimborsa_trial in genera_orch.
         trial_info = {"trial_attivo": True, "chat_usate": n_usate, "limite": 3, "periodo": "giorno",
-                      "chat_rimaste": max(0, 3 - n_usate), "notifica": n_usate == 2, "ultimo": n_usate >= 3}
+                      "chat_rimaste": max(0, 3 - n_usate), "notifica": n_usate == 2, "ultimo": n_usate >= 3,
+                      "trial_row_id": _trial_row_id}
         cur_t.close(); _release_conn(conn_t)
         return None, 200, trial_info
     except Exception as _te:
@@ -400,6 +405,26 @@ def _gate_trial_chat(token_sess, device_id, ip):
         except Exception: pass
         return ({"errore": "trial_non_verificabile",
                  "messaggio": "Servizio momentaneamente non disponibile, riprova tra poco."}, 503, {})
+
+
+def _rimborsa_trial(row_id):
+    """Rimborsa (cancella) la riga di quota inserita dal gate, quando la domanda NON era
+    del banco ma ha avuto risposta dal WEB: le 3 gratis sono del banco, il web non le consuma.
+    Silenzioso e best-effort: un rimborso fallito non deve rompere lo stream."""
+    if not row_id or not DATABASE_URL:
+        return
+    _c = None
+    try:
+        _c = _get_conn(); _cu = _c.cursor()
+        _cu.execute("DELETE FROM trial_chat WHERE id=%s", (row_id,))
+        _c.commit(); _cu.close()
+    except Exception as _re:
+        print(f"[TRIAL-RIMBORSO] {_re}", flush=True)
+    finally:
+        try:
+            if _c: _release_conn(_c)
+        except Exception:
+            pass
 
 
 @bp.route("/chiedi", methods=["POST"])
@@ -1200,6 +1225,12 @@ def chiedi_stream():
                 yield sse({"tipo": "token", "delta": "[diag ad_web] " + str(_errw)[:400]})
                 yield sse({"tipo": "done"}); return
             yield from genera(); return                # web muto/errore: nulla di committato -> ripiego
+        # RIMBORSO QUOTA: la risposta viene dal web, non dal banco -> non consuma una delle 3
+        # gratis. Cancello la riga trial inserita dal gate per QUESTA richiesta. Best-effort.
+        try:
+            _rimborsa_trial((_tinfo or {}).get("trial_row_id"))
+        except Exception:
+            pass
         # provenienza PRIMA dei token: la pagina marca questa bolla "dal web". Il banco NON
         # emette provenienza -> resta groundato di default (i 5 stati valgono lì, non qui).
         yield sse({"tipo": "provenienza", "fonte": "web"})
