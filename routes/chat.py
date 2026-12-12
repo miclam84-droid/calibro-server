@@ -842,6 +842,17 @@ def chiedi():
         "numero_bersaglio": numero_bersaglio_agg
     })
 
+@bp.route("/admin/collaudo-chat")
+def admin_collaudo_chat():
+    """Pagina del collaudo scientifico (Briefing 3). La pagina in sé non contiene dati: senza la
+    chiave admin, inserita dal founder nel proprio browser, /chiedi/stream rifiuta (403)."""
+    from flask import render_template
+    r = Response(render_template("admin-collaudo-chat.html"))
+    r.headers["X-Robots-Tag"] = "noindex, nofollow"
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
 @bp.route("/chiedi/stream", methods=["POST"])
 def chiedi_stream():
     """P8 - STREAMING vero della chat (SSE token-by-token + card + tool-calling).
@@ -871,13 +882,26 @@ def chiedi_stream():
             yield "data: " + _jg.dumps({"tipo": "done"}, ensure_ascii=False) + "\n\n"
         return Response(stream_with_context(_g_guida()), mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    # ── COLLAUDO SCIENTIFICO (Briefing 3, revisore 12/12). Modalità SOLO ADMIN (header
+    # X-Admin-Secret): ?collaudo=haiku|sonnet sceglie il modello del piano corrispondente e NON
+    # passa dal gate (non consuma quote di utenti reali, non scrive righe trial). Tutto il resto
+    # del percorso (retrieval, prompt, tool, modello) è IDENTICO a quello degli utenti.
+    # Senza il secret: 403. Senza il parametro: nessuna differenza per nessuno.
+    _collaudo = (request.args.get("collaudo") or "").strip().lower()
+    if _collaudo:
+        from routes.admin import _admin_ok as _ok_coll
+        if _collaudo not in ("haiku", "sonnet") or not _ok_coll(request):
+            return jsonify({"errore": "non autorizzato"}), 403
     # GATE TRIAL/PAYWALL: lo stream prima NON lo aveva -> Sonnet gratis illimitato agli anonimi.
     # Stesso gate di /chiedi (5 assaggi per device, fail-closed), prima di aprire lo streaming.
     _ip_s = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
     _tok_s = (payload.get("token", "") or request.headers.get("X-Token", "")).strip()
-    _blocco, _status, _tinfo = _gate_trial_chat(_tok_s, device_id, _ip_s)
-    if _blocco is not None:
-        return jsonify(_blocco), _status
+    if _collaudo:
+        _tinfo = {"piano": "pro" if _collaudo == "sonnet" else "free", "collaudo": True}
+    else:
+        _blocco, _status, _tinfo = _gate_trial_chat(_tok_s, device_id, _ip_s)
+        if _blocco is not None:
+            return jsonify(_blocco), _status
     # Modello per fascia: Pro -> Sonnet (fine), gratis -> Haiku (~10x piu economico; il banco
     # e' groundato sul grafo, quindi il modello spiega e non "sa", e Haiku regge bene). Default
     # prudente = gratis/Haiku (se il gate non ha potuto dire il piano, non spendo da Sonnet).
@@ -949,6 +973,18 @@ def chiedi_stream():
             # MEMORIA DI CONVERSAZIONE: inietto i turni precedenti (coppie {q,r} dal client)
             # come veri turni user/assistant PRIMA del prompt corrente. Senza questo il modello
             # non vedeva i turni passati -> "non vedo una domanda precedente" sui follow-up.
+            if _collaudo:
+                # Registro del collaudo: commit in esecuzione, modello chiesto, impronte (sha256)
+                # delle istruzioni di sistema e del prompt con contesto, nodi del grafo usati.
+                import hashlib as _hl
+                yield sse({"tipo": "collaudo_meta",
+                           "commit": (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:40],
+                           "deploy": (os.environ.get("RAILWAY_DEPLOYMENT_ID") or ""),
+                           "modello_richiesto": _mod_banco,
+                           "sistema_sha256": _hl.sha256((sistema_cache or "").encode("utf-8")).hexdigest(),
+                           "prompt_sha256": _hl.sha256(prompt.encode("utf-8")).hexdigest(),
+                           "fenomeni_grafo": fen_ids, "lingua": lang,
+                           "storico_turni": len(_hist) if isinstance(_hist, list) else 0})
             messages = []
             for _h in (_hist[-4:] if isinstance(_hist, list) else []):
                 if not isinstance(_h, dict):
@@ -974,9 +1010,15 @@ def chiedi_stream():
             # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella
             # come JSON del tool-call; con un tetto basso veniva troncato a meta' JSON, il
             # content_block_stop non arrivava e il file non veniva mai generato (output vuoto).
-            for ev in GW._anthropic_stream(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
+            for ev in GW._anthropic_stream(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache,
+                                           riporta_modello=bool(_collaudo)):
                 if ev["tipo"] == "testo":
                     yield sse({"tipo": "token", "delta": ev["delta"]})
+                elif ev["tipo"] == "modello":
+                    yield sse({"tipo": "collaudo_modello", "model": ev.get("model", "")})
+                elif ev["tipo"] == "tool_use" and _collaudo:
+                    tool_da_eseguire = ev
+                    yield sse({"tipo": "collaudo_tool", "name": ev.get("name"), "input": ev.get("input")})
                 elif ev["tipo"] == "tool_inizio":
                     yield sse({"tipo": "status", "testo": _status_tool(ev.get("name"))})
                 elif ev["tipo"] == "tool_use":
