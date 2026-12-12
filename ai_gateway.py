@@ -179,7 +179,7 @@ def _anthropic_call(model, messages, max_tokens=800, temperature=0, tools=None, 
     return data, latency
 
 
-def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=None, system=None):
+def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=None, system=None, riporta_modello=False):
     """Chiamata all'API Anthropic in modalità STREAMING. Generatore che fa yield di dict:
       {"tipo":"testo", "delta": "..."}          → token di testo man mano
       {"tipo":"tool_use", "id":.., "name":.., "input":{...}}  → il modello chiama un tool
@@ -243,6 +243,10 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
                     continue
                 etype = ev.get("type", "")
                 if etype == "message_start":
+                    # COLLAUDO (revisore 12/12): solo se richiesto, riporto l'id del modello che ha
+                    # risposto davvero (non quello chiesto). Default False: altri chiamanti invariati.
+                    if riporta_modello:
+                        yield {"tipo": "modello", "model": (ev.get("message", {}) or {}).get("model", "")}
                     try:
                         _u = ev.get("message", {}).get("usage", {}) or {}
                         _tin = int(_u.get("input_tokens", 0) or 0)
