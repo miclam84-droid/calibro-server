@@ -110,7 +110,7 @@
     var commits = {}, n = 0;
     ["haiku","sonnet"].forEach(function(m){ Object.keys(DATI[m]).forEach(function(k){ var r = DATI[m][k]; if (r && r.meta && r.esito === "ok"){ commits[r.meta.commit || "(non dichiarato)"] = 1; n++; } }); });
     var c = Object.keys(commits);
-    $("omog").innerHTML = n === 0 ? "" : (c.length === 1 ? '<span class="ok">Giro omogeneo:</span> ' + n + " risposte, un solo commit (" + c[0] + ")."
+    $("omog").innerHTML = n === 0 ? "" : (c.length === 1 ? '<span class="ok">Giro omogeneo:</span> ' + n + " risposte del modello, un solo commit (" + c[0] + "). Le risposte della guida di navigazione non passano dal modello e non riportano il commit."
       : '<span class="ko">Giro NON omogeneo:</span> commit diversi (' + c.join(", ") + "). Va ripetuto sul nuovo riferimento.");
   }
 
