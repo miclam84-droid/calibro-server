@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Matter Bench</title>
-<meta name="description" content="Matter Bench — la scienza sotto il mestiere. Componi, Quaderno, Menu, Impara, Banco.">
+<meta name="description" content="Matter Bench — la scienza del mestiere. Calcola, Chiedi, Ingrediente.">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19→7), chiaro di giorno. Come Cifra.
      Automatico per ora (nessun toggle manuale). Gira
@@ -78,6 +78,31 @@
   .home-onesta{margin:30px 0 8px; padding-top:18px; border-top:1px solid var(--rule)}
   .home-onesta p{font-size:13.5px; color:var(--soft); line-height:1.5; margin:0 0 10px}
   .home-onesta b{color:var(--ink)}
+
+
+  /* ---- FASE 1: tre porte (revisore 12/12) ---- */
+  .m-quad{margin-right:-4px}
+  .h3p-hero{padding:22px 0 0}
+  .h3p-h1{font-size:clamp(28px,6vw,46px); line-height:1.05; margin:0}
+  .h3p-lead{font-size:15px; line-height:1.45; color:var(--soft); margin:8px 0 0; max-width:44ch}
+  .porta3{margin-top:14px; padding:14px 16px 16px; background:var(--panel); border:1px solid var(--rule); border-radius:14px}
+  /* priorità, non allarme né promozione: stesso riquadro delle altre porte, solo bordo più deciso */
+  .porta3-calc{border-color:var(--verde-testo); border-width:1.5px}
+  .p3-top{display:flex; align-items:baseline; justify-content:space-between; gap:10px}
+  .p3-h{font-family:var(--display); font-weight:800; font-size:20px; letter-spacing:-.01em; color:var(--ink); margin:0 0 10px}
+  .p3-tutti,.p3-link{font-weight:600; font-size:13.5px; color:var(--verde-testo); text-decoration:none; white-space:nowrap}
+  .p3-link{display:inline-block; margin-top:10px}
+  .p3-tutti:hover,.p3-link:hover{text-decoration:underline}
+  .calc4{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  .c4{display:flex; flex-direction:column; gap:3px; padding:11px 12px; border:1px solid var(--rule); border-radius:10px; background:var(--paper); text-decoration:none; min-width:0}
+  .c4:hover{border-color:var(--verde-testo)}
+  .c4-n{font-family:var(--display); font-weight:700; font-size:15px; line-height:1.2; color:var(--ink)}
+  .c4-d{font-size:12px; color:var(--soft); line-height:1.3}
+  .porta3 .srch input{padding:12px 14px}
+  .h3p-sec{display:flex; gap:18px; flex-wrap:wrap; margin:26px 0 0; padding-top:16px; border-top:1px solid var(--rule)}
+  .h3p-sec a{font-weight:600; font-size:14px; color:var(--soft); text-decoration:none}
+  .h3p-sec a:hover{color:var(--verde-testo)}
+  @media(min-width:860px){ .calc4{grid-template-columns:repeat(4,1fr)} }
 
   /* autocomplete */
   .ac-drop{position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:40; background:var(--panel);
@@ -166,36 +191,11 @@
 </head>
 <body>
 
-<!-- ONBOARDING primo accesso (dismissibile, non bloccante). Acceso via JS solo se il flag manca. -->
-<div class="onb-velo" id="onb-velo" data-aperto="0" aria-hidden="true" inert>
-  <div class="onb" role="dialog" aria-modal="true" aria-labelledby="onb-h">
-    <span class="onb-kick" data-i18n="onb_kick">Benvenuto</span>
-    <h2 id="onb-h" data-i18n="onb_h">Matter, la scienza del mestiere</h2>
-    <p data-i18n="onb_p">Matter mette la scienza sotto il mestiere: ingredienti, profili e legami per capire perché una ricetta riesce, e come correggerla al banco.</p>
-
-    <ul class="onb-porte" aria-label="Come funziona Matter" data-i18n-aria="onb_porte_aria">
-      <li data-i18n-html="onb_step_1"><b>1.</b> Parti da un ingrediente, una foto o un problema</li>
-      <li data-i18n-html="onb_step_2"><b>2.</b> Entra nel laboratorio</li>
-      <li data-i18n-html="onb_step_3"><b>3.</b> Scegli o costruisci un esperimento</li>
-      <li data-i18n-html="onb_step_4"><b>4.</b> Comprendi cosa succede e perché</li>
-      <li data-i18n-html="onb_step_5"><b>5.</b> Registra nel Quaderno</li>
-    </ul>
-
-    <div class="onb-onesta">
-      <span data-i18n-html="onb_onesta"><strong>Onestà.</strong> Non inventa i numeri. Dove mancano, lo dice.</span>
-    </div>
-
-    <div class="onb-azioni">
-      <button class="m-btn" id="onb-inizia" type="button" data-i18n="onb_inizia">Inizia</button>
-      <button class="onb-salta" id="onb-salta" type="button" data-i18n="onb_salta">Salta</button>
-    </div>
-  </div>
-</div>
-
 <div class="m-top">
-  <span class="m-wm"><span>Matter</span><span class="b">Bench</span></span>
+  <a class="m-wm" href="/nuovo" style="text-decoration:none;color:inherit" aria-label="Matter Bench, home"><span>Matter</span><span class="b">Bench</span></a>
   <div class="topbar-in">
-    <a class="m-acct" href="/account" style="margin-left:auto" data-i18n="acct">Account</a>
+    <a class="m-acct m-quad" href="/quaderno" style="margin-left:auto" data-i18n="n_quaderno">Quaderno</a>
+    <a class="m-acct" href="/account" data-i18n="acct">Account</a>
   </div>
 </div>
 
@@ -248,48 +248,48 @@
   else document.addEventListener('DOMContentLoaded', initPwa);
   </script>
 
-  <!-- HERO: destinatario sopra il titolo, poi beneficio (revisore 10/11).
-       Prima dico A CHI parlo, poi COSA offro, poi (sotto) le tre azioni. -->
-  <header style="padding:40px 0 0">
-    <p class="home-eyebrow" data-i18n="hero_eyebrow">Per chi sta dietro al banco</p>
-    <h1 class="m-h1" style="font-size:clamp(30px,6.4vw,52px); line-height:1.05" data-i18n-html="h1_hero">La scienza del tuo mestiere.</h1>
-    <p class="m-lead" data-i18n="hero_lead">Perché un impasto cede, come salvi un drink che non torna, quanto ti costa davvero un piatto.</p>
+  <!-- FASE 1 (revisore 12/12): TRE PORTE — Calcola (in evidenza), Chiedi, Ingrediente.
+       Obiettivo: le intestazioni delle tre porte visibili senza scroll a 412x915.
+       Il Quaderno sta nell'intestazione (memoria trasversale, non una porta). -->
+  <header class="h3p-hero">
+    <h1 class="m-h1 h3p-h1" data-i18n-html="h1_hero">La scienza del tuo mestiere.</h1>
+    <p class="h3p-lead" data-i18n="hero_lead">Perché un impasto cede, come salvi un drink che non torna, quanto ti costa davvero un piatto.</p>
   </header>
 
-  <!-- PORTA PRINCIPALE: una sola azione ovvia. "Chiedi a Matter" è l'ingresso universale
-       (problema, piatto, ingrediente, costo). Niente bivio a quattro cartoni in apertura. -->
-  <a class="m-btn block" href="/chiedi-nuovo" style="margin-top:28px;padding:17px 20px;font-size:19px;display:block;text-align:center" data-i18n="chiedi_btn">Chiedi a Matter</a>
-  <p class="m-lead" style="font-size:14px;opacity:.72;margin:9px 2px 0;max-width:40ch" data-i18n="home_primary_sub">Descrivi un problema, un piatto o un ingrediente. Ti risponde coi numeri del mestiere — e dove un numero manca, te lo dice.</p>
+  <section class="porta3 porta3-calc" aria-labelledby="p-calc-h">
+    <div class="p3-top">
+      <h2 class="p3-h" id="p-calc-h" data-i18n="p_calc">Calcola</h2>
+      <a class="p3-tutti" href="/banco/calcolatori" data-i18n="p_calc_tutti">Tutti i calcolatori →</a>
+    </div>
+    <!-- selezione editoriale iniziale (non classifica d'uso) -->
+    <div class="calc4">
+      <a class="c4" href="/banco/cocktail"><span class="c4-n" data-i18n="c4_dil">Diluizione cocktail</span><span class="c4-d" data-i18n="c4_dil_d">Bar · ml e gradazione</span></a>
+      <a class="c4" href="/banco/calcolatori#c=bilanciamento_sour"><span class="c4-n" data-i18n="c4_sour">Bilanciamento sour</span><span class="c4-d" data-i18n="c4_sour_d">Bar · acido e zucchero</span></a>
+      <a class="c4" href="/banco/calcolatori#c=idratazione_pane"><span class="c4-n" data-i18n="c4_idra">Idratazione impasto</span><span class="c4-d" data-i18n="c4_idra_d">Forno · % acqua</span></a>
+      <a class="c4" href="/banco/calcolatori#c=estrazione_caffe"><span class="c4-n" data-i18n="c4_caf">Estrazione caffè</span><span class="c4-d" data-i18n="c4_caf_d">Caffè · % estratto</span></a>
+    </div>
+  </section>
 
-  <!-- CERCA + FOTO: secondarie -->
-  <div class="srch-wrap" style="margin-top:16px">
-    <form class="srch" role="search" onsubmit="var v=(document.getElementById('srch-q').value||'').trim(); if(v){location.href='/lab/'+encodeURIComponent(v);} return false;">
-      <input type="search" id="srch-q" name="q" placeholder="Cerca ingrediente o ricetta" aria-label="Cerca ingrediente o ricetta" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ac-drop" data-i18n-ph="cerca_ph" data-i18n-aria="cerca_ph">
-      <button type="submit" data-i18n="cerca_btn">Cerca</button>
+  <section class="porta3" aria-labelledby="p-chiedi-h">
+    <h2 class="p3-h" id="p-chiedi-h" data-i18n="p_chiedi">Chiedi</h2>
+    <form class="srch" id="chiedi-home" autocomplete="off">
+      <input type="text" id="chiedi-q" placeholder="Perché il sour è troppo dolce?" aria-label="La tua domanda a Matter" data-i18n-ph="chiedi_ph" data-i18n-aria="chiedi_aria" enterkeyhint="send">
+      <button type="submit" data-i18n="chiedi_invia">Chiedi</button>
     </form>
-    <div class="ac-drop" id="ac-drop" role="listbox" hidden></div>
-  </div>
-  <a class="entrata" href="/foto-nuovo" style="margin-top:10px" data-i18n="foto_entrata">Fotografa gli ingredienti sul banco</a>
+    <a class="p3-link" href="/causa-nuovo" data-i18n="p_problema">Ho un problema da risolvere →</a>
+  </section>
 
-  <!-- OPPURE PARTI DA QUI: le quattro intenzioni, retrocesse a scoperta (non bivio iniziale).
-       Stesse rotte e stesse chiavi i18n delle vecchie porte, ma come righe sobrie. -->
-  <p class="home-eyebrow" style="margin-top:34px" data-i18n="home_oppure">Oppure parti da qui</p>
-  <a href="/causa-nuovo" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 2px;border-top:1px solid var(--rule);text-decoration:none;color:inherit">
-    <span><span style="display:block;font-weight:700" data-i18n="porta1_k">Ho un problema</span><span style="display:block;font-size:13px;color:var(--soft);margin-top:2px" data-i18n="porta1_d">Un drink sbilanciato, un impasto che non tiene, una ricetta che non riesce.</span></span>
-    <span style="color:var(--ind);font-weight:700;flex:none">→</span>
-  </a>
-  <a href="/banco/calcolatori" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 2px;border-top:1px solid var(--rule);text-decoration:none;color:inherit">
-    <span><span style="display:block;font-weight:700" data-i18n="porta2_k">Devo fare un calcolo</span><span style="display:block;font-size:13px;color:var(--soft);margin-top:2px" data-i18n="porta2_d">Idratazione, estrazione, bilanciamento, temperature e quantità.</span></span>
-    <span style="color:var(--ind);font-weight:700;flex:none">→</span>
-  </a>
-  <a href="/scopri-nuovo" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 2px;border-top:1px solid var(--rule);text-decoration:none;color:inherit">
-    <span><span style="display:block;font-weight:700" data-i18n="porta3_k">Voglio capire un ingrediente</span><span style="display:block;font-size:13px;color:var(--soft);margin-top:2px" data-i18n="porta3_d">Profilo sensoriale, composti aromatici, abbinamenti e spiegazioni scientifiche.</span></span>
-    <span style="color:var(--ind);font-weight:700;flex:none">→</span>
-  </a>
-  <a href="/analizza" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 2px;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);text-decoration:none;color:inherit">
-    <span><span style="display:block;font-weight:700" data-i18n="porta4_k">Ho una mia ricetta</span><span style="display:block;font-size:13px;color:var(--soft);margin-top:2px" data-i18n="porta4_d">Scrivi ingredienti e passaggi: Matter ti dice cosa succede davvero e dove migliorarla.</span></span>
-    <span style="color:var(--ind);font-weight:700;flex:none">→</span>
-  </a>
+  <section class="porta3" aria-labelledby="p-ingr-h">
+    <h2 class="p3-h" id="p-ingr-h" data-i18n="p_ingr">Ingrediente</h2>
+    <div class="srch-wrap">
+      <form class="srch" role="search" onsubmit="var v=(document.getElementById('srch-q').value||'').trim(); if(v){location.href='/lab/'+encodeURIComponent(v);} return false;">
+        <input type="search" id="srch-q" name="q" placeholder="Pomodoro, gin, burro…" aria-label="Cerca un ingrediente" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ac-drop" data-i18n-ph="ingr_ph" data-i18n-aria="ingr_aria">
+        <button type="submit" data-i18n="cerca_btn">Cerca</button>
+      </form>
+      <div class="ac-drop" id="ac-drop" role="listbox" hidden></div>
+    </div>
+    <a class="p3-link" href="/foto-nuovo" data-i18n="p_foto">Fotografa gli ingredienti →</a>
+  </section>
 
   <!-- INSTALLA PWA (bar dismissibile; si auto-nasconde se gia' installata) -->
   <div class="pwa-bar" id="pwa-bar" hidden style="margin-top:20px">
@@ -298,84 +298,42 @@
     <button class="pwa-x" id="pwa-x" type="button" aria-label="Chiudi" data-i18n-aria="pwa_chiudi">✕</button>
   </div>
 
-  <!-- TUTTI GLI STRUMENTI (scoperta, collassata) -->
-  <details class="m-altri" style="margin-top:24px">
-    <summary>
-      <span class="t" data-i18n="strumenti_tutti">Tutti gli strumenti</span>
-      <svg class="m-altri-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>
-    </summary>
-    <div class="m-altri-grid">
-      <a href="/componi-nuovo"><span class="nm" data-i18n="n_lab">Componi</span><span class="ds" data-i18n="d_lab">costruisci e sperimenta</span></a>
-      <a href="/banco/panificazione"><span class="nm" data-i18n="n_panif">Panificazione</span><span class="ds" data-i18n="d_panif">dosi, lievito e tabella di marcia</span></a>
-      <a href="/banco"><span class="nm" data-i18n="n_banco">Banco</span><span class="ds" data-i18n="d_banco">calcola dosi e parametri</span></a>
-      <a href="/menu-nuovo"><span class="nm" data-i18n="n_menu">Menu</span><span class="ds" data-i18n="d_menu">costruisci un menu equilibrato</span></a>
-      <a href="/planner-nuovo"><span class="nm" data-i18n="n_planner">Planner</span><span class="ds" data-i18n="d_planner">calendarizza i menu per giorno</span></a>
-      <a href="/laboratorio"><span class="nm" data-i18n="n_analizza">Analizza</span><span class="ds" data-i18n="d_analizza">perché un abbinamento funziona</span></a>
-      <a href="/quaderno"><span class="nm" data-i18n="n_quaderno">Quaderno</span><span class="ds" data-i18n="d_quaderno">registra e conserva</span></a>
-      <a href="/account"><span class="nm" data-i18n="n_account">Account</span><span class="ds" data-i18n="d_account">ritrova i tuoi dati su ogni dispositivo</span></a>
-      <a href="/banco/profilo"><span class="nm" data-i18n="n_profilo">Profilo Tecnico</span><span class="ds" data-i18n="d_profilo">la tua memoria del banco</span></a>
-      <a href="/vetrina"><span class="nm" data-i18n="n_vetrina">Vetrina del Banco</span><span class="ds" data-i18n="d_vetrina">le prove pubbliche, da clonare</span></a>
-      <a href="/protocolli-nuovo"><span class="nm" data-i18n="n_protocolli">Protocolli</span><span class="ds" data-i18n="d_protocolli">la libreria del mestiere, coi numeri da tenere</span></a>
-      <a href="/impara"><span class="nm" data-i18n="n_impara">Impara</span><span class="ds" data-i18n="d_impara">approfondisci le discipline</span></a>
-      <a href="/biodiversita"><span class="nm" data-i18n="n_atlante">Atlante</span><span class="ds" data-i18n="d_atlante">la biodiversità, territorio per territorio</span></a>
-    </div>
-  </details>
-
-  <!-- ONESTÀ: una riga sola, non la legenda a 5 colori in apertura. Il link alla guida vive qui. -->
-  <div class="home-onesta">
-    <p data-i18n-html="honesty_frase"><b>Non inventa i numeri.</b> Dove mancano, lo dice.</p>
-    <a class="help-link" href="/help" data-i18n="help_link">Come funziona Matter · Guida →</a>
-  </div>
+  <!-- Strumenti secondari: in fase 3 diventano la pagina "Altri strumenti".
+       Fino ad allora due link diretti, per non lasciarli irraggiungibili. -->
+  <nav class="h3p-sec" aria-label="Altri strumenti" data-i18n-aria="altri_aria">
+    <a href="/menu-nuovo" data-i18n="n_menu">Menu</a>
+    <a href="/protocolli-nuovo" data-i18n="n_protocolli">Protocolli</a>
+    <a href="/help" data-i18n="guida">Guida</a>
+  </nav>
 
 </div>
 
 <script src="/static/corridoio.js?v=2"></script>
-<script>
-// ONBOARDING primo accesso: mostra l'intro solo se il flag manca. Dismissibile, non blocca.
-(function(){
-  "use strict";
-  var FLAG = "matter_onboard_v1";
-  var velo = document.getElementById("onb-velo");
-  if (!velo) return;
-
-  function giaVisto(){
-    try { return localStorage.getItem(FLAG) === "1"; } catch(e){ return false; }
-  }
-  function segnaVisto(){
-    try { localStorage.setItem(FLAG, "1"); } catch(e){ /* storage non disponibile: pazienza */ }
-  }
-  function chiudi(){
-    velo.setAttribute("data-aperto", "0");
-    velo.setAttribute("aria-hidden", "true");
-    velo.inert = true;   // niente focus sugli elementi nascosti (a11y)
-    segnaVisto();
-  }
-  function apri(){
-    velo.setAttribute("data-aperto", "1");
-    velo.setAttribute("aria-hidden", "false");
-    velo.inert = false;
-  }
-
-  var inizia = document.getElementById("onb-inizia");
-  var salta = document.getElementById("onb-salta");
-  if (inizia) inizia.addEventListener("click", chiudi);
-  if (salta) salta.addEventListener("click", chiudi);
-  velo.addEventListener("click", function(e){ if (e.target === velo) chiudi(); });
-  document.addEventListener("keydown", function(e){
-    if (e.key === "Escape" && velo.getAttribute("data-aperto") === "1") chiudi();
-  });
-
-  // chi è già entrato NON lo rivede
-  // Benvenuto astratto (i 5 passi) rimosso dall'ingresso su indicazione del revisore (10/11):
-  // l'ingresso deve dire subito a chi si rivolge e cosa risolve, non spiegare il metodo.
-  // L'overlay resta nel DOM ma non si apre piu'.
-  segnaVisto();
-})();
-</script>
 
 <!-- i18n (it · en · es) — dizionario di pagina + motore condiviso -->
 <script>
 window.I18N_DICT = {
+  p_calc: {it:"Calcola", en:"Calculate", es:"Calcula"},
+  p_calc_tutti: {it:"Tutti i calcolatori →", en:"All calculators →", es:"Todas las calculadoras →"},
+  c4_dil: {it:"Diluizione cocktail", en:"Cocktail dilution", es:"Dilución del cóctel"},
+  c4_dil_d: {it:"Bar · ml e gradazione", en:"Bar · ml and strength", es:"Bar · ml y graduación"},
+  c4_sour: {it:"Bilanciamento sour", en:"Sour balancing", es:"Equilibrio del sour"},
+  c4_sour_d: {it:"Bar · acido e zucchero", en:"Bar · acid and sugar", es:"Bar · ácido y azúcar"},
+  c4_idra: {it:"Idratazione impasto", en:"Dough hydration", es:"Hidratación de masa"},
+  c4_idra_d: {it:"Forno · % acqua", en:"Bakery · % water", es:"Horno · % agua"},
+  c4_caf: {it:"Estrazione caffè", en:"Coffee extraction", es:"Extracción de café"},
+  c4_caf_d: {it:"Caffè · % estratto", en:"Coffee · % extracted", es:"Café · % extraído"},
+  p_chiedi: {it:"Chiedi", en:"Ask", es:"Pregunta"},
+  chiedi_ph: {it:"Perché il sour è troppo dolce?", en:"Why is my sour too sweet?", es:"¿Por qué mi sour está demasiado dulce?"},
+  chiedi_aria: {it:"La tua domanda a Matter", en:"Your question to Matter", es:"Tu pregunta a Matter"},
+  chiedi_invia: {it:"Chiedi", en:"Ask", es:"Preguntar"},
+  p_problema: {it:"Ho un problema da risolvere →", en:"I have a problem to solve →", es:"Tengo un problema que resolver →"},
+  p_ingr: {it:"Ingrediente", en:"Ingredient", es:"Ingrediente"},
+  ingr_ph: {it:"Pomodoro, gin, burro…", en:"Tomato, gin, butter…", es:"Tomate, gin, mantequilla…"},
+  ingr_aria: {it:"Cerca un ingrediente", en:"Search an ingredient", es:"Busca un ingrediente"},
+  p_foto: {it:"Fotografa gli ingredienti →", en:"Photograph the ingredients →", es:"Fotografía los ingredientes →"},
+  altri_aria: {it:"Altri strumenti", en:"Other tools", es:"Otras herramientas"},
+  guida: {it:"Guida", en:"Guide", es:"Guía"},
   tagline:    {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
   hero_eyebrow: {it:"Per chi sta dietro al banco", en:"For the people behind the bench", es:"Para quien está detrás del banco"},
   h1_hero:    {it:"La scienza del tuo mestiere.", en:"The science of your craft.", es:"La ciencia de tu oficio."},
@@ -480,6 +438,17 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/chiedi-ponte.js?v=1"></script>
+<script>
+// Chiedi dalla home: la domanda passa a /chiedi-nuovo senza finire nell'indirizzo, e parte subito
+// (l'utente l'ha appena scritta e ha premuto Chiedi).
+(function(){
+  var f=document.getElementById('chiedi-home'), q=document.getElementById('chiedi-q');
+  if(!f||!q) return;
+  f.addEventListener('submit', function(e){ e.preventDefault(); var v=(q.value||'').trim();
+    if(window.MatterPonte) MatterPonte.vai(v, true); else location.href='/chiedi-nuovo'; });
+})();
+</script>
 <script>
 // AUTOCOMPLETE ricerca (B2): suggerimenti live da /v1/cerca. Fa emergere le VARIETÀ di biodiversità,
 // prima invisibili perché la ricerca era un redirect secco. Ingredienti/varietà → /lab (Costituzione #419);
