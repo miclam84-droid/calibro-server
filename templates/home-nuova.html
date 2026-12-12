@@ -86,7 +86,8 @@
   .h3p-h1{font-size:clamp(28px,6vw,46px); line-height:1.05; margin:0}
   .h3p-lead{font-size:15px; line-height:1.45; color:var(--soft); margin:8px 0 0; max-width:44ch}
   .porta3{margin-top:14px; padding:14px 16px 16px; background:var(--panel); border:1px solid var(--rule); border-radius:14px}
-  .porta3-calc{border-color:var(--verde); box-shadow:0 10px 26px -22px rgba(10,22,13,.35)}
+  /* priorità, non allarme né promozione: stesso riquadro delle altre porte, solo bordo più deciso */
+  .porta3-calc{border-color:var(--verde-testo); border-width:1.5px}
   .p3-top{display:flex; align-items:baseline; justify-content:space-between; gap:10px}
   .p3-h{font-family:var(--display); font-weight:800; font-size:20px; letter-spacing:-.01em; color:var(--ink); margin:0 0 10px}
   .p3-tutti,.p3-link{font-weight:600; font-size:13.5px; color:var(--verde-testo); text-decoration:none; white-space:nowrap}
@@ -272,7 +273,7 @@
   <section class="porta3" aria-labelledby="p-chiedi-h">
     <h2 class="p3-h" id="p-chiedi-h" data-i18n="p_chiedi">Chiedi</h2>
     <form class="srch" id="chiedi-home" autocomplete="off">
-      <input type="text" id="chiedi-q" placeholder="Perché il mio sour è troppo dolce?" aria-label="La tua domanda a Matter" data-i18n-ph="chiedi_ph" data-i18n-aria="chiedi_aria" enterkeyhint="send">
+      <input type="text" id="chiedi-q" placeholder="Perché il sour è troppo dolce?" aria-label="La tua domanda a Matter" data-i18n-ph="chiedi_ph" data-i18n-aria="chiedi_aria" enterkeyhint="send">
       <button type="submit" data-i18n="chiedi_invia">Chiedi</button>
     </form>
     <a class="p3-link" href="/causa-nuovo" data-i18n="p_problema">Ho un problema da risolvere →</a>
@@ -323,7 +324,7 @@ window.I18N_DICT = {
   c4_caf: {it:"Estrazione caffè", en:"Coffee extraction", es:"Extracción de café"},
   c4_caf_d: {it:"Caffè · % estratto", en:"Coffee · % extracted", es:"Café · % extraído"},
   p_chiedi: {it:"Chiedi", en:"Ask", es:"Pregunta"},
-  chiedi_ph: {it:"Perché il mio sour è troppo dolce?", en:"Why is my sour too sweet?", es:"¿Por qué mi sour está demasiado dulce?"},
+  chiedi_ph: {it:"Perché il sour è troppo dolce?", en:"Why is my sour too sweet?", es:"¿Por qué mi sour está demasiado dulce?"},
   chiedi_aria: {it:"La tua domanda a Matter", en:"Your question to Matter", es:"Tu pregunta a Matter"},
   chiedi_invia: {it:"Chiedi", en:"Ask", es:"Preguntar"},
   p_problema: {it:"Ho un problema da risolvere →", en:"I have a problem to solve →", es:"Tengo un problema que resolver →"},

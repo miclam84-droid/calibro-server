@@ -259,9 +259,13 @@
   <div class="chat-barra">
     <div class="media-msg" id="media-msg" role="status" aria-live="polite" hidden></div>
     <a class="chat-strumento" id="chat-strumento" hidden></a>
-    <!-- FASE 1: indicazione contestuale, solo senza account (cosa si perde, limite del piano) -->
-    <p class="chat-ctx" id="chat-ctx" hidden><span data-i18n="ctx_salva">Senza account questa conversazione non viene salvata.</span> <a href="/account" data-i18n="ctx_crea">Crea un account</a> · <span data-i18n="ctx_piano">Piano gratuito: 3 domande al giorno.</span></p>
-    <script>try{ if(!localStorage.getItem("matter_token")) document.getElementById("chat-ctx").hidden=false; }catch(e){ document.getElementById("chat-ctx").hidden=false; }</script>
+    <!-- FASE 1 (revisore 12/12): indicazione contestuale.
+         Senza account → cosa si perde. Account Free → la regola del piano. Pro → niente.
+         Il numero di domande rimaste arriva in fase 2 (oggi il browser non lo riceve). -->
+    <p class="chat-ctx" id="ctx-anon" hidden><span data-i18n="ctx_salva">Senza account questa conversazione non viene salvata.</span> <a href="/account" data-i18n="ctx_crea">Crea un account</a></p>
+    <p class="chat-ctx" id="ctx-free" hidden data-i18n="ctx_piano">Piano gratuito: 3 domande al giorno.</p>
+    <script>(function(){var tok="",pi="";try{tok=localStorage.getItem("matter_token")||"";pi=localStorage.getItem("matter_piano")||"";}catch(e){}
+      if(!tok) document.getElementById("ctx-anon").hidden=false; else if(pi!=="pro") document.getElementById("ctx-free").hidden=false;})();</script>
     <form class="chat-form" id="form" autocomplete="off">
       <textarea id="domanda" name="domanda" rows="1" placeholder="Scrivi la tua domanda…" aria-label="La tua domanda" enterkeyhint="send" data-i18n-ph="domanda_ph" data-i18n-aria="domanda_aria"></textarea>
       <button class="chat-mic" id="btn-mic" type="button" aria-label="Parla al banco" title="Parla al banco" data-i18n-aria="mic_aria" data-i18n-title="mic_title">
