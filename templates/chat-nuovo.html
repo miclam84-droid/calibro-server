@@ -95,6 +95,10 @@
 
   /* chip STRUMENTO: quando arrivi da un esperimento, il calcolatore giusto e' qui sotto,
      non te lo vai a cercare (fix 25/11). Sempre visibile sopra il campo di scrittura. */
+  .chat-problema{display:inline-block; margin-top:12px; font-weight:600; font-size:14px; color:var(--verde-testo,var(--verde)); text-decoration:none}
+  .chat-problema:hover{text-decoration:underline}
+  .chat-ctx{margin:0 0 8px; font-size:12.5px; line-height:1.45; color:var(--soft)}
+  .chat-ctx a{color:var(--verde-testo,var(--verde)); font-weight:600}
   .chat-strumento{display:flex; align-items:center; gap:8px; margin:0 0 10px; padding:11px 14px;
     background:var(--ind-tint); border:1px solid var(--ind); border-radius:12px;
     font-family:var(--sans); font-size:13.5px; font-weight:600; color:var(--ind-testo);
@@ -238,7 +242,7 @@
 
   <div class="chat-benvenuto" id="benvenuto">
     <div class="chat-intro" data-i18n-html="intro">
-      <strong>Chiedi a Matter</strong> — risponde sulla scienza del mestiere, ancorato ai dati di Matter. È un aiuto, non un oracolo.
+      <strong>Chiedi a Matter</strong> — risponde sulla scienza del mestiere, ancorato ai dati di Matter.
     </div>
 
     <div class="chat-esempi" id="chat-esempi" aria-label="Domande di esempio" data-i18n-aria="esempi_aria">
@@ -246,6 +250,8 @@
       <button type="button" class="chat-chip" data-i18n="chip2">Perché la carne non rosola?</button>
       <button type="button" class="chat-chip" data-i18n="chip3">Perché l'impasto non lievita?</button>
     </div>
+    <!-- FASE 1: Causa come ingresso guidato dentro Chiedi (soluzione transitoria, motore separato) -->
+    <a class="chat-problema" href="/causa-nuovo" data-i18n="problema_link">Ho un problema da risolvere →</a>
   </div>
 
   <div class="chat-lista" id="lista" role="log" aria-live="polite" aria-label="Conversazione con Matter" data-i18n-aria="lista_aria"></div>
@@ -253,6 +259,9 @@
   <div class="chat-barra">
     <div class="media-msg" id="media-msg" role="status" aria-live="polite" hidden></div>
     <a class="chat-strumento" id="chat-strumento" hidden></a>
+    <!-- FASE 1: indicazione contestuale, solo senza account (cosa si perde, limite del piano) -->
+    <p class="chat-ctx" id="chat-ctx" hidden><span data-i18n="ctx_salva">Senza account questa conversazione non viene salvata.</span> <a href="/account" data-i18n="ctx_crea">Crea un account</a> · <span data-i18n="ctx_piano">Piano gratuito: 3 domande al giorno.</span></p>
+    <script>try{ if(!localStorage.getItem("matter_token")) document.getElementById("chat-ctx").hidden=false; }catch(e){ document.getElementById("chat-ctx").hidden=false; }</script>
     <form class="chat-form" id="form" autocomplete="off">
       <textarea id="domanda" name="domanda" rows="1" placeholder="Scrivi la tua domanda…" aria-label="La tua domanda" enterkeyhint="send" data-i18n-ph="domanda_ph" data-i18n-aria="domanda_aria"></textarea>
       <button class="chat-mic" id="btn-mic" type="button" aria-label="Parla al banco" title="Parla al banco" data-i18n-aria="mic_aria" data-i18n-title="mic_title">
@@ -276,7 +285,11 @@ window.I18N_DICT = {
   conv_vuoto: {it:"Ancora nessuna conversazione salvata.", en:"No saved conversations yet.", es:"Aún no hay conversaciones guardadas."},
   conv_elimina: {it:"Elimina", en:"Delete", es:"Eliminar"},
   h1_chat: {it:"Chiedi a Matter", en:"Ask Matter", es:"Pregunta a Matter"},
-  intro: {it:"<strong>Chiedi a Matter</strong> — risponde sulla scienza del mestiere, ancorato ai dati di Matter. È un aiuto, non un oracolo.", en:"<strong>Ask Matter</strong> — it answers on the science of the craft, anchored to Matter's data. It's a help, not an oracle.", es:"<strong>Pregunta a Matter</strong> — responde sobre la ciencia del oficio, anclado a los datos de Matter. Es una ayuda, no un oráculo."},
+  intro: {it:"<strong>Chiedi a Matter</strong> — risponde sulla scienza del mestiere, ancorato ai dati di Matter.", en:"<strong>Ask Matter</strong> — it answers on the science of the craft, anchored to Matter's data.", es:"<strong>Pregunta a Matter</strong> — responde sobre la ciencia del oficio, anclado a los datos de Matter."},
+  problema_link: {it:"Ho un problema da risolvere →", en:"I have a problem to solve →", es:"Tengo un problema que resolver →"},
+  ctx_salva: {it:"Senza account questa conversazione non viene salvata.", en:"Without an account this conversation is not saved.", es:"Sin cuenta esta conversación no se guarda."},
+  ctx_crea: {it:"Crea un account", en:"Create an account", es:"Crea una cuenta"},
+  ctx_piano: {it:"Piano gratuito: 3 domande al giorno.", en:"Free plan: 3 questions a day.", es:"Plan gratuito: 3 preguntas al día."},
   lista_aria: {it:"Conversazione con Matter", en:"Conversation with Matter", es:"Conversación con Matter"},
   domanda_ph: {it:"Scrivi la tua domanda…", en:"Write your question…", es:"Escribe tu pregunta…"},
   domanda_aria: {it:"La tua domanda", en:"Your question", es:"Tu pregunta"},
@@ -290,6 +303,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/chiedi-ponte.js?v=1"></script>
 
 <script>
 (function(){
@@ -915,7 +929,18 @@ window.I18N_DICT = {
         _chip.hidden=false;
       }
     }
-    var _seme=_params.get("q");
+    // FASE 1: testo portato da home o calcolatori via sessionStorage (non nell'indirizzo).
+    // invia=false (da un calcolatore) → resta nel campo, modificabile, finché l'utente non preme Chiedi.
+    var _ponte = window.MatterPonte ? MatterPonte.prendi() : null;
+    if(_ponte){
+      input.value=_ponte.t.slice(0,1200);
+      try{ autosize(); }catch(_e){}
+      if(_ponte.invia){
+        if(form.requestSubmit){ form.requestSubmit(); }
+        else { form.dispatchEvent(new Event("submit",{cancelable:true,bubbles:true})); }
+      } else { try{ input.focus(); input.setSelectionRange(0,0); }catch(_e){} setTimeout(function(){ try{ input.scrollTop=0; }catch(_e){} }, 80); }
+    }
+    var _seme=_ponte?null:_params.get("q");
     if(_seme && _seme.trim()){
       input.value=_seme.trim().slice(0,600);
       try{ autosize(); }catch(_e){}

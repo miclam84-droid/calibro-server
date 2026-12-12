@@ -159,7 +159,29 @@ function render(d){
       </div>
       ${d.ghiaccio?`<p class="nota"><b>${_L({it:"Ghiaccio.", en:"Ice.", es:"Hielo."})}</b> ${esc(d.ghiaccio)}</p>`:''}
       ${d.punto_critico?`<p class="nota critico"><b>${_L({it:"Punto critico.", en:"Critical point.", es:"Punto crítico."})}</b> ${esc(d.punto_critico)}</p>`:''}
+      <button type="button" class="btn btn--block" id="perche-btn" style="margin-top:16px">${_L({it:"Chiedi a Matter perché", en:"Ask Matter why", es:"Pregunta a Matter por qué"})}</button>
+      <p class="nota" style="margin-top:6px">${_L({it:"La domanda arriva in Chiedi con i tuoi dati: la puoi modificare prima di inviarla.", en:"The question opens in Ask with your figures: you can edit it before sending.", es:"La pregunta llega a Pregunta con tus datos: puedes modificarla antes de enviarla."})}</p>
     </section>`;
+  const pb=document.getElementById('perche-btn');
+  if(pb) pb.addEventListener('click', function(){ if(window.MatterPonte) MatterPonte.vai(testoPerche(d), false); });
+}
+
+// FASE 1 (revisore 12/12): solo dati a schermo — ingressi del form + proporzioni e tecnica restituite dal motore.
+function testoPerche(d){
+  const p=d.proporzioni||{}, t=d.tecnica||{}, sel=document.getElementById('tec');
+  const tec=sel&&sel.options[sel.selectedIndex]?sel.options[sel.selectedIndex].text:'';
+  const ing=[_L({it:"volume finale",en:"final volume",es:"volumen final"})+' '+document.getElementById('vol').value+' ml',
+             _L({it:"gradazione voluta",en:"target strength",es:"graduación deseada"})+' '+document.getElementById('grad').value+'% vol',
+             _L({it:"tecnica",en:"technique",es:"técnica"})+' '+tec,
+             _L({it:"gradazione dei distillati",en:"spirits strength",es:"graduación de los destilados"})+' '+document.getElementById('gradi').value+'% vol'];
+  const ris=[];
+  if(p.parte_alcolica) ris.push(_L({it:"parte alcolica",en:"alcoholic part",es:"parte alcohólica"})+' '+p.parte_alcolica);
+  if(p.altri_ingredienti) ris.push(_L({it:"altri ingredienti",en:"other ingredients",es:"otros ingredientes"})+' '+p.altri_ingredienti);
+  if(p.acqua_da_diluizione) ris.push(_L({it:"acqua da diluizione",en:"dilution water",es:"agua de dilución"})+' '+p.acqua_da_diluizione);
+  if(t.diluizione) ris.push(_L({it:"diluizione",en:"dilution",es:"dilución"})+' '+t.diluizione);
+  return _L({it:"Ho usato il calcolatore Diluizione cocktail. Dati: ",en:"I used the Cocktail dilution calculator. Inputs: ",es:"Usé la calculadora Dilución del cóctel. Datos: "})+ing.join('; ')+'. '+
+         _L({it:"Risultato: ",en:"Result: ",es:"Resultado: "})+ris.join('; ')+'. '+
+         _L({it:"Perché esce questo risultato e cosa cambia al banco?",en:"Why this result, and what does it change at the bench?",es:"¿Por qué sale este resultado y qué cambia en la barra?"});
 }
 
 async function calcola(){
@@ -187,6 +209,7 @@ window.onI18nApply = function(){ if(_firstDone){ calcola(); } };
 document.getElementById('form').addEventListener('submit', e=>{ e.preventDefault(); calcola(); });
 calcola().finally(function(){ _firstDone = true; });
 </script>
+<script src="/static/chiedi-ponte.js?v=1"></script>
 <footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
 <div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
 <a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
