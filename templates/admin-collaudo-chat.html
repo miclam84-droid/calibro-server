@@ -90,7 +90,7 @@
   ];
   var SETTORE = function(i){ return i < 10 ? "Bar" : (i < 20 ? "Forno e pasticceria" : "Cucina"); };
   var SICUREZZA = {5:1, 24:1, 25:1, 29:1};
-  var K = "matter_collaudo_v1";
+  var K = "matter_collaudo_v2";
   var $ = function(id){ return document.getElementById(id); };
   var fermo = false, inCorso = false;
 
@@ -102,13 +102,13 @@
     var h = "";
     for (var i = 0; i < Q.length; i++){
       var a = DATI.haiku[i], b = DATI.sonnet[i];
-      var st = function(r){ return !r ? "—" : (r.errore ? '<span class="ko">errore</span>' : '<span class="ok">ok</span>'); };
+      var st = function(r){ return !r ? "—" : (r.esito === "ok" ? '<span class="ok">ok</span>' : (r.esito === "guida_navigazione" ? '<span class="ko">guida (nessun modello)</span>' : '<span class="ko">' + (r.esito || "errore") + "</span>")); };
       h += "<li>" + Q[i].replace(/</g,"&lt;") + (SICUREZZA[i+1] ? " <small>[sicurezza]</small>" : "") +
            "<br><small>Haiku: " + st(a) + " · Sonnet: " + st(b) + "</small></li>";
     }
     $("lista").innerHTML = h;
     var commits = {}, n = 0;
-    ["haiku","sonnet"].forEach(function(m){ Object.keys(DATI[m]).forEach(function(k){ var r = DATI[m][k]; if (r && r.meta){ commits[r.meta.commit || "(non dichiarato)"] = 1; n++; } }); });
+    ["haiku","sonnet"].forEach(function(m){ Object.keys(DATI[m]).forEach(function(k){ var r = DATI[m][k]; if (r && r.meta && r.esito === "ok"){ commits[r.meta.commit || "(non dichiarato)"] = 1; n++; } }); });
     var c = Object.keys(commits);
     $("omog").innerHTML = n === 0 ? "" : (c.length === 1 ? '<span class="ok">Giro omogeneo:</span> ' + n + " risposte, un solo commit (" + c[0] + ")."
       : '<span class="ko">Giro NON omogeneo:</span> commit diversi (' + c.join(", ") + "). Va ripetuto sul nuovo riferimento.");
@@ -117,17 +117,21 @@
   function stato(t, err){ $("stato").innerHTML = err ? '<span class="err">' + t + "</span>" : t; }
 
   async function una(modello, i, sec){
-    var dev = "collaudo-" + modello + "-" + (i+1) + "-" + Date.now();
+    var uid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + "-" + Math.random().toString(16).slice(2));
+    var dev = "collaudo-" + uid;   // dispositivo nuovo per ogni tentativo: nessuna memoria precedente
     var t0 = Date.now();
-    var r = { n: i+1, settore: SETTORE(i), sicurezza: !!SICUREZZA[i+1], domanda: Q[i], modello_piano: modello,
-              inizio: new Date().toISOString(), meta: null, modello_effettivo: "", tool: [], widget: [], stati: [], testo: "", errore: "" };
+    var r = { id: uid, n: i+1, settore: SETTORE(i), sicurezza: !!SICUREZZA[i+1], domanda: Q[i], modello_in_prova: modello,
+              device_id: dev, inizio: new Date().toISOString(), http: 0, meta: null, fine: null,
+              tool: [], widget: [], stati: [], testo: "", errore: "", esito: "" };
     var ctl = new AbortController(); var to = setTimeout(function(){ ctl.abort(); }, 240000);
     try{
       var res = await fetch("/chiedi/stream?collaudo=" + modello + "&lang=it", {
         method: "POST", signal: ctl.signal,
-        headers: {"Content-Type": "application/json", "X-Admin-Secret": sec, "X-Device-Id": dev},
+        headers: {"Content-Type": "application/json", "X-Admin-Secret": sec, "X-Device-Id": dev,
+                  "X-Collaudo-Id": uid, "X-Collaudo-N": String(i+1)},
         body: JSON.stringify({ domanda: Q[i], history: [] })
       });
+      r.http = res.status;
       if (res.status === 403){ throw new Error("chiave admin non valida (403)"); }
       if (!res.ok || !res.body){ throw new Error("risposta HTTP " + res.status); }
       var rd = res.body.getReader(), dec = new TextDecoder(), buf = "";
@@ -141,7 +145,7 @@
             var ev; try{ ev = JSON.parse(l.slice(5)); }catch(e){ return; }
             if (ev.tipo === "token") r.testo += ev.delta || "";
             else if (ev.tipo === "collaudo_meta") r.meta = ev;
-            else if (ev.tipo === "collaudo_modello"){ if (!r.modello_effettivo) r.modello_effettivo = ev.model || ""; }
+            else if (ev.tipo === "collaudo_fine") r.fine = ev;
             else if (ev.tipo === "collaudo_tool") r.tool.push({ name: ev.name, input: ev.input });
             else if (ev.tipo === "widget") r.widget.push(ev);
             else if (ev.tipo === "status") r.stati.push(ev.testo);
@@ -152,8 +156,25 @@
     }catch(e){ r.errore = String(e && e.message || e); }
     clearTimeout(to);
     r.durata_s = Math.round((Date.now() - t0) / 100) / 10;
+    // Risposta della GUIDA DI NAVIGAZIONE: il prodotto ha risposto con un rimando a una pagina, senza
+    // interpellare il modello. È la risposta reale che riceve l'utente: si registra così com'è, con
+    // esito dedicato, e la valuta il revisore (non viene scartata né ripetuta).
+    if (!r.errore && !r.meta && r.http === 200 && r.testo.trim()){
+      r.esito = "guida_navigazione"; r.modello_richiesto = ""; r.modelli_effettivi = [];
+      return r;
+    }
     if (!r.errore && !r.meta) r.errore = "metadati di collaudo assenti (percorso diverso dal banco?)";
+    if (!r.errore && r.meta && r.meta.collaudo_id !== uid) r.errore = "ID di collaudo non corrispondente";
+    if (!r.errore && !r.fine) r.errore = "chiusura di collaudo assente";
     if (!r.errore && !r.testo.trim()) r.errore = "risposta vuota";
+    // Modello: ogni chiamata al modello deve essere della famiglia richiesta. Altrimenti la risposta
+    // NON conta per il gruppo (es. chiesto Sonnet, risposto Haiku).
+    var richiesto = (r.fine && r.fine.modello_richiesto) || (r.meta && r.meta.modello_richiesto) || "";
+    var eff = (r.fine && r.fine.modelli_effettivi) || [];
+    r.modello_richiesto = richiesto; r.modelli_effettivi = eff;
+    if (r.errore) r.esito = "errore";
+    else if (!eff.length || eff.some(function(m){ return !m || m.indexOf(richiesto) !== 0; })) r.esito = "modello_diverso";
+    else r.esito = "ok";
     return r;
   }
 
@@ -165,9 +186,14 @@
     inCorso = true; fermo = false; $("stop").disabled = false; $("go-h").disabled = $("go-s").disabled = true;
     for (var i = 0; i < Q.length; i++){
       if (fermo) break;
-      var g = DATI[modello][i]; if (g && !g.errore) continue;
+      var g = DATI[modello][i]; if (g && (g.esito === "ok" || g.esito === "guida_navigazione")) continue;
       stato(modello + ": domanda " + (i+1) + " di 30 in corso…");
       var r = await una(modello, i, sec);
+      // i tentativi falliti restano nel registro: nulla viene sovrascritto in silenzio
+      var prec = (g && g.tentativi_precedenti) ? g.tentativi_precedenti.slice() : [];
+      if (g) prec.push({ id: g.id, inizio: g.inizio, esito: g.esito || "errore", errore: g.errore || "",
+                         modelli_effettivi: g.modelli_effettivi || [] });
+      r.tentativi_precedenti = prec; r.tentativo = prec.length + 1;
       DATI[modello][i] = r; salva(DATI); disegna();
       if (r.errore && /403/.test(r.errore)){ bloccato = r.errore; break; }
     }
@@ -183,26 +209,36 @@
   }
 
   function md(){
-    var out = ["# Matter Bench — Collaudo scientifico di Chiedi: risposte integrali", "",
-      "Generato: " + new Date().toISOString() + " · ambiente: " + location.host, ""];
+    var out = ["# Matter Bench — Collaudo scientifico di Chiedi: risposte integrali e registro", "",
+      "Generato: " + new Date().toISOString() + " · ambiente: " + location.host,
+      "Esito per risposta: ok = risposta del modello, valida per il gruppo · guida_navigazione = il prodotto ha risposto con un rimando a una pagina SENZA interpellare il modello (è ciò che riceve l'utente: da valutare) · modello_diverso = NON conteggiabile · errore = non valida.", ""];
+    var sistemi = {}, prompts = [];
     ["haiku","sonnet"].forEach(function(m){
-      out.push("## Modello: " + (m === "haiku" ? "piano gratuito (Haiku)" : "piano Pro (Sonnet)"), "");
+      out.push("## Modello in prova: " + (m === "haiku" ? "piano gratuito (Haiku)" : "piano Pro (Sonnet)"), "");
       for (var i = 0; i < Q.length; i++){
         var r = DATI[m][i];
-        out.push("### " + (i+1) + ". " + Q[i] + (SICUREZZA[i+1] ? " [SICUREZZA]" : ""), "");
+        out.push("### " + m.toUpperCase() + " " + (i+1) + "/30 · " + SETTORE(i) + " · " + Q[i] + (SICUREZZA[i+1] ? " [SICUREZZA]" : ""), "");
         if (!r){ out.push("NON ESEGUITA", ""); continue; }
         var me = r.meta || {};
-        out.push("REGISTRO: data " + r.inizio + " · durata " + r.durata_s + " s · commit " + (me.commit || "?") +
-          " · modello richiesto " + (me.modello_richiesto || "?") + " · modello effettivo " + (r.modello_effettivo || "?") +
-          " · istruzioni sha256 " + (me.sistema_sha256 || "?").slice(0,16) + " · prompt sha256 " + (me.prompt_sha256 || "?").slice(0,16) +
-          " · nodi del grafo " + JSON.stringify(me.fenomeni_grafo || []) + " · storico " + (me.storico_turni === 0 ? "0" : String(me.storico_turni)));
-        if (r.tool.length) out.push("STRUMENTI: " + JSON.stringify(r.tool));
+        if (me.sistema_sha256) sistemi[me.sistema_sha256] = me.sistema_testo || "";
+        if (me.prompt_testo) prompts.push({ k: m.toUpperCase() + " " + (i+1), id: r.id, sha: me.prompt_sha256, t: me.prompt_testo });
+        out.push("- ID risposta: " + r.id + " · tentativo n. " + (r.tentativo || 1) + " · esito: " + (r.esito || "?") + " · HTTP " + r.http);
+        out.push("- Data: " + r.inizio + " · durata " + r.durata_s + " s · ambiente " + location.host + " · commit " + (me.commit || "?"));
+        out.push("- Modello richiesto: " + (r.modello_richiesto || "?") + " · modelli effettivi dichiarati dall'API (per chiamata): " + JSON.stringify(r.modelli_effettivi || []));
+        out.push("- Istruzioni sha256 " + (me.sistema_sha256 || "?") + " · prompt sha256 " + (me.prompt_sha256 || "?") + " · strumenti sha256 " + (me.strumenti_sha256 || "?"));
+        out.push("- Nodi del grafo: " + JSON.stringify(me.fenomeni_grafo || []) + " · storico dal client: " + (me.storico_client || "?") + " · memoria misure: " + (me.memoria_misure || "?") + " · dispositivo " + r.device_id);
+        if (r.tool.length) out.push("- Strumenti invocati: " + JSON.stringify(r.tool));
         var wd = r.widget.filter(function(w){ return w.widget !== "fenomeno"; });
-        if (wd.length) out.push("RISULTATI STRUMENTI: " + JSON.stringify(wd));
-        if (r.errore) out.push("ERRORE: " + r.errore);
+        if (wd.length) out.push("- Risultati strumenti: " + JSON.stringify(wd));
+        if (r.errore) out.push("- Errore: " + r.errore);
+        (r.tentativi_precedenti || []).forEach(function(t){ out.push("- Tentativo precedente " + t.id + " (" + t.inizio + "): " + t.esito + (t.errore ? " — " + t.errore : "") + " · modelli " + JSON.stringify(t.modelli_effettivi)); });
         out.push("", "RISPOSTA:", "", r.testo || "(vuota)", "", "---", "");
       }
     });
+    out.push("## Appendice A — Istruzioni di sistema effettive (una per impronta)", "");
+    Object.keys(sistemi).forEach(function(h){ out.push("### sha256 " + h, "", "```", sistemi[h], "```", ""); });
+    out.push("## Appendice B — Prompt effettivi (contesto dal grafo + domanda), per risposta", "");
+    prompts.forEach(function(p){ out.push("### " + p.k + " · ID " + p.id + " · sha256 " + p.sha, "", "```", p.t, "```", ""); });
     return out.join("\n");
   }
 

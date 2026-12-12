@@ -862,9 +862,28 @@ def chiedi_stream():
       {tipo:'widget', widget:'fenomeno'|'calcolatore', id/dati}  -> card (ID dal SERVER)
       {tipo:'done'} / {tipo:'error', messaggio}  -> fine / fallback su /chiedi
     Le card le decide il SERVER (ID reali dal retrieval), MAI il modello -> zero allucinazioni."""
+    # ── COLLAUDO SCIENTIFICO (Briefing 3, revisore 12/12). Modalità SOLO ADMIN, controllata per
+    # PRIMA (prima della guida e del rate limit): ?collaudo=haiku|sonnet + header X-Admin-Secret.
+    # La chiave è accettata SOLO dall'header (mai da ?s=: non deve finire in URL/log). Effetti:
+    # modello del piano scelto, niente gate (nessuna quota o riga trial), niente storico dal client,
+    # niente memoria misure. Il resto del percorso (retrieval, prompt, tool, modello) è IDENTICO.
+    # Senza chiave o con chiave errata: 403. Senza il parametro: nessuna differenza per nessuno.
+    _collaudo = (request.args.get("collaudo") or "").strip().lower()
+    _coll_id = ""; _coll_n = ""
+    if _collaudo:
+        import hmac as _hm
+        _sec = os.environ.get("ADMIN_SECRET") or ""
+        _dato = request.headers.get("X-Admin-Secret", "")
+        if (_collaudo not in ("haiku", "sonnet") or not _sec or not _dato
+                or not _hm.compare_digest(str(_dato), str(_sec))):
+            return jsonify({"errore": "non autorizzato"}), 403
+        _coll_id = "".join(c for c in (request.headers.get("X-Collaudo-Id", "") or "") if c.isalnum() or c == "-")[:64]
+        _coll_n = "".join(c for c in (request.headers.get("X-Collaudo-N", "") or "") if c.isdigit())[:3]
     payload = request.get_json(force=True, silent=True) or {}
     domanda = (payload.get("domanda") or "").strip()
     _hist = payload.get("history", []) or []   # coppie {q, r} dal client: memoria di conversazione
+    if _collaudo:
+        _hist = []   # ogni domanda del collaudo parte senza storia, qualunque cosa mandi il client
     device_id = (request.headers.get("X-Device-Id", "") or "").strip()[:80]
     lang = request.args.get("lang", "it")
     # rate-limit: lo streaming usa Sonnet (costoso). Stesso limite di /chiedi.
@@ -882,16 +901,6 @@ def chiedi_stream():
             yield "data: " + _jg.dumps({"tipo": "done"}, ensure_ascii=False) + "\n\n"
         return Response(stream_with_context(_g_guida()), mimetype="text/event-stream",
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-    # ── COLLAUDO SCIENTIFICO (Briefing 3, revisore 12/12). Modalità SOLO ADMIN (header
-    # X-Admin-Secret): ?collaudo=haiku|sonnet sceglie il modello del piano corrispondente e NON
-    # passa dal gate (non consuma quote di utenti reali, non scrive righe trial). Tutto il resto
-    # del percorso (retrieval, prompt, tool, modello) è IDENTICO a quello degli utenti.
-    # Senza il secret: 403. Senza il parametro: nessuna differenza per nessuno.
-    _collaudo = (request.args.get("collaudo") or "").strip().lower()
-    if _collaudo:
-        from routes.admin import _admin_ok as _ok_coll
-        if _collaudo not in ("haiku", "sonnet") or not _ok_coll(request):
-            return jsonify({"errore": "non autorizzato"}), 403
     # GATE TRIAL/PAYWALL: lo stream prima NON lo aveva -> Sonnet gratis illimitato agli anonimi.
     # Stesso gate di /chiedi (5 assaggi per device, fail-closed), prima di aprire lo streaming.
     _ip_s = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
@@ -918,6 +927,17 @@ def chiedi_stream():
             import ai_gateway as GW
             import motore as Motore
             from ai import _TOOLS
+            # Ogni chiamata al modello passa di qui. In collaudo raccoglie l'id del modello che ha
+            # risposto davvero (una voce per chiamata: principale + eventuale continuazione dopo un
+            # tool). Fuori dal collaudo è un passaggio trasparente.
+            _modelli_eff = []
+            def _gs(*_a, **_k):
+                _k["riporta_modello"] = bool(_collaudo)
+                for _e in GW._anthropic_stream(*_a, **_k):
+                    if _e.get("tipo") == "modello":
+                        _modelli_eff.append(_e.get("model", ""))
+                        continue
+                    yield _e
             def _st(it, en, es):
                 return {"it": it, "en": en, "es": es}.get(lang, it)
             def _status_tool(nome):
@@ -952,7 +972,7 @@ def chiedi_stream():
             except Exception:
                 pass
             for _fn in (lambda: _contesto_ricette_abbinamenti(db, domanda),
-                        lambda: _contesto_memoria_utente(device_id),
+                        lambda: ("" if _collaudo else _contesto_memoria_utente(device_id)),
                         lambda: _contesto_knowledge_module(domanda, contesto),
                         lambda: _contesto_manifest(domanda)):
                 try:
@@ -977,7 +997,16 @@ def chiedi_stream():
                 # Registro del collaudo: commit in esecuzione, modello chiesto, impronte (sha256)
                 # delle istruzioni di sistema e del prompt con contesto, nodi del grafo usati.
                 import hashlib as _hl
+                try:
+                    _tools_json = _j.dumps(_TOOLS, ensure_ascii=False, sort_keys=True)
+                except Exception:
+                    _tools_json = ""
                 yield sse({"tipo": "collaudo_meta",
+                           "collaudo_id": _coll_id, "domanda_n": _coll_n, "modello_in_prova": _collaudo,
+                           "sistema_testo": sistema_cache or "", "prompt_testo": prompt,
+                           "strumenti_nomi": [t.get("name") for t in (_TOOLS or []) if isinstance(t, dict)],
+                           "strumenti_sha256": _hl.sha256(_tools_json.encode("utf-8")).hexdigest(),
+                           "memoria_misure": "disattivata", "storico_client": "ignorato",
                            "commit": (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:40],
                            "deploy": (os.environ.get("RAILWAY_DEPLOYMENT_ID") or ""),
                            "modello_richiesto": _mod_banco,
@@ -999,7 +1028,7 @@ def chiedi_stream():
             # A/B valutazione: override a Opus SOLO con secret admin (Opus non esposto agli utenti).
             # Serve a misurare se Opus sposta davvero la diagnosi vs Sonnet, a parità di contesto.
             try:
-                if (request.args.get("modello") or "").strip().lower() == "opus":
+                if (not _collaudo) and (request.args.get("modello") or "").strip().lower() == "opus":
                     from routes.admin import _admin_ok as _ok_opus
                     if _ok_opus(request):
                         _min = GW._MODEL_OPUS
@@ -1010,12 +1039,9 @@ def chiedi_stream():
             # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella
             # come JSON del tool-call; con un tetto basso veniva troncato a meta' JSON, il
             # content_block_stop non arrivava e il file non veniva mai generato (output vuoto).
-            for ev in GW._anthropic_stream(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache,
-                                           riporta_modello=bool(_collaudo)):
+            for ev in _gs(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
                 if ev["tipo"] == "testo":
                     yield sse({"tipo": "token", "delta": ev["delta"]})
-                elif ev["tipo"] == "modello":
-                    yield sse({"tipo": "collaudo_modello", "model": ev.get("model", "")})
                 elif ev["tipo"] == "tool_use" and _collaudo:
                     tool_da_eseguire = ev
                     yield sse({"tipo": "collaudo_tool", "name": ev.get("name"), "input": ev.get("input")})
@@ -1052,7 +1078,7 @@ def chiedi_stream():
                             "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
                     ]
                     # continuazione SENZA tools: niente ricorsione, solo una riga di chiusura
-                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=500, system=sistema_cache):
+                    for ev in _gs(_min, messages2, max_tokens=500, system=sistema_cache):
                         if ev["tipo"] == "testo":
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
@@ -1096,7 +1122,7 @@ def chiedi_stream():
                             "tool_use_id": tool_da_eseguire["id"],
                             "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
                     ]
-                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=400, system=sistema_cache):
+                    for ev in _gs(_min, messages2, max_tokens=400, system=sistema_cache):
                         if ev["tipo"] == "testo":
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
@@ -1178,7 +1204,7 @@ def chiedi_stream():
                             "tool_use_id": tool_da_eseguire["id"],
                             "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
                     ]
-                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=500, system=sistema_cache):
+                    for ev in _gs(_min, messages2, max_tokens=500, system=sistema_cache):
                         if ev["tipo"] == "testo":
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
@@ -1195,15 +1221,25 @@ def chiedi_stream():
                             "tool_use_id": tool_da_eseguire["id"],
                             "content": _j.dumps(risultato, ensure_ascii=False)}]},
                     ]
-                    for ev in GW._anthropic_stream(_min, messages2, max_tokens=1400, system=sistema_cache):
+                    for ev in _gs(_min, messages2, max_tokens=1400, system=sistema_cache):
                         if ev["tipo"] == "testo":
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
                             break
             if fen_ids:
                 yield sse({"tipo": "widget", "widget": "fenomeno", "id": fen_ids[0]})
+            if _collaudo:
+                yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
+                           "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff), "esito_server": "ok"})
             yield sse({"tipo": "done"})
         except Exception as e:
+            if _collaudo:
+                try:
+                    yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
+                               "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
+                               "esito_server": "errore", "errore": str(e)[:300]})
+                except Exception:
+                    pass
             yield sse({"tipo": "error", "messaggio": str(e)[:120]})
 
     # ── STEP 2 · PORTA A — orchestratore unificato, dietro FEATURE FLAG (OFF di default).
