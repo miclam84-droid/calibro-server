@@ -57,6 +57,8 @@ footer b{color:var(--ink); font-weight:600}
 .calc-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:10px}
 .calc-chip{display:flex; flex-direction:column; gap:3px; text-align:left; font-family:var(--sans); color:var(--ink); background:var(--card); border:1px solid var(--card-border); border-radius:var(--r); padding:13px 15px; cursor:pointer; transition:border-color .15s}
 .calc-chip:hover{border-color:var(--ink-soft)}
+.perche-btn{margin-top:16px}
+.perche-nota{margin-top:6px}
 .cc-nome{font-weight:600; font-size:14px; line-height:1.25}
 .cc-disc{font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-soft)}
 .calc-chip.on{background:var(--green-action); border-color:var(--green-action)}
@@ -191,8 +193,16 @@ const LBL = {
   fuori:          {it:'Fuori bersaglio',en:'Off target',  es:'Fuera del objetivo'},
   finestra:       {it:'finestra',       en:'window',      es:'ventana'},
   interpretazione:{it:'Interpretazione.', en:'Interpretation.', es:'Interpretación.'},
-  leva:           {it:"Leva d'azione.", en:'Action lever.', es:'Palanca de acción.'}
+  leva:           {it:"Leva d'azione.", en:'Action lever.', es:'Palanca de acción.'},
+  perche:         {it:'Chiedi a Matter perché', en:'Ask Matter why', es:'Pregunta a Matter por qué'},
+  percheNota:     {it:'La domanda arriva in Chiedi con i tuoi dati: la puoi modificare prima di inviarla.', en:'The question opens in Ask with your figures: you can edit it before sending.', es:'La pregunta llega a Pregunta con tus datos: puedes modificarla antes de enviarla.'},
+  valore:         {it:'valore', en:'value', es:'valor'},
+  pq1:            {it:'Ho usato il calcolatore', en:'I used the calculator', es:'Usé la calculadora'},
+  pq2:            {it:'Dati:', en:'Inputs:', es:'Datos:'},
+  pq3:            {it:'Risultato:', en:'Result:', es:'Resultado:'},
+  pq4:            {it:'Perché esce questo risultato e cosa cambia al banco?', en:'Why this result, and what does it change at the bench?', es:'¿Por qué sale este resultado y qué cambia en la barra?'}
 };
+const PERCHE = new Set(['bilanciamento_sour','idratazione_pane','estrazione_caffe']);
 
 const CALC = [
  {id:'idratazione_pane', nome:{it:'Idratazione impasto', en:'Dough hydration', es:'Hidratación de masa'}, disc:'Panificazione', campi:[
@@ -288,7 +298,28 @@ function render(d){
     ${d.spiegazione?`<p class="nota">${esc(d.spiegazione)}</p>`:''}
     ${d.interpretazione?`<p class="nota"><b>${esc(_L(LBL.interpretazione))}</b> ${esc(d.interpretazione)}</p>`:''}
     ${d.leva_azione?`<p class="nota critico"><b>${esc(_L(LBL.leva))}</b> ${esc(d.leva_azione)}</p>`:''}
+    ${PERCHE.has(attivo&&attivo.id)?`<button type="button" class="calc perche-btn" id="perche-btn">${esc(_L(LBL.perche))}</button><p class="gloss perche-nota">${esc(_L(LBL.percheNota))}</p>`:''}
   </section>`;
+  const pb=document.getElementById('perche-btn');
+  if(pb) pb.addEventListener('click', ()=>{ if(window.MatterPonte) MatterPonte.vai(testoPerche(d), false); });
+}
+
+// FASE 1 (revisore 12/12): "Chiedi perché" solo sui calcolatori della home. Il testo contiene SOLO
+// ciò che il calcolatore ha a schermo: campi inseriti (con unità), risultato, finestra se il motore la dà.
+// Nessun dato aggiunto o stimato. Arriva nel campo di Chiedi modificabile, NON inviato.
+function testoPerche(d){
+  const c=attivo; if(!c) return '';
+  const ingressi=[];
+  $form.querySelectorAll('[data-k]').forEach(el=>{
+    const f=c.campi.find(x=>x.k===el.dataset.k); if(!f) return;
+    let v=el.value; if(el.tagName==='SELECT') v=OPT_L[v]?_L(OPT_L[v]):v.replace(/_/g,' ');
+    ingressi.push(_L(f.l)+' '+v+(f.u?' '+f.u:''));
+  });
+  const ris=Object.entries(d).filter(([k,v])=>!SKIP.has(k)&&(typeof v==='number'||typeof v==='string')).map(([k,v])=>umana(k)+' '+v);
+  if(d.valore_corrente!==undefined && d.bersaglio_min!==undefined){
+    ris.push(_L(LBL.valore)+' '+d.valore_corrente+(d.unita_mirino||'')+' ('+(d.dentro_bersaglio?_L(LBL.dentro):_L(LBL.fuori)).toLowerCase()+', '+_L(LBL.finestra)+' '+d.bersaglio_min+'–'+d.bersaglio_max+(d.unita_mirino||'')+')');
+  }
+  return _L(LBL.pq1)+' '+_L(c.nome)+'. '+_L(LBL.pq2)+' '+ingressi.join('; ')+'. '+_L(LBL.pq3)+' '+ris.join('; ')+'. '+_L(LBL.pq4);
 }
 
 async function calcola(){
@@ -320,7 +351,14 @@ window.onI18nApply = function(){
 };
 
 menu();
+// FASE 1: apertura diretta dalla home (#c=<id>). L'hash non viene inviato al server.
+function _apriDaHash(){
+  const m=(location.hash||'').match(/^#c=([a-z0-9_]+)$/);
+  if(!m) return; const c=CALC.find(x=>x.id===m[1]); if(c){ apri(c); setTimeout(()=>{ try{ $form.scrollIntoView({block:'start'}); }catch(e){} },50); }
+}
+_apriDaHash(); window.addEventListener('hashchange', _apriDaHash);
 </script>
+<script src="/static/chiedi-ponte.js?v=1"></script>
 <footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
 <div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
 <a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
