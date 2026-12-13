@@ -117,18 +117,18 @@
    <div class="fgroup">
     <p class="fgroup-h" data-i18n="grp_dosi">Dosi</p>
     <div class="field"><label for="n" data-i18n="lbl_panetti">Quanti panetti</label>
-      <div class="inp"><input id="n" type="number" inputmode="numeric" value="6" min="1" max="60" step="1"></div></div>
+      <div class="inp"><input id="n" type="text" inputmode="numeric" autocomplete="off" value="6" min="1" max="60" step="1"></div></div>
     <div class="field"><label for="peso" data-i18n="lbl_peso">Peso a panetto</label>
-      <div class="inp"><input id="peso" type="number" inputmode="numeric" value="280" min="80" max="1200" step="10"><span class="unit">g</span></div></div>
+      <div class="inp"><input id="peso" type="text" inputmode="numeric" autocomplete="off" value="280" min="80" max="1200" step="10"><span class="unit">g</span></div></div>
     <div class="field"><label for="idr" data-i18n-html="lbl_idr">Idratazione <span class="muted">(vuoto = da ricetta)</span></label>
-      <div class="inp"><input id="idr" type="number" inputmode="numeric" placeholder="auto" min="50" max="100" step="1"><span class="unit">%</span></div></div>
+      <div class="inp"><input id="idr" type="text" inputmode="decimal" autocomplete="off" data-vuoto="ammesso" placeholder="auto" min="50" max="100" step="1"><span class="unit">%</span></div></div>
    </div>
    <div class="fgroup">
     <p class="fgroup-h" data-i18n="grp_ambiente">Ambiente e tempi</p>
     <div class="field"><label for="tamb" data-i18n="lbl_tamb">Temperatura ambiente</label>
-      <div class="inp"><input id="tamb" type="number" inputmode="decimal" value="22" min="4" max="38" step="0.5"><span class="unit">°C</span></div></div>
+      <div class="inp"><input id="tamb" type="text" inputmode="decimal" autocomplete="off" value="22" min="4" max="38" step="0.5"><span class="unit">°C</span></div></div>
     <div class="field"><label for="ore" data-i18n="lbl_ore">Ore di lievitazione</label>
-      <div class="inp"><input id="ore" type="number" inputmode="decimal" value="8" min="2" max="72" step="1"><span class="unit">h</span></div></div>
+      <div class="inp"><input id="ore" type="text" inputmode="decimal" autocomplete="off" value="8" min="2" max="72" step="1"><span class="unit">h</span></div></div>
     <div class="field"><label for="sfor" data-i18n="lbl_sfor">Ora di sfornata</label>
       <div class="inp"><input id="sfor" type="time" value="20:00"></div></div>
    </div>
@@ -181,6 +181,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 <script>
 const esc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const $out = document.getElementById('out');
@@ -235,22 +236,25 @@ function render(d){
       <div class="sechead" style="margin-top:22px"><h2>${_L(I18N_DICT.sb_h)}</h2><p>${_L(I18N_DICT.sb_sub)}</p></div>
       <div class="banco-form" style="margin-top:12px">
         <div class="field"><label for="sb-temp">${_L(I18N_DICT.sb_lbl_temp)}</label>
-          <div class="inp"><input id="sb-temp" type="number" inputmode="decimal" min="4" max="40" step="0.5" value="${(document.getElementById('tamb')&&document.getElementById('tamb').value)||22}"><span class="unit">°C</span></div></div>
+          <div class="inp"><input id="sb-temp" type="text" inputmode="decimal" autocomplete="off" min="4" max="40" step="0.5" value="${(document.getElementById('tamb')&&document.getElementById('tamb').value)||22}"><span class="unit">°C</span></div></div>
         <div class="field"><label for="sb-ore">${_L(I18N_DICT.sb_lbl_ore)}</label>
-          <div class="inp"><input id="sb-ore" type="number" inputmode="decimal" min="0.5" max="72" step="0.5" value="${(document.getElementById('ore')&&document.getElementById('ore').value)||8}"><span class="unit">h</span></div></div>
+          <div class="inp"><input id="sb-ore" type="text" inputmode="decimal" autocomplete="off" min="0.5" max="72" step="0.5" value="${(document.getElementById('ore')&&document.getElementById('ore').value)||8}"><span class="unit">h</span></div></div>
         <button type="button" id="sb-go" class="btn btn--block">${_L(I18N_DICT.sb_btn)}</button>
       </div>
       <div id="sb-out"></div>
     </section>`;
-  var _tamb = +((document.getElementById('tamb')&&document.getElementById('tamb').value)) || (d.temp_ambiente!=null?+d.temp_ambiente:22);
+  var _tambL = document.getElementById('tamb') ? MatterNumero.leggi(document.getElementById('tamb').value) : {ok:false};
+  var _tamb = (_tambL.ok && _tambL.valore!=null) ? _tambL.valore : (d.temp_ambiente!=null?+d.temp_ambiente:22);
   var _go = document.getElementById('sb-go');
   if(_go) _go.addEventListener('click', function(){ calcolaSbalzo(_tamb); });
 }
 
 async function calcolaSbalzo(tempOriginale){
   var out = document.getElementById('sb-out'); if(!out) return;
-  var tempNuova = +document.getElementById('sb-temp').value;
-  var oreRim = +document.getElementById('sb-ore').value;
+  var _sb = MatterNumero.campi([document.getElementById('sb-temp'), document.getElementById('sb-ore')]);
+  if(!_sb.ok){ out.innerHTML=''; return; }
+  var tempNuova = _sb.valori['sb-temp'];
+  var oreRim = _sb.valori['sb-ore'];
   if(!isFinite(tempNuova) || !isFinite(oreRim) || oreRim<=0){
     out.innerHTML = '<p class="gloss">'+_L({it:'Metti una temperatura e le ore che ti restano.', en:'Enter a temperature and the hours you have left.', es:'Pon una temperatura y las horas que te quedan.'})+'</p>'; return;
   }
@@ -284,16 +288,20 @@ function renderSbalzo(d, oreInserite, out){
 }
 
 async function calcola(){
-  setState(_L({it:'Progetto…', en:'Planning…', es:'Planificando…'}), false); $out.innerHTML='';
-  const idrRaw = document.getElementById('idr').value;
+  $out.innerHTML='';
+  // PR virgola (revisore 13/12): niente più "|| valore di riserva" silenzioso. Un campo vuoto o non
+  // chiaro blocca il calcolo con un errore visibile; l'idratazione vuota resta "auto".
+  const L = MatterNumero.campi(['n','peso','idr','tamb','ore'].map(id=>document.getElementById(id)));
+  if(!L.ok){ setState(_L({it:'Correggi i campi segnati: finché un valore non è chiaro non calcolo nulla.', en:'Fix the marked fields: nothing is calculated until every value is clear.', es:'Corrige los campos marcados: no calculo nada hasta que cada valor esté claro.'}), true); return; }
+  setState(_L({it:'Progetto…', en:'Planning…', es:'Planificando…'}), false);
   const body = {
     tipo: document.getElementById('tipo').value,
     metodo: document.getElementById('metodo').value,
-    n_panetti: +document.getElementById('n').value || 6,
-    peso_panetto: +document.getElementById('peso').value || 280,
-    idratazione: idrRaw==='' ? null : (+idrRaw||null),
-    temp_ambiente: +document.getElementById('tamb').value || 22,
-    ore_lievitazione: +document.getElementById('ore').value || 8,
+    n_panetti: L.valori.n,
+    peso_panetto: L.valori.peso,
+    idratazione: L.valori.idr,
+    temp_ambiente: L.valori.tamb,
+    ore_lievitazione: L.valori.ore,
     ora_sfornata: document.getElementById('sfor').value || '20:00',
     lang: (window._lang || 'it'),
   };

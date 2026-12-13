@@ -114,6 +114,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 
 <script>
 var _L = window._L || function(o){ return o && o.it; };
@@ -208,9 +209,10 @@ function registraMisura(){
   if(!_curFen) return;
   var val=document.getElementById('mir-val').value, uni=(document.getElementById('mir-uni').value||'').trim(), ric=(document.getElementById('mir-ric').value||'').trim();
   var hint=document.getElementById('mir-hint'), btn=document.getElementById('mir-go');
-  if(val===''||isNaN(parseFloat(val))){ if(hint)hint.textContent=_L({it:'Serve un valore numerico.',en:'A numeric value is needed.',es:'Hace falta un valor numérico.'}); return; }
+  var _lv=MatterNumero.campo(document.getElementById('mir-val'));   // PR virgola: lettore unico
+  if(!_lv.ok){ if(hint)hint.textContent=''; return; }
   if(btn)btn.setAttribute('aria-disabled','true'); if(hint)hint.textContent=_L({it:'Registro…',en:'Recording…',es:'Registrando…'});
-  fetch('/v1/banco/salva', {method:'POST', headers:H(), body:JSON.stringify({fenomeno:_curFen, valore:parseFloat(val), unita:uni||null, ricetta:ric||null})})
+  fetch('/v1/banco/salva', {method:'POST', headers:H(), body:JSON.stringify({fenomeno:_curFen, valore:_lv.valore, unita:uni||null, ricetta:ric||null})})
     .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
     .then(function(res){ if(btn)btn.removeAttribute('aria-disabled');
       if(res.ok){ if(hint)hint.textContent=_L({it:'Registrato ✓',en:'Recorded ✓',es:'Registrado ✓'}); document.getElementById('mir-val').value=''; mostraPattern(res.j.pattern); }
@@ -250,7 +252,7 @@ function caricaDettaglio(slug){
       html+='<div class="d-sec mirino-sec"><h3>'+_L({it:'Misurato al banco?',en:'Measured at the bench?',es:'¿Medido en la mesa?'})+'</h3>'+
         '<p class="mir-intro">'+_L({it:'Se hai misurato questo fenomeno — un numero che conti (°C, %, g/L, pH…) — registralo. Dopo tre misure Matter ti mostra il tuo pattern, e finisce nel tuo Profilo Tecnico.',en:'If you measured this phenomenon — a number that counts (°C, %, g/L, pH…) — record it. After three measurements Matter shows you your pattern, and it goes into your Technical Profile.',es:'Si has medido este fenómeno — un número que cuenta (°C, %, g/L, pH…) — regístralo. Tras tres medidas Matter te muestra tu patrón, y acaba en tu Perfil Técnico.'})+'</p>'+
         '<div class="mir-row">'+
-        '<input id="mir-val" type="number" step="any" inputmode="decimal" placeholder="'+_L({it:'valore',en:'value',es:'valor'})+'" aria-label="'+_L({it:'valore',en:'value',es:'valor'})+'">'+
+        '<input id="mir-val" type="text" inputmode="decimal" autocomplete="off" data-negativo="ammesso" placeholder="'+_L({it:'valore',en:'value',es:'valor'})+'" aria-label="'+_L({it:'valore',en:'value',es:'valor'})+'">'+
         '<input id="mir-uni" placeholder="'+_L({it:'unità',en:'unit',es:'unidad'})+'" aria-label="'+_L({it:'unità',en:'unit',es:'unidad'})+'">'+
         '<input id="mir-ric" placeholder="'+_L({it:'contesto (facoltativo)',en:'context (optional)',es:'contexto (opcional)'})+'" aria-label="'+_L({it:'contesto',en:'context',es:'contexto'})+'">'+
         '<button id="mir-go" type="button" class="mir-btn">'+_L({it:'Registra',en:'Record',es:'Registrar'})+'</button>'+

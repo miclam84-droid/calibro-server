@@ -77,7 +77,7 @@
           <datalist id="densita"></datalist>
         </div>
         <div class="f small"><label for="d-val" data-i18n="l_val">Valore</label>
-          <input id="d-val" type="number" step="any" inputmode="decimal" placeholder="100">
+          <input id="d-val" type="text" inputmode="decimal" autocomplete="off" placeholder="100">
         </div>
         <div class="f small"><label for="d-da" data-i18n="l_da">Da</label>
           <select id="d-da"><option value="g">g</option><option value="ml">ml</option></select>
@@ -98,7 +98,7 @@
     <div class="tool">
       <div class="row">
         <div class="f small"><label for="c-crudo" data-i18n="l_crudo">Crudo (g)</label>
-          <input id="c-crudo" type="number" step="any" inputmode="decimal" placeholder="200">
+          <input id="c-crudo" type="text" inputmode="decimal" autocomplete="off" placeholder="200">
         </div>
         <div class="f"><label for="c-tec" data-i18n="l_tec">Tecnica</label>
           <input id="c-tec" list="tecniche" placeholder="es. arrosto" data-i18n-ph="ph_tec" autocomplete="off">
@@ -142,6 +142,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 
 <script>
 var _L = window._L || function(o){ return o && o.it; };
@@ -168,7 +169,9 @@ function densita(){
   var ing=($('d-ing').value||'').trim(), val=$('d-val').value, da=$('d-da').value, a=$('d-a').value;
   var o=$('d-out');
   if(!ing){ o.className='out'; o.innerHTML='<div class="err">'+_L({it:'Scrivi quale ingrediente.',en:'Type which ingredient.',es:'Escribe qué ingrediente.'})+'</div>'; return; }
-  if(val===''||isNaN(parseFloat(val))){ o.className='out'; o.innerHTML='<div class="err">'+_L({it:'Serve un valore numerico.',en:'A numeric value is needed.',es:'Hace falta un valor numérico.'})+'</div>'; return; }
+  var _lv=MatterNumero.campo($('d-val'));   // PR virgola: lettore unico, errore visibile sul campo
+  if(!_lv.ok){ o.className='out'; o.innerHTML=''; return; }
+  val=String(_lv.valore);
   $('d-go').disabled=true;
   var q='?valore='+encodeURIComponent(val)+'&da='+encodeURIComponent(da)+'&a='+encodeURIComponent(a)+'&ingrediente='+encodeURIComponent(ing);
   fetch('/v1/converti-quantita'+q, {headers:{'Accept':'application/json'}})
@@ -185,7 +188,9 @@ function densita(){
 function calo(){
   var crudo=$('c-crudo').value, tec=($('c-tec').value||'').trim();
   var o=$('c-out');
-  if(crudo===''||isNaN(parseFloat(crudo))){ o.className='out'; o.innerHTML='<div class="err">'+_L({it:'Serve il peso crudo in grammi.',en:'The raw weight in grams is needed.',es:'Hace falta el peso crudo en gramos.'})+'</div>'; return; }
+  var _lc=MatterNumero.campo($('c-crudo'));   // PR virgola: lettore unico, errore visibile sul campo
+  if(!_lc.ok){ o.className='out'; o.innerHTML=''; return; }
+  crudo=String(_lc.valore);
   if(!tec){ o.className='out'; o.innerHTML='<div class="err">'+_L({it:'Scrivi la tecnica di cottura.',en:'Type the cooking technique.',es:'Escribe la técnica de cocción.'})+'</div>'; return; }
   $('c-go').disabled=true;
   var q='?crudo='+encodeURIComponent(crudo)+'&tecnica='+encodeURIComponent(tec);

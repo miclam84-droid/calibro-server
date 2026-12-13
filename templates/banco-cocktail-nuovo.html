@@ -82,9 +82,9 @@
 
   <form id="form" class="banco-form" autocomplete="off">
     <div class="field"><label for="vol" data-i18n="lbl_vol">Volume finale</label>
-      <div class="inp"><input id="vol" type="number" inputmode="numeric" value="90" min="20" max="500" step="5"><span class="unit">ml</span></div></div>
+      <div class="inp"><input id="vol" type="text" inputmode="decimal" autocomplete="off" value="90" min="20" max="500" step="5"><span class="unit">ml</span></div></div>
     <div class="field"><label for="grad" data-i18n="lbl_grad">Gradazione voluta</label>
-      <div class="inp"><input id="grad" type="number" inputmode="decimal" value="22" min="0" max="60" step="0.5"><span class="unit">% vol</span></div></div>
+      <div class="inp"><input id="grad" type="text" inputmode="decimal" autocomplete="off" value="22" min="0" max="60" step="0.5"><span class="unit">% vol</span></div></div>
     <div class="field"><label for="tec" data-i18n="lbl_tec">Tecnica</label>
       <div class="inp"><select id="tec">
         <option value="stirred" data-i18n="tec_stirred">Miscelato (stirred)</option>
@@ -93,7 +93,7 @@
         <option value="built" data-i18n="tec_built">Costruito nel bicchiere</option>
       </select></div></div>
     <div class="field"><label for="gradi" data-i18n="lbl_gradi">Gradazione dei distillati</label>
-      <div class="inp"><input id="gradi" type="number" inputmode="decimal" value="40" min="10" max="96" step="1"><span class="unit">% vol</span></div></div>
+      <div class="inp"><input id="gradi" type="text" inputmode="decimal" autocomplete="off" value="40" min="10" max="96" step="1"><span class="unit">% vol</span></div></div>
     <button type="submit" class="btn btn--block" data-i18n="btn_calcola">Calcola</button>
   </form>
 
@@ -129,6 +129,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 <script>
 const esc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const $out = document.getElementById('out');
@@ -185,12 +186,17 @@ function testoPerche(d){
 }
 
 async function calcola(){
-  setState(_L({it:"Calcolo…", en:"Calculating…", es:"Calculando…"}), false); $out.innerHTML='';
+  $out.innerHTML='';
+  // PR virgola (revisore 13/12): niente più "|| valore di riserva" silenzioso (una gradazione 0
+  // diventava 22). Un campo vuoto o non chiaro blocca il calcolo con un errore visibile.
+  const L = MatterNumero.campi(['vol','grad','gradi'].map(id=>document.getElementById(id)));
+  if(!L.ok){ redraw=function(){ setState(_L({it:"Correggi i campi segnati: finché un valore non è chiaro non calcolo nulla.", en:"Fix the marked fields: nothing is calculated until every value is clear.", es:"Corrige los campos marcados: no calculo nada hasta que cada valor esté claro."}), true); }; redraw(); return; }
+  setState(_L({it:"Calcolo…", en:"Calculating…", es:"Calculando…"}), false);
   const body = {
-    volume_finale_ml: +document.getElementById('vol').value || 90,
-    gradazione_voluta: +document.getElementById('grad').value || 22,
+    volume_finale_ml: L.valori.vol,
+    gradazione_voluta: L.valori.grad,
     tecnica: document.getElementById('tec').value,
-    gradazione_ingredienti: +document.getElementById('gradi').value || 40,
+    gradazione_ingredienti: L.valori.gradi,
     lang: (window._lang || 'it'),
   };
   try{

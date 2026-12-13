@@ -23,6 +23,7 @@
 </script>
 <link rel="stylesheet" href="/static/matter-v5.css?v=3">
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 <style>
   /* lo switcher lingua usa --r-pill e --tint; in v5 non esistono, li definiamo qui (come le altre pagine). */
   :root{ --r-pill:999px; --tint:var(--verde-tint); }
@@ -581,7 +582,7 @@
     h+='<div class="mis-form">';
     h+='<select class="tw-sel" id="mis-asse"><option value="">'+_L({it:"quale asse…",en:"which axis…",es:"qué eje…"})+'</option>'+
        Object.keys(ASSE_LABEL).map(function(a){ return '<option value="'+a+'">'+esc(_L(ASSE_LABEL[a]))+'</option>'; }).join('')+'</select>';
-    h+='<input class="tw-in" id="mis-val" type="number" step="0.5" inputmode="decimal" placeholder="'+_L({it:"valore (0–10)",en:"value (0–10)",es:"valor (0–10)"})+'">';
+    h+='<input class="tw-in" id="mis-val" type="text" inputmode="decimal" autocomplete="off" placeholder="'+_L({it:"valore (0–10)",en:"value (0–10)",es:"valor (0–10)"})+'">';
     h+='<div id="mis-anc-slot" style="flex-basis:100%"></div>';
     h+='<input class="tw-in" id="mis-camp" placeholder="'+_L({it:"campione (cosa, lotto)",en:"sample (what, batch)",es:"muestra (qué, lote)"})+'">';
     h+='<select class="tw-sel" id="mis-stato"><option value="">'+_L({it:"stato (opz.)",en:"state (opt.)",es:"estado (opc.)"})+'</option>'+
@@ -601,6 +602,9 @@
     if(go) go.addEventListener("click", function(){
       var asse=el("mis-asse").value, val=el("mis-val").value, msg=el("mis-msg");
       if(!asse || val===""){ msg.textContent=_L({it:"Scegli l'asse e metti un valore.",en:"Pick the axis and enter a value.",es:"Elige el eje y pon un valor."}); return; }
+      var _lv=MatterNumero.campo(el("mis-val"));   // PR virgola: lettore unico, errore visibile sul campo
+      if(!_lv.ok){ msg.textContent=''; return; }
+      val=_lv.valore;
       go.disabled=true; msg.textContent=_L({it:"Salvo…",en:"Saving…",es:"Guardando…"});
       fetch("/v1/misura-sensoriale",{method:"POST",headers:{"Content-Type":"application/json","X-Device-Id":_devId()},
         body:JSON.stringify({ingrediente:nome,asse:asse,valore:val,campione:el("mis-camp").value,stato:el("mis-stato").value,condizioni:el("mis-cond").value,valutatore:el("mis-valut").value,metodo:el("mis-met").value})})

@@ -224,6 +224,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 <script>
 // ─── identità: solo X-Device-Id. Il backend decide user vs device. ───
 function _uuid(){
@@ -622,7 +623,10 @@ $('form-prezzo').addEventListener('submit', function(e){
   var prezzo = $('p-prezzo').value.trim();
   var forn = $('p-forn').value.trim();
   if(!ing){ stato('prezzo-state', _L({it:"Serve l'ingrediente.", en:"The ingredient is needed.", es:"Hace falta el ingrediente."}), true); $('p-ing').focus(); return; }
-  var pv = parseFloat(prezzo.replace(',', '.'));
+  // PR virgola: lettore unico ("1.250,00" non diventa più 1,25; "1.250" ambiguo → errore visibile)
+  var _lp = MatterNumero.campo($('p-prezzo'));
+  if(!_lp.ok){ stato('prezzo-state', _L({it:'Correggi il prezzo segnato.', en:'Fix the marked price.', es:'Corrige el precio marcado.'}), true); $('p-prezzo').focus(); return; }
+  var pv = _lp.valore;
   if(!(pv>0)){ stato('prezzo-state', _L({it:"Il prezzo dev'essere un numero positivo (€/kg).", en:"The price must be a positive number (€/kg).", es:"El precio debe ser un número positivo (€/kg)."}), true); $('p-prezzo').focus(); return; }
   $('btn-salva-prezzo').disabled = true;
   stato('prezzo-state', _L({it:"Salvo…", en:"Saving…", es:"Guardando…"}), false);

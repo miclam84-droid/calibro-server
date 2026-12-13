@@ -79,7 +79,7 @@
             <datalist id="fenomeni"></datalist>
           </div>
           <div class="mir-f"><label for="val" data-i18n="l_val">Valore</label>
-            <input id="val" type="number" step="any" inputmode="decimal" placeholder="1,05">
+            <input id="val" type="text" inputmode="decimal" autocomplete="off" data-negativo="ammesso" placeholder="1,05">
           </div>
           <div class="mir-f"><label for="uni" data-i18n="l_uni">Unità</label>
             <input id="uni" placeholder="%, °C, g/L" autocomplete="off">
@@ -138,6 +138,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 
 <script>
 var _L = window._L || function(o){ return o && o.it; };
@@ -205,10 +206,11 @@ function caricaProfilo(){
 function salva(){
   var fen=($fen.value||'').trim(), val=$val.value;
   if(!fen){ $hint.textContent=_L({it:'Scrivi quale fenomeno stai misurando.',en:'Type which phenomenon you are measuring.',es:'Escribe qué fenómeno estás midiendo.'}); $fen.focus(); return; }
-  if(val===''||isNaN(parseFloat(val))){ $hint.textContent=_L({it:'Serve un valore numerico.',en:'A numeric value is needed.',es:'Hace falta un valor numérico.'}); $val.focus(); return; }
+  var _lv=MatterNumero.campo($val);   // PR virgola: lettore unico, errore visibile sul campo
+  if(!_lv.ok){ $hint.textContent=''; $val.focus(); return; }
   $salva.disabled=true; $hint.textContent=_L({it:'Registro…',en:'Recording…',es:'Registrando…'});
   fetch('/v1/banco/salva', {method:'POST', headers:H(), body:JSON.stringify({
-      fenomeno:fen, valore:parseFloat(val), unita:($uni.value||'').trim()||null, ricetta:($ric.value||'').trim()||null
+      fenomeno:fen, valore:_lv.valore, unita:($uni.value||'').trim()||null, ricetta:($ric.value||'').trim()||null
   })}).then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j}; }); })
     .then(function(res){
       $salva.disabled=false;

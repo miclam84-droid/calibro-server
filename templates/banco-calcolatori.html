@@ -155,6 +155,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 <script>
 const esc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -184,6 +185,7 @@ const OPT_L = {
 const LBL = {
   calcola:        {it:'Calcola',        en:'Calculate',   es:'Calcular'},
   calcolo:        {it:'Calcolo…',       en:'Calculating…',es:'Calculando…'},
+  correggi:       {it:'Correggi i campi segnati: finché un valore non è chiaro non calcolo nulla.', en:'Fix the marked fields: nothing is calculated until every value is clear.', es:'Corrige los campos marcados: no calculo nada hasta que cada valor esté claro.'},
   noResp:         {it:'Il motore non ha risposto. Riprova tra poco.', en:"The engine didn't respond. Try again shortly.", es:'El motor no respondió. Inténtalo de nuevo en un momento.'},
   noReach:        {it:'Non riesco a raggiungere il motore. Riprova.', en:"I can't reach the engine. Try again.", es:'No puedo alcanzar el motor. Inténtalo de nuevo.'},
   risposto:       {it:'Il motore ha risposto: ', en:'The engine responded: ', es:'El motor respondió: '},
@@ -267,7 +269,7 @@ function disegnaForm(c, vals){
   $form.innerHTML = c.campi.map(f=>{
     const lab = esc(_L(f.l));
     if(f.opts) return `<div class="field"><label>${lab}</label><div class="inp"><select data-k="${f.k}">${f.opts.map(o=>`<option value="${o}"${o===f.d?' selected':''}>${esc(OPT_L[o]?_L(OPT_L[o]):o.replace(/_/g,' '))}</option>`).join('')}</select></div></div>`;
-    return `<div class="field"><label>${lab}</label><div class="inp"><input data-k="${f.k}" type="number" inputmode="decimal" step="any" value="${f.d}">${f.u?`<span class="unit">${esc(f.u)}</span>`:''}</div></div>`;
+    return `<div class="field"><label>${lab}</label><div class="inp"><input data-k="${f.k}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${f.d}">${f.u?`<span class="unit">${esc(f.u)}</span>`:''}</div></div>`;
   }).join('') + `<button type="submit" class="calc">${esc(_L(LBL.calcola))}</button>`;
   if(vals){ $form.querySelectorAll('[data-k]').forEach(el=>{ if(vals[el.dataset.k]!==undefined && vals[el.dataset.k]!=='') el.value=vals[el.dataset.k]; }); }
 }
@@ -325,10 +327,12 @@ function testoPerche(d){
 async function calcola(){
   if(!attivo) return;
   const parametri={};
-  $form.querySelectorAll('[data-k]').forEach(el=>{
-    const v=el.value;
-    parametri[el.dataset.k] = el.tagName==='SELECT' ? v : (v===''?null:parseFloat(v));
-  });
+  // PR virgola (revisore 13/12): i numeri passano dal lettore unico; un valore non chiaro
+  // blocca il calcolo con un errore visibile sul campo, mai un risultato apparentemente attendibile.
+  $form.querySelectorAll('select[data-k]').forEach(el=>{ parametri[el.dataset.k]=el.value; });
+  const letti = MatterNumero.campi($form.querySelectorAll('input[data-k]'));
+  if(!letti.ok){ ultimoRisultato=null; $out.innerHTML=''; $state.hidden=false; $state.className='state err'; $state.innerHTML=esc(_L(LBL.correggi)); return; }
+  Object.assign(parametri, letti.valori);
   $state.hidden=false; $state.className='state'; $state.innerHTML=esc(_L(LBL.calcolo)); $out.innerHTML='';
   try{
     const r=await fetch('/calcola',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({calcolo:attivo.id,parametri})});
