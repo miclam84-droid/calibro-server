@@ -372,6 +372,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
 
 <script>
 (function(){
@@ -509,13 +510,14 @@ window.I18N_DICT = {
       if (c.trovato){
         var qta = document.createElement("label");
         qta.className = "comp-qta";
-        qta.innerHTML = '<input type="number" inputmode="decimal" min="0" step="any" '+
+        qta.innerHTML = '<input type="text" inputmode="decimal" autocomplete="off" data-vuoto="ammesso" '+
                         'placeholder="'+esc(_L({it:"q.tà", en:"qty", es:"cant."}))+'" aria-label="'+esc(_L({it:"Quantità di ", en:"Quantity of ", es:"Cantidad de "})+c.nome+_L({it:" in grammi o millilitri", en:" in grams or millilitres", es:" en gramos o mililitros"}))+'" '+
                         'value="'+(c.quantita != null ? esc(String(c.quantita)) : "")+'"><span>g/ml</span>';
         var inp = qta.querySelector("input");
         inp.addEventListener("input", function(){
-          var v = parseFloat(inp.value);
-          c.quantita = (isFinite(v) && v >= 0) ? v : null;
+          // PR virgola: lettore unico; un valore non chiaro resta segnato sul campo e non entra nel profilo
+          var r = MatterNumero.campo(inp);
+          c.quantita = r.ok ? r.valore : null;
           renderProfilo(); persisti();
         });
         li.appendChild(qta);
