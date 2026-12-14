@@ -26,3 +26,16 @@ class LoggerOscurato(Logger):
 
 
 logger_class = LoggerOscurato
+
+
+# ── Worker e tempi (PR config-gunicorn, dopo la verifica fallita della #759, 14/12/2026) ──
+# Railway avvia il servizio con il comando del pannello "gunicorn app:app", senza opzioni:
+# il Procfile non viene usato. Gunicorn però legge SEMPRE questo file dalla cartella del progetto,
+# quindi la configurazione vive qui, nel repository, con storia e revisione.
+# Attenzione: un'opzione scritta nel comando di avvio prevale su questo file. Il comando deve
+# restare "gunicorn app:app" senza --workers, --threads, --worker-class o --timeout.
+workers = 2                 # processi
+worker_class = "gthread"    # worker a thread: una chat in streaming non blocca il resto del sito
+threads = 8                 # thread per processo: 16 richieste contemporanee (prova di carico, PR #759)
+timeout = 120               # con gthread controlla che il processo sia vivo, non la durata della chat
+graceful_timeout = 30
