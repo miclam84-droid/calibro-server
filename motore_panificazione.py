@@ -40,10 +40,11 @@ STR = {
                      "en": "Default split of the {tot} of fermentation: bulk {pu}, final proof {ap}. It's a starting setting, not a rule: adapt it to your dough.",
                      "es": "Reparto predeterminado de las {tot} de fermentación: en masa {pu}, final {ap}. Es un ajuste de partida, no una regla: adáptalo a tu masa."},
     # PR planner (CAL03): una tabella non può cominciare nel passato
-    "spostata": {"it": "Per sfornare alle {ora} di oggi avresti dovuto cominciare {inizio}, che è già passato: la tabella è calcolata per sfornare {giorno} alle {ora}.",
-                 "en": "To bake out at {ora} today you should have started {inizio}, which has already passed: the timeline is worked out for baking out {giorno} at {ora}.",
-                 "es": "Para hornear a las {ora} de hoy tendrías que haber empezado {inizio}, que ya pasó: la hoja de ruta está calculada para hornear {giorno} a las {ora}."},
+    "spostata": {"it": "Per sfornare {quando} alle {ora} avresti dovuto cominciare {inizio}, che è già passato: la tabella è calcolata per sfornare {giorno} alle {ora}.",
+                 "en": "To bake out {quando} at {ora} you should have started {inizio}, which has already passed: the timeline is worked out for baking out {giorno} at {ora}.",
+                 "es": "Para hornear {quando} a las {ora} tendrías que haber empezado {inizio}, que ya pasó: la hoja de ruta está calculada para hornear {giorno} a las {ora}."},
     "domani": {"it": "domani", "en": "tomorrow", "es": "mañana"},
+    "oggi": {"it": "oggi", "en": "today", "es": "hoy"},
     "alle_oggi": {"it": "alle {h}", "en": "at {h}", "es": "a las {h}"},
     "alle_ieri": {"it": "ieri alle {h}", "en": "yesterday at {h}", "es": "ayer a las {h}"},
     "alle_data": {"it": "il {d} alle {h}", "en": "on {d} at {h}", "es": "el {d} a las {h}"},
@@ -297,15 +298,23 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
             raise ValueError
     except Exception:
         hh, mm = 20, 0
+    # la sfornata chiesta e' la PROSSIMA volta che arriva quell'ora (verifica mezzanotte, revisore 14/12):
+    # alle 23:50 "00:30" vuol dire stanotte; alle 23:30 "10:00" vuol dire domattina.
     base = ora_rif.replace(hour=hh, minute=mm, second=0, microsecond=0)
-    inizio_oggi = _inizio(base, metodo, ore_lievitazione, tp, piano_frigo)
+    if base < ora_rif:
+        base = base + timedelta(days=1)
+    prossima = base
+    inizio_prossima = _inizio(prossima, metodo, ore_lievitazione, tp, piano_frigo)
     giorni = 0
     while _inizio(base, metodo, ore_lievitazione, tp, piano_frigo) < ora_rif:
         base = base + timedelta(days=1); giorni += 1
+    def _giorno(t):
+        d = (t.date() - ora_rif.date()).days
+        return _L(STR["oggi"], lang) if d == 0 else _L(STR["domani"], lang) if d == 1 else _L(STR["il_giorno"], lang).format(d=t.strftime("%d/%m"))
     avviso_orario = None
-    if giorni:
-        giorno = _L(STR["domani"], lang) if giorni == 1 else _L(STR["il_giorno"], lang).format(d=base.strftime("%d/%m"))
-        avviso_orario = _L(STR["spostata"], lang).format(ora=f"{hh:02d}:{mm:02d}", inizio=_quando(inizio_oggi, ora_rif, lang), giorno=giorno)
+    if giorni:   # solo se la prossima sfornata non e' raggiungibile
+        avviso_orario = _L(STR["spostata"], lang).format(ora=f"{hh:02d}:{mm:02d}", quando=_giorno(prossima),
+                                                         inizio=_quando(inizio_prossima, ora_rif, lang), giorno=_giorno(base))
     ripartizione = None
     if not piano_frigo and metodo not in ("biga", "poolish"):
         ap, pu = _ripartizione(metodo, ore_lievitazione)
