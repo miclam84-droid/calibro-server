@@ -29,12 +29,25 @@ STR = {
     "f_biga": {"it": "START BIGA", "en": "START BIGA", "es": "INICIA BIGA"},
     "f_poolish": {"it": "START POOLISH", "en": "START POOLISH", "es": "INICIA POOLISH"},
     "n_pronto": {"it": "Il prodotto è pronto", "en": "The product is ready", "es": "El producto está listo"},
-    "n_staglio": {"it": "Forma i panetti, poi appretto {h}h",
-                  "en": "Shape the dough balls, then final proof {h}h",
-                  "es": "Forma los bollos, luego fermentación final {h}h"},
-    "n_impasto": {"it": "Impasta, poi puntata {h}h",
-                  "en": "Mix, then bulk ferment {h}h",
-                  "es": "Amasa, luego fermentación en masa {h}h"},
+    "n_staglio": {"it": "Forma i panetti, poi appretto {h}",
+                  "en": "Shape the dough balls, then final proof {h}",
+                  "es": "Forma los bollos, luego fermentación final {h}"},
+    "n_impasto": {"it": "Impasta, poi puntata {h}",
+                  "en": "Mix, then bulk ferment {h}",
+                  "es": "Amasa, luego fermentación en masa {h}"},
+    # PR planner (CAL03): la ripartizione puntata/appretto è un valore predefinito, non una regola
+    "ripartizione": {"it": "Ripartizione predefinita delle {tot} di lievitazione: puntata {pu}, appretto {ap}. È un'impostazione di partenza, non una regola: adattala al tuo impasto.",
+                     "en": "Default split of the {tot} of fermentation: bulk {pu}, final proof {ap}. It's a starting setting, not a rule: adapt it to your dough.",
+                     "es": "Reparto predeterminado de las {tot} de fermentación: en masa {pu}, final {ap}. Es un ajuste de partida, no una regla: adáptalo a tu masa."},
+    # PR planner (CAL03): una tabella non può cominciare nel passato
+    "spostata": {"it": "Per sfornare alle {ora} di oggi avresti dovuto cominciare {inizio}, che è già passato: la tabella è calcolata per sfornare {giorno} alle {ora}.",
+                 "en": "To bake out at {ora} today you should have started {inizio}, which has already passed: the timeline is worked out for baking out {giorno} at {ora}.",
+                 "es": "Para hornear a las {ora} de hoy tendrías que haber empezado {inizio}, que ya pasó: la hoja de ruta está calculada para hornear {giorno} a las {ora}."},
+    "domani": {"it": "domani", "en": "tomorrow", "es": "mañana"},
+    "alle_oggi": {"it": "alle {h}", "en": "at {h}", "es": "a las {h}"},
+    "alle_ieri": {"it": "ieri alle {h}", "en": "yesterday at {h}", "es": "ayer a las {h}"},
+    "alle_data": {"it": "il {d} alle {h}", "en": "on {d} at {h}", "es": "el {d} a las {h}"},
+    "il_giorno": {"it": "il {d}", "en": "on {d}", "es": "el {d}"},
     # fase FRIGO (retard a freddo) — per gli impasti lunghi
     "f_frigo": {"it": "IN FRIGO", "en": "INTO FRIDGE", "es": "A LA NEVERA"},
     "n_frigo": {"it": "Metti la massa in frigo a {tf}°C per {h}h (maturazione a freddo). Copri bene.",
@@ -56,6 +69,56 @@ STR = {
                   "en": "Prepare the poolish (12-16h at 20°C)",
                   "es": "Prepara el poolish (12-16h a 20°C)"},
 }
+
+def _durata(ore):
+    """2.0 -> '2 h', 1.4333 -> '1 h 26 min', 0.5 -> '30 min' (niente troncamento a ore intere)."""
+    m = int(round(float(ore) * 60))
+    h, mm = divmod(m, 60)
+    if h and mm:
+        return f"{h} h {mm} min"
+    return f"{h} h" if h else f"{mm} min"
+
+
+def _quando(t, rif, lang):
+    """'alle 11:58' / 'ieri alle 19:58' / 'il 12/12 alle 19:58' rispetto al giorno di riferimento."""
+    giorni = (rif.date() - t.date()).days
+    chiave = "alle_oggi" if giorni == 0 else "alle_ieri" if giorni == 1 else "alle_data"
+    return _L(STR[chiave], lang).format(h=t.strftime("%H:%M"), d=t.strftime("%d/%m"))
+
+
+def _cottura_minuti(tp):
+    """PR planner (CAL01): minuti di forno dalla cottura DICHIARATA dal prodotto (unica fonte),
+    non dal riconoscimento per parola. '485°C, 60-90s' -> 2; '250°C, 15-20min' -> 18;
+    '230°C, 40-50min' -> 45; '220°C, 20-25min' -> 23 (centro dell'intervallo, arrotondato per eccesso)."""
+    import re, math
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:-\s*(\d+(?:[.,]\d+)?))?\s*(s|sec|min)\b", str(tp.get("cottura", "")))
+    if not m:
+        return 45
+    a = float(m.group(1).replace(",", ".")); b = float((m.group(2) or m.group(1)).replace(",", "."))
+    centro = (a + b) / 2
+    minuti = centro / 60 if m.group(3).startswith("s") else centro
+    return max(1, math.ceil(minuti))
+
+
+def _adesso(adesso=None):
+    """PR planner (CAL03): ora di riferimento = ora locale dell'utente mandata dalla pagina
+    ('YYYY-MM-DDTHH:MM'); se manca, ora di Roma (mai l'ora UTC del server)."""
+    from datetime import datetime
+    if adesso:
+        try:
+            return datetime.strptime(str(adesso)[:16], "%Y-%m-%dT%H:%M")
+        except Exception:
+            pass
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo("Europe/Rome")).replace(tzinfo=None)
+    except Exception:
+        return datetime.now()
+
+
+APPRETTO_DEFAULT_H = 5.0   # valore predefinito (non una regola): ridotto in proporzione sotto le 7 h
+PUNTATA_DEFAULT_MIN_H = 2.0
+
 
 def _lievito_per_temperatura(temp_c, ore, base_pct=0.3):
     """Lievito fresco % sulla farina, calcolato sulla temperatura (Hamelman: fermentazione x3 ogni 9°C).
@@ -110,20 +173,16 @@ METODI = {
                 "pre_tempo": {"it": "8-24h secondo maturazione", "en": "8-24h depending on ripeness", "es": "8-24h según maduración"}},
 }
 
-def _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang="it", piano_frigo=None):
+def _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang="it", piano_frigo=None, base=None):
     """Genera la timeline oraria INVERTITA: dall'ora di sfornata a ritroso.
     'Il capolavoro' - vale l'abbonamento. Restituisce lista di tappe con orario.
-    Con piano_frigo attivo, inserisce la fase FRIGO (retard a freddo)."""
-    from datetime import datetime, timedelta
-    try:
-        h, m = map(int, ora_sfornata.split(":"))
-        base = datetime.now().replace(hour=h, minute=m, second=0, microsecond=0)
-    except Exception:
-        base = datetime.now().replace(hour=20, minute=0, second=0, microsecond=0)
+    Con piano_frigo attivo, inserisce la fase FRIGO (retard a freddo).
+    base = data e ora di sfornata gia' decise da progetta() (PR planner, CAL03)."""
+    from datetime import timedelta
     tappe = []
     t = base
     tappe.append((t, _L(STR["f_sforna"], lang), _L(STR["n_pronto"], lang)))
-    cottura_min = 2 if "pizza" in str(tp) else 45
+    cottura_min = _cottura_minuti(tp)
     t = t - timedelta(minutes=cottura_min)
     tappe.append((t, _L(STR["f_inforna"], lang), tp.get("cottura", "")))
     if piano_frigo:
@@ -137,12 +196,11 @@ def _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang="it", pia
         tappe.append((t, _L(STR["f_impasto"], lang), _L(STR["n_impasto_frigo"], lang).format(h=_num(pu))))
         tappe.reverse()
         return [{"ora": tp2[0].strftime("%d/%m %H:%M"), "fase": tp2[1], "nota": tp2[2]} for tp2 in tappe]
-    appretto_h = 5
+    appretto_h, puntata_h = _ripartizione(metodo, ore_lievitazione)
     t = t - timedelta(hours=appretto_h)
-    tappe.append((t, _L(STR["f_staglio"], lang), _L(STR["n_staglio"], lang).format(h=appretto_h)))
-    puntata_h = max(2, ore_lievitazione - appretto_h - (18 if metodo == "biga" else 0))
+    tappe.append((t, _L(STR["f_staglio"], lang), _L(STR["n_staglio"], lang).format(h=_durata(appretto_h))))
     t = t - timedelta(hours=puntata_h)
-    tappe.append((t, _L(STR["f_impasto"], lang), _L(STR["n_impasto"], lang).format(h=int(puntata_h))))
+    tappe.append((t, _L(STR["f_impasto"], lang), _L(STR["n_impasto"], lang).format(h=_durata(puntata_h))))
     if metodo == "biga":
         t = t - timedelta(hours=17)
         tappe.append((t, _L(STR["f_biga"], lang), _L(STR["n_biga"], lang)))
@@ -153,9 +211,38 @@ def _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang="it", pia
     return [{"ora": tp2[0].strftime("%d/%m %H:%M"), "fase": tp2[1], "nota": tp2[2]} for tp2 in tappe]
 
 
+def _ripartizione(metodo, ore_lievitazione):
+    """(appretto_h, puntata_h) a temperatura ambiente.
+    Impasto diretto (PR planner, CAL03): la somma e' ESATTAMENTE la durata chiesta. Appretto 5 h e
+    puntata minima 2 h sono valori predefiniti: sotto le 7 h si riducono in proporzione (5:2), non si
+    impongono allungando il processo. Biga/poolish: logica invariata (regole di processo, fuori da questa PR)."""
+    ore = float(ore_lievitazione)
+    if metodo == "diretto" or metodo not in ("biga", "poolish"):
+        soglia = APPRETTO_DEFAULT_H + PUNTATA_DEFAULT_MIN_H
+        appretto = APPRETTO_DEFAULT_H if ore >= soglia else ore * APPRETTO_DEFAULT_H / soglia
+        return appretto, ore - appretto
+    appretto = APPRETTO_DEFAULT_H
+    return appretto, max(2, ore - appretto - (18 if metodo == "biga" else 0))
+
+
+def _inizio(base, metodo, ore_lievitazione, tp, piano_frigo):
+    """Ora della prima tappa per una sfornata a 'base' (stessa logica della timeline)."""
+    from datetime import timedelta
+    t = base - timedelta(minutes=_cottura_minuti(tp))
+    if piano_frigo:
+        return t - timedelta(hours=piano_frigo["appretto"] + piano_frigo["frigo"] + piano_frigo["puntata"])
+    ap, pu = _ripartizione(metodo, ore_lievitazione)
+    t = t - timedelta(hours=ap + pu)
+    if metodo == "biga":
+        t = t - timedelta(hours=17)
+    elif metodo == "poolish":
+        t = t - timedelta(hours=14)
+    return t
+
+
 def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
              temp_ambiente=22, temp_farina=20, ore_lievitazione=8, ora_sfornata="20:00",
-             temp_finale_voluta=None, lang="it"):
+             temp_finale_voluta=None, lang="it", adesso=None):
     """IL MOTORE: dato l'obiettivo, progetta il processo completo.
     Ritorna dosi + lievito + temp acqua + timeline + parametri (localizzati)."""
     if lang not in ("it", "en", "es"):
@@ -201,7 +288,33 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
             "acqua_impasto_finale": acqua_tot - acqua_pre,
         }
 
+    # 5. DATA DI SFORNATA (PR planner, CAL03): ora locale dell'utente, mai una tabella nel passato
+    from datetime import timedelta
+    ora_rif = _adesso(adesso)
+    try:
+        hh, mm = map(int, str(ora_sfornata).split(":")[:2])
+        if not (0 <= hh <= 23 and 0 <= mm <= 59):
+            raise ValueError
+    except Exception:
+        hh, mm = 20, 0
+    base = ora_rif.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    inizio_oggi = _inizio(base, metodo, ore_lievitazione, tp, piano_frigo)
+    giorni = 0
+    while _inizio(base, metodo, ore_lievitazione, tp, piano_frigo) < ora_rif:
+        base = base + timedelta(days=1); giorni += 1
+    avviso_orario = None
+    if giorni:
+        giorno = _L(STR["domani"], lang) if giorni == 1 else _L(STR["il_giorno"], lang).format(d=base.strftime("%d/%m"))
+        avviso_orario = _L(STR["spostata"], lang).format(ora=f"{hh:02d}:{mm:02d}", inizio=_quando(inizio_oggi, ora_rif, lang), giorno=giorno)
+    ripartizione = None
+    if not piano_frigo and metodo not in ("biga", "poolish"):
+        ap, pu = _ripartizione(metodo, ore_lievitazione)
+        ripartizione = _L(STR["ripartizione"], lang).format(tot=_durata(ore_lievitazione), pu=_durata(pu), ap=_durata(ap))
+
     return {
+        "sfornata": base.strftime("%d/%m %H:%M"),
+        "avviso_orario": avviso_orario,
+        "ripartizione": ripartizione,
         "obiettivo": _L(STR["obiettivo"], lang).format(n=n_panetti, p=peso_panetto, W=tp.get("W", ""), idr=_num(idr)),
         "dosi": {"farina": farina_tot, "acqua": acqua_tot, "sale": sale, "olio": olio or None,
                  "lievito_fresco": lievito_g, "lievito_pct": lievito_pct},
@@ -209,7 +322,7 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
         "temp_finale_impasto": _temp_fin,
         "prefermento": prefermento,
         "cottura": tp["cottura"],
-        "timeline": _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang, piano_frigo),
+        "timeline": _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang, piano_frigo, base=base),
         "note": (_L(STR["note_frigo"], lang).format(
                      pu=_num(piano_frigo["puntata"]), fr=_num(piano_frigo["frigo"]),
                      ap=_num(piano_frigo["appretto"]), ta=_num(temp_ambiente), tf=_num(TEMP_FRIGO),

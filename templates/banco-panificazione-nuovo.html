@@ -229,6 +229,8 @@ function render(d){
       </div>
       ${preHtml}
       <div class="sechead" style="margin-top:22px"><h2>${_L({it:'Tabella di marcia', en:'Timeline', es:'Hoja de ruta'})}</h2><p>${_L({it:'Dall\'ora di sfornata, a ritroso: quando fare cosa.', en:'From the bake-out time, backwards: when to do what.', es:'Desde la hora de horneado, hacia atrás: cuándo hacer qué.'})}</p></div>
+      ${d.avviso_orario?`<p class="nota" role="status"><b>${_L({it:'Attenzione all\'orario.', en:'Mind the time.', es:'Atención al horario.'})}</b> ${esc(d.avviso_orario)}</p>`:''}
+      ${d.ripartizione?`<p class="nota">${esc(d.ripartizione)}</p>`:''}
       <div class="march">${march || '<p class="gloss">'+_L({it:'Nessuna tappa calcolata.', en:'No step calculated.', es:'Ningún paso calculado.'})+'</p>'}</div>
       ${d.cottura?`<p class="nota"><b>${_L({it:'Cottura.', en:'Baking.', es:'Cocción.'})}</b> ${esc(d.cottura)}</p>`:''}
       ${d.note?`<p class="nota"><b>${_L({it:'Perché questo lievito.', en:'Why this yeast.', es:'Por qué esta levadura.'})}</b> ${esc(d.note)}</p>`:''}
@@ -303,6 +305,7 @@ async function calcola(){
     temp_ambiente: L.valori.tamb,
     ore_lievitazione: L.valori.ore,
     ora_sfornata: document.getElementById('sfor').value || '20:00',
+    adesso: (function(){ var d=new Date(), p=function(n){return String(n).padStart(2,'0');}; return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes()); })(),
     lang: (window._lang || 'it'),
   };
   try{
