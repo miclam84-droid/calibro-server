@@ -800,6 +800,7 @@ def motore_panificazione_endpoint():
             ora_sfornata=d.get("ora_sfornata", "20:00"),
             temp_finale_voluta=d.get("temp_finale_voluta"),
             lang=d.get("lang", "it"),
+            adesso=d.get("adesso"),   # ora locale del telefono (PR planner, CAL03)
         )
         return jsonify(r)
     except Exception as e:
