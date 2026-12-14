@@ -54,6 +54,11 @@ def _err(codice, lang="it"):
 
 
 import time as _time
+import threading as _threading
+# PR worker a thread (revisore 13/12): con più richieste nello stesso processo, il controllo
+# "conta e poi aggiungi" dei limiti deve essere atomico, altrimenti due richieste partite insieme
+# passano entrambe (una chiamata al modello in più). RLock: _check_rate_limit chiama quello del login.
+_RATE_LOCK = _threading.RLock()
 _rate_store = {}  # {ip: [timestamp, ...]}
 _RATE_LIMIT = 120  # max 120 richieste (uso reale: un pro apre più schede di fila, un locale ha più device su stesso IP)
 _RATE_WINDOW = 60  # per minuto
@@ -73,14 +78,15 @@ _LOGIN_PATH_SUFFIXES = ("/auth/login",)
 
 def _check_rate_limit_login(ip):
     """Rate limit stretto, dedicato al login (anti brute-force). True=consentito, False=superato."""
-    now = _time.time()
-    if ip not in _rate_store_login:
-        _rate_store_login[ip] = []
-    _rate_store_login[ip] = [t for t in _rate_store_login[ip] if now - t < _RATE_WINDOW_LOGIN]
-    if len(_rate_store_login[ip]) >= _RATE_LIMIT_LOGIN:
-        return False
-    _rate_store_login[ip].append(now)
-    return True
+    with _RATE_LOCK:
+        now = _time.time()
+        if ip not in _rate_store_login:
+            _rate_store_login[ip] = []
+        _rate_store_login[ip] = [t for t in _rate_store_login[ip] if now - t < _RATE_WINDOW_LOGIN]
+        if len(_rate_store_login[ip]) >= _RATE_LIMIT_LOGIN:
+            return False
+        _rate_store_login[ip].append(now)
+        return True
 
 def _e_richiesta_login():
     """True se la richiesta corrente è il login. Robusto fuori da un request context."""
@@ -101,15 +107,16 @@ def _check_rate_limit(ip):
     # il login ha un budget separato e stretto
     if _e_richiesta_login():
         return _check_rate_limit_login(ip)
-    now = _time.time()
-    if ip not in _rate_store:
-        _rate_store[ip] = []
-    # rimuovi richieste fuori dalla finestra
-    _rate_store[ip] = [t for t in _rate_store[ip] if now - t < _RATE_WINDOW]
-    if len(_rate_store[ip]) >= _RATE_LIMIT:
-        return False
-    _rate_store[ip].append(now)
-    return True
+    with _RATE_LOCK:
+        now = _time.time()
+        if ip not in _rate_store:
+            _rate_store[ip] = []
+        # rimuovi richieste fuori dalla finestra
+        _rate_store[ip] = [t for t in _rate_store[ip] if now - t < _RATE_WINDOW]
+        if len(_rate_store[ip]) >= _RATE_LIMIT:
+            return False
+        _rate_store[ip].append(now)
+        return True
 
 
 def _profilo_default():
@@ -257,14 +264,15 @@ def _check_rate_limit_ai(chiave):
     """Rate limit stretto per endpoint che chiamano l'AI. chiave = IP o device_id.
     True se la richiesta è consentita, False se ha superato il limite."""
     import time as _t
-    now = _t.time()
-    if chiave not in _rate_store_ai:
-        _rate_store_ai[chiave] = []
-    _rate_store_ai[chiave] = [t for t in _rate_store_ai[chiave] if now - t < _RATE_WINDOW_AI]
-    if len(_rate_store_ai[chiave]) >= _RATE_LIMIT_AI:
-        return False
-    _rate_store_ai[chiave].append(now)
-    return True
+    with _RATE_LOCK:
+        now = _t.time()
+        if chiave not in _rate_store_ai:
+            _rate_store_ai[chiave] = []
+        _rate_store_ai[chiave] = [t for t in _rate_store_ai[chiave] if now - t < _RATE_WINDOW_AI]
+        if len(_rate_store_ai[chiave]) >= _RATE_LIMIT_AI:
+            return False
+        _rate_store_ai[chiave].append(now)
+        return True
 
 def _chiave_rate():
     """Chiave per il rate limit: device_id se presente, altrimenti IP. Più equo dell'IP puro

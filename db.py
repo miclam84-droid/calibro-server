@@ -5,6 +5,8 @@
 import sqlite3
 import json
 import contextlib
+import threading
+import time as _time_db
 
 from config import DATABASE_URL, GRAFO
 
@@ -61,11 +63,27 @@ class _PgCompatPool:
             raise RuntimeError("Pool Postgres non disponibile")
         conn = None
         import time as _time
-        for attempt in range(3):
+        # PR worker a thread (revisore 13/12): se le connessioni sono solo TUTTE IN USO da altre
+        # richieste, si aspetta che se ne liberi una (fino a ~3 s). Il reset del pool chiuderebbe
+        # anche le connessioni che le altre richieste stanno usando: resta solo per i guasti veri.
+        _attesa = 0.0
+        while True:
             try:
                 conn = p.getconn()
                 break
-            except Exception:
+            except Exception as _e:
+                if not _pool_esaurito(_e) or _attesa >= 3.0:
+                    break
+                _time_db.sleep(0.05); _attesa += 0.05
+        for attempt in range(3):
+            if conn is not None:
+                break
+            try:
+                conn = p.getconn()
+                break
+            except Exception as _e:
+                if _pool_esaurito(_e):
+                    raise RuntimeError("Pool esaurito — riprova tra un momento")
                 if attempt < 2:
                     _time.sleep(0.1 * (attempt + 1))
                     # al secondo tentativo resetta il pool
@@ -100,23 +118,36 @@ class _PgCompatPool:
                 except Exception:
                     pass
 
+# PR worker a thread (revisore 13/12): due richieste arrivate nello stesso istante non devono
+# creare due pool (il secondo resterebbe aperto per sempre). Il pool resta di 10 connessioni
+# per processo, come prima: i thread non aumentano le connessioni al database.
+_POOL_LOCK = threading.Lock()
+
 def _get_pool():
     global _pg_pool
     if _pg_pool is None and DATABASE_URL:
-        from psycopg2 import pool as _pgpool
-        _pg_pool = _pgpool.ThreadedConnectionPool(2, 10, DATABASE_URL)
+        with _POOL_LOCK:
+            if _pg_pool is None:
+                from psycopg2 import pool as _pgpool
+                _pg_pool = _pgpool.ThreadedConnectionPool(2, 10, DATABASE_URL)
     return _pg_pool
 
 def _reset_pool():
     """Distrugge e ricrea il pool — chiamato quando tutte le connessioni sono morte."""
     global _pg_pool
-    try:
-        if _pg_pool:
-            _pg_pool.closeall()
-    except Exception:
-        pass
-    _pg_pool = None
+    with _POOL_LOCK:
+        try:
+            if _pg_pool:
+                _pg_pool.closeall()
+        except Exception:
+            pass
+        _pg_pool = None
     return _get_pool()
+
+
+def _pool_esaurito(e):
+    """True se getconn() ha fallito solo perché tutte le connessioni sono in uso (non perché sono morte)."""
+    return "exhausted" in str(e).lower()
 
 def _get_conn():
     """Prende una connessione dal pool.
@@ -124,15 +155,21 @@ def _get_conn():
     nelle route catturano l'errore invece di crashare con AttributeError su None."""
     p = _get_pool()
     if p:
-        try:
-            conn = p.getconn()
-            if conn is None:
-                raise RuntimeError("Pool esaurito")
-            return conn
-        except RuntimeError:
-            raise
-        except Exception as e:
-            raise RuntimeError(f"Pool non disponibile: {e}") from e
+        _attesa = 0.0
+        while True:
+            try:
+                conn = p.getconn()
+                if conn is None:
+                    raise RuntimeError("Pool esaurito")
+                return conn
+            except RuntimeError:
+                raise
+            except Exception as e:
+                # PR worker a thread: connessioni tutte in uso → aspetta che se ne liberi una (~3 s)
+                if _pool_esaurito(e) and _attesa < 3.0:
+                    _time_db.sleep(0.05); _attesa += 0.05
+                    continue
+                raise RuntimeError(f"Pool non disponibile: {e}") from e
     raise RuntimeError("Database non configurato")
 
 def _release_conn(conn):
