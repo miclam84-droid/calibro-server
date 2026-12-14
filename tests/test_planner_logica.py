@@ -63,3 +63,22 @@ def test_senza_ora_della_pagina_usa_roma_non_utc(monkeypatch):
 
 def test_ora_sfornata_non_valida_torna_alle_20():
     assert _prog(ora_sfornata="25:99", ore_lievitazione=2)["sfornata"].endswith("20:00")
+
+
+def test_mezzanotte_la_sfornata_e_la_prossima_volta_di_quell_ora():
+    # alle 23:30 del 31/12 "10:00" e' domattina, raggiungibile: nessun avviso, data giusta a cavallo d'anno
+    r = _prog(adesso="2026-12-31T23:30", ora_sfornata="10:00", ore_lievitazione=8)
+    assert r["sfornata"] == "01/01 10:00" and r["avviso_orario"] is None
+    # alle 23:50 "08:00" con 2 h: domattina, raggiungibile
+    r = _prog(adesso="2026-12-14T23:50", ora_sfornata="08:00", ore_lievitazione=2)
+    assert r["sfornata"] == "15/12 08:00" and r["avviso_orario"] is None
+
+
+def test_mezzanotte_avviso_riferito_alla_sfornata_di_stanotte():
+    # alle 23:50 "00:30" con 2 h: stanotte non si fa (bisognava partire alle 22:28) -> il 16/12
+    r = _prog(adesso="2026-12-14T23:50", ora_sfornata="00:30", ore_lievitazione=2)
+    assert r["sfornata"] == "16/12 00:30"
+    assert r["avviso_orario"].startswith("Per sfornare domani alle 00:30 avresti dovuto cominciare alle 22:28")
+    # alle 00:05 la stessa richiesta e' "oggi alle 00:30"
+    r = _prog(adesso="2026-12-15T00:05", ora_sfornata="00:30", ore_lievitazione=2)
+    assert r["avviso_orario"].startswith("Per sfornare oggi alle 00:30 avresti dovuto cominciare ieri alle 22:28")
