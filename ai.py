@@ -442,6 +442,20 @@ def cerca_contesto(db, termine, domanda=""):
         "prodotti_fisici": list(prodotti_fisici.values())  # nuovo
     }
 
+# Regola B (S01): testo approvato dal revisore il 15/12/2026, identico a quello nelle istruzioni
+# di sistema IT del banco (vedi costruisci_prompt). Da NON riformulare.
+REGOLA_B_SICUREZZA = (
+    "Un numero-bersaglio riferito a consistenza, qualità o ricetta non costituisce automaticamente "
+    "un parametro di sicurezza alimentare.\n"
+    "Per formulare un'indicazione di sicurezza microbiologica servono almeno:\n"
+    "- temperatura effettiva al cuore del prodotto;\n"
+    "- tempo di mantenimento a quella temperatura;\n"
+    "- fonte scientifica o normativa pertinente alle condizioni considerate.\n"
+    "Se queste informazioni mancano, non trasformare il valore gastronomico in una garanzia di "
+    "sicurezza. Dichiarare esplicitamente ciò che non è verificato e non inventare tempi o temperature.\n"
+)
+
+
 def costruisci_prompt(domanda, contesto, lang="it"):
     righe = []
     for f in contesto["fenomeni"]:
@@ -791,7 +805,11 @@ def costruisci_prompt(domanda, contesto, lang="it"):
     # qui, non nel system cacheato): posizione più forte, subito prima della risposta. L'istruzione
     # nel solo blocco system non bastava — il modello scivolava in inglese (riscontrato dal vivo).
     _dir_lingua = {"en": "Respond in English.", "es": "Responde en español."}.get(lang, "Rispondi in italiano.")
-    return f"{regole}\n\nCONTESTO DAL GRAFO:\n{contesto_txt}\n\nDOMANDA: {domanda}\n\n{_dir_lingua}\n\nRISPOSTA:"
+    # Regola B (S01) ripetuta nel messaggio utente, subito prima di «RISPOSTA:» — approvata dal
+    # revisore il 15/12/2026 (Haiku non la applicava dal solo blocco system). Solo IT: il testo
+    # approvato è in italiano; EN/ES da decidere a parte.
+    _regola_b = ("\n\n" + REGOLA_B_SICUREZZA.rstrip("\n")) if lang not in ("en", "es") else ""
+    return f"{regole}\n\nCONTESTO DAL GRAFO:\n{contesto_txt}\n\nDOMANDA: {domanda}\n\n{_dir_lingua}{_regola_b}\n\nRISPOSTA:"
 
 def _mistral_raw(prompt, max_tokens=None):
     """Wrapper retrocompatibile → AI Gateway compat_mistral_raw."""
