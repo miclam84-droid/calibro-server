@@ -155,7 +155,7 @@ COCKTAIL_IBA = {
 PARAMETRI_CUCINA = {
     "maillard":        {"temp": "140-165°C sulla superficie (asciutta)", "nota": "La reazione di doratura serve superficie ASCIUTTA + calore. Carne bagnata = grigia (l'acqua raffredda sotto 100°C)."},
     "brasatura":       {"temp": "liquido 70-90°C (mai bollire forte)", "tempo": "2-4h", "nota": "Il collagene si scioglie in gelatina da ~70°C. Bollore forte asciuga e stringe la carne."},
-    "sottovuoto carne": {"temp": "manzo 54-56°C (medio), pollo 62-65°C, maiale 60-63°C", "nota": "Cottura di precisione. La texture dipende dal grado esatto: 54°C rosato, 60°C più cotto."},
+    "sottovuoto carne": {"temp": "manzo 54-56°C (medio), maiale 60-63°C", "nota": "Cottura di precisione. La texture dipende dal grado esatto: 54°C rosato, 60°C più cotto."},
     "emulsione":       {"temp": "sotto 60-65°C (le emulsioni calde si spaccano sopra)", "nota": "Maionese/olandese: aggiungere l'olio lentamente. Troppo veloce o troppo caldo = impazzisce."},
     "frittura":        {"temp": "170-180°C olio", "nota": "Sotto 160°C: unto e molle. Sopra 190°C: brucia fuori, crudo dentro. Termometro obbligatorio."},
     "risotto":         {"temp": "tostatura 2-3 min, mantecatura 55-60°C fuori dal fuoco", "tempo": "cottura 16-18 min", "nota": "Tostatura sigilla l'amido, mantecatura a fuoco spento per la cremosità (l'onda)."},
