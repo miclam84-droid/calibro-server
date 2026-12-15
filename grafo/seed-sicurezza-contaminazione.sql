@@ -8,7 +8,7 @@
 
 INSERT INTO nodes (id, type, name, domain, data) VALUES
 ('fen-contaminazione', 'Fenomeno', 'Contaminazione crociata', 'sicurezza',
- '{"tipo":"biologico","numero_bersaglio":"0 UFC/g per L. monocytogenes e Salmonella in prodotti RTE · <100 UFC/g E. coli in prodotti cotti","scheda":"La contaminazione crociata è un problema di trasferimento di massa: batteri da una matrice colonizzano un''altra attraverso superfici, mani, utensili o aria. Il percorso fisico è prevedibile e prevenibile. La regola è semplice: tutto ciò che tocca alimenti crudi non tocca alimenti cotti senza sanificazione intermedia. I colori dei taglieri esistono per questo — non è estetica, è separazione fisica dei flussi."}');
+ '{"tipo":"biologico","numero_bersaglio":"","scheda":"La contaminazione crociata è un problema di trasferimento di massa: batteri da una matrice colonizzano un''altra attraverso superfici, mani, utensili o aria. Il percorso fisico è prevedibile e prevenibile. La regola è semplice: tutto ciò che tocca alimenti crudi non tocca alimenti cotti senza sanificazione intermedia. I colori dei taglieri esistono per questo — non è estetica, è separazione fisica dei flussi."}');
 
 INSERT INTO nodes (id, type, name, domain, data) VALUES
 ('proc-separazione-flussi', 'Processo', 'Separazione flussi sporco/pulito', 'sicurezza',

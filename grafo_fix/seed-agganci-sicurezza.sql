@@ -19,7 +19,7 @@ INSERT INTO nodes (id, type, name, domain, data) VALUES
 ('prod-impasto-frigo', 'Prodotto', 'Impasto in frigo', 'sicurezza',
  '{"nota":"shelf life orientativa 24-72h a 4C"}'),
 ('prod-fermentato-lacto', 'Prodotto', 'Fermentato lattico (salamoia)', 'sicurezza',
- '{"nota":"sicuro quando pH sotto 4,6"}'),
+ '{"nota":""}'),
 ('prod-mousse-cruda', 'Prodotto', 'Preparazione con uova crude', 'sicurezza',
  '{"nota":"shelf life max 24h a 4C"}');
 
