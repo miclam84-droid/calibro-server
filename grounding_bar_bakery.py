@@ -176,7 +176,7 @@ PARAMETRI_PASTICCERIA = {
     "temperaggio cioccolato": {"fondente": "fusione 45-50°C, raffredda 27-28°C, lavoro 31-32°C", "nota": "Curva di temperaggio fondente. Latte: 29-30°C. Bianco: 28-29°C. Per lucentezza e snap."},
     "pan di spagna":    {"montaggio": "uova+zucchero a 40°C montate a nastro", "nota": "Scaldare uova+zucchero a bagnomaria a 40°C, poi montare. Farina setacciata a mano."},
     "ganache":          {"ratio": "1:1 (cioccolato:panna) per glassa, 2:1 per tartufi", "nota": "Panna calda sul cioccolato, emulsione dal centro. Non superare 40°C."},
-    "tiramisù":         {"temp": "mascarpone 18-20°C, uova pastorizzate a 65°C", "nota": "Savoiardi inzuppati nel caffè, crema mascarpone+tuorli montati. Pastorizzare le uova per sicurezza."},
+    "tiramisù":         {"temp": "mascarpone 18-20°C", "nota": "Savoiardi inzuppati nel caffè, crema mascarpone+tuorli montati."},
     "cannoli":          {"temp": "frittura scorza 180°C", "nota": "Ricotta di pecora scolata 12-24h, zucchero a velo. Riempire al momento per la croccantezza."},
     "sfogliatella":     {"temp": "cottura 200-220°C", "nota": "Sfoglia sottilissima tirata a mano, ripieno di semola/ricotta. Riccia o frolla."},
     "babà":             {"formula": "farina forte 100%, uova 60%, burro 30%, lievito, bagna al rum", "nota": "Grande lievitato napoletano. Impasto molto idratato e ricco, imbevuto di bagna al rum tiepida."},

@@ -1,5 +1,5 @@
 {
-  "_nota": "Bersagli pasticceria. Misurabili: temperatura (crema/caramello/sciroppo), rapporti, volume montato. Dove e' tecnica (sfogliatura, sablage) dichiarato. Standard + sicurezza (tiramisu 121°C), da validare.",
+  "_nota": "Bersagli pasticceria. Misurabili: temperatura (crema/caramello/sciroppo), rapporti, volume montato. Dove e' tecnica (sfogliatura, sablage) dichiarato. Standard, da validare.",
   "bersagli": [
     {
       "id": "prot-creme-brulee-classica",
@@ -193,12 +193,12 @@
     },
     {
       "id": "prot-tiramisu-classico-rivisitato",
-      "variabile_critica": "pastorizzazione uova (sciroppo a 121°C)",
+      "variabile_critica": "sciroppo a 121°C",
       "bersaglio": {
         "valore": "121°C",
-        "unita": "sicurezza: tuorli montati con sciroppo a 121°C; mascarpone freddo"
+        "unita": "tuorli montati con sciroppo a 121°C; mascarpone freddo"
       },
-      "fenomeno": "pastorizzazione + emulsione",
+      "fenomeno": "emulsione",
       "fonte": "spec standard di stile — da validare al banco"
     },
     {
