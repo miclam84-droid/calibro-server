@@ -9,8 +9,6 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO edges (from_id, to_id, relation, data) VALUES
 ('fen-infusione', 'prod-bitter', 'si_manifesta_in',
  '{"target":"Botaniche in alcol 65-70%: 2-4 settimane a T ambiente al riparo dalla luce","causa":"L alcol ad alta concentrazione estrae i composti aromatici liposolubili che l acqua non riesce a estrarre — ideale per radici, cortecce, botaniche"}'),
-('fen-infusione', 'prod-fermentato-lacto', 'si_manifesta_in',
- '{"target":"Erbe fresche in aceto: 7-14 giorni a T ambiente · filtrare · pH <4 per sicurezza","causa":"L aceto (pH 2-3) estrae composti diversi dall alcol e conserva naturalmente grazie all acidità"}'),
 ('fen-infusione', 'prod-bitter', 'si_manifesta_in',
  '{"target":"Erbe in olio: 60-70°C × 1-2h (metodo a caldo sicuro) o 2-4 settimane a T ambiente","causa":"L olio estrae composti liposolubili diversi da acqua e alcol — ma è un terreno a rischio botulino se non trattato correttamente"}'),
 ('fen-infusione', 'fen-estrazione', 'influenza',
