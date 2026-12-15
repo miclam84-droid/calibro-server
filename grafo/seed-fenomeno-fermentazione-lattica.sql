@@ -8,7 +8,7 @@ INSERT INTO nodes (id, type, name, domain, data) VALUES
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO edges (from_id, to_id, relation, data) VALUES
 ('fen-fermentazione-lattica', 'prod-fermentato-lacto', 'si_manifesta_in',
- '{"target":"pH <4,6 per sicurezza · 3,2-3,8 pH finale kimchi/crauti","causa":"I lattobacilli producono acido lattico finché il pH non è troppo basso per la loro stessa sopravvivenza — l acidità diventa il proprio conservante"}'),
+ '{"target":"3,2-3,8 pH finale kimchi/crauti","causa":"I lattobacilli producono acido lattico finché il pH non è troppo basso per la loro stessa sopravvivenza — l acidità diventa il proprio conservante"}'),
 ('fen-fermentazione-lattica', 'prod-pane-madre', 'si_manifesta_in',
  '{"target":"pH madre matura: 3,7-3,9 · acido lattico + acetico in equilibrio","causa":"Il lievito madre è una co-fermentazione: lieviti producono CO2 (lievitazione), lattobacilli producono acido lattico e acetico (sapore e conservazione)"}'),
 ('fen-fermentazione-lattica', 'prod-birra-sour-disc', 'si_manifesta_in',
