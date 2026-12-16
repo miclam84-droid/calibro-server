@@ -80,3 +80,15 @@ def test_s15b_collegamento_fermentazione_lattica_senza_garanzia_di_sicurezza():
     assert '''('fen-fermentazione-lattica', 'prod-fermentato-lacto', 'si_manifesta_in',
  '{"target":"3,2-3,8 pH finale kimchi/crauti","causa":"I lattobacilli producono acido lattico finché il pH non è troppo basso per la loro stessa sopravvivenza — l acidità diventa il proprio conservante"}')''' in testo
     # il target del nodo fen-fermentazione-lattica è la voce S15-c: decisione separata, non toccato qui
+
+
+def test_s_olio_nessun_seed_reintroduce_le_erbe_in_olio_a_caldo_sicuro():
+    """S-OLIO (revisore 16/12): bonifica preventiva della sorgente. Scaldare erbe in olio a 60-70 °C non è una
+    misura validata contro C. botulinum. La riga non era nel database."""
+    for p in _tutti_i_seed():
+        testo = _leggi(p)
+        assert "metodo a caldo sicuro" not in testo, p
+        assert "Erbe in olio: 60-70°C" not in testo, p
+    # resta il collegamento verso prod-bitter già presente nel database (botaniche in alcol)
+    testo = _leggi("grafo/seed-fenomeno-infusione.sql")
+    assert "Botaniche in alcol 65-70%: 2-4 settimane a T ambiente al riparo dalla luce" in testo
