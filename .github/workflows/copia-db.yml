@@ -1,0 +1,134 @@
+name: Copia di sicurezza del database
+
+# G4 (controllo 16/12, approvato dal revisore): copia indipendente da Railway
+# e prova concreta che si ripristina.
+#
+# Cosa fa, in ordine:
+#   1. conta le righe di ogni tabella in produzione (solo lettura);
+#   2. pg_dump della produzione in sola lettura;
+#   3. riconta (le tabelle di registro crescono durante la copia);
+#   4. cifra la copia (7z AES-256, anche i nomi dei file) e cancella quella in chiaro;
+#   5. scompatta la copia CIFRATA e la ripristina in un Postgres vuoto creato qui;
+#   6. confronta le righe: se qualcosa non torna il job fallisce;
+#   7. conserva la copia cifrata come artifact per 90 giorni.
+#
+# Il repository è pubblico: il registro del job non stampa mai righe del
+# database; la copia è leggibile solo con la password che conosce Michele.
+# La produzione è aperta con default_transaction_read_only=on: il job non
+# può scrivere nemmeno per sbaglio.
+#
+# Segreti (nell'ambiente "copia-db", limitato al ramo master):
+#   MATTER_DB_URL          indirizzo pubblico del Postgres di produzione
+#   MATTER_COPIA_PASSWORD  password della copia cifrata (almeno 20 caratteri)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copia-db
+  cancel-in-progress: false
+
+jobs:
+  copia:
+    runs-on: ubuntu-24.04
+    environment: copia-db
+    timeout-minutes: 30
+    env:
+      PGOPTIONS: "-c default_transaction_read_only=on"
+      PGCONNECT_TIMEOUT: "20"
+      PG: /usr/lib/postgresql/18/bin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Controllo che i segreti ci siano
+        env:
+          DB: ${{ secrets.MATTER_DB_URL }}
+          PASS: ${{ secrets.MATTER_COPIA_PASSWORD }}
+        run: |
+          [ -n "$DB" ] || { echo "Manca il segreto MATTER_DB_URL"; exit 1; }
+          [ "${#PASS}" -ge 20 ] || { echo "MATTER_COPIA_PASSWORD manca o è più corta di 20 caratteri"; exit 1; }
+
+      - name: Installa Postgres 18 (client per la copia, server vuoto per il ripristino)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common p7zip-full >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-18 postgresql-client-18 >/dev/null
+          $PG/pg_dump --version
+
+      - name: Conta le righe in produzione (prima)
+        env:
+          DB: ${{ secrets.MATTER_DB_URL }}
+        run: |
+          $PG/psql "$DB" -At -f .github/copia_db/conta.sql > conta_query.sql
+          $PG/psql "$DB" -At -F $'\t' -f conta_query.sql > prima.tsv
+          $PG/psql "$DB" -At -c "SELECT 'prodotti_prod=' || count(*) FROM nodes WHERE type='Prodotto'" > extra.txt
+          $PG/psql "$DB" -At -c "SELECT 'Postgres di produzione: ' || current_setting('server_version')"
+          echo "Tabelle: $(wc -l < prima.tsv)"
+
+      - name: Copia (pg_dump in sola lettura)
+        env:
+          DB: ${{ secrets.MATTER_DB_URL }}
+        run: |
+          $PG/pg_dump -Fc --no-owner --no-privileges -d "$DB" -f matter.dump
+          echo "Dimensione della copia: $(du -h matter.dump | cut -f1)"
+
+      - name: Conta le righe in produzione (dopo)
+        env:
+          DB: ${{ secrets.MATTER_DB_URL }}
+        run: $PG/psql "$DB" -At -F $'\t' -f conta_query.sql > dopo.tsv
+
+      - name: Cifra la copia e cancella quella in chiaro
+        env:
+          PASS: ${{ secrets.MATTER_COPIA_PASSWORD }}
+        run: |
+          NOME="matter-$(date -u +%Y%m%d-%H%M)"
+          echo "NOME=$NOME" >> "$GITHUB_ENV"
+          mkdir -p uscita
+          7z a -t7z -mhe=on -p"$PASS" "uscita/$NOME.7z" matter.dump >/dev/null
+          rm -f matter.dump
+          sha256sum "uscita/$NOME.7z" | tee "uscita/$NOME.sha256"
+
+      - name: Ripristina la copia cifrata in un Postgres vuoto
+        env:
+          PASS: ${{ secrets.MATTER_COPIA_PASSWORD }}
+          PGOPTIONS: ""
+        run: |
+          mkdir -p prova && 7z x -p"$PASS" -oprova "uscita/$NOME.7z" >/dev/null
+          $PG/initdb -D "$RUNNER_TEMP/pg" -U postgres -A trust >/dev/null
+          $PG/pg_ctl -D "$RUNNER_TEMP/pg" -o "-p 5544 -k $RUNNER_TEMP" -l "$RUNNER_TEMP/pg.log" -w start
+          L="host=$RUNNER_TEMP port=5544 user=postgres"
+          $PG/createdb -h "$RUNNER_TEMP" -p 5544 -U postgres ripristino
+          set +e
+          $PG/pg_restore --no-owner --no-privileges -d "$L dbname=ripristino" prova/matter.dump 2> restore_err.txt
+          RC=$?
+          set -e
+          rm -rf prova
+          if [ $RC -ne 0 ]; then
+            echo "pg_restore ha segnalato errori ($(grep -c 'error:' restore_err.txt)). I primi:"
+            grep 'error:' restore_err.txt | head -3 | cut -c1-120
+            exit 1
+          fi
+          $PG/psql "$L dbname=ripristino" -At -f .github/copia_db/conta.sql > conta_query_r.sql
+          $PG/psql "$L dbname=ripristino" -At -F $'\t' -f conta_query_r.sql > ripristino.tsv
+          $PG/psql "$L dbname=ripristino" -At -c "SELECT 'prodotti_rip=' || count(*) FROM nodes WHERE type='Prodotto'" >> extra.txt
+
+      - name: Confronta produzione e ripristino
+        run: python3 .github/copia_db/confronta.py prima.tsv dopo.tsv ripristino.tsv extra.txt
+
+      - name: Conserva la copia cifrata (90 giorni)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NOME }}
+          path: uscita/
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Pulizia
+        if: always()
+        run: |
+          rm -f matter.dump prima.tsv dopo.tsv ripristino.tsv extra.txt restore_err.txt
+          rm -rf prova "$RUNNER_TEMP/pg"
