@@ -26,12 +26,12 @@ bp = Blueprint("admin", __name__)
 # costruzione del grafo SPENTI esplicitamente. Prima cadevano per caso su un nome
 # inesistente; ora rispondono che sono disattivati, senza chiamare l'AI e senza
 # scrivere. Il codice sotto resta per una futura riattivazione, solo con approvazione.
-def _strumento_disattivato(nome):
+def _strumento_disattivato(nome, motivo=None):
     return jsonify({
         "disattivato": True,
         "strumento": nome,
-        "motivo": "Strumento di costruzione del grafo disattivato (G5, controllo 16/12). "
-                  "Riattivazione solo con approvazione esplicita.",
+        "motivo": motivo or ("Strumento di costruzione del grafo disattivato (G5, controllo 16/12). "
+                             "Riattivazione solo con approvazione esplicita."),
     }), 410
 
 
@@ -6623,6 +6623,7 @@ def admin_cerca_foto_ricette():
     usando il nome del piatto. Se trova, salva l'URL. Altrimenti resta il blueprint. ?offset=&limit="""
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
+    return _strumento_disattivato("cerca-foto-ricette", "Strumento disattivato (G6, controllo 16/12): da riattivare solo dopo una decisione su utilità e dati.")
     import urllib.request as _ur, urllib.parse as _up, re as _re
     try:
         offset = int(request.args.get("offset", 0)); limit = min(int(request.args.get("limit", 15)), 30)
@@ -7400,6 +7401,7 @@ def admin_traduci_continuo():
     import os, psycopg2, threading, json, time
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
+    return _strumento_disattivato("traduci-continuo", "Strumento disattivato (G7, controllo 16/12): da riattivare solo dopo una decisione su utilità e dati.")
     lang = request.args.get("lang", "en")
 
     def _ciclo(lang):
