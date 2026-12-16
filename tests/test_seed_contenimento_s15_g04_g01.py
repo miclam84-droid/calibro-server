@@ -71,3 +71,12 @@ def test_g01_numero_bersaglio_contaminazione_vuoto(cartella):
 @pytest.mark.parametrize("nome", ["seed-agganci-sicurezza.sql", "seed-sicurezza-contaminazione.sql"])
 def test_grafo_e_grafo_fix_identici(nome):
     assert _leggi(f"grafo/{nome}") == _leggi(f"grafo_fix/{nome}")
+
+
+def test_s15b_collegamento_fermentazione_lattica_senza_garanzia_di_sicurezza():
+    """PR separata (revisore 15/12): solo il frammento del collegamento, NON il target del nodo (voce S15-c)."""
+    testo = _leggi("grafo/seed-fenomeno-fermentazione-lattica.sql")
+    assert "pH <4,6 per sicurezza" not in testo
+    assert '''('fen-fermentazione-lattica', 'prod-fermentato-lacto', 'si_manifesta_in',
+ '{"target":"3,2-3,8 pH finale kimchi/crauti","causa":"I lattobacilli producono acido lattico finché il pH non è troppo basso per la loro stessa sopravvivenza — l acidità diventa il proprio conservante"}')''' in testo
+    # il target del nodo fen-fermentazione-lattica è la voce S15-c: decisione separata, non toccato qui
