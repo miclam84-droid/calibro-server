@@ -508,18 +508,6 @@ def _personalizza_abbinamenti(abbinamenti, profilo_utente):
 
 
 
-def abbina_batch():
-    """FL3b — Abbinamenti per lista di ingredienti (per modulo Produzione Cifra).
-    Cifra passa gli ingredienti disponibili in magazzino, Matter restituisce suggerimenti."""
-    ingredienti = (request.json or {}).get("ingredienti", [])
-    if not ingredienti:
-        return jsonify({"errore":"lista ingredienti vuota"}), 400
-    risultati = {}
-    for ing in ingredienti[:10]:  # limite 10 per chiamata
-        r = abbina(ing).get_json()
-        if r.get("abbinamenti"):
-            risultati[ing] = r["abbinamenti"][:3]
-    return jsonify({"risultati":risultati,"totale_ingredienti":len(ingredienti)})
 
 
 

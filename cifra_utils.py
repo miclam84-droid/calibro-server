@@ -11,13 +11,9 @@ from config import DATABASE_URL
 
 def _stima_costo_categoria(categoria, nome=None):
     """Stima orientativa del costo per categoria merceologica (€/kg o €/L).
-    Usa prezzi ISMEA se disponibili per nome specifico."""
-    # Prima cerca per nome specifico nei prezzi ISMEA
-    if nome:
-        nome_low = nome.lower()
-        for k, v in _PREZZI_ISMEA.items():
-            if k in nome_low or nome_low in k:
-                return v
+    `nome` è accettato per compatibilità ma non usato: il ramo «prezzi ISMEA per nome» usava un
+    dizionario _PREZZI_ISMEA che non esiste più nel codice (NameError). Nessun chiamante passa `nome`
+    (controllo del 16/12), quindi il comportamento reale non cambia."""
     COSTI = {
         "distillati": 35.0, "liquori": 20.0, "vino": 8.0, "birra": 3.5,
         "succhi": 4.0, "sciroppi": 5.0, "frutta fresca": 3.5,
