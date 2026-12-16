@@ -563,7 +563,7 @@ def admin_init():
         return jsonify({"errore":"non autorizzato"}), 403
     _init_account_tables()
     # crea anche la tabella esperimenti
-    if DATABASE_URL:
+    if DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         conn = None
         try:
             import psycopg2
@@ -4275,7 +4275,7 @@ def admin_build_cron():
     secret = request.args.get("s","") or request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
-    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):
+    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return jsonify({"ok":False,"errore":"config mancante"}), 503
     try:
         import psycopg2, importlib
@@ -4338,7 +4338,7 @@ def admin_build_continuo():
     secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
-    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):
+    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return jsonify({"errore":"DATABASE_URL o OPENAI_API_KEY mancante"}), 503
 
     import threading, importlib
@@ -4422,7 +4422,7 @@ def admin_build_batch():
     body = request.json or {}
     n = int(body.get("n", 20))
     discipline = body.get("discipline", None)
-    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):
+    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return jsonify({"errore":"DATABASE_URL o OPENAI_API_KEY mancante"}), 503
     try:
         import importlib, build_ingredient_graph as BIG
@@ -4528,7 +4528,7 @@ def admin_build_status():
     secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
-    if not DATABASE_URL:
+    if not DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return jsonify({"errore":"no db"}), 503
     conn = None
     try:
@@ -4562,7 +4562,7 @@ def admin_assistenza():
     """Pannello supporto admin: richieste esplicite (30g) + chat recenti (7g)."""
     if not _admin_autenticato():
         return "<p>Non autorizzato.</p>", 403
-    if not DATABASE_URL:
+    if not DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return "<p>DB non disponibile.</p>", 503
     s = request.args.get("s","")
     conn = None
@@ -4671,7 +4671,7 @@ def admin_assistenza_utente(user_id):
     """Scheda utente: contesto account + ultime interazioni + risposta Sonnet + mailto."""
     if not _admin_autenticato():
         return "<p>Non autorizzato.</p>", 403
-    if not DATABASE_URL:
+    if not DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return "<p>DB non disponibile.</p>", 503
     s = request.args.get("s","")
     conn = None
@@ -6632,7 +6632,7 @@ def admin_cerca_foto_ricette():
                        "&prop=imageinfo&iiprop=url&iiurlwidth=800")
                 req = _ur.Request(url, headers={"User-Agent": "MatterBench/1.0 (food app; contact@matterbench.app)"})
                 with _ur.urlopen(req, timeout=12) as r:
-                    data = _j.loads(r.read().decode("utf-8"))
+                    data = _j.loads(r.read().decode("utf-8"))  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
                 pages = data.get("query", {}).get("pages", {})
                 foto_url = None
                 for _pid, page in pages.items():

@@ -133,6 +133,8 @@ def _aggiorna_profilo(profilo, ingrediente, abbinamento, voto, disciplina):
     Usa un learning rate decrescente: le prime interazioni pesano di più.
     """
     import psycopg2
+    from config import DATABASE_URL
+    from db import _get_conn, _release_conn
     # Cerca il profilo sensoriale dell'ingrediente abbinato nel DB
     if not DATABASE_URL:
         return profilo

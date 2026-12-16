@@ -17,6 +17,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest
+      - name: Nomi inesistenti nel codice (ruff F821)
+        # Un nome usato ma mai definito fa cadere la pagina solo quando qualcuno ci passa (NameError).
+        # routes/admin_migrazioni.py è escluso: non viene caricato in produzione (ABILITA_MIGRAZIONI).
+        run: |
+          pip install ruff==0.16.9
+          ruff check --select F821 --exclude routes/admin_migrazioni.py .
       - name: Esegui i test
         run: pytest -q tests/
       - name: Audit integrita' dataset (nomi doppi, firme, template)
