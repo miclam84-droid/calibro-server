@@ -22,6 +22,19 @@ import oss
 bp = Blueprint("admin", __name__)
 
 
+# G5 (controllo del codice 16/12, direzione approvata dal revisore): strumenti di
+# costruzione del grafo SPENTI esplicitamente. Prima cadevano per caso su un nome
+# inesistente; ora rispondono che sono disattivati, senza chiamare l'AI e senza
+# scrivere. Il codice sotto resta per una futura riattivazione, solo con approvazione.
+def _strumento_disattivato(nome):
+    return jsonify({
+        "disattivato": True,
+        "strumento": nome,
+        "motivo": "Strumento di costruzione del grafo disattivato (G5, controllo 16/12). "
+                  "Riattivazione solo con approvazione esplicita.",
+    }), 410
+
+
 def _admin_ok(req):
     """Auth admin unificata: accetta il secret dall'header X-Admin-Secret (preferito, non finisce
     nei log del browser/proxy) O dal query param ?s= (retrocompatibile per i tool interni).
@@ -561,6 +574,7 @@ def admin_init():
     secret = request.json.get("secret","") if request.json else ""
     if (not os.environ.get("ADMIN_SECRET")) or not hmac.compare_digest(str(secret), str(os.environ.get("ADMIN_SECRET"))):
         return jsonify({"errore":"non autorizzato"}), 403
+    return _strumento_disattivato("admin-init")
     _init_account_tables()
     # crea anche la tabella esperimenti
     if DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
@@ -4275,6 +4289,7 @@ def admin_build_cron():
     secret = request.args.get("s","") or request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
+    return _strumento_disattivato("build-cron")
     if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return jsonify({"ok":False,"errore":"config mancante"}), 503
     try:
@@ -4338,6 +4353,7 @@ def admin_build_continuo():
     secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
+    return _strumento_disattivato("build-continuo")
     if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return jsonify({"errore":"DATABASE_URL o OPENAI_API_KEY mancante"}), 503
 
@@ -4419,6 +4435,7 @@ def admin_build_batch():
     secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
+    return _strumento_disattivato("build-batch")
     body = request.json or {}
     n = int(body.get("n", 20))
     discipline = body.get("discipline", None)
@@ -4528,6 +4545,7 @@ def admin_build_status():
     secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
+    return _strumento_disattivato("build-status")
     if not DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
         return jsonify({"errore":"no db"}), 503
     conn = None
