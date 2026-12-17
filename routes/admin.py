@@ -4874,6 +4874,27 @@ def admin_diag_trial():
     return jsonify(out)
 
 
+@bp.route("/admin/ip-client", methods=["GET"])
+def admin_ip_client():
+    """Verifica in produzione (rilievo del revisore 17/12) di come l'app legge l'IP del client
+    dietro l'edge di Railway: restituisce SOLO l'IP calcolato da utils.ip_client, da quale
+    header viene e quanti elementi ha X-Forwarded-For. Non legge il DB, non stampa nei log,
+    non salva nulla. Segreto SOLO nell'header X-Admin-Secret (?s= nell'URL non vale qui).
+    Metodo: docs/sprint2/VERIFICA-PROXY-PRODUZIONE.md."""
+    from utils import ip_client_dettaglio
+    atteso = os.environ.get("ADMIN_SECRET") or ""
+    dato = request.headers.get("X-Admin-Secret", "")
+    if not atteso or not hmac.compare_digest(str(dato), str(atteso)):
+        return jsonify({"errore": "non autorizzato"}), 403
+    d = ip_client_dettaglio()
+    r = jsonify({"ip_calcolato": d["ip"], "fonte": d["fonte"],
+                 "elementi_x_forwarded_for": d["elementi_x_forwarded_for"],
+                 "x_real_ip_presente": d["x_real_ip_presente"],
+                 "proxy_fidati": d["proxy_fidati"]})
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
 @bp.route("/admin/diag-ip")
 def admin_diag_ip():
     """Mostra quale IP vede il backend e quante righe trial_uso ci sono per tipo."""
