@@ -294,6 +294,8 @@ def _check_rate_limit_ai(chiave, limite=None):
 # IP_PROXY_FIDATI (variabile d'ambiente) = quanti proxy fidati stanno davanti all'app.
 #   Default 1 (Railway). 0 = nessun proxy (sviluppo locale): conta solo la connessione.
 #   Valore non valido = default 1.
+# IP_FONTE (variabile d'ambiente) = 'x-real-ip' (default) oppure 'x-forwarded-for' (ignora
+#   X-Real-IP: solo se la verifica in produzione mostrasse che X-Real-IP è falsificabile).
 # Il comportamento reale dietro l'edge va verificato in produzione con /admin/ip-client
 # (metodo in docs/sprint2/VERIFICA-PROXY-PRODUZIONE.md).
 
@@ -318,6 +320,7 @@ def ip_client_dettaglio():
     """IP del client e da dove viene. Non scrive né registra nulla.
     fonte: 'x-real-ip' (messo dall'edge), 'x-forwarded-for' (riserva, elemento del proxy
     fidato contando da destra) o 'connessione' (nessun header utilizzabile)."""
+    import os as _os
     from flask import request as _rq
     n = _proxy_fidati()
     xff = [p.strip() for p in (_rq.headers.get("X-Forwarded-For") or "").split(",") if p.strip()]
@@ -327,7 +330,8 @@ def ip_client_dettaglio():
            "proxy_fidati": n}
     if n == 0:
         return out
-    ip = _ip_valido(xri)
+    fonte = (_os.environ.get("IP_FONTE") or "x-real-ip").strip().lower()
+    ip = _ip_valido(xri) if fonte != "x-forwarded-for" else None
     if ip:
         out.update(ip=ip, fonte="x-real-ip")
         return out
@@ -391,16 +395,31 @@ def limite_ai_per_processo():
     return max(1, _RATE_LIMIT_AI // _worker_gunicorn())
 
 
+def _chiave_ip(ip):
+    """Chiave di conto per un IP: IPv4 intero; IPv6 la rete /64 (chi ha una /64 dispone di
+    miliardi di indirizzi e cambiarli a ogni richiesta non deve aggirare il limite)."""
+    import ipaddress as _ipa
+    try:
+        a = _ipa.ip_address(ip)
+    except ValueError:
+        return ip
+    if a.version == 6:
+        if a.ipv4_mapped:
+            return str(a.ipv4_mapped)
+        return str(_ipa.ip_network(f"{a}/64", strict=False))
+    return str(a)
+
+
 def entro_limite_ai_pubblico(prefisso=""):
     """True se la richiesta è entro il limite AI delle pagine pubbliche (per processo).
-    Conta per IP del client (ip_client: è il controllo che vale) e, se c'è, ANCHE per
-    X-Device-Id. X-Device-Id lo sceglie il client: non è una garanzia, è solo una
-    restrizione in più (un device che cambia rete resta contato); cambiarlo a ogni
+    Conta per IP del client (ip_client; IPv6 per rete /64): è il controllo che vale.
+    Se c'è, conta ANCHE per X-Device-Id: lo sceglie il client, quindi non è una garanzia,
+    solo una restrizione in più (un device che cambia rete resta contato); cambiarlo a ogni
     richiesta non aggira il conto per IP.
     prefisso: '' = stesso budget di /chiedi (chiavi 'ip:'/'dev:'); 'supporto:' = budget a parte."""
     from flask import request as _rq
     lim = limite_ai_per_processo()
-    if not _check_rate_limit_ai(f"{prefisso}ip:{ip_client()}", lim):
+    if not _check_rate_limit_ai(f"{prefisso}ip:{_chiave_ip(ip_client())}", lim):
         return False
     dev = (_rq.headers.get("X-Device-Id") or "").strip()[:80]
     if dev and not _check_rate_limit_ai(f"{prefisso}dev:{dev}", lim):

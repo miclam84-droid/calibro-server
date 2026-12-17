@@ -129,3 +129,30 @@ def test_entro_limite_ai_pubblico_usa_ip_affidabile_e_limite_per_processo(monkey
         with _app.test_request_context("/", method="POST", headers=h):
             esiti.append(utils.entro_limite_ai_pubblico("prova:"))
     assert esiti == [True] * 5 + [False] * 2
+
+
+# ── fonte configurabile e IPv6 (aggiunte 17/12) ──
+
+def test_ip_fonte_x_forwarded_for_ignora_x_real_ip(monkeypatch):
+    # via di riserva se la verifica in produzione mostrasse X-Real-IP falsificabile
+    monkeypatch.setenv("IP_FONTE", "x-forwarded-for")
+    h = {"X-Real-IP": "198.51.100.9", "X-Forwarded-For": "6.6.6.6, 93.40.1.2"}
+    assert _ip(h, monkeypatch=monkeypatch) == "93.40.1.2"
+    monkeypatch.setenv("IP_FONTE", "valore-strano")       # non valido: default x-real-ip
+    assert _ip(h, monkeypatch=monkeypatch) == "198.51.100.9"
+
+
+def test_ipv6_stessa_rete_64_stesso_conto(monkeypatch):
+    # chi ha una rete IPv6 /64 ha miliardi di indirizzi: il conto e' per rete /64
+    monkeypatch.delenv("IP_PROXY_FIDATI", raising=False)
+    monkeypatch.setattr(utils, "_rate_store_ai", {})
+    monkeypatch.setattr(utils, "_worker_gunicorn", lambda: 2)
+    esiti = []
+    for i in range(7):
+        h = {"X-Real-IP": "2a01:db8:1:2::%x" % (i + 1)}
+        with _app.test_request_context("/", method="POST", headers=h):
+            esiti.append(utils.entro_limite_ai_pubblico("prova:"))
+    assert esiti == [True] * 5 + [False] * 2
+    # un'altra rete /64 ha il suo conto
+    with _app.test_request_context("/", method="POST", headers={"X-Real-IP": "2a01:db8:1:3::1"}):
+        assert utils.entro_limite_ai_pubblico("prova:") is True
