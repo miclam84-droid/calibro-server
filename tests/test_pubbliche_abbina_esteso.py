@@ -18,6 +18,10 @@ import routes.criteri as criteri
 import routes.misc as misc
 import utils
 
+# Limite AI per processo (correzione 17/12): 10 // 2 processi gunicorn = 5 per processo,
+# cosi' sommando i processi non si superano 10 generazioni al minuto.
+LIMITE = 5
+
 
 class _CursoreFinto:
     def __init__(self, tabella):
@@ -78,9 +82,11 @@ def ambiente(monkeypatch):
     monkeypatch.setattr(criteri, "_base_aromatica",
                         lambda cur, i, n, limit=12: [{"ingrediente": "menta", "robustezza": "marcato",
                                                       "perche": "linalolo condiviso"}])
-    # limitatore pulito a ogni test
+    # limitatore pulito a ogni test; 2 processi gunicorn come in gunicorn.conf.py
     monkeypatch.setattr(utils, "_rate_store", {})
     monkeypatch.setattr(utils, "_rate_store_ai", {})
+    monkeypatch.setattr(utils, "_worker_gunicorn", lambda: 2, raising=False)
+    monkeypatch.delenv("IP_PROXY_FIDATI", raising=False)
 
     app = flask.Flask(__name__)
     app.register_blueprint(misc.bp)
@@ -130,7 +136,7 @@ def test_post_esplicito_genera_una_volta_e_poi_cache(ambiente):
 def test_oltre_il_limite_429_senza_ai_stesso_device(ambiente):
     client, _, chiamate_ai = ambiente
     h = {"X-Device-Id": "dev-1"}
-    for _ in range(utils._RATE_LIMIT_AI):
+    for _ in range(LIMITE):
         assert client.post("/v1/abbina-esteso/basilico", headers=h).status_code == 200  # dalla cache
     r = client.post("/v1/abbina-esteso/nuovo-testo", headers=h)
     assert r.status_code == 429
@@ -140,7 +146,7 @@ def test_oltre_il_limite_429_senza_ai_stesso_device(ambiente):
 
 def test_oltre_il_limite_429_cambiando_device_stesso_ip(ambiente):
     client, _, chiamate_ai = ambiente
-    for i in range(utils._RATE_LIMIT_AI):
+    for i in range(LIMITE):
         r = client.post("/v1/abbina-esteso/basilico", headers={"X-Device-Id": "dev-%d" % i})
         assert r.status_code == 200
     r = client.post("/v1/abbina-esteso/nuovo-testo", headers={"X-Device-Id": "dev-nuovo"})
@@ -150,6 +156,30 @@ def test_oltre_il_limite_429_cambiando_device_stesso_ip(ambiente):
 
 def test_get_non_consuma_il_limite(ambiente):
     client, _, _ = ambiente
-    for _ in range(utils._RATE_LIMIT_AI + 5):
+    for _ in range(LIMITE + 5):
         assert client.get("/v1/abbina-esteso/basilico").status_code == 200
     assert client.post("/v1/abbina-esteso/zenzero").status_code == 200
+
+
+def test_x_forwarded_for_falsificato_non_aggira_il_limite(ambiente):
+    # correzione 17/12: l'IP contato e' quello messo dall'edge (X-Real-IP), non la parte
+    # sinistra di X-Forwarded-For che il client scrive a mano (qui cambia a ogni richiesta,
+    # insieme a X-Device-Id)
+    client, _, chiamate_ai = ambiente
+    for i in range(LIMITE):
+        h = {"X-Real-IP": "93.40.1.2", "X-Forwarded-For": "10.9.9.%d, 93.40.1.2" % i,
+             "X-Device-Id": "dev-%d" % i}
+        assert client.post("/v1/abbina-esteso/basilico", headers=h).status_code == 200
+    h = {"X-Real-IP": "93.40.1.2", "X-Forwarded-For": "10.9.9.250, 93.40.1.2", "X-Device-Id": "dev-x"}
+    r = client.post("/v1/abbina-esteso/nuovo-testo", headers=h)
+    assert r.status_code == 429
+    assert chiamate_ai == []
+
+
+def test_limite_per_processo_con_due_processi(ambiente):
+    # correzione 17/12: con 2 processi ognuno concede 5, non 10 (altrimenti 20 in tutto)
+    client, _, _ = ambiente
+    h = {"X-Device-Id": "dev-1"}
+    for _ in range(5):
+        assert client.post("/v1/abbina-esteso/basilico", headers=h).status_code == 200
+    assert client.post("/v1/abbina-esteso/basilico", headers=h).status_code == 429

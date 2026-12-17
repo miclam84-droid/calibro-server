@@ -499,7 +499,7 @@
         btn.disabled=false;
         btn.textContent=_L({it:"Riprova",en:"Try again",es:"Reintentar"});
         if(msg) msg.textContent = res.st===429
-          ? _L({it:"Troppe richieste in poco tempo. Attendi un minuto e riprova.",en:"Too many requests. Wait a minute and try again.",es:"Demasiadas solicitudes. Espera un minuto y vuelve a intentarlo."})
+          ? (res.j.messaggio || _L({it:"Troppe richieste in poco tempo. Attendi un minuto e riprova.",en:"Too many requests. Wait a minute and try again.",es:"Demasiadas solicitudes. Espera un minuto y vuelve a intentarlo."}))
           : _L({it:"Non è stato possibile generarli ora. Riprova tra poco.",en:"Couldn't generate them now. Try again shortly.",es:"No se han podido generar ahora. Inténtalo en un momento."});
       })
       .catch(function(){
