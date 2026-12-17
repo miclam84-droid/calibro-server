@@ -4581,8 +4581,8 @@ def admin_build_status():
 # - La pagina /admin/assistenza NON contiene dati e NON mette mai la chiave admin negli URL:
 #   la chiave si scrive in un campo password (id "sec") e viaggia SOLO nell'header
 #   X-Admin-Secret delle chiamate JSON /admin/assistenza/api/..., che NON accettano ?s=.
-# - Tutto il testo che viene dagli utenti (domande, email, piano, esiti, user_id, risposte AI)
-#   passa da html.escape prima di diventare HTML.
+# - XSS (revisore 17/12): gli endpoint JSON mandano DATI, non HTML. La pagina li mette nel DOM
+#   solo con textContent / .value (mai innerHTML). Nelle email il testo passa da html.escape.
 # - Privacy (proposta del revisore, decisione di Michele PENDENTE): l'email compare solo
 #   accanto alle richieste di supporto, mai accanto alle chat. Le chat recenti sono mostrate
 #   senza email e senza collegamento alla scheda utente; la scheda mostra solo le richieste di
@@ -4608,6 +4608,7 @@ def _json_no_store(payload, status=200):
     r = jsonify(payload)
     r.status_code = status
     r.headers["Cache-Control"] = "no-store"
+    r.headers["X-Content-Type-Options"] = "nosniff"
     return r
 
 
@@ -4688,34 +4689,20 @@ def admin_assistenza_elenco():
         return _json_no_store({"errore": "lettura fallita", "dettaglio": err}, 503)
     supporti, chat = dati
 
-    html_sup = ""
+    # Solo dati (stringhe grezze): la pagina li inserisce con textContent, mai come HTML.
+    lista_sup = []
     for r in supporti:
-        uid = r[0] or ""
-        ts = str(r[2])[:16]; dom = (r[1] or "")[:300]
-        if uid:
-            chi = f'<span class="em">{_esc(r[3])} · {_esc(r[4])}</span>'
-            azione = f'<button type="button" class="btn-a" data-uid="{_esc(uid)}">Apri scheda →</button>'
-        else:
-            chi = '<span class="em">anonimo (non loggato)</span>'
-            azione = '<span class="nota">Utente anonimo: nessun contatto disponibile.</span>'
-        html_sup += (f'<div class="sup-row"><div class="sup-top"><span class="badge">⚠ Supporto</span>'
-                     f'<span class="ts">{_esc(ts)}</span>{chi}</div>'
-                     f'<div class="dom">{_esc(dom)}</div>{azione}</div>')
-    if not html_sup:
-        html_sup = '<p class="niente">Nessuna richiesta di supporto negli ultimi 30 giorni.</p>'
-
-    html_chat = ""
-    for r in chat:
-        ts = str(r[1])[:16]; dom = (r[0] or "")[:200]; esito = r[2] or ""
-        cls = " fall" if esito == "nessun_nodo" else ""
-        html_chat += (f'<div class="chat-row{cls}"><span class="ts">{_esc(ts)}</span>'
-                      f'<span class="esito">{_esc(esito)}</span>'
-                      f'<div class="dom">{_esc(dom)}</div></div>')
-    if not html_chat:
-        html_chat = '<p class="niente">Nessuna chat negli ultimi 7 giorni.</p>'
-
-    return _json_no_store({"supporti_html": html_sup, "chat_html": html_chat,
-                           "n_supporti": len(supporti), "n_chat": len(chat)})
+        uid = r[0] or None
+        voce = {"user_id": str(uid) if uid else None, "ts": str(r[2])[:16],
+                "domanda": (r[1] or "")[:300]}
+        if uid:   # email e piano solo per chi ha un account (anonimi: nessun contatto)
+            voce["email"] = r[3]
+            voce["piano"] = r[4]
+        lista_sup.append(voce)
+    lista_chat = [{"ts": str(r[1])[:16], "domanda": (r[0] or "")[:200], "esito": r[2] or ""}
+                  for r in chat]
+    return _json_no_store({"supporti": lista_sup, "chat": lista_chat,
+                           "n_supporti": len(lista_sup), "n_chat": len(lista_chat)})
 
 
 @bp.route("/admin/assistenza/api/utente/<user_id>")
@@ -4735,26 +4722,22 @@ def admin_assistenza_utente(user_id):
         return _json_no_store({"errore": "lettura fallita", "dettaglio": err}, 503)
     (email, piano), richieste = dati
     ha_richieste = bool(richieste)
-    email_vista = (email or "—") if ha_richieste else "nascosta (nessuna richiesta di supporto)"
-
-    account_html = (f'<div class="meta">Utente: <strong>{_esc(user_id)}</strong><br>'
-                    f'Email: <strong>{_esc(email_vista)}</strong> · Piano: <strong>{_esc(piano or "free")}</strong></div>')
-    righe = ""
-    for d in richieste:
-        righe += (f'<div class="msg sup"><span class="ts">{_esc(str(d[1])[:16])}</span>'
-                  f'<span class="tipo">{_esc(d[2] or "")}</span>'
-                  f'<div class="testo">{_esc((d[0] or "")[:1000])}</div></div>')
-    if not righe:
-        righe = '<p class="niente">Nessuna richiesta di supporto da questo utente.</p>'
-    return _json_no_store({"user_id": str(user_id), "ha_richieste": ha_richieste,
-                           "account_html": account_html, "richieste_html": righe})
+    # Solo dati: la pagina li inserisce con textContent. Email solo se ci sono richieste di supporto.
+    return _json_no_store({
+        "user_id": str(user_id),
+        "ha_richieste": ha_richieste,
+        "email": (email or None) if ha_richieste else None,
+        "piano": piano or "free",
+        "richieste": [{"ts": str(d[1])[:16], "esito": d[2] or "", "testo": (d[0] or "")[:1000]}
+                      for d in richieste],
+    })
 
 
 @bp.route("/admin/assistenza/api/utente/<user_id>/genera", methods=["POST"])
 def admin_assistenza_genera(user_id):
     """Bozza di risposta (Sonnet) basata SOLO sulle richieste di supporto e sul piano
-    (nessuna email e nessuna chat nel prompt). Ritorna il testo grezzo (per la textarea,
-    impostato con .value) e la versione escapata (per la visualizzazione)."""
+    (nessuna email e nessuna chat nel prompt). Ritorna solo il testo grezzo: la pagina lo
+    mette nella textarea con .value (mai come HTML)."""
     if not _admin_solo_header(request):
         return _assistenza_negato()
     if not DATABASE_URL:
@@ -4784,7 +4767,7 @@ def admin_assistenza_genera(user_id):
     except Exception as e:
         return _json_no_store({"errore": "generazione non riuscita",
                                "dettaglio": f"{type(e).__name__}"}, 502)
-    return _json_no_store({"risposta_ai": risposta_ai, "risposta_html": _esc(risposta_ai)})
+    return _json_no_store({"risposta_ai": risposta_ai})   # testo grezzo: la pagina usa .value
 
 
 @bp.route("/admin/assistenza/api/utente/<user_id>/invia", methods=["POST"])

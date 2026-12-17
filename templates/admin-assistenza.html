@@ -100,13 +100,55 @@
     });
   }
 
-  // Gli HTML che arrivano dal server sono già escapati (html.escape lato server).
+  // XSS (revisore 17/12): le API mandano solo DATI. Qui li mettiamo nel DOM SOLO con
+  // textContent / .value: nessuna API che interpreta HTML (vedi tests/test_g2g3_revisione_1712.py).
+  function el(tag, cls, testo){
+    var n = document.createElement(tag);
+    if(cls) n.className = cls;
+    if(testo !== undefined && testo !== null) n.textContent = String(testo);
+    return n;
+  }
+  function svuota(n){ while(n.firstChild) n.removeChild(n.firstChild); }
+  function niente(contenitore, testo){ contenitore.appendChild(el("p", "niente", testo)); }
+
+  function rigaSupporto(r){
+    var riga = el("div", "sup-row");
+    var top = el("div", "sup-top");
+    top.appendChild(el("span", "badge", "⚠ Supporto"));
+    top.appendChild(el("span", "ts", r.ts));
+    top.appendChild(el("span", "em", r.user_id ? ((r.email || "—") + " · " + (r.piano || "free"))
+                                                : "anonimo (non loggato)"));
+    riga.appendChild(top);
+    riga.appendChild(el("div", "dom", r.domanda));
+    if(r.user_id){
+      var b = el("button", "btn-a", "Apri scheda →");
+      b.type = "button";
+      b.addEventListener("click", function(){ apriScheda(r.user_id); });
+      riga.appendChild(b);
+    } else {
+      riga.appendChild(el("span", "nota", "Utente anonimo: nessun contatto disponibile."));
+    }
+    return riga;
+  }
+
+  function rigaChat(r){
+    var riga = el("div", "chat-row" + (r.esito === "nessun_nodo" ? " fall" : ""));
+    riga.appendChild(el("span", "ts", r.ts));
+    riga.appendChild(el("span", "esito", r.esito));
+    riga.appendChild(el("div", "dom", r.domanda));
+    return riga;
+  }
+
   function caricaElenco(){
     if(!chiave()){ stato("Inserisci la chiave admin.", "err"); return; }
     stato("Carico…");
     chiama("/elenco").then(function(d){
-      $("supporti").innerHTML = d.supporti_html || "";
-      $("chat").innerHTML = d.chat_html || "";
+      var sup = $("supporti"), chat = $("chat");
+      svuota(sup); svuota(chat);
+      (d.supporti || []).forEach(function(r){ sup.appendChild(rigaSupporto(r)); });
+      (d.chat || []).forEach(function(r){ chat.appendChild(rigaChat(r)); });
+      if(!sup.firstChild) niente(sup, "Nessuna richiesta di supporto negli ultimi 30 giorni.");
+      if(!chat.firstChild) niente(chat, "Nessuna chat negli ultimi 7 giorni.");
       $("vista-scheda").hidden = true; $("vista-elenco").hidden = false;
       stato(d.n_supporti + " richieste di supporto, " + d.n_chat + " chat.", "ok");
     }).catch(function(e){ stato(e.message, "err"); });
@@ -116,8 +158,26 @@
     uidCorrente = uid;
     stato("Apro la scheda…");
     chiama("/utente/" + encodeURIComponent(uid)).then(function(d){
-      $("account").innerHTML = d.account_html || "";
-      $("richieste").innerHTML = d.richieste_html || "";
+      var acc = $("account"), ric = $("richieste");
+      svuota(acc); svuota(ric);
+      var meta = el("div", "meta");
+      meta.appendChild(document.createTextNode("Utente: "));
+      meta.appendChild(el("strong", null, d.user_id));
+      meta.appendChild(el("br"));
+      meta.appendChild(document.createTextNode("Email: "));
+      meta.appendChild(el("strong", null, d.ha_richieste ? (d.email || "—")
+                                                         : "nascosta (nessuna richiesta di supporto)"));
+      meta.appendChild(document.createTextNode(" · Piano: "));
+      meta.appendChild(el("strong", null, d.piano || "free"));
+      acc.appendChild(meta);
+      (d.richieste || []).forEach(function(q){
+        var m = el("div", "msg sup");
+        m.appendChild(el("span", "ts", q.ts));
+        m.appendChild(el("span", "tipo", q.esito));
+        m.appendChild(el("div", "testo", q.testo));
+        ric.appendChild(m);
+      });
+      if(!ric.firstChild) niente(ric, "Nessuna richiesta di supporto da questo utente.");
       $("genera").disabled = !d.ha_richieste;
       $("box-risposta").hidden = true; $("risposta").value = "";
       $("vista-elenco").hidden = true; $("vista-scheda").hidden = false;
@@ -146,10 +206,6 @@
 
   $("carica").addEventListener("click", caricaElenco);
   $("sec").addEventListener("keydown", function(ev){ if(ev.key === "Enter") caricaElenco(); });
-  $("supporti").addEventListener("click", function(ev){
-    var b = ev.target.closest("[data-uid]");
-    if(b) apriScheda(b.getAttribute("data-uid"));
-  });
   $("torna").addEventListener("click", caricaElenco);
   $("genera").addEventListener("click", genera);
   $("invia").addEventListener("click", invia);

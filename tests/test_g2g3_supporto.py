@@ -4,7 +4,8 @@
   l'errore finisce in app_logs (oss.log_write) e all'utente NON si dice «registrato».
 - Email di notifica all'amministratore: testo utente escapato.
 - Pannello /admin/assistenza: pagina senza dati e senza chiave negli URL; endpoint JSON
-  solo con header X-Admin-Secret (403 senza, ?s= non accettato); testo utente escapato.
+  solo con header X-Admin-Secret (403 senza, ?s= non accettato); le API mandano dati (non HTML),
+  la pagina li mette nel DOM con textContent (revisore 17/12).
 Nessun Postgres: connessioni finte."""
 import os
 
@@ -211,32 +212,34 @@ def test_post_query_s_non_accettato(pannello, url):
     assert pannello["client"].post(url + "?s=" + SEGRETO, json={"testo": "x"}).status_code == 403
 
 
-def test_elenco_escapato_e_senza_chiave(pannello):
+def test_elenco_solo_dati_e_senza_chiave(pannello):
+    # Revisore 17/12: l'API manda dati, non HTML; la pagina li inserisce con textContent
+    # (XSS: vedi tests/test_g2g3_revisione_1712.py, anche la prova con Chromium).
     r = pannello["client"].get("/admin/assistenza/api/elenco", headers=H)
     assert r.status_code == 200
     d = r.get_json()
-    tutto = d["supporti_html"] + d["chat_html"]
-    assert OSTILE not in tutto
-    assert OSTILE_ESC in d["supporti_html"] and OSTILE_ESC in d["chat_html"]
+    assert "supporti_html" not in d and "chat_html" not in d
+    assert d["supporti"][0]["domanda"] == OSTILE and d["chat"][0]["domanda"] == OSTILE
     assert SEGRETO not in r.get_data(as_text=True)
-    assert "?s=" not in tutto and "href=" not in tutto
+    assert "?s=" not in r.get_data(as_text=True)
 
 
 def test_elenco_email_solo_accanto_al_supporto(pannello):
     d = pannello["client"].get("/admin/assistenza/api/elenco", headers=H).get_json()
-    assert "evil@x.it" in d["supporti_html"]
-    assert "@" not in d["chat_html"]
+    assert d["supporti"][0]["email"].startswith("evil@x.it")
+    assert all(set(c) == {"domanda", "ts", "esito"} for c in d["chat"])
     sql_chat = [s for (s, _) in pannello["conn"].eseguite if "'risposta','fallback'" in s][0]
     assert "email" not in sql_chat and "utenti" not in sql_chat
 
 
-def test_scheda_utente_escapata(pannello):
+def test_scheda_utente_solo_dati(pannello):
     r = pannello["client"].get("/admin/assistenza/api/utente/42", headers=H)
     assert r.status_code == 200
     d = r.get_json()
     assert d["ha_richieste"] is True
-    assert OSTILE not in d["richieste_html"] and OSTILE_ESC in d["richieste_html"]
-    assert "mario@example.it" in d["account_html"]
+    assert "richieste_html" not in d and "account_html" not in d
+    assert d["richieste"][0]["testo"] == OSTILE
+    assert d["email"] == "mario@example.it"
     assert SEGRETO not in r.get_data(as_text=True)
 
 
