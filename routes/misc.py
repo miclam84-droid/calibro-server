@@ -7,8 +7,10 @@ from auth import _utente_da_token, _admin_autenticato
 from notifiche import _invia_email_resend
 from config import DATABASE_URL
 from ai import _haiku_raw
-import os, json
+import os, json, traceback
+import html as _html
 import re as _re_var
+import oss
 bp = Blueprint("misc", __name__)
 
 # una VARIETA vera e' un cultivar dell'ingrediente, NON: olio/estratto, preparazione/derivato, falso-match di
@@ -197,17 +199,10 @@ def supporto():
     if not testo:
         return jsonify({"errore":"testo vuoto"}), 400
 
-    if DATABASE_URL:
-        try:
-            import psycopg2
-            conn = _get_conn()
-            cur = conn.cursor()
-            cur.execute(
-                "INSERT INTO log_domande (tipo, domanda, esito, user_id) VALUES (%s,%s,%s,%s)",
-                ("supporto", testo[:1000], "ricevuto", str(user_id) if user_id else None))
-            conn.commit(); cur.close(); _release_conn(conn)
-        except Exception:
-            pass
+    # G2 (controllo 16/12, approvato dal revisore 17/12): il salvataggio NON è più silenzioso.
+    # Se fallisce, l'errore finisce in app_logs e all'utente si dice il vero (niente «registrato»).
+    # Anonimi: user_id = NULL. La colonna user_id la aggiunge sql/G2_log_domande_user_id.sql.
+    salvato = _salva_richiesta_supporto(testo, user_id)
 
     system_supporto = (
         "Sei l'assistente di supporto di Matter Lab, strumento scientifico per professionisti F&B "
@@ -235,23 +230,73 @@ def supporto():
             risposta = resp
     except Exception:
         pass
-    if not risposta:
-        risposta = ("Non riesco a rispondere in questo momento. "
-                    "Il tuo messaggio è stato registrato — ti risponderemo via email entro 24 ore.")
+    if salvato:
+        if user_id:
+            conferma = "Il tuo messaggio è stato registrato — ti risponderemo via email entro 24 ore."
+        else:
+            # anonimo: nessuna email a cui rispondere, non lo promettiamo
+            conferma = ("Il tuo messaggio è stato registrato. Non hai effettuato l'accesso, "
+                        "quindi non possiamo risponderti via email.")
+        if not risposta:
+            risposta = "Non riesco a rispondere in questo momento. " + conferma
+        else:
+            risposta = risposta + "\n\n" + conferma
+    else:
+        avviso = ("Attenzione: per un errore tecnico il tuo messaggio NON è stato registrato. "
+                  "Riprova tra qualche minuto.")
+        if not risposta:
+            risposta = "Non riesco a rispondere in questo momento. " + avviso
+        else:
+            risposta = risposta + "\n\n" + avviso
 
-    # notifica admin (tu) — arriva subito sulla tua Gmail
+    # notifica admin (tu) — arriva subito sulla tua Gmail.
+    # G3: tutto il testo che arriva dall'utente è escapato (niente HTML attivo nell'email).
     admin_email = os.environ.get("MATTER_ADMIN_EMAIL", "miclam84@gmail.com")
+    _utente_txt = str(user_id) if user_id else "non loggato"
+    _stato_txt = "salvata nel pannello" if salvato else "NON salvata (errore registrato in app_logs)"
     _invia_email_resend(
         to=admin_email,
         subject="⚠ Nuova richiesta supporto — Matter",
         body_html=(f"<p><strong>Nuova richiesta di supporto su Matter.</strong></p>"
-                   f"<p><strong>Utente:</strong> {str(user_id) if user_id else 'non loggato'}</p>"
-                   f"<p><strong>Messaggio:</strong><br>{testo}</p>"
+                   f"<p><strong>Utente:</strong> {_html.escape(_utente_txt)}</p>"
+                   f"<p><strong>Stato:</strong> {_html.escape(_stato_txt)}</p>"
+                   f"<p><strong>Messaggio:</strong><br>{_html.escape(testo)}</p>"
                    f"<p><a href='/admin/assistenza'>Apri pannello assistenza →</a></p>"),
-        body_text=f"Nuova richiesta supporto Matter.\nUtente: {user_id}\n\n{testo}"
+        body_text=f"Nuova richiesta supporto Matter.\nUtente: {_utente_txt}\nStato: {_stato_txt}\n\n{testo}"
     )
 
-    return jsonify({"risposta": risposta})
+    return jsonify({"risposta": risposta, "salvato": salvato})
+
+
+def _salva_richiesta_supporto(testo, user_id):
+    """Salva la richiesta in log_domande (tipo='supporto'). Ritorna True se salvata.
+    Se fallisce: rollback, errore registrato in app_logs (oss.log_write), ritorna False.
+    Nessuna DDL qui: la colonna user_id la aggiunge lo script SQL approvato."""
+    if not DATABASE_URL:
+        return False
+    conn = None
+    try:
+        conn = _get_conn()
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO log_domande (tipo, domanda, esito, user_id) VALUES (%s,%s,%s,%s)",
+            ("supporto", testo[:1000], "ricevuto", str(user_id) if user_id else None))
+        conn.commit(); cur.close()
+        return True
+    except Exception as e:
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        _uid_log = int(user_id) if user_id is not None and str(user_id).isdigit() else None  # app_logs.user_id è INTEGER
+        oss.log_write("ERROR", "/v1/supporto", _uid_log,
+                      f"salvataggio richiesta supporto fallito: {type(e).__name__}: {str(e)[:300]}",
+                      traceback.format_exc()[-4000:], None)
+        return False
+    finally:
+        if conn is not None:
+            _release_conn(conn)
 
 
 @bp.route("/v1/founding/posti", methods=["GET"])
