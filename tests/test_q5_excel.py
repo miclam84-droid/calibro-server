@@ -150,10 +150,12 @@ def test_struttura_non_riconosciuta_niente_formule(tmp_path):
 
 def test_food_cost_al_kg_in_grammi(tmp_path):
     p = _genera([{"nome": "Ricetta", "intestazioni": ["Ingrediente", "Grammi", "Prezzo €/kg", "Costo (€)"],
-                  "righe": [["Farina 0", "1.000", "0,80", "0,80"], ["Burro", "250", "9,50", "2,38"],
+                  "righe": [["Farina 0", "1.000", "0,80", "0,80"], ["Burro", "250,5", "9,50", "2,38"],
                             ["Totale", "", "", "3,18"]]}], tmp_path / "r.xlsx")
     ws = load_workbook(p)["Ricetta"]
-    assert ws["B2"].value == 1000                         # '1.000' = mille
+    # '1.000' = mille perche' la stessa colonna usa la virgola decimale ('250,5'):
+    # da solo sarebbe ambiguo (revisore 17/12, punto 3; vedi test_r3_*)
+    assert ws["B2"].value == 1000
     assert ws["D2"].value == "=B2*C2/1000" and ws["D3"].value == "=B3*C3/1000"
     assert ws["D4"].value == "=SUM(D2:D3)"
 
@@ -170,7 +172,7 @@ def test_codici_restano_testo(tmp_path):
 
 @pytest.mark.parametrize("testo,atteso", [
     ("14,00", 14.0), ("0,020", 0.02), ("1.234,56 €", 1234.56), ("€ 0,60", 0.6),
-    ("30%", 0.30), ("12,5 %", 0.125), ("-3,5", -3.5), ("1.500", 1500.0), ("0.020", 0.02),
+    ("30%", 0.30), ("12,5 %", 0.125), ("-3,5", -3.5), ("1.500.000", 1500000.0), ("0.020", 0.02),
     ("1.50", 1.5), ("1 000", 1000.0), ("7", 7.0),
 ])
 def test_parsing_numeri_italiani(testo, atteso):
@@ -186,3 +188,220 @@ def test_file_valido_anche_senza_intestazioni():
     buf, _, _ = GF.genera("excel", "x", [{"nome": "A", "intestazioni": [], "righe": [["a", "1,5"]]}])
     ws = load_workbook(io.BytesIO(buf.getvalue()))["A"]
     assert ws["A1"].value == "a" and ws["B1"].value == pytest.approx(1.5)
+
+
+# ───────────── Correzioni chieste dal revisore (17/12) ─────────────
+# 1) mai correggere in silenzio un valore del modello: riga coerente = formula,
+#    riga non coerente = valore originale, senza formula, SEGNALATO (giallo,
+#    commento, colonna «Controllo»);
+# 2) legenda con i conteggi per tipo; i totali dicono se includono righe non verificate;
+# 3) '1.500' / '1,500' sono ambigui: numero solo con contesto inequivocabile nella colonna;
+# 4) colonne riconosciute in modo ambiguo: numeri veri senza formule.
+
+GIALLO = "FFFFF2CC"
+
+
+def _col_controllo(ws):
+    for c in ws[1]:
+        if c.value == "Controllo":
+            return c.column_letter
+    return None
+
+
+def _testi(ws):
+    return [c.value for riga in ws.iter_rows() for c in riga if isinstance(c.value, str)]
+
+
+def _ha_formula(c):
+    return isinstance(c.value, str) and c.value.startswith("=")
+
+
+def _riga_sbagliata():
+    """Caso reale con UNA riga sbagliata dal modello: costo porzione della tonica
+    0,90 invece di 0,19 (125 ml × 1,50/1000 = 0,1875). Il totale del modello e'
+    coerente con i SUOI numeri: 1,00 + 0,90 + 0,15 = 2,05."""
+    righe = [list(r) for r in RIGHE]
+    righe[1][6] = "0,90"
+    righe[3][6] = "2,05"
+    rie = {"nome": "Riepilogo", "intestazioni": RIEPILOGO["intestazioni"],
+           "righe": [["Gin Tonic", "2,05 €", "10,00 €", "21%"]] + RIEPILOGO["righe"][1:]}
+    return [{"nome": "Costo per drink", "intestazioni": INTEST, "righe": righe}, rie]
+
+
+def test_r1_riga_sbagliata_resta_originale_e_segnalata(tmp_path):
+    p = _genera(_riga_sbagliata(), tmp_path / "s.xlsx")
+    ws = load_workbook(p)["Costo per drink"]
+    # la riga sbagliata NON prende il valore della formula: resta 0,90, senza formula
+    assert ws["G3"].value == pytest.approx(0.90)
+    assert ws["G3"].fill.fgColor.rgb == GIALLO
+    assert ws["G3"].comment is not None and "non coerente" in ws["G3"].comment.text
+    assert "da controllare" in ws["G3"].comment.text
+    col = _col_controllo(ws)
+    assert col and "da verificare" in ws[f"{col}3"].value
+    # le righe coerenti restano formule
+    assert ws["G2"].value == "=C2*F2" and ws["G6"].value == "=C6*F6"
+    assert ws[f"{col}2"].value.startswith("ok")
+
+
+def test_r1_niente_regola_uno_su_quattro(tmp_path):
+    """Due righe sbagliate su tre: prima nessuna formula (o la correzione silenziosa),
+    ora formula sulla riga giusta e segnalazione sulle due sbagliate."""
+    righe = [["Gin", "50", "700", "14,00", "1,00"],
+             ["Tonica", "125", "1000", "1,50", "0,90"],
+             ["Vermouth", "30", "750", "9,00", "0,99"]]
+    p = _genera([{"nome": "X", "intestazioni": ["Voce", "Dose (ml)", "Formato (ml)",
+                                                  "Prezzo bottiglia (€)", "Costo porzione (€)"],
+                  "righe": righe}], tmp_path / "x.xlsx")
+    ws = load_workbook(p)["X"]
+    assert ws["E2"].value == "=B2*D2/C2"
+    assert ws["E3"].value == pytest.approx(0.90) and ws["E4"].value == pytest.approx(0.99)
+    assert ws["E3"].fill.fgColor.rgb == GIALLO and ws["E4"].fill.fgColor.rgb == GIALLO
+
+
+def test_r1_nessuna_riga_torna_tutte_segnalate(tmp_path):
+    righe = [["Gin", "50", "700", "14,00", "0,90"],
+             ["Tonica", "125", "1000", "1,50", "0,40"]]
+    p = _genera([{"nome": "X", "intestazioni": ["Voce", "Dose (ml)", "Formato (ml)",
+                                                  "Prezzo bottiglia (€)", "Costo porzione (€)"],
+                  "righe": righe}], tmp_path / "x.xlsx")
+    ws = load_workbook(p)["X"]
+    assert ws["E2"].value == pytest.approx(0.90) and ws["E3"].value == pytest.approx(0.40)
+    assert ws["E2"].fill.fgColor.rgb == GIALLO and ws["E3"].fill.fgColor.rgb == GIALLO
+
+
+def test_r2_legenda_con_conteggi(tmp_path):
+    p = _genera(_riga_sbagliata(), tmp_path / "s.xlsx")
+    ws = load_workbook(p)["Costo per drink"]
+    testi = _testi(ws)
+    assert any(t.startswith("Legenda") for t in testi)
+    # 8 costi €/ml + 7 costi porzione coerenti + 3 totali = 18 formule; 1 da verificare;
+    # 3 guarnizioni senza dose = non verificabili
+    assert any("Calcolati con formula: 18" in t for t in testi), testi
+    assert any("Da verificare (giallo): 1" in t for t in testi), testi
+    assert any("Non verificabili (grigio): 3" in t for t in testi), testi
+    assert any("Totali" in t and "comprese" in t for t in testi), testi
+
+
+def test_r2_totali_dicono_cosa_includono(tmp_path):
+    p = _genera(_riga_sbagliata(), tmp_path / "s.xlsx")
+    wb = load_workbook(p)
+    ws, rie = wb["Costo per drink"], wb["Riepilogo"]
+    col = _col_controllo(ws)
+    # il totale Gin Tonic resta una SOMMA (aggiornabile) ma dice che include la riga da verificare
+    assert ws["G5"].value == "=SUM(G2:G4)"
+    assert "include" in ws[f"{col}5"].value and "da verificare" in ws[f"{col}5"].value
+    assert "non verificabil" in ws[f"{col}5"].value          # anche la guarnizione, detta
+    assert ws["G5"].comment is not None and "da verificare" in ws["G5"].comment.text
+    # Negroni: nessuna riga sbagliata, ma la guarnizione non e' verificabile e lo dice
+    assert "non verificabil" in ws[f"{col}10"].value
+    # il riepilogo eredita l'avviso
+    rcol = _col_controllo(rie)
+    assert rie["B2"].value == "='Costo per drink'!G5"
+    assert "da verificare" in rie[f"{rcol}2"].value
+    assert "da verificare" not in rie[f"{rcol}3"].value
+    assert any("di questi includono valori in giallo o grigio" in t for t in _testi(rie))
+
+
+def test_r2_caso_pulito_nessun_giallo(xlsx):
+    ws = load_workbook(xlsx)["Costo per drink"]
+    # nella tabella (righe 1-15) nessun giallo; il giallo compare solo nella chiave della legenda
+    assert not any(c.fill.fgColor.rgb == GIALLO for riga in ws.iter_rows(max_row=15) for c in riga)
+    assert any("Da verificare (giallo): 0" in t for t in _testi(ws))
+
+
+@pytest.mark.parametrize("testo", ["1.500", "1,500", "12.250 €", "-1.500"])
+def test_r3_punto_o_virgola_con_tre_cifre_ambiguo_senza_contesto(testo):
+    assert GF._a_numero(testo) is None
+
+
+@pytest.mark.parametrize("colonna,atteso", [
+    (["1.500", "0,80"], 1500.0),          # virgola decimale altrove: convenzione italiana
+    (["1.500", "1.500.000"], 1500.0),     # piu' gruppi di migliaia
+    (["1.500", "1.500,50"], 1500.0),
+    (["1,500", "0,80"], 1.5),
+    (["1.500", "0.80"], 1.5),             # punto decimale altrove: convenzione inglese
+    (["1.500", "1,234.50"], 1.5),
+])
+def test_r3_contesto_inequivocabile_converte(tmp_path, colonna, atteso):
+    p = _genera([{"nome": "C", "intestazioni": ["Voce", "Valore"],
+                  "righe": [["a", colonna[0]], ["b", colonna[1]]]}], tmp_path / "c.xlsx")
+    ws = load_workbook(p)["C"]
+    assert ws["B2"].value == pytest.approx(atteso)
+
+
+@pytest.mark.parametrize("colonna", [["1.500", "250"], ["1.500", "0,80", "0.80"]])
+def test_r3_senza_contesto_resta_testo_e_segnalato(tmp_path, colonna):
+    p = _genera([{"nome": "C", "intestazioni": ["Voce", "Valore"],
+                  "righe": [[str(i), v] for i, v in enumerate(colonna)]}], tmp_path / "c.xlsx")
+    ws = load_workbook(p)["C"]
+    assert ws["B2"].value == "1.500"
+    assert ws["B2"].fill.fgColor.rgb == GIALLO
+    assert ws["B2"].comment is not None and "ambiguo" in ws["B2"].comment.text
+    assert "1500 oppure 1,5" in ws["B2"].comment.text
+    col = _col_controllo(ws)
+    assert col and "da verificare" in ws[f"{col}2"].value
+
+
+def test_r3_grammi_ambigui_niente_formula_sulla_riga(tmp_path):
+    p = _genera([{"nome": "Ricetta", "intestazioni": ["Ingrediente", "Grammi", "Prezzo €/kg", "Costo (€)"],
+                  "righe": [["Farina 0", "1.000", "0,80", "0,80"], ["Burro", "250", "9,50", "2,38"]]}],
+                tmp_path / "r.xlsx")
+    ws = load_workbook(p)["Ricetta"]
+    assert ws["B2"].value == "1.000"                       # ambiguo: testo segnalato
+    assert ws["D2"].value == pytest.approx(0.80)          # nessuna formula su un input incerto
+    assert ws["D3"].value == "=B3*C3/1000"
+
+
+def test_r4_intestazione_con_due_ruoli_niente_formule(tmp_path):
+    intest = ["Voce", "Dose (ml)", "Formato (ml)", "Prezzo vendita / acquisto (€)", "Costo porzione (€)"]
+    righe = [["Gin", "50", "700", "14,00", "1,00"], ["Tonica", "125", "1000", "1,50", "0,19"]]
+    p = _genera([{"nome": "X", "intestazioni": intest, "righe": righe}], tmp_path / "x.xlsx")
+    ws = load_workbook(p)["X"]
+    assert ws["E2"].value == pytest.approx(1.00) and ws["D2"].value == pytest.approx(14.0)
+    assert not any(_ha_formula(c) for riga in ws.iter_rows() for c in riga)
+    assert any("Prezzo vendita / acquisto" in t and "senza formule" in t for t in _testi(ws))
+
+
+def test_r4_due_colonne_per_lo_stesso_ruolo_niente_formule(tmp_path):
+    intest = ["Voce", "Dose (ml)", "Formato (ml)", "Prezzo bottiglia (€)",
+              "Costo porzione (€)", "Costo con IVA (€)"]
+    righe = [["Gin", "50", "700", "14,00", "1,00", "1,22"],
+             ["Tonica", "125", "1000", "1,50", "0,19", "0,23"],
+             ["Totale", "", "", "", "1,19", "1,45"]]
+    p = _genera([{"nome": "X", "intestazioni": intest, "righe": righe}], tmp_path / "x.xlsx")
+    ws = load_workbook(p)["X"]
+    for c in ("E", "F"):
+        for r in (2, 3, 4):
+            assert not _ha_formula(ws[f"{c}{r}"]), f"{c}{r}"
+            assert isinstance(ws[f"{c}{r}"].value, (int, float))
+
+
+def test_r4_ruoli_ambigui_unita():
+    assert GF._ruolo("Prezzo vendita / acquisto (€)") is None
+    assert GF._ruolo("Costo €/ml o €/l") is None
+    assert GF._ruolo("Quantità confezione") is None
+    # i casi chiari restano riconosciuti
+    assert GF._ruolo("Prezzo bottiglia (€)") == "P"
+    assert GF._ruolo("Prezzo acquisto €/kg") == "PKG"
+    assert GF._ruolo("Food cost % sul prezzo di vendita") == "FC"
+
+
+@pytest.mark.skipif(not shutil.which("soffice"), reason="LibreOffice non disponibile")
+def test_r1_ricalcolo_vero_con_riga_sbagliata(tmp_path):
+    """Ricalcolo vero con LibreOffice: cambio il prezzo del gin. La riga sbagliata
+    resta 0,90 (valore del modello, segnalato), il resto segue le formule."""
+    p = _genera(_riga_sbagliata(), tmp_path / "s.xlsx")
+    wb = load_workbook(p)
+    wb["Costo per drink"]["E2"] = 28
+    modificato = tmp_path / "modificato.xlsx"
+    wb.save(modificato)
+    out = tmp_path / "out"
+    subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", str(out),
+                    str(modificato)], check=True, capture_output=True, timeout=180)
+    wb2 = load_workbook(out / "modificato.xlsx", data_only=True)
+    ws, rie = wb2["Costo per drink"], wb2["Riepilogo"]
+    assert ws["G2"].value == pytest.approx(2.0)
+    assert ws["G3"].value == pytest.approx(0.90)                 # resta il valore del modello
+    assert ws["G5"].value == pytest.approx(3.05)                 # 2,00 + 0,90 + 0,15
+    assert rie["B2"].value == pytest.approx(3.05)
+    assert ws["G3"].fill.fgColor.rgb == GIALLO                   # la segnalazione sopravvive
