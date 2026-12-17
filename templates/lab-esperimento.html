@@ -479,13 +479,37 @@
   // ABBINAMENTI con EVIDENZA (redesign revisore #73): non più chip anonimi.
   // Verificati = scienza (Ahn), ognuno col perché (composto-ponte condiviso) e la robustezza.
   // Esplorativi = stima AI, marcata come "da provare". Fossato dell'onestà applicato al pairing.
+  // Pagina pubblica: l'apertura (GET) legge SOLO grafo e cache, mai l'AI. Se gli esplorativi
+  // non sono ancora in cache, un pulsante li genera con POST, solo al clic dell'utente.
   function caricaAbbinamenti(nome){
     var slot=el("abbinamenti-slot"); if(!slot||!nome) return;
     fetch("/v1/abbina-esteso/"+encodeURIComponent(nome))
-      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j||{}}; }); })
+      .then(function(r){ return r.json(); })
+      .then(function(d){ renderAbbinamenti(nome, d||{}, slot); })
+      .catch(function(){ /* rete giù: resta vuoto, nessuna sezione rotta */ });
+  }
+  function generaEsplorativi(nome, slot, btn){
+    btn.disabled=true;
+    btn.textContent=_L({it:"Genero…",en:"Generating…",es:"Generando…"});
+    var msg=el("abbina-genera-msg");
+    fetch("/v1/abbina-esteso/"+encodeURIComponent(nome),{method:"POST",headers:{"X-Device-Id":_devId()}})
+      .then(function(r){ return r.json().then(function(j){ return {st:r.status, j:j||{}}; }); })
       .then(function(res){
-        var d=res.j||{}, ver=(d.verificati||[]), esp=(d.esplorativi||[]);
-        if(!ver.length && !esp.length) return; // niente sezione vuota
+        if(res.st===200 && (res.j.esplorativi||[]).length){ renderAbbinamenti(nome, res.j, slot); return; }
+        btn.disabled=false;
+        btn.textContent=_L({it:"Riprova",en:"Try again",es:"Reintentar"});
+        if(msg) msg.textContent = res.st===429
+          ? (res.j.messaggio || _L({it:"Troppe richieste in poco tempo. Attendi un minuto e riprova.",en:"Too many requests. Wait a minute and try again.",es:"Demasiadas solicitudes. Espera un minuto y vuelve a intentarlo."}))
+          : _L({it:"Non è stato possibile generarli ora. Riprova tra poco.",en:"Couldn't generate them now. Try again shortly.",es:"No se han podido generar ahora. Inténtalo en un momento."});
+      })
+      .catch(function(){
+        btn.disabled=false;
+        btn.textContent=_L({it:"Riprova",en:"Try again",es:"Reintentar"});
+      });
+  }
+  function renderAbbinamenti(nome, d, slot){
+        var ver=(d.verificati||[]), esp=(d.esplorativi||[]), gen=!!d.esplorativi_generabili;
+        if(!ver.length && !esp.length && !gen) return; // niente sezione vuota
         var h='<section class="lab-sec"><h2>'+_L({it:"Con cosa si abbina",en:"What it pairs with",es:"Con qué marida"})+'</h2>';
         h+='<p class="sub">'+_L({it:"Ingredienti che condividono composti aromatici — con il perché. Tocca per aprire il loro banco.",en:"Ingredients that share aroma compounds — with the why. Tap to open their bench.",es:"Ingredientes que comparten compuestos aromáticos — con el porqué. Toca para abrir su banco."})+'</p>';
         if(ver.length){
@@ -510,6 +534,10 @@
             h+='<a class="abbina-chip" href="/lab/'+encodeURIComponent(en)+'">'+esc(en)+'</a>';
           });
           h+='</div>';
+        } else if(gen){
+          h+='<p class="sub" style="margin-top:16px">'+_L({it:"Vuoi anche abbinamenti da provare? Li stima l'AI: non sono verificati.",en:"Want pairings to try as well? The AI estimates them: they are not verified.",es:"¿Quieres también maridajes para probar? Los estima la IA: no están verificados."})+'</p>';
+          h+='<button type="button" class="tw-go" id="abbina-genera">'+_L({it:"Genera abbinamenti da provare",en:"Generate pairings to try",es:"Generar maridajes para probar"})+'</button>';
+          h+='<p class="sub" id="abbina-genera-msg" style="margin-top:8px" aria-live="polite"></p>';
         }
         h+='<p class="sub" style="margin-top:14px; font-size:13px">'+_L({
             it:"Verificati = composti aromatici condivisi reali (scienza, fonte Ahn). Da provare = stima dell'AI, da confermare al banco.",
@@ -518,8 +546,8 @@
         h+='<p class="sub" style="margin-top:10px"><a class="impara-link" style="margin-top:0" href="/scopri-nuovo/'+encodeURIComponent(nome)+'">'+_L({it:"Esplora la rete dei sapori →",en:"Explore the flavour network →",es:"Explora la red de sabores →"})+'</a></p>';
         h+='</section>';
         slot.innerHTML=h;
-      })
-      .catch(function(){ /* rete giù: resta vuoto, nessuna sezione rotta */ });
+        var bg=el("abbina-genera");
+        if(bg) bg.addEventListener("click", function(){ generaEsplorativi(nome, slot, bg); });
   }
 
   // MISURA AL BANCO (ciclo #56): l'utente registra un assaggio reale, SEMPRE distinto
