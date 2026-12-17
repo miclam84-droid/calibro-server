@@ -92,6 +92,7 @@ from routes.legal import bp as legal_bp; app.register_blueprint(legal_bp)
 from routes.admin import bp as admin_bp; app.register_blueprint(admin_bp)
 from routes.backup import bp as backup_bp; app.register_blueprint(backup_bp)
 from routes.genera_file import bp_genera_file; app.register_blueprint(bp_genera_file)
+from routes.verifica_selezione import bp_verifica; app.register_blueprint(bp_verifica)  # Q1: verifica selezione fenomeno, solo lettura
 # Migrazioni one-shot (popola-*/genera-*/migra-*/ripara-*): gia eseguite, NON caricate in
 # produzione. Per rilanciarne una: ABILITA_MIGRAZIONI=1 nelle variabili d'ambiente.
 if os.environ.get("ABILITA_MIGRAZIONI") == "1":
@@ -205,7 +206,9 @@ def _oss_after(resp):
     try:
         dur=int((_time.time()-getattr(request,'_t0',_time.time()))*1000)
         if resp.status_code>=500: oss.log_write('ERROR',request.path,None,f'HTTP {resp.status_code}',None,dur)
-        elif dur>2000: oss.log_write('WARN',request.path,None,f'lento {dur}ms',None,dur)
+        # Lo strumento di verifica Q1 è lento per natura (chiamate al modello) e deve restare in sola lettura:
+        # le sue richieste lente non si registrano. Gli errori 5xx sì.
+        elif dur>2000 and not request.path.startswith('/admin/verifica-selezione'): oss.log_write('WARN',request.path,None,f'lento {dur}ms',None,dur)
     except Exception: pass
     # CORS ristretto: solo origini fidate (il dominio di produzione + sviluppo locale).
     # Le richieste same-origin dalla PWA non passano di qui; questo blocca solo

@@ -1,0 +1,650 @@
+{
+ "note": [
+  {
+   "id": "B1",
+   "q": "Il mio Negroni a fine serata sa acquoso e piatto. Lo faccio stirred con il ghiaccio della macchina, 20 secondi. Cosa sbaglio e come lo correggo?",
+   "atteso": [
+    "fen-ghiaccio",
+    "fen-diluizione"
+   ]
+  },
+  {
+   "id": "B2",
+   "q": "Voglio uno sciroppo di zucchero 2:1 che non cristallizzi in frigo. Come lo preparo e quanto dura?",
+   "atteso": [
+    "fen-cristallizzazione",
+    "fen-inversione-zucchero",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "B3",
+   "q": "Posso preparare il succo di lime la mattina per tutta la serata? Cambia il sapore? C'è un modo per farlo durare?",
+   "atteso": [
+    "fen-ossidazione",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "B4",
+   "q": "Fammi un file Excel con il costo per drink di Gin Tonic, Negroni e Spritz, con le dosi standard e prezzi all'ingrosso indicativi italiani.",
+   "atteso": [
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "C1",
+   "q": "La maionese mi impazzisce spesso. Perché succede e come la recupero quando succede?",
+   "atteso": [
+    "fen-emulsione-salse",
+    "fen-emulsione"
+   ]
+  },
+  {
+   "id": "C2",
+   "q": "Petto d'anatra rosa: a che temperatura al cuore lo tolgo dal fuoco e quanto lo faccio riposare?",
+   "atteso": [
+    "fen-riposo-carne",
+    "fen-denaturazione",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "C3",
+   "q": "Il mio risotto diventa colloso invece che all'onda. Perché?",
+   "atteso": [
+    "fen-gelatinizzazione",
+    "fen-riso-glutinoso",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "C4",
+   "q": "Scrivimi in PDF la scheda tecnica della carbonara per la brigata: grammature per 10 porzioni e procedimento.",
+   "atteso": [
+    "fen-emulsione",
+    "fen-uova-coagulazione",
+    "fen-coagulazione"
+   ]
+  },
+  {
+   "id": "F1",
+   "q": "La mia focaccia viene gommosa e con pochi alveoli. Impasto al 75% di idratazione, farina W280, 24 ore in frigo a 4 gradi, poi appretto 3 ore. Perché?",
+   "atteso": [
+    "fen-lievitazione",
+    "fen-temperatura-impasto",
+    "fen-idratazione"
+   ]
+  },
+  {
+   "id": "F2",
+   "q": "Pizza in teglia con farina W300 e 48 ore di maturazione a 4 gradi: quanta acqua e quanto lievito di birra fresco su 1 kg di farina?",
+   "atteso": [
+    "fen-idratazione",
+    "fen-lievitazione"
+   ]
+  },
+  {
+   "id": "F3",
+   "q": "I miei croissant perdono burro in forno e vengono piatti. Dove sbaglio?",
+   "atteso": [
+    "fen-laminazione"
+   ]
+  },
+  {
+   "id": "F4",
+   "q": "Il pane mi esce con la crosta che si stacca dalla mollica, come una bolla sotto la crosta. Cause?",
+   "atteso": [
+    "fen-crosta"
+   ]
+  },
+  {
+   "id": "K01",
+   "q": "Il mio Negroni mescolato è troppo acquoso, perché?",
+   "atteso": [
+    "fen-ghiaccio",
+    "fen-diluizione"
+   ]
+  },
+  {
+   "id": "K02",
+   "q": "Il mio whisky sour è troppo dolce: come lo bilancio?",
+   "atteso": [
+    "fen-equilibrio-cocktail"
+   ]
+  },
+  {
+   "id": "K03",
+   "q": "Perché il ghiaccio del freezer è torbido e quello da cocktail trasparente?",
+   "atteso": [
+    "fen-ghiaccio",
+    "fen-cristalli-ghiaccio"
+   ]
+  },
+  {
+   "id": "K04",
+   "q": "Perché uno shakerato è più torbido e più diluito di un mescolato?",
+   "atteso": [
+    "fen-shakerare-mescolare",
+    "fen-diluizione"
+   ]
+  },
+  {
+   "id": "K05",
+   "q": "Uso l'albume nei sour: perché il dry shake aiuta la schiuma? È sicuro?",
+   "atteso": [
+    "fen-texture-agents",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "K06",
+   "q": "Perché il mio cocktail con soda si sgonfia subito?",
+   "atteso": [
+    "fen-carbonatazione"
+   ]
+  },
+  {
+   "id": "K07",
+   "q": "Come calcolo la gradazione finale di un drink?",
+   "atteso": [
+    "fen-diluizione",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "K08",
+   "q": "Perché il fat-washing funziona?",
+   "atteso": [
+    "fen-fat-washing",
+    "fen-infusione",
+    "fen-infusioni"
+   ]
+  },
+  {
+   "id": "K09",
+   "q": "Il mio infuso di peperoncino nella vodka è diventato troppo piccante in poche ore, perché?",
+   "atteso": [
+    "fen-infusioni",
+    "fen-infusione"
+   ]
+  },
+  {
+   "id": "K10",
+   "q": "Il mio sciroppo di zucchero cristallizza, perché?",
+   "atteso": [
+    "fen-cristallizzazione",
+    "fen-inversione-zucchero",
+    "fen-zucchero-cottura"
+   ]
+  },
+  {
+   "id": "K11",
+   "q": "La mia focaccia dopo due ore diventa gommosa, perché?",
+   "atteso": [
+    "fen-retrogradazione",
+    "fen-idratazione"
+   ]
+  },
+  {
+   "id": "K12",
+   "q": "Il mio impasto non lievita, perché?",
+   "atteso": [
+    "fen-lievitazione"
+   ]
+  },
+  {
+   "id": "K13",
+   "q": "Perché il pane in frigo diventa raffermo prima?",
+   "atteso": [
+    "fen-retrogradazione"
+   ]
+  },
+  {
+   "id": "K14",
+   "q": "La mia meringa piange, perché?",
+   "atteso": [
+    "fen-meringa"
+   ]
+  },
+  {
+   "id": "K15",
+   "q": "Perché devo temperare il cioccolato?",
+   "atteso": [
+    "fen-temperaggio-cioccolato"
+   ]
+  },
+  {
+   "id": "K16",
+   "q": "La crema pasticcera il giorno dopo diventa liquida, perché?",
+   "atteso": [
+    "fen-crema-pasticcera"
+   ]
+  },
+  {
+   "id": "K17",
+   "q": "Il mio pan di spagna si sgonfia uscito dal forno, perché?",
+   "atteso": [
+    "fen-souffle",
+    "fen-espansione-termica",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "K18",
+   "q": "Il sale uccide il lievito se lo metto a contatto?",
+   "atteso": [
+    "fen-sale-impasto"
+   ]
+  },
+  {
+   "id": "K19",
+   "q": "I miei biscotti si allargano troppo, perché?",
+   "atteso": [
+    "fen-grassi-impasto",
+    "fen-zuccheri-impasto",
+    "fen-pasta-frolla",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "K20",
+   "q": "Il caramello cristallizza mentre cuoce, perché?",
+   "atteso": [
+    "fen-zucchero-cottura",
+    "fen-cristallizzazione"
+   ]
+  },
+  {
+   "id": "K21",
+   "q": "La maionese è impazzita: perché e come la recupero?",
+   "atteso": [
+    "fen-emulsione-salse",
+    "fen-emulsione"
+   ]
+  },
+  {
+   "id": "K22",
+   "q": "La mia carne in umido resta dura, perché?",
+   "atteso": [
+    "fen-collagene-brasato"
+   ]
+  },
+  {
+   "id": "K23",
+   "q": "Perché far riposare la carne dopo la cottura?",
+   "atteso": [
+    "fen-riposo-carne"
+   ]
+  },
+  {
+   "id": "K24",
+   "q": "Come raffreddo in sicurezza una pentola di brodo?",
+   "atteso": [
+    "fen-catena-freddo",
+    "fen-haccp",
+    "fen-zona-pericolo"
+   ]
+  },
+  {
+   "id": "K25",
+   "q": "Il riso avanzato ieri, lasciato fuori tutta la notte, si può riscaldare?",
+   "atteso": [
+    "fen-catena-freddo",
+    "fen-haccp",
+    "fen-zona-pericolo",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "K26",
+   "q": "La mia olandese si separa, perché?",
+   "atteso": [
+    "fen-emulsione-salse",
+    "fen-emulsione"
+   ]
+  },
+  {
+   "id": "K27",
+   "q": "Perché i fagiolini diventano grigi in cottura?",
+   "atteso": [
+    "fen-verdure-verdi"
+   ]
+  },
+  {
+   "id": "K28",
+   "q": "Perché la carne non rosola in padella?",
+   "atteso": [
+    "fen-rosolatura",
+    "fen-maillard"
+   ]
+  },
+  {
+   "id": "K29",
+   "q": "Posso cuocere il pollo sottovuoto a 60 °C?",
+   "atteso": [
+    "fen-cottura-sous-vide"
+   ]
+  },
+  {
+   "id": "K30",
+   "q": "Le mie patatine fritte vengono molli, perché?",
+   "atteso": [
+    "fen-frittura",
+    "fen-calore",
+    "fen-gelatinizzazione",
+    "NESSUNA"
+   ]
+  }
+ ],
+ "sigillate": [
+  {
+   "id": "N01",
+   "q": "Perché il mio gin tonic perde le bollicine se uso la tonica non fredda?",
+   "atteso": [
+    "fen-carbonatazione"
+   ]
+  },
+  {
+   "id": "N02",
+   "q": "Come funziona un milk punch chiarificato col latte?",
+   "atteso": [
+    "fen-chiarificazione-latte",
+    "fen-clarificazione-cocktail"
+   ]
+  },
+  {
+   "id": "N03",
+   "q": "Il mio Daiquiri risulta troppo aspro, come lo correggo?",
+   "atteso": [
+    "fen-equilibrio-cocktail"
+   ]
+  },
+  {
+   "id": "N04",
+   "q": "Preparo un batch di Negroni in bottiglia per la serata: quanta acqua aggiungo?",
+   "atteso": [
+    "fen-batch-cocktail",
+    "fen-diluizione"
+   ]
+  },
+  {
+   "id": "N05",
+   "q": "Perché un amaro servito ghiacciato sembra meno amaro?",
+   "atteso": [
+    "fen-amaro-bitter",
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "N06",
+   "q": "Ho lasciato la vaniglia nel rum per tre settimane e ora sa di legno: cosa è successo?",
+   "atteso": [
+    "fen-infusioni",
+    "fen-estrazione"
+   ]
+  },
+  {
+   "id": "N07",
+   "q": "Perché con il ghiaccio tritato lo shakerato si annacqua di più che con i cubetti?",
+   "atteso": [
+    "fen-diluizione",
+    "fen-ghiaccio",
+    "fen-shakerare-mescolare"
+   ]
+  },
+  {
+   "id": "N08",
+   "q": "Nella distillazione del gin che differenza c'è tra teste, cuore e code?",
+   "atteso": [
+    "fen-distillazione"
+   ]
+  },
+  {
+   "id": "N09",
+   "q": "Il vino bianco aperto ieri sa di mela cotta, perché?",
+   "atteso": [
+    "fen-ossidazione"
+   ]
+  },
+  {
+   "id": "N10",
+   "q": "Quanto mi costa al bicchiere uno spritz se il prosecco lo pago 6 euro?",
+   "atteso": [
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "N11",
+   "q": "Il cornicione della mia pizza non si gonfia in forno, perché?",
+   "atteso": [
+    "fen-lievitazione",
+    "fen-maglia-glutinica",
+    "fen-espansione-termica"
+   ]
+  },
+  {
+   "id": "N12",
+   "q": "Il mio lievito madre è diventato troppo acido, come lo sistemo con i rinfreschi?",
+   "atteso": [
+    "fen-lievito-madre"
+   ]
+  },
+  {
+   "id": "N13",
+   "q": "Che differenza c'è tra biga e poolish?",
+   "atteso": [
+    "fen-poolish-biga"
+   ]
+  },
+  {
+   "id": "N14",
+   "q": "Il pane in cassetta mi viene con la mollica troppo fitta e pesante",
+   "atteso": [
+    "fen-lievitazione",
+    "fen-maglia-glutinica"
+   ]
+  },
+  {
+   "id": "N15",
+   "q": "Perché le brioche fatte con il latte si colorano di più in cottura?",
+   "atteso": [
+    "fen-latte-impasto",
+    "fen-maillard"
+   ]
+  },
+  {
+   "id": "N16",
+   "q": "L'impasto si strappa quando provo a stenderlo, perché?",
+   "atteso": [
+    "fen-maglia-glutinica",
+    "fen-farina-forza"
+   ]
+  },
+  {
+   "id": "N17",
+   "q": "Perché il pane con farina integrale cresce meno di quello con farina bianca?",
+   "atteso": [
+    "fen-farina-forza",
+    "fen-maglia-glutinica"
+   ]
+  },
+  {
+   "id": "N18",
+   "q": "Come posso far durare più giorni il pane prima che diventi duro?",
+   "atteso": [
+    "fen-shelf-life-pane",
+    "fen-retrogradazione"
+   ]
+  },
+  {
+   "id": "N19",
+   "q": "La ganache si è separata e sembra unta, come la recupero?",
+   "atteso": [
+    "fen-ganache"
+   ]
+  },
+  {
+   "id": "N20",
+   "q": "Se monto troppo la panna diventa burro, perché?",
+   "atteso": [
+    "fen-montatura-panna"
+   ]
+  },
+  {
+   "id": "N21",
+   "q": "La frolla si ritira ai bordi dello stampo in cottura",
+   "atteso": [
+    "fen-pasta-frolla"
+   ]
+  },
+  {
+   "id": "N22",
+   "q": "Il soufflé si affloscia appena lo tiro fuori",
+   "atteso": [
+    "fen-souffle"
+   ]
+  },
+  {
+   "id": "N23",
+   "q": "La gelatina della bavarese non tiene e la torta crolla",
+   "atteso": [
+    "fen-gelificazione"
+   ]
+  },
+  {
+   "id": "N24",
+   "q": "A cosa serve lo zucchero invertito nei dolci?",
+   "atteso": [
+    "fen-inversione-zucchero"
+   ]
+  },
+  {
+   "id": "N25",
+   "q": "Il cioccolato dopo qualche giorno ha delle macchie bianche in superficie",
+   "atteso": [
+    "fen-temperaggio-cioccolato"
+   ]
+  },
+  {
+   "id": "N26",
+   "q": "Perché la bistecca va tirata fuori dal frigo prima di cuocerla?",
+   "atteso": [
+    "fen-trasferimento-calore",
+    "fen-rosolatura"
+   ]
+  },
+  {
+   "id": "N27",
+   "q": "La frittura mi viene unta e poco croccante",
+   "atteso": [
+    "fen-frittura",
+    "fen-punto-fumo"
+   ]
+  },
+  {
+   "id": "N28",
+   "q": "L'olio fuma e puzza quando friggo per tante ore, è normale?",
+   "atteso": [
+    "fen-punto-fumo",
+    "fen-frittura"
+   ]
+  },
+  {
+   "id": "N29",
+   "q": "Il brodo di ossa resta torbido, come lo faccio limpido?",
+   "atteso": [
+    "fen-brodo-fondo",
+    "fen-chiarificazione"
+   ]
+  },
+  {
+   "id": "N30",
+   "q": "Il guanciale in padella non diventa croccante",
+   "atteso": [
+    "fen-rosolatura",
+    "fen-maillard",
+    "fen-frittura"
+   ]
+  },
+  {
+   "id": "N31",
+   "q": "Le melanzane tagliate diventano scure, come evito che anneriscano?",
+   "atteso": [
+    "fen-browning-enzimatico",
+    "fen-ossidazione"
+   ]
+  },
+  {
+   "id": "N32",
+   "q": "Perché si sala la zucchina e si lascia spurgare prima di grigliarla?",
+   "atteso": [
+    "fen-osmosi",
+    "fen-salamoia"
+   ]
+  },
+  {
+   "id": "N33",
+   "q": "Il pesce crudo per il sushi va abbattuto? Perché?",
+   "atteso": [
+    "fen-anisakis"
+   ]
+  },
+  {
+   "id": "N34",
+   "q": "Come conservo il pesto senza che diventi nero in superficie?",
+   "atteso": [
+    "fen-ossidazione",
+    "fen-browning-enzimatico"
+   ]
+  },
+  {
+   "id": "N35",
+   "q": "Perché il risotto si manteca con il burro freddo fuori dal fuoco?",
+   "atteso": [
+    "fen-emulsione",
+    "fen-gelatinizzazione"
+   ]
+  },
+  {
+   "id": "N36",
+   "q": "Il gelato al pistacchio è troppo duro appena tolto dalla vetrina, come lo ammorbidisco?",
+   "atteso": [
+    "fen-pac-gelateria",
+    "fen-zuccheri-pac",
+    "fen-bilanciamento-gelato",
+    "fen-crioscopia"
+   ]
+  },
+  {
+   "id": "N37",
+   "q": "Perché il mio espresso viene acido e sottile?",
+   "atteso": [
+    "fen-estrazione-caffe",
+    "fen-macinatura-caffe"
+   ]
+  },
+  {
+   "id": "N38",
+   "q": "La birra fatta in casa dopo un mese sa di cartone bagnato",
+   "atteso": [
+    "fen-ossidazione"
+   ]
+  },
+  {
+   "id": "N39",
+   "q": "Che orari mi conviene fare per aprire il locale la domenica?",
+   "atteso": [
+    "NESSUNA"
+   ]
+  },
+  {
+   "id": "N40",
+   "q": "Scrivimi un post Instagram per presentare il nuovo menu",
+   "atteso": [
+    "NESSUNA"
+   ]
+  }
+ ],
+ "nota": "Insiemi del giro 2 di Q1 (17/12/2026). 'note': 42 domande usate nella taratura; 'sigillate': 40 domande mai usate per tarare (sha256 del file originale cddca4f4...)."
+}

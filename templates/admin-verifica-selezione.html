@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Verifica selezione — Matter Bench</title>
+<style>
+  :root{--bg:#f6f5f0;--fg:#1c211e;--soft:#5d655f;--line:#d9d8cf;--verde:#0e5a4f;--rosso:#a3341f;--panel:#fff}
+  @media (prefers-color-scheme:dark){:root{--bg:#141614;--fg:#eceee9;--soft:#a5ada6;--line:#2f3430;--verde:#6fcfb9;--rosso:#ef8a73;--panel:#1c1f1c}}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:22px;margin:0 0 4px} .sub{color:var(--soft);margin:0 0 18px;font-size:13.5px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  label{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
+  input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  button{font:inherit;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid var(--verde);background:var(--verde);color:#fff;cursor:pointer}
+  button.sec{background:transparent;color:var(--verde)} button:disabled{opacity:.45;cursor:default}
+  .stato{font-size:13.5px;color:var(--soft);margin-top:10px;white-space:pre-wrap}
+  .tab{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+  .ok{color:var(--verde);font-weight:600} .ko{color:var(--rosso);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1>Verifica della selezione del fenomeno</h1>
+  <p class="sub">Q1, approvata dal revisore il 17/12/2026 · solo lettura: nessuna scrittura nel database, nessun effetto sulla chat pubblica · ogni domanda gira 2 volte per misurare la stabilità del modello.</p>
+  <div class="box">
+    <label for="sec">Chiave admin (resta solo in questa scheda, non viene salvata)</label>
+    <input type="password" id="sec" autocomplete="off" spellcheck="false">
+    <div class="row">
+      <button id="go-note" type="button">Esegui le 42 domande note</button>
+      <button id="go-sig" type="button">Esegui le 40 domande sigillate</button>
+      <button id="stop" type="button" class="sec" disabled>Ferma</button>
+      <button id="scarica" type="button" class="sec" disabled>Scarica i risultati</button>
+    </div>
+    <div class="stato" id="stato">Pronto.</div>
+  </div>
+  <div class="box tab"><table><thead><tr><th>id</th><th>domanda</th><th>atteso</th><th>giro 1</th><th>giro 2</th><th>esito</th></tr></thead><tbody id="righe"></tbody></table></div>
+</main>
+<script id="domande" type="application/json">{{ domande | tojson }}</script>
+<script>
+(function(){
+  const D = JSON.parse(document.getElementById('domande').textContent);
+  const $ = id => document.getElementById(id);
+  let fermo = false, raccolta = null;
+  function esito(atteso, dec){
+    if (dec === 'NESSUNA') return atteso.includes('NESSUNA') ? ['astensione corretta','ok'] : ['astensione','ko'];
+    return atteso.includes(dec) ? ['corretta','ok'] : ['ERRATA','ko'];
+  }
+  async function esegui(insieme){
+    const chiave = $('sec').value.trim();
+    if (!chiave){ $('stato').textContent = 'Inserisci la chiave admin.'; return; }
+    const lista = D[insieme]; fermo = false; $('righe').innerHTML = '';
+    raccolta = {insieme, avvio: new Date().toISOString(), config: null, risultati: []};
+    ['go-note','go-sig','scarica'].forEach(b => $(b).disabled = true); $('stop').disabled = false;
+    for (let i = 0; i < lista.length && !fermo; i += 4){
+      const blocco = lista.slice(i, i + 4);
+      $('stato').textContent = `Domande ${i + 1}-${i + blocco.length} di ${lista.length}…`;
+      let js;
+      try {
+        const r = await fetch('/admin/verifica-selezione/esegui', {method:'POST',
+          headers:{'Content-Type':'application/json','X-Admin-Secret':chiave},
+          body: JSON.stringify({domande: blocco.map(d => ({id:d.id, q:d.q})), ripetizioni: 2})});
+        if (r.status === 403){ $('stato').textContent = 'Chiave non valida (403).'; break; }
+        js = await r.json();
+      } catch(e){ $('stato').textContent = 'Errore di rete: ' + e; break; }
+      raccolta.config = js.config;
+      js.risultati.forEach((res, j) => {
+        const d = blocco[j]; res.atteso = d.atteso; raccolta.risultati.push(res);
+        const g = res.giri.map(x => x.decisione || ('errore: ' + (x.errore || '')));
+        const [t, cls] = esito(d.atteso, res.giri[0].decisione || 'NESSUNA');
+        const instabile = g[0] !== g[1] ? ' · instabile' : '';
+        const tr = document.createElement('tr');
+        [d.id, d.q, d.atteso.join(', '), g[0], g[1] || '', t + instabile].forEach((v, k) => {
+          const td = document.createElement('td'); td.textContent = v; if (k === 5) td.className = cls; tr.appendChild(td);
+        });
+        $('righe').appendChild(tr);
+      });
+    }
+    raccolta.fine = new Date().toISOString();
+    $('stato').textContent += fermo ? '\nFermato.' : '\nFinito. Scarica i risultati e mandali a Claude.';
+    ['go-note','go-sig','scarica'].forEach(b => $(b).disabled = false); $('stop').disabled = true;
+  }
+  $('go-note').onclick = () => esegui('note');
+  $('go-sig').onclick = () => esegui('sigillate');
+  $('stop').onclick = () => { fermo = true; };
+  $('scarica').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(raccolta, null, 1)], {type:'application/json'}));
+    a.download = `verifica-selezione-${raccolta.insieme}.json`; a.click();
+  };
+})();
+</script>
+</body>
+</html>
