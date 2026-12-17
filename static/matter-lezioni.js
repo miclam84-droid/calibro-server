@@ -184,19 +184,61 @@ window._applicaPaywallLezione = function(locked){
   }
 }
 
+// Pagina pubblica: l'apertura della lezione (GET) legge il quiz SOLO dalla cache, mai l'AI.
+// Se il quiz non è ancora pronto, il box mostra «Genera il quiz»: il POST parte solo al clic.
+function _quizTxt(k){
+  var D = {
+    non_pronto:{it:"Il quiz di questa lezione non è ancora pronto.", en:"The quiz for this lesson is not ready yet.", es:"El quiz de esta lección todavía no está listo."},
+    genera:{it:"Genera il quiz", en:"Generate the quiz", es:"Generar el quiz"},
+    generando:{it:"Genero il quiz…", en:"Generating the quiz…", es:"Generando el quiz…"},
+    troppe:{it:"Troppe richieste in poco tempo. Attendi un minuto e riprova.", en:"Too many requests. Wait a minute and try again.", es:"Demasiadas solicitudes. Espera un minuto y vuelve a intentarlo."},
+    errore:{it:"Non è stato possibile generare il quiz ora. Riprova tra poco.", en:"Couldn't generate the quiz now. Try again shortly.", es:"No se ha podido generar el quiz ahora. Inténtalo en un momento."}
+  };
+  var o=D[k]; return o ? (o[_lang]!=null ? o[_lang] : o.it) : k;
+}
+
 window.caricaQuizLezione = async function(nodeId){
   const box = document.getElementById('les-quiz-box');
   box.style.display='none';
   try {
-    const r = await fetch(`/quiz/${nodeId}?lang=${_lang}`);
+    const r = await fetch(`/quiz/${encodeURIComponent(nodeId)}?lang=${_lang}`);
     if(!r.ok) return;
     const j = await r.json();
     // guardia anti-race: se hai già cambiato passo, non mostrare un quiz vecchio
-    if(j.quiz && Matter.nodoCorrente === nodeId){
+    if(Matter.nodoCorrente !== nodeId) return;
+    if(j.quiz){
       renderQuizLezione(j.quiz);
+      box.style.display='block';
+    } else if(j.pronto === false && j.generabile){
+      _mostraGeneraQuiz(nodeId, '');
       box.style.display='block';
     }
   } catch(e){ /* nessun quiz: la lezione resta comunque completa */ }
+}
+
+function _mostraGeneraQuiz(nodeId, avviso){
+  document.getElementById('quiz-domanda').textContent = avviso || _quizTxt('non_pronto');
+  document.getElementById('quiz-spiegazione').style.display='none';
+  const opts = document.getElementById('quiz-opzioni');
+  opts.innerHTML='';
+  const btn=document.createElement('button');
+  btn.type='button'; btn.className='q2-opt'; btn.id='quiz-genera';
+  btn.textContent=_quizTxt('genera');
+  btn.onclick=function(){ _generaQuizLezione(nodeId, btn); };
+  opts.appendChild(btn);
+}
+
+async function _generaQuizLezione(nodeId, btn){
+  btn.disabled=true; btn.textContent=_quizTxt('generando');
+  try {
+    const r = await fetch(`/quiz/${encodeURIComponent(nodeId)}?lang=${_lang}`, {method:'POST', headers:_statoHeaders()});
+    const j = await r.json().catch(function(){ return {}; });
+    if(Matter.nodoCorrente !== nodeId) return;
+    if(r.ok && j.quiz){ renderQuizLezione(j.quiz); return; }
+    _mostraGeneraQuiz(nodeId, _quizTxt(r.status===429 ? 'troppe' : 'errore'));
+  } catch(e){
+    if(Matter.nodoCorrente === nodeId) _mostraGeneraQuiz(nodeId, _quizTxt('errore'));
+  }
 }
 
 window.renderQuizLezione = function(q){

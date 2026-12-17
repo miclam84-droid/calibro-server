@@ -356,50 +356,15 @@ def lezione(disciplina_nome, step):
         "pro_locked": pro_locked
     })
 
-@bp.route("/quiz/<node_id>")
-def quiz_nodo(node_id):
-    """Quiz di un nodo, lazy + cache. La lezione non lo genera piu (era ~5s).
-    Prima volta: Haiku + salva in quiz_cache. Poi: istantaneo dalla cache.
-    quiz_cache vive in Postgres, non viene truncata dal migrate."""
-    lang = request.args.get("lang", "it")
-    if not DATABASE_URL:
-        return jsonify({"quiz": None})
-    try:
-        import psycopg2
-        conn = _get_conn()
-        cur = conn.cursor()
-        # crea la tabella se non esiste (sopravvive al migrate)
-        cur.execute("""CREATE TABLE IF NOT EXISTS quiz_cache (
-            node_id TEXT, lang TEXT, quiz_json TEXT,
-            PRIMARY KEY (node_id, lang))""")
-        cur.execute("SELECT quiz_json FROM quiz_cache WHERE node_id=%s AND lang=%s",
-                    (node_id, lang))
-        row = cur.fetchone()
-        base = None
-        if row:
-            try: base = json.loads(row[0])
-            except Exception: base = None
-        if base is None:
-            cur.execute("SELECT id, name, data FROM nodes WHERE id=%s", (node_id,))
-            nrow = cur.fetchone()
-            if not nrow:
-                cur.close(); _release_conn(conn)
-                return jsonify({"quiz": None})
-            nd = _dati(nrow[2])
-            base = _genera_quiz(nrow[1], _numero_bersaglio(nd),
-                                _scheda_lang(nd, lang), lang)
-            if base:
-                cur.execute("""INSERT INTO quiz_cache (node_id, lang, quiz_json)
-                              VALUES (%s,%s,%s) ON CONFLICT (node_id, lang) DO NOTHING""",
-                            (node_id, lang, json.dumps(base)))
-        conn.commit(); cur.close(); _release_conn(conn)
-    except Exception as _eq:
-        import traceback as _tb
-        print(f"QUIZ ERROR {node_id}: {_eq}\n{_tb.format_exc()[:500]}", flush=True)
-        return jsonify({"quiz": None})
-    if not base:
-        return jsonify({"quiz": None})
-    # shuffle delle opzioni alla consegna (varieta senza ri-pagare Haiku)
+def _quiz_lang():
+    """Lingua del quiz: solo it/en/es (le sole che _genera_quiz distingue). Qualsiasi altro
+    valore diventa 'it': una lingua inventata non apre una nuova voce di cache da pagare."""
+    lang = (request.args.get("lang") or "it").strip().lower()
+    return lang if lang in ("it", "en", "es") else "it"
+
+
+def _quiz_consegna(base):
+    """Shuffle delle opzioni alla consegna (varieta senza ri-pagare Haiku)."""
     opzioni = list(base.get("opzioni", []))
     corretta_testo = opzioni[base.get("corretta", 0)] if opzioni else ""
     random.shuffle(opzioni)
@@ -410,6 +375,115 @@ def quiz_nodo(node_id):
         "corretta": nuovo_idx,
         "spiegazione": base.get("spiegazione", "")
     }})
+
+
+def _quiz_da_cache(cur, node_id, lang):
+    # crea la tabella se non esiste (sopravvive al migrate)
+    cur.execute("""CREATE TABLE IF NOT EXISTS quiz_cache (
+        node_id TEXT, lang TEXT, quiz_json TEXT,
+        PRIMARY KEY (node_id, lang))""")
+    cur.execute("SELECT quiz_json FROM quiz_cache WHERE node_id=%s AND lang=%s",
+                (node_id, lang))
+    row = cur.fetchone()
+    if row:
+        try:
+            return json.loads(row[0])
+        except Exception:
+            return None
+    return None
+
+
+_QUIZ_NON_PRONTO = {
+    "it": "Il quiz di questa lezione non è ancora pronto.",
+    "en": "The quiz for this lesson is not ready yet.",
+    "es": "El quiz de esta lección todavía no está listo.",
+}
+
+
+@bp.route("/quiz/<node_id>", methods=["GET"])
+def quiz_nodo(node_id):
+    """Quiz di un nodo: SOLO dalla cache. Pagina pubblica: una semplice apertura (GET)
+    non chiama mai l'AI. Se il quiz manca: pronto=False e, se il nodo esiste,
+    generabile=True -> il frontend mostra un pulsante «Genera» che fa POST sullo stesso
+    percorso. quiz_cache vive in Postgres, non viene truncata dal migrate."""
+    lang = _quiz_lang()
+    if not DATABASE_URL:
+        return jsonify({"quiz": None})
+    conn = None
+    try:
+        conn = _get_conn()
+        cur = conn.cursor()
+        base = _quiz_da_cache(cur, node_id, lang)
+        generabile = False
+        if base is None:
+            cur.execute("SELECT id FROM nodes WHERE id=%s", (node_id,))
+            generabile = cur.fetchone() is not None
+        conn.commit(); cur.close()
+    except Exception as _eq:
+        import traceback as _tb
+        print(f"QUIZ ERROR {node_id}: {_eq}\n{_tb.format_exc()[:500]}", flush=True)
+        return jsonify({"quiz": None})
+    finally:
+        if conn is not None:
+            try: conn.rollback()
+            except Exception: pass
+            try: _release_conn(conn)
+            except Exception: pass
+    if not base:
+        return jsonify({"quiz": None, "pronto": False, "generabile": generabile,
+                        "messaggio": _QUIZ_NON_PRONTO[lang]})
+    return _quiz_consegna(base)
+
+
+@bp.route("/quiz/<node_id>", methods=["POST"])
+def quiz_nodo_genera(node_id):
+    """Generazione ESPLICITA del quiz (clic su «Genera»). Limite di frequenza per IP e per
+    X-Device-Id (stesso limitatore di /chiedi). Se il quiz e' gia' in cache, nessuna chiamata AI.
+    Prima volta: Haiku + salva in quiz_cache."""
+    from utils import _check_rate_limit, _check_rate_limit_ai, _chiave_rate
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    if not _check_rate_limit(ip):
+        return jsonify({"errore": "rate_limit", "messaggio": "Troppe richieste. Attendi un minuto e riprova."}), 429
+    _chiave = _chiave_rate()
+    # device e IP: cambiare X-Device-Id a ogni richiesta non aggira il limite dell'IP
+    if not _check_rate_limit_ai(_chiave) or (_chiave != "ip:" + ip and not _check_rate_limit_ai("ip:" + ip)):
+        return jsonify({"errore": "rate_limit", "messaggio": "Troppe generazioni in poco tempo. Attendi un minuto."}), 429
+    lang = _quiz_lang()
+    if not DATABASE_URL:
+        return jsonify({"quiz": None})
+    conn = None
+    try:
+        conn = _get_conn()
+        cur = conn.cursor()
+        base = _quiz_da_cache(cur, node_id, lang)
+        if base is None:
+            cur.execute("SELECT id, name, data FROM nodes WHERE id=%s", (node_id,))
+            nrow = cur.fetchone()
+            if not nrow:
+                cur.close()
+                return jsonify({"quiz": None, "errore": "nodo_inesistente"}), 404
+            nd = _dati(nrow[2])
+            base = _genera_quiz(nrow[1], _numero_bersaglio(nd),
+                                _scheda_lang(nd, lang), lang)
+            if base:
+                cur.execute("""INSERT INTO quiz_cache (node_id, lang, quiz_json)
+                              VALUES (%s,%s,%s) ON CONFLICT (node_id, lang) DO NOTHING""",
+                            (node_id, lang, json.dumps(base)))
+        conn.commit(); cur.close()
+    except Exception as _eq:
+        import traceback as _tb
+        print(f"QUIZ ERROR {node_id}: {_eq}\n{_tb.format_exc()[:500]}", flush=True)
+        return jsonify({"quiz": None, "errore": "generazione_fallita"}), 503
+    finally:
+        if conn is not None:
+            try: conn.rollback()
+            except Exception: pass
+            try: _release_conn(conn)
+            except Exception: pass
+    if not base:
+        return jsonify({"quiz": None, "errore": "generazione_fallita",
+                        "messaggio": "Non è stato possibile generare il quiz ora. Riprova tra poco."}), 503
+    return _quiz_consegna(base)
 
 @bp.route("/mappa/<disciplina_nome>")
 def mappa(disciplina_nome):
