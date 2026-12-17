@@ -4,6 +4,7 @@
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from auth import _utente_da_token, _admin_autenticato
+from utils import _check_rate_limit_ai
 from notifiche import _invia_email_resend
 from config import DATABASE_URL
 from ai import _haiku_raw
@@ -184,11 +185,31 @@ def feedback():
     except Exception as e:
         return jsonify({"errore": str(e)}), 500
 
+def _supporto_entro_limite():
+    """True se la richiesta a /v1/supporto è entro il limite, sia per IP sia per device-id."""
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "?").split(",")[0].strip()
+    if not _check_rate_limit_ai(f"supporto:ip:{ip}"):
+        return False
+    dev = (request.headers.get("X-Device-Id", "") or "").strip()[:80]
+    if dev and not _check_rate_limit_ai(f"supporto:dev:{dev}"):
+        return False
+    return True
+
+
 @bp.route("/v1/supporto", methods=["POST"])
 def supporto():
     """Chatbot di supporto in-app. Salva in log_domande con tipo='supporto',
     risponde via Haiku (solo info prodotto reali), supporta la cronologia multi-turno.
     Notifica l'admin via email."""
+    # Limite di frequenza (pagine pubbliche, approvato dal revisore 17/12): l'endpoint è
+    # pubblico e fa una chiamata AI per messaggio. Riuso il limitatore AI di /chiedi
+    # (utils._check_rate_limit_ai: 10 richieste/minuto per chiave) con un budget SEPARATO
+    # (prefisso "supporto:") contato sia per IP sia per X-Device-Id: cambiare device-id
+    # non aggira il limite per IP. Il controllo è PRIMA di DB, AI ed email.
+    if not _supporto_entro_limite():
+        return jsonify({"errore": "troppe_richieste",
+                        "messaggio": "Hai inviato troppi messaggi al supporto in poco tempo. "
+                                     "Aspetta un minuto e riprova."}), 429
     token = request.headers.get("Authorization","").replace("Bearer ","")
     user_id = _utente_da_token(token)
     body = request.json or {}
