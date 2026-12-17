@@ -4848,7 +4848,13 @@ async function inviaSupporto(){
       headers:{'Content-Type':'application/json','Authorization':'Bearer '+tok},
       body:JSON.stringify({testo})
     });
-    const d=await r.json();
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){
+      // 429 (troppi messaggi) o altro errore: mostro il messaggio del server, il testo resta
+      fb.textContent=d.messaggio||'Invio non riuscito. Riprova tra poco.';
+      fb.style.color='var(--e700)'; fb.style.display='block';
+      return;
+    }
     fb.textContent=d.risposta||'Richiesta inviata. Ti risponderemo via email.';
     fb.style.color='var(--teal)'; fb.style.display='block';
     document.getElementById('sup-testo').value='';

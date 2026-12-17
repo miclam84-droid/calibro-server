@@ -262,19 +262,150 @@ _rate_store_ai = {}      # {chiave: [timestamp, ...]}
 _RATE_LIMIT_AI = 10      # max 10 chiamate AI
 _RATE_WINDOW_AI = 60     # per minuto, per chiave (IP o device)
 
-def _check_rate_limit_ai(chiave):
+def _check_rate_limit_ai(chiave, limite=None):
     """Rate limit stretto per endpoint che chiamano l'AI. chiave = IP o device_id.
+    limite: None = _RATE_LIMIT_AI (comportamento storico di /chiedi e simili).
     True se la richiesta è consentita, False se ha superato il limite."""
     import time as _t
+    lim = _RATE_LIMIT_AI if limite is None else limite
     with _RATE_LOCK:
         now = _t.time()
         if chiave not in _rate_store_ai:
             _rate_store_ai[chiave] = []
         _rate_store_ai[chiave] = [t for t in _rate_store_ai[chiave] if now - t < _RATE_WINDOW_AI]
-        if len(_rate_store_ai[chiave]) >= _RATE_LIMIT_AI:
+        if len(_rate_store_ai[chiave]) >= lim:
             return False
         _rate_store_ai[chiave].append(now)
         return True
+
+
+# ── IP del client e limite AI delle pagine pubbliche (rilievi del revisore 17/12) ──
+# Codice IDENTICO nelle PR #778, #779, #782: si uniscono in qualunque ordine senza conflitti.
+#
+# IP del client. In produzione l'app sta dietro UN proxy: l'edge HTTP di Railway.
+# - La documentazione ufficiale di Railway dice che l'edge mette X-Real-IP con l'IP del client
+#   (docs.railway.com/networking/public-networking/specs-and-limits).
+# - Secondo le risposte di Railway sul suo forum, l'edge SOVRASCRIVE X-Real-IP e X-Forwarded-For
+#   in arrivo: quello che manda il client viene sostituito, non tenuto.
+# - X-Forwarded-For non è nella documentazione ufficiale e ci sono segnalazioni contrastanti
+#   (aggiunto in coda o sostituito, un passaggio interno in più): lo usiamo solo come riserva,
+#   e solo l'elemento aggiunto dal proxy fidato più esterno, contando da DESTRA. Il primo
+#   elemento a sinistra è quello che un client può scrivere a mano: mai usato.
+# IP_PROXY_FIDATI (variabile d'ambiente) = quanti proxy fidati stanno davanti all'app.
+#   Default 1 (Railway). 0 = nessun proxy (sviluppo locale): conta solo la connessione.
+#   Valore non valido = default 1.
+# Il comportamento reale dietro l'edge va verificato in produzione con /admin/ip-client
+# (metodo in docs/sprint2/VERIFICA-PROXY-PRODUZIONE.md).
+
+def _proxy_fidati():
+    import os as _os
+    try:
+        n = int((_os.environ.get("IP_PROXY_FIDATI") or "1").strip())
+    except ValueError:
+        return 1
+    return n if 0 <= n <= 10 else 1
+
+
+def _ip_valido(testo):
+    import ipaddress as _ipa
+    try:
+        return str(_ipa.ip_address((testo or "").strip()))
+    except ValueError:
+        return None
+
+
+def ip_client_dettaglio():
+    """IP del client e da dove viene. Non scrive né registra nulla.
+    fonte: 'x-real-ip' (messo dall'edge), 'x-forwarded-for' (riserva, elemento del proxy
+    fidato contando da destra) o 'connessione' (nessun header utilizzabile)."""
+    from flask import request as _rq
+    n = _proxy_fidati()
+    xff = [p.strip() for p in (_rq.headers.get("X-Forwarded-For") or "").split(",") if p.strip()]
+    xri = (_rq.headers.get("X-Real-IP") or "").strip()
+    out = {"ip": _rq.remote_addr or "?", "fonte": "connessione",
+           "elementi_x_forwarded_for": len(xff), "x_real_ip_presente": bool(xri),
+           "proxy_fidati": n}
+    if n == 0:
+        return out
+    ip = _ip_valido(xri)
+    if ip:
+        out.update(ip=ip, fonte="x-real-ip")
+        return out
+    ip = _ip_valido(xff[-n]) if len(xff) >= n else None
+    if ip:
+        out.update(ip=ip, fonte="x-forwarded-for")
+    return out
+
+
+def ip_client():
+    """IP del client da usare per i limiti: solo il valore messo dal proxy fidato."""
+    return ip_client_dettaglio()["ip"]
+
+
+# Limite AI per processo. Il contatore _rate_store_ai vive nella memoria di UN processo:
+# con N processi gunicorn ogni processo conta per conto suo e il limite effettivo diventa
+# N volte tanto. Misura TEMPORANEA (non una garanzia anti-abuso): ogni processo concede
+# _RATE_LIMIT_AI // N (minimo 1), così la somma su tutti i processi resta entro
+# _RATE_LIMIT_AI al minuto. Con 2 processi: 5 per processo, al massimo 10 in tutto.
+# Alternativa robusta (contatore condiviso): docs/sprint2/PROPOSTA-LIMITE-CONDIVISO.md.
+
+def _worker_da_config(testo_conf, env):
+    """Processi gunicorn come li sceglie gunicorn: 'workers' scritto in gunicorn.conf.py
+    prevale; se il file non lo fissa con un numero, WEB_CONCURRENCY; altrimenti 1."""
+    import ast as _ast
+    trovato = None
+    try:
+        for nodo in _ast.parse(testo_conf or "").body:
+            if (isinstance(nodo, _ast.Assign)
+                    and any(isinstance(t, _ast.Name) and t.id == "workers" for t in nodo.targets)):
+                v = nodo.value
+                trovato = v.value if isinstance(v, _ast.Constant) and type(v.value) is int else None
+    except SyntaxError:
+        trovato = None
+    if trovato is not None and trovato >= 1:
+        return trovato
+    try:
+        return max(1, int(env.get("WEB_CONCURRENCY") or 1))
+    except ValueError:
+        return 1
+
+
+_WORKER_CACHE = []
+
+
+def _worker_gunicorn():
+    """Processi gunicorn di questo servizio, letti UNA volta da gunicorn.conf.py del repo."""
+    if not _WORKER_CACHE:
+        import os as _os
+        percorso = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "gunicorn.conf.py")
+        try:
+            with open(percorso, encoding="utf-8") as f:
+                testo = f.read()
+        except OSError:
+            testo = None
+        _WORKER_CACHE.append(_worker_da_config(testo, _os.environ))
+    return _WORKER_CACHE[0]
+
+
+def limite_ai_per_processo():
+    return max(1, _RATE_LIMIT_AI // _worker_gunicorn())
+
+
+def entro_limite_ai_pubblico(prefisso=""):
+    """True se la richiesta è entro il limite AI delle pagine pubbliche (per processo).
+    Conta per IP del client (ip_client: è il controllo che vale) e, se c'è, ANCHE per
+    X-Device-Id. X-Device-Id lo sceglie il client: non è una garanzia, è solo una
+    restrizione in più (un device che cambia rete resta contato); cambiarlo a ogni
+    richiesta non aggira il conto per IP.
+    prefisso: '' = stesso budget di /chiedi (chiavi 'ip:'/'dev:'); 'supporto:' = budget a parte."""
+    from flask import request as _rq
+    lim = limite_ai_per_processo()
+    if not _check_rate_limit_ai(f"{prefisso}ip:{ip_client()}", lim):
+        return False
+    dev = (_rq.headers.get("X-Device-Id") or "").strip()[:80]
+    if dev and not _check_rate_limit_ai(f"{prefisso}dev:{dev}", lim):
+        return False
+    return True
 
 def _chiave_rate():
     """Chiave per il rate limit: device_id se presente, altrimenti IP. Più equo dell'IP puro
