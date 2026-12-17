@@ -430,6 +430,23 @@ window.I18N_DICT = {
     try{ var tk = localStorage.getItem("matter_token"); if(tk) h["X-Token"] = tk; }catch(e){}
     return h;
   }
+  // G1: token scaduto -> le rotte dei menu rispondono 401 {codice:"sessione_scaduta"} e NON
+  // ripiegano sul dispositivo. Messaggio chiaro + link al login già esistente (/account) in
+  // una nuova scheda; al clic si toglie il token scaduto (come fa "Esci" su /account).
+  // aggiungi=true (PDF): il messaggio si aggiunge sotto i pulsanti, che restano per riprovare.
+  function _menuSessioneScaduta(esito, aggiungi){
+    var vecchio = esito.querySelector("[data-g1-scaduta]"); if(vecchio) vecchio.remove();
+    var html = '<div data-g1-scaduta="1" style="margin-top:8px;font-size:12.5px;color:#b3261e;">'+
+      _L({it:"La sessione è scaduta: ",en:"Your session has expired: ",es:"La sesión ha caducado: "})+
+      '<a href="/account" target="_blank" rel="noopener" data-rifai-accesso="1" style="color:inherit;font-weight:700;">'+
+      _L({it:"rifai l'accesso",en:"sign in again",es:"vuelve a iniciar sesión"})+'</a> '+
+      _L({it:"(si apre in una nuova scheda), poi torna qui e riprova.",en:"(opens in a new tab), then come back and try again.",es:"(se abre en una pestaña nueva), luego vuelve aquí e inténtalo de nuevo."})+'</div>';
+    if(aggiungi){ esito.insertAdjacentHTML("beforeend", html); } else { esito.innerHTML = html; }
+    var a = esito.querySelector("[data-rifai-accesso]");
+    if(a) a.addEventListener("click", function(){
+      try{ localStorage.removeItem("matter_token"); localStorage.removeItem("matter_piano"); localStorage.removeItem("matter_email"); }catch(e){}
+    });
+  }
 
   // ANTEPRIMA MENU: il modello propone una carta; l'utente corregge a parole o approva.
   // La generazione del PDF avviene SOLO al clic su "Approva e genera".
@@ -504,8 +521,15 @@ window.I18N_DICT = {
     var tema = (d.template === "osteria") ? "osteria" : "essenziale";
     fetch("/v1/menu/crea", { method:"POST", headers:_menuHeaders(),
       body: JSON.stringify({ titolo:d.titolo||"Menu", locale:d.locale||"", lingua:lang, voci:voci, tema_grafico:tema }) })
-      .then(function(r){ return r.json(); })
-      .then(function(j){
+      .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {status:r.status, j:j}; }); })
+      .then(function(res){
+        var j = res.j;
+        if(res.status===401 && j && j.codice==="sessione_scaduta"){
+          btn.disabled = false;
+          btn.textContent = _L({it:"Approva e genera",en:"Approve and generate",es:"Aprobar y generar"});
+          _menuSessioneScaduta(esito);
+          return;
+        }
         if(!j || !j.id){ throw new Error("no id"); }
         var base = "/v1/menu/" + encodeURIComponent(j.id);
         var pdfUrl = base + "/pdf?accent=" + encodeURIComponent(accentHex || "9e4d1c");
@@ -525,13 +549,22 @@ window.I18N_DICT = {
           e.preventDefault();
           var h = _menuHeaders(); delete h["Content-Type"];
           fetch(pdfUrl, { headers:h })
-            .then(function(r){ if(!r.ok) throw new Error(String(r.status)); return r.blob(); })
+            .then(function(r){
+              if(r.status===401){
+                return r.json().catch(function(){ return {}; }).then(function(d){
+                  var er = new Error("401"); er.scaduta = (d && d.codice==="sessione_scaduta"); throw er;
+                });
+              }
+              if(!r.ok) throw new Error(String(r.status)); return r.blob();
+            })
             .then(function(b){
               var u = URL.createObjectURL(b), a = document.createElement("a");
               a.href = u; a.download = "menu.pdf"; document.body.appendChild(a); a.click(); a.remove();
               setTimeout(function(){ URL.revokeObjectURL(u); }, 10000);
             })
-            .catch(function(){ alert(_L({it:"PDF non scaricato. Riprova.",en:"PDF not downloaded. Try again.",es:"PDF no descargado. Inténtalo de nuevo."})); });
+            .catch(function(er){
+              if(er && er.scaduta){ _menuSessioneScaduta(esito, true); return; }
+              alert(_L({it:"PDF non scaricato. Riprova.",en:"PDF not downloaded. Try again.",es:"PDF no descargado. Inténtalo de nuevo."})); });
         });
       })
       .catch(function(){

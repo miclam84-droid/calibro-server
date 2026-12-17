@@ -45,32 +45,62 @@ def _ensure_menu_table():
         _release(c)
 
 
-# ── G1: PROPRIETA' DEI MENU (approvato dal revisore 16-17/12) ──
-# Ogni menu ha un proprietario: 'u:<id utente>' se il chiamante ha un token valido
-# (X-Token, come Quaderno e stato-fenomeni), altrimenti 'd:<uuid dispositivo>' da
-# X-Device-Id. NULL = menu orfano (creato prima di G1): la carta resta pubblica,
-# nessuno lo modifica. La colonna NON la crea il codice: la aggiunge il comando
-# sql/G1_menu_proprietario.sql, da eseguire PRIMA di unire questa modifica.
+# ── G1: PROPRIETA' DEI MENU (approvato dal revisore 16-17/12, correzioni del 17/12) ──
+# Ogni menu ha un proprietario: 'u:<id utente>' se il chiamante ha un token valido,
+# altrimenti 'd:<uuid dispositivo>' da X-Device-Id. NULL = menu orfano (creato prima
+# di G1): la carta resta pubblica, nessuno lo modifica. La colonna NON la crea il
+# codice: la aggiunge il comando sql/G1_menu_proprietario.sql, da eseguire PRIMA di
+# unire questa modifica.
+#
+# Regole d'identità (solo per le rotte dei menu; routes.stato._chiave_utente, usata
+# da Quaderno, stato-fenomeni, lezioni, protocollo, ecc., NON è toccata):
+#  - token presente (X-Token o "token" nel corpo JSON) e valido -> 'u:<id>';
+#  - token presente ma non valido o scaduto -> 401 "sessione scaduta", MAI il ripiego
+#    silenzioso sul dispositivo;
+#  - nessun token -> X-Device-Id, accettato solo se è un UUID vero in forma canonica
+#    8-4-4-4-12 (normalizzato in minuscolo); qualunque altro valore = nessuna identità.
+#  - Nessuna fusione automatica: i menu 'd:<uuid>' creati da anonimo NON passano
+#    all'account quando poi si fa l'accesso (e viceversa).
 
 _MSG_COLONNA_MANCANTE = ("proprietà dei menu non ancora attiva: manca la colonna "
                          "menu.proprietario (eseguire prima sql/G1_menu_proprietario.sql)")
+_SESSIONE_SCADUTA = {"errore": "sessione scaduta: rifai l'accesso", "codice": "sessione_scaduta"}
+_IDENTITA_MANCANTE = {"errore": "identità mancante: serve X-Token o X-Device-Id valido"}
 
 
-def _proprietario_richiesta():
-    """Identità del chiamante come proprietario: 'u:<id>' | 'd:<uuid>' | None.
-    Riusa routes.stato._chiave_utente (token valido -> utente; altrimenti UUID
-    dispositivo di 36 caratteri; valori non plausibili -> nessuna identità)."""
-    try:
-        from routes.stato import _chiave_utente
-        tipo, val = _chiave_utente()
-    except Exception:
-        _log.warning("menu: identità del chiamante non determinabile", exc_info=True)
+def _uuid_dispositivo(valore):
+    """UUID del dispositivo in forma canonica minuscola, oppure None se non è un UUID
+    vero scritto 8-4-4-4-12 (niente graffe, 'urn:', forma senza trattini, ecc.)."""
+    v = (valore or "").strip()
+    if len(v) != 36:
         return None
-    if tipo == "user" and val:
-        return "u:" + str(val)
-    if tipo == "device" and val:
-        return "d:" + str(val)
-    return None
+    try:
+        canonico = str(uuid.UUID(v))
+    except (ValueError, AttributeError, TypeError):
+        return None
+    return canonico if canonico == v.lower() else None
+
+
+def _identita_menu():
+    """(proprietario, None) con proprietario 'u:<id>' | 'd:<uuid>' | None (anonimo
+    senza UUID valido); oppure (None, risposta 401) se il token c'è ma non vale."""
+    token = (request.headers.get("X-Token") or "").strip()
+    if not token and request.is_json:
+        corpo = request.get_json(silent=True)
+        if isinstance(corpo, dict):
+            token = str(corpo.get("token") or "").strip()
+    if token:
+        try:
+            from routes import stato as _stato
+            uid = _stato._utente_da_token(token)
+        except Exception:
+            _log.warning("menu: verifica del token non riuscita", exc_info=True)
+            uid = None
+        if uid:
+            return "u:" + str(uid), None
+        return None, (jsonify(_SESSIONE_SCADUTA), 401)
+    dev = _uuid_dispositivo(request.headers.get("X-Device-Id"))
+    return ("d:" + dev if dev else None), None
 
 
 def _colonna_mancante(exc):
@@ -85,10 +115,9 @@ def _risposta_503():
     return jsonify({"errore": _MSG_COLONNA_MANCANTE}), 503
 
 
-def _nega_se_non_proprietario(mid, chi=None):
-    """None se il chiamante è il proprietario del menu; altrimenti la risposta da dare:
+def _nega_se_non_proprietario(mid, chi):
+    """None se `chi` è il proprietario del menu; altrimenti la risposta da dare:
     404 (non si rivela se il menu esiste) oppure 503 se manca la colonna."""
-    chi = chi or _proprietario_richiesta()
     if not chi:
         return jsonify({"errore": "menu non trovato"}), 404
     c = _conn(); cur = c.cursor()
@@ -164,9 +193,11 @@ def menu_crea():
     """Crea un nuovo menu vuoto o con voci iniziali.
     Body: {titolo, locale, lingua, voci:[{nome, prezzo, descrizione, ricetta_id?}]}
     Ritorna l'id del menu creato. Richiede un'identità (X-Token valido o X-Device-Id)."""
-    proprietario = _proprietario_richiesta()
+    proprietario, errore = _identita_menu()
+    if errore:
+        return errore
     if not proprietario:
-        return jsonify({"errore": "identità mancante: serve X-Token o X-Device-Id valido"}), 401
+        return jsonify(_IDENTITA_MANCANTE), 401
     _ensure_menu_table()
     body = request.get_json(force=True, silent=True) or {}
     mid = "menu-" + uuid.uuid4().hex[:12]
@@ -236,7 +267,10 @@ def menu_crea():
 def menu_get(mid):
     """Recupera un menu per id (lettura per modifica): solo il proprietario, altrimenti 404."""
     _ensure_menu_table()
-    negato = _nega_se_non_proprietario(mid)
+    chi, errore = _identita_menu()
+    if errore:
+        return errore
+    negato = _nega_se_non_proprietario(mid, chi)
     if negato is not None:
         return negato
     c = _conn(); cur = c.cursor()
@@ -259,7 +293,9 @@ def menu_salva(mid):
     """Aggiorna un menu esistente (titolo, voci, note). Body come /crea.
     Solo il proprietario; a chiunque altro 404."""
     _ensure_menu_table()
-    chi = _proprietario_richiesta()
+    chi, errore = _identita_menu()
+    if errore:
+        return errore
     negato = _nega_se_non_proprietario(mid, chi)
     if negato is not None:
         return negato
@@ -332,7 +368,9 @@ def menu_qr(mid):
 @bp_menu.route("/v1/menu/lista", methods=["GET"])
 def menu_lista():
     """Lista dei menu del CHIAMANTE (id, titolo, n voci). Senza identità: lista vuota."""
-    chi = _proprietario_richiesta()
+    chi, errore = _identita_menu()
+    if errore:
+        return errore
     if not chi:
         return jsonify({"menu": [], "totale": 0})
     _ensure_menu_table()
@@ -397,7 +435,10 @@ def menu_equilibrio(mid):
     + eventuali avvisi di squilibrio ('vira sull'acido'). Il valore che giustifica il Pro.
     Solo il proprietario; a chiunque altro 404."""
     _ensure_menu_table()
-    negato = _nega_se_non_proprietario(mid)
+    chi, errore = _identita_menu()
+    if errore:
+        return errore
+    negato = _nega_se_non_proprietario(mid, chi)
     if negato is not None:
         return negato
     c = _conn(); cur = c.cursor()
@@ -650,8 +691,11 @@ def menu_upload_logo():
     """Riceve un file immagine (logo del ristoratore), lo carica su Cloudinary, torna {url}.
     Il frontend poi passa quell'url a /v1/menu/render come ?logo=<url>.
     Accetta multipart/form-data con campo 'file'. Richiede un'identità (X-Token o X-Device-Id)."""
-    if not _proprietario_richiesta():
-        return jsonify({"errore": "identità mancante: serve X-Token o X-Device-Id valido"}), 401
+    chi, errore = _identita_menu()
+    if errore:
+        return errore
+    if not chi:
+        return jsonify(_IDENTITA_MANCANTE), 401
     f = request.files.get("file")
     if not f:
         return jsonify({"errore": "nessun file (campo 'file' mancante)"}), 400
@@ -779,7 +823,10 @@ def menu_pdf(mid):
     PDF ad alta fedeltà via PDFShift (= carta web); fallback reportlab se la chiave manca
     o l'API non risponde. Pronto per la stampa A4. Solo il proprietario; a chiunque altro 404."""
     _ensure_menu_table()
-    negato = _nega_se_non_proprietario(mid)
+    chi, errore = _identita_menu()
+    if errore:
+        return errore
+    negato = _nega_se_non_proprietario(mid, chi)
     if negato is not None:
         return negato
 

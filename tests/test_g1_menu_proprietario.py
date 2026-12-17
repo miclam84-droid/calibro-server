@@ -203,13 +203,109 @@ def test_token_valido_prevale_sul_dispositivo(client, db):
     assert db.righe[mid]["proprietario"] == "u:101"
 
 
-def test_token_non_valido_ricade_sul_dispositivo(client, db):
-    mid = _crea(client, {"X-Token": "scaduto", **DISP_A})
-    assert db.righe[mid]["proprietario"] == "d:" + DEV_A
+# ── correzioni chieste dal revisore il 17/12 ──
+SCADUTO = {"X-Token": "tok-scaduto"}      # token presente ma non valido / scaduto
+SESSIONE_SCADUTA = {"errore": "sessione scaduta: rifai l'accesso", "codice": "sessione_scaduta"}
+
+
+def test_token_valido_vale_l_utente_anche_con_dispositivo(client, db):
+    mid = _crea(client, {**UTENTE_A, **DISP_A})
+    assert db.righe[mid]["proprietario"] == "u:101"
+    # lo stesso utente lo ritrova da un altro dispositivo, purché col suo token
+    assert client.get(f"/v1/menu/{mid}", headers={**UTENTE_A, **DISP_B}).status_code == 200
+    r = client.get(f"/v1/menu/{mid}/pdf?template=essenziale", headers=UTENTE_A)
+    assert r.status_code == 200 and r.data.startswith(b"%PDF")
+    # il dispositivo da solo (senza token) non è l'utente
+    assert client.get(f"/v1/menu/{mid}", headers=DISP_A).status_code == 404
+
+
+@pytest.mark.parametrize("extra", [{}, DISP_A])
+def test_token_scaduto_401_su_tutte_le_rotte_menu(client, db, extra):
+    """Token presente ma non valido: 401 'sessione scaduta', MAI il ripiego sul dispositivo
+    (neppure se X-Device-Id è valido ed è proprio il proprietario)."""
+    import io
+    mid = _crea(client, DISP_A)
+    h = {**SCADUTO, **extra}
+    chiamate = [
+        client.post("/v1/menu/crea", json={"titolo": "x", "voci": VOCI}, headers=h),
+        client.get(f"/v1/menu/{mid}", headers=h),
+        client.post(f"/v1/menu/{mid}/salva", json={"titolo": "cambiato"}, headers=h),
+        client.get(f"/v1/menu/{mid}/pdf?template=essenziale", headers=h),
+        client.get(f"/v1/menu/{mid}/equilibrio", headers=h),
+        client.get("/v1/menu/lista", headers=h),
+        client.post("/v1/menu/upload-logo", data={"file": (io.BytesIO(b"png"), "logo.png")},
+                    content_type="multipart/form-data", headers=h),
+    ]
+    for r in chiamate:
+        assert r.status_code == 401, (r.request.path, r.status_code)
+        assert r.get_json() == SESSIONE_SCADUTA, r.request.path
+    assert list(db.righe) == [mid]                      # nessun menu nuovo
+    assert db.righe[mid]["titolo"] == "Carta di prova"  # nessuna modifica
+
+
+def test_token_scaduto_nel_corpo_json_401(client, db):
+    """Il token può arrivare anche nel corpo JSON (come in _chiave_utente): stessa regola."""
+    r = client.post("/v1/menu/crea", json={"titolo": "x", "voci": VOCI, "token": "tok-scaduto"},
+                    headers=DISP_A)
+    assert r.status_code == 401
+    assert r.get_json()["codice"] == "sessione_scaduta"
+    assert db.righe == {}
+
+
+def test_token_scaduto_pdf_401(client):
+    mid = _crea(client, DISP_A)
+    r = client.get(f"/v1/menu/{mid}/pdf?template=essenziale", headers={**SCADUTO, **DISP_A})
+    assert r.status_code == 401
+    assert r.get_json()["codice"] == "sessione_scaduta"
+
+
+UUID_MALFORMATI = [
+    "x" * 36,                                    # 36 caratteri, non esadecimali
+    "-" * 36,                                    # solo trattini
+    "1111111-11111-4111-8111-111111111111",      # trattini nei posti sbagliati (7-5-4-4-12)
+    "111111111111111111111111111111111---",      # 36 caratteri, trattini in fondo
+    "11111111-1111-4111-8111-11111111111-",      # trattino al posto dell'ultima cifra
+    "g1111111-1111-4111-8111-111111111111",      # forma giusta, carattere non esadecimale
+    "11111111111141118111111111111111",          # UUID senza trattini: non canonico
+    "{11111111-1111-4111-8111-111111111111}",    # con graffe: non canonico
+    "anon",
+    DEV_A + "'; drop",
+]
+
+
+@pytest.mark.parametrize("dev", UUID_MALFORMATI)
+def test_uuid_malformato_nessuna_identita(client, db, dev):
+    r = client.post("/v1/menu/crea", json={"titolo": "x", "voci": VOCI}, headers={"X-Device-Id": dev})
+    assert r.status_code == 401
+    assert r.get_json().get("codice") != "sessione_scaduta"
+    assert db.righe == {}
+    assert client.get("/v1/menu/lista", headers={"X-Device-Id": dev}).get_json() == {"menu": [], "totale": 0}
+
+
+def test_uuid_maiuscolo_normalizzato(client, db):
+    dev = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    mid = _crea(client, {"X-Device-Id": dev.upper()})
+    assert db.righe[mid]["proprietario"] == "d:" + dev
+    assert client.get(f"/v1/menu/{mid}", headers={"X-Device-Id": dev}).status_code == 200
+    assert client.get(f"/v1/menu/{mid}", headers={"X-Device-Id": "  " + dev.upper() + " "}).status_code == 200
+
+
+def test_cambio_dispositivo_404(client, db):
+    """Stesso menu, altro UUID (es. browser cancellato o altro telefono): non è più suo."""
+    mid = _crea(client, DISP_A)
+    for metodo, url in (("get", f"/v1/menu/{mid}"), ("post", f"/v1/menu/{mid}/salva"),
+                        ("get", f"/v1/menu/{mid}/pdf?template=essenziale"),
+                        ("get", f"/v1/menu/{mid}/equilibrio")):
+        r = getattr(client, metodo)(url, headers=DISP_B, **({"json": {"titolo": "mio"}} if metodo == "post" else {}))
+        assert r.status_code == 404, url
+    assert client.get("/v1/menu/lista", headers=DISP_B).get_json()["menu"] == []
+    assert db.righe[mid]["titolo"] == "Carta di prova"
+    # la carta pubblica resta raggiungibile da chiunque
+    assert client.get(f"/carta/{mid}", headers=DISP_B).status_code == 200
 
 
 @pytest.mark.parametrize("headers", [{}, {"X-Device-Id": "anon"}, {"X-Device-Id": "x" * 36},
-                                     {"X-Device-Id": DEV_A + "'; drop"}, {"X-Token": "inesistente"}])
+                                     {"X-Device-Id": DEV_A + "'; drop"}])
 def test_senza_identita_non_si_crea(client, db, headers):
     r = client.post("/v1/menu/crea", json={"titolo": "x", "voci": VOCI}, headers=headers)
     assert r.status_code == 401
@@ -281,6 +377,12 @@ def test_orfano_non_modificabile(client, db):
         assert client.post(f"/v1/menu/{orf}/salva", json={"titolo": "mio"}, headers=h).status_code == 404
         assert client.get(f"/v1/menu/{orf}/pdf?template=essenziale", headers=h).status_code == 404
         assert client.get(f"/v1/menu/{orf}/equilibrio", headers=h).status_code == 404
+        # nemmeno chi ha una sessione scaduta: 401, nessuna modifica
+    r = client.post(f"/v1/menu/{orf}/salva", json={"titolo": "mio"}, headers={**SCADUTO, **DISP_A})
+    assert r.status_code == 401
+    # lettura pubblica come previsto
+    assert client.get(f"/carta/{orf}").status_code == 200
+    assert client.get(f"/v1/menu/{orf}/render?template=essenziale").status_code == 200
     assert db.righe[orf]["titolo"] == "Vecchia carta"
     assert db.righe[orf]["proprietario"] is None
 
@@ -348,3 +450,35 @@ def test_il_codice_non_crea_la_colonna():
     import inspect
     sorgente = inspect.getsource(mb)
     assert not re.search(r"ADD COLUMN[^\n]*proprietario", sorgente)
+
+
+# ── file SQL: nessuna assegnazione di proprietari ai menu esistenti ──
+def _sql_g1_senza_commenti():
+    import pathlib
+    testo = (pathlib.Path(__file__).resolve().parent.parent / "sql" / "G1_menu_proprietario.sql").read_text()
+    return re.sub(r"--[^\n]*", "", testo)
+
+
+def test_sql_g1_non_assegna_proprietari():
+    """Il comando SQL aggiunge solo la colonna nullable: niente UPDATE, niente DEFAULT,
+    niente SET NOT NULL / NOT NULL, niente INSERT/DELETE. I menu esistenti restano orfani."""
+    sql = _sql_g1_senza_commenti().upper()
+    for vietato in (r"\bUPDATE\b", r"\bDEFAULT\b", r"\bNOT\s+NULL\b", r"\bSET\b",
+                    r"\bINSERT\b", r"\bDELETE\b", r"\bTRUNCATE\b", r"\bDROP\b"):
+        assert not re.search(vietato, sql), vietato
+    assert re.search(r"ALTER TABLE MENU ADD COLUMN IF NOT EXISTS PROPRIETARIO TEXT\s*;", sql)
+    # una sola modifica di schema
+    assert len(re.findall(r"\bALTER\s+TABLE\b", sql)) == 1
+
+
+def test_sql_g1_impronta_invariata():
+    sql = _sql_g1_senza_commenti()
+    assert "n_nodi <> 7418 OR n_prodotti <> 1647" in sql
+
+
+# ── frontend: il 401 'sessione_scaduta' è gestito dove si chiamano crea/salva/pdf ──
+@pytest.mark.parametrize("percorso", ["static/menu-nuovo.js", "static/matter.js", "templates/chat-nuovo.html"])
+def test_frontend_gestisce_sessione_scaduta(percorso):
+    import pathlib
+    testo = (pathlib.Path(__file__).resolve().parent.parent / percorso).read_text()
+    assert "sessione_scaduta" in testo, percorso

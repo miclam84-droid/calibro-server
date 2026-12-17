@@ -44,6 +44,25 @@
     try { var tk = localStorage.getItem("matter_token"); if (tk) h["X-Token"] = tk; } catch (e) {}
     return h;
   }
+  /* G1: se il token salvato non vale più (scaduto), le rotte dei menu rispondono 401
+     {codice:"sessione_scaduta"} e NON ripiegano sul dispositivo. Qui si spiega e si
+     rimanda al login già esistente (pagina /account) in una nuova scheda, cosi' la carta
+     in costruzione resta aperta. Al clic si toglie il token scaduto (come fa "Esci"),
+     cosi' /account mostra subito il modulo di accesso. */
+  function sessioneScaduta(status, d) { return status === 401 && !!d && d.codice === "sessione_scaduta"; }
+  function htmlSessioneScaduta() {
+    return L({ it: "La sessione è scaduta: ", en: "Your session has expired: ", es: "La sesión ha caducado: " }) +
+      '<a href="/account" target="_blank" rel="noopener" data-rifai-accesso="1">' +
+      L({ it: "rifai l'accesso", en: "sign in again", es: "vuelve a iniciar sesión" }) + "</a> " +
+      L({ it: "(si apre in una nuova scheda), poi torna qui e riprova. La carta resta qui.",
+          en: "(opens in a new tab), then come back and try again. Your menu stays here.",
+          es: "(se abre en una pestaña nueva), luego vuelve aquí e inténtalo de nuevo. La carta se queda aquí." });
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[data-rifai-accesso]") : null;
+    if (!a) return;
+    try { localStorage.removeItem("matter_token"); localStorage.removeItem("matter_piano"); localStorage.removeItem("matter_email"); } catch (er) {}
+  });
 
   function L(o) { return (window._L ? window._L(o) : (o && (o.it || ""))); }
   function esc(s) {
@@ -564,7 +583,8 @@
           apriDesign();
         } else {
           var msg;
-          if (res.status === 401) msg = L({ it: "Identità mancante: ricarica la pagina e riprova.", en: "Missing identity: reload the page and try again.", es: "Identidad ausente: recarga la página e inténtalo de nuevo." });
+          if (sessioneScaduta(res.status, d)) msg = htmlSessioneScaduta();
+          else if (res.status === 401) msg = L({ it: "Identità mancante: ricarica la pagina e riprova.", en: "Missing identity: reload the page and try again.", es: "Identidad ausente: recarga la página e inténtalo de nuevo." });
           else if (d && d.errore) msg = L({ it: "Non salvata: ", en: "Not saved: ", es: "No guardada: " }) + esc(String(d.errore));
           else msg = L({ it: "Non salvata (errore " + res.status + "). Riprova.", en: "Not saved (error " + res.status + "). Try again.", es: "No guardada (error " + res.status + "). Inténtalo de nuevo." });
           mostraEsito(msg, "err");
@@ -653,6 +673,11 @@
     // niente navigazione diretta: scarico con fetch e salvo il blob.
     fetch(urlPdf(), { headers: hdrId() })
       .then(function (r) {
+        if (r.status === 401) {
+          return r.json().catch(function () { return {}; }).then(function (d) {
+            var er = new Error("401"); er.scaduta = sessioneScaduta(401, d); throw er;
+          });
+        }
         if (!r.ok) throw new Error(String(r.status));
         return r.blob();
       })
@@ -663,6 +688,7 @@
         setTimeout(function () { URL.revokeObjectURL(u); }, 10000);
       })
       .catch(function (e) {
+        if (e && e.scaduta) { mostraEsito(htmlSessioneScaduta(), "err"); return; }
         mostraEsito(L({ it: "PDF non scaricato (", en: "PDF not downloaded (", es: "PDF no descargado (" }) +
           esc(String(e && e.message || "rete")) + "). " +
           L({ it: "Riprova.", en: "Try again.", es: "Inténtalo de nuevo." }), "err");
@@ -691,6 +717,9 @@
           dsLogoStato.textContent = L({ it: "Logo caricato ✓", en: "Logo uploaded ✓", es: "Logo subido ✓" });
           if (dsLogoPrev) { dsLogoPrev.hidden = false; dsLogoPrev.src = d.url; }
           aggiornaAnteprimaSoft();
+        } else if (sessioneScaduta(res.status, d)) {
+          dsLogoStato.className = "ds-logo-stato err";
+          dsLogoStato.innerHTML = htmlSessioneScaduta();
         } else {
           dsLogoStato.className = "ds-logo-stato err";
           dsLogoStato.textContent = L({ it: "Upload non riuscito: ", en: "Upload failed: ", es: "Subida fallida: " }) + esc(String(d.errore || res.status));

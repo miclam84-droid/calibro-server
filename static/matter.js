@@ -4524,18 +4524,30 @@ async function esportaMenu(){
     var r=await fetch('/v1/menu/crea', {method:'POST', headers:_statoHeaders({'Content-Type':'application/json'}),
       body:JSON.stringify(Object.assign({titolo:menu.nome||'Menu', locale:menu.locale||'', lingua:(typeof _lang!=='undefined'?_lang:'it'), voci:voci},
         window._filosofiaCorrente ? {tipo_menu:'wine', filosofia:window._filosofiaCorrente.filosofia_riassunto, tema_grafico:window._filosofiaCorrente.tema_grafico} : {}))});
-    var j=await r.json();
+    var j=await r.json().catch(function(){ return {}; });
+    if(r.status===401 && j && j.codice==='sessione_scaduta'){ _menuSessioneScaduta(); return; }
     if(!j || !j.id){ var bd=document.getElementById('vista-body'); if(bd) bd.innerHTML='<div class="quad-empty"><b>Non riesco a creare il menu</b><span>'+_t('riprova_poco')+'</span></div>'; return; }
     _mostraMenuPronto(j.id, accent.replace('#',''));
   }catch(e){
     var bd2=document.getElementById('vista-body'); if(bd2) bd2.innerHTML='<div class="quad-empty"><b>'+_t('err_titolo')+'</b><span>'+_t('err_riprova_breve')+'</span></div>';
   }
 }
+// G1: token scaduto -> le rotte dei menu rispondono 401 {codice:'sessione_scaduta'} e NON
+// ripiegano sul dispositivo. Si spiega e si porta al login già esistente (tab 'auth').
+function _menuSessioneScaduta(){
+  var bd=document.getElementById('vista-body');
+  if(bd) bd.innerHTML='<div class="quad-empty"><b>La sessione \u00e8 scaduta</b><span>Rifai l\u2019accesso, poi riprova.</span>'
+    +'<a class="mp-btn mp-btn-pdf" href="#" onclick="chiudiVista();switchTab(\'auth\');if(typeof switchAuthTab===\'function\')switchAuthTab(\'login\');return false;">Accedi</a></div>';
+}
 // G1: il PDF del menu è riservato al proprietario -> va chiesto con gli header d'identità
 // (_statoHeaders), non con un link diretto che non li manderebbe.
 async function _scaricaPdfMenu(url){
   try{
     var r=await fetch(url, {headers:_statoHeaders()});
+    if(r.status===401){
+      var d=await r.json().catch(function(){ return {}; });
+      if(d && d.codice==='sessione_scaduta'){ _menuSessioneScaduta(); return; }
+    }
     if(!r.ok) throw new Error(String(r.status));
     var b=await r.blob(), u=URL.createObjectURL(b), a=document.createElement('a');
     a.href=u; a.download='menu.pdf'; document.body.appendChild(a); a.click(); a.remove();
