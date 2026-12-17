@@ -15,6 +15,10 @@ import pytest
 import routes.lezione as lezione
 import utils
 
+# Limite AI per processo (correzione 17/12): 10 // 2 processi gunicorn = 5 per processo,
+# cosi' sommando i processi non si superano 10 generazioni al minuto.
+LIMITE = 5
+
 QUIZ = {"domanda": "Quanto sale?", "opzioni": ["2%", "5%", "10%"], "corretta": 0,
         "spiegazione": "2 g ogni 100 g."}
 
@@ -79,6 +83,9 @@ def ambiente(monkeypatch):
     monkeypatch.setattr(lezione, "_numero_bersaglio", lambda nd: "150 °C")
     monkeypatch.setattr(utils, "_rate_store", {})
     monkeypatch.setattr(utils, "_rate_store_ai", {})
+    # 2 processi gunicorn come in gunicorn.conf.py
+    monkeypatch.setattr(utils, "_worker_gunicorn", lambda: 2, raising=False)
+    monkeypatch.delenv("IP_PROXY_FIDATI", raising=False)
     app = flask.Flask(__name__)
     app.register_blueprint(lezione.bp)
     return app.test_client(), stato, chiamate_ai
@@ -148,7 +155,7 @@ def test_post_nodo_inesistente_404_senza_ai(ambiente):
 def test_oltre_il_limite_429_senza_ai_stesso_device(ambiente):
     client, _, chiamate_ai = ambiente
     h = {"X-Device-Id": "dev-1"}
-    for _ in range(utils._RATE_LIMIT_AI):
+    for _ in range(LIMITE):
         assert client.post("/quiz/fen-osmosi", headers=h).status_code == 200  # dalla cache
     r = client.post("/quiz/fen-maillard", headers=h)
     assert r.status_code == 429
@@ -158,7 +165,7 @@ def test_oltre_il_limite_429_senza_ai_stesso_device(ambiente):
 
 def test_oltre_il_limite_429_cambiando_device_stesso_ip(ambiente):
     client, _, chiamate_ai = ambiente
-    for i in range(utils._RATE_LIMIT_AI):
+    for i in range(LIMITE):
         assert client.post("/quiz/fen-osmosi", headers={"X-Device-Id": "dev-%d" % i}).status_code == 200
     r = client.post("/quiz/fen-maillard", headers={"X-Device-Id": "dev-nuovo"})
     assert r.status_code == 429
@@ -167,6 +174,30 @@ def test_oltre_il_limite_429_cambiando_device_stesso_ip(ambiente):
 
 def test_get_non_consuma_il_limite(ambiente):
     client, _, _ = ambiente
-    for _ in range(utils._RATE_LIMIT_AI + 5):
+    for _ in range(LIMITE + 5):
         assert client.get("/quiz/fen-osmosi").status_code == 200
     assert client.post("/quiz/fen-maillard").status_code == 200
+
+
+def test_x_forwarded_for_falsificato_non_aggira_il_limite(ambiente):
+    # correzione 17/12: l'IP contato e' quello messo dall'edge (X-Real-IP), non la parte
+    # sinistra di X-Forwarded-For che il client scrive a mano (qui cambia a ogni richiesta,
+    # insieme a X-Device-Id)
+    client, _, chiamate_ai = ambiente
+    for i in range(LIMITE):
+        h = {"X-Real-IP": "93.40.1.2", "X-Forwarded-For": "10.9.9.%d, 93.40.1.2" % i,
+             "X-Device-Id": "dev-%d" % i}
+        assert client.post("/quiz/fen-osmosi", headers=h).status_code == 200
+    h = {"X-Real-IP": "93.40.1.2", "X-Forwarded-For": "10.9.9.250, 93.40.1.2", "X-Device-Id": "dev-x"}
+    r = client.post("/quiz/fen-maillard", headers=h)
+    assert r.status_code == 429
+    assert chiamate_ai == []
+
+
+def test_limite_per_processo_con_due_processi(ambiente):
+    # correzione 17/12: con 2 processi ognuno concede 5, non 10 (altrimenti 20 in tutto)
+    client, _, _ = ambiente
+    h = {"X-Device-Id": "dev-1"}
+    for _ in range(5):
+        assert client.post("/quiz/fen-osmosi", headers=h).status_code == 200
+    assert client.post("/quiz/fen-osmosi", headers=h).status_code == 429

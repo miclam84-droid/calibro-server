@@ -214,6 +214,7 @@ window.I18N_DICT = {
       quiz_err:{it:"Quiz non raggiungibile adesso. Riprova.", en:"Quiz unreachable right now. Try again.", es:"Test no accesible ahora. Inténtalo de nuevo."},
       quiz_non_pronto:{it:"Il quiz di questa lezione non è ancora pronto.", en:"The quiz for this lesson is not ready yet.", es:"El test de esta lección todavía no está listo."},
       quiz_genera:{it:"Genera il quiz", en:"Generate the quiz", es:"Generar el test"},
+      quiz_usa_ai:{it:"Usa l'AI: le domande le scrive un modello di intelligenza artificiale.", en:"Uses AI: the questions are written by an artificial intelligence model.", es:"Usa IA: las preguntas las escribe un modelo de inteligencia artificial."},
       quiz_generando:{it:"Genero il quiz…", en:"Generating the quiz…", es:"Generando el test…"},
       quiz_troppe:{it:"Troppe richieste in poco tempo. Attendi un minuto e riprova.", en:"Too many requests. Wait a minute and try again.", es:"Demasiadas solicitudes. Espera un minuto y vuelve a intentarlo."},
       giusto:{it:"Giusto.", en:"Correct.", es:"Correcto."},
@@ -352,7 +353,8 @@ window.I18N_DICT = {
   function renderQuizDaGenerare(fenId, avviso, err){
     var w = $('quiz-wrap'); if(!w) return;
     w.innerHTML = '<div class="state'+(err?' err':'')+'">'+esc(avviso || L('quiz_non_pronto'))+'</div>'+
-      '<button class="btn btn--block btn-quiz" id="btn-quiz-genera" type="button" style="margin-top:12px">'+esc(L('quiz_genera'))+'</button>';
+      '<button class="btn btn--block btn-quiz" id="btn-quiz-genera" type="button" style="margin-top:12px">'+esc(L('quiz_genera'))+'</button>'+
+      '<p id="quiz-nota-ai" style="margin:8px 0 0;font-size:13px;opacity:.75">'+esc(L('quiz_usa_ai'))+'</p>';
     var b = $('btn-quiz-genera');
     b.addEventListener('click', function(){ generaQuiz(fenId, b); });
   }
@@ -364,7 +366,7 @@ window.I18N_DICT = {
       .then(function(res){
         var q = res.d.quiz;
         if(res.st===200 && q && q.opzioni && q.opzioni.length){ renderQuiz(q); return; }
-        renderQuizDaGenerare(fenId, L(res.st===429 ? 'quiz_troppe' : 'quiz_err'), true);
+        renderQuizDaGenerare(fenId, res.st===429 ? (res.d.messaggio || L('quiz_troppe')) : L('quiz_err'), true);
       })
       .catch(function(){ renderQuizDaGenerare(fenId, L('quiz_err'), true); });
   }

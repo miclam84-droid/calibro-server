@@ -139,7 +139,7 @@ window.caricaLezioneStep = async function(step){
     // ═══ SCAVA — le quattro porte per andare più a fondo (longevità) ═══
     renderScava(j.scava, j.fenomeno.nome);
     // quiz: caricato a parte (lazy), così la lezione appare subito.
-    // La prima volta il server lo genera, poi è in cache e istantaneo.
+    // Solo GET dalla cache: se il quiz non è pronto compare «Genera il quiz» (POST solo al clic).
     caricaQuizLezione(j.fenomeno.id);
     // bottoni nav
     document.getElementById('les-btn-prec').style.opacity = j.ha_precedente?'1':'0.4';
@@ -190,6 +190,7 @@ function _quizTxt(k){
   var D = {
     non_pronto:{it:"Il quiz di questa lezione non è ancora pronto.", en:"The quiz for this lesson is not ready yet.", es:"El quiz de esta lección todavía no está listo."},
     genera:{it:"Genera il quiz", en:"Generate the quiz", es:"Generar el quiz"},
+    usa_ai:{it:"Usa l'AI: le domande le scrive un modello di intelligenza artificiale.", en:"Uses AI: the questions are written by an artificial intelligence model.", es:"Usa IA: las preguntas las escribe un modelo de inteligencia artificial."},
     generando:{it:"Genero il quiz…", en:"Generating the quiz…", es:"Generando el quiz…"},
     troppe:{it:"Troppe richieste in poco tempo. Attendi un minuto e riprova.", en:"Too many requests. Wait a minute and try again.", es:"Demasiadas solicitudes. Espera un minuto y vuelve a intentarlo."},
     errore:{it:"Non è stato possibile generare il quiz ora. Riprova tra poco.", en:"Couldn't generate the quiz now. Try again shortly.", es:"No se ha podido generar el quiz ahora. Inténtalo en un momento."}
@@ -226,6 +227,10 @@ function _mostraGeneraQuiz(nodeId, avviso){
   btn.textContent=_quizTxt('genera');
   btn.onclick=function(){ _generaQuizLezione(nodeId, btn); };
   opts.appendChild(btn);
+  const nota=document.createElement('p');
+  nota.className='q2-nota-ai'; nota.style.cssText='margin:8px 0 0;font-size:13px;opacity:.75';
+  nota.textContent=_quizTxt('usa_ai');
+  opts.appendChild(nota);
 }
 
 async function _generaQuizLezione(nodeId, btn){
@@ -235,7 +240,7 @@ async function _generaQuizLezione(nodeId, btn){
     const j = await r.json().catch(function(){ return {}; });
     if(Matter.nodoCorrente !== nodeId) return;
     if(r.ok && j.quiz){ renderQuizLezione(j.quiz); return; }
-    _mostraGeneraQuiz(nodeId, _quizTxt(r.status===429 ? 'troppe' : 'errore'));
+    _mostraGeneraQuiz(nodeId, r.status===429 ? (j.messaggio || _quizTxt('troppe')) : _quizTxt('errore'));
   } catch(e){
     if(Matter.nodoCorrente === nodeId) _mostraGeneraQuiz(nodeId, _quizTxt('errore'));
   }

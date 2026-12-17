@@ -438,15 +438,15 @@ def quiz_nodo(node_id):
 @bp.route("/quiz/<node_id>", methods=["POST"])
 def quiz_nodo_genera(node_id):
     """Generazione ESPLICITA del quiz (clic su «Genera»). Limite di frequenza per IP e per
-    X-Device-Id (stesso limitatore di /chiedi). Se il quiz e' gia' in cache, nessuna chiamata AI.
-    Prima volta: Haiku + salva in quiz_cache."""
-    from utils import _check_rate_limit, _check_rate_limit_ai, _chiave_rate
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
-    if not _check_rate_limit(ip):
+    X-Device-Id (stesso budget di /chiedi). Se il quiz e' gia' in cache, nessuna chiamata AI.
+    Prima volta: Haiku + salva in quiz_cache.
+    Correzioni 17/12: IP letto solo dal proxy fidato (utils.ip_client, mai la parte di
+    X-Forwarded-For scritta dal client) e limite AI per processo (10 // processi gunicorn)."""
+    from utils import _check_rate_limit, entro_limite_ai_pubblico, ip_client
+    if not _check_rate_limit(ip_client()):
         return jsonify({"errore": "rate_limit", "messaggio": "Troppe richieste. Attendi un minuto e riprova."}), 429
-    _chiave = _chiave_rate()
-    # device e IP: cambiare X-Device-Id a ogni richiesta non aggira il limite dell'IP
-    if not _check_rate_limit_ai(_chiave) or (_chiave != "ip:" + ip and not _check_rate_limit_ai("ip:" + ip)):
+    # IP (vale) e, in piu', X-Device-Id: cambiare device a ogni richiesta non aggira il conto per IP
+    if not entro_limite_ai_pubblico(""):
         return jsonify({"errore": "rate_limit", "messaggio": "Troppe generazioni in poco tempo. Attendi un minuto."}), 429
     lang = _quiz_lang()
     if not DATABASE_URL:
