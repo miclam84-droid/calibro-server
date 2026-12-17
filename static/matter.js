@@ -4531,6 +4531,17 @@ async function esportaMenu(){
     var bd2=document.getElementById('vista-body'); if(bd2) bd2.innerHTML='<div class="quad-empty"><b>'+_t('err_titolo')+'</b><span>'+_t('err_riprova_breve')+'</span></div>';
   }
 }
+// G1: il PDF del menu è riservato al proprietario -> va chiesto con gli header d'identità
+// (_statoHeaders), non con un link diretto che non li manderebbe.
+async function _scaricaPdfMenu(url){
+  try{
+    var r=await fetch(url, {headers:_statoHeaders()});
+    if(!r.ok) throw new Error(String(r.status));
+    var b=await r.blob(), u=URL.createObjectURL(b), a=document.createElement('a');
+    a.href=u; a.download='menu.pdf'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(u); }, 10000);
+  }catch(e){ alert('PDF non scaricato ('+(e&&e.message||'rete')+'). Riprova.'); }
+}
 function _mostraMenuPronto(id, accent){
   var base='/v1/menu/'+encodeURIComponent(id);
   var pdfUrl=base+'/pdf?accent='+encodeURIComponent(accent||'245979');
@@ -4538,7 +4549,7 @@ function _mostraMenuPronto(id, accent){
   var qrUrl=base+'/qr';
   var html=
     '<div class="mp-intro">Il tuo menu \u00e8 salvato. Tre modi per usarlo al banco.</div>'
-    + '<a class="mp-btn mp-btn-pdf" href="'+pdfUrl+'" target="_blank" rel="noopener" download>Scarica il PDF</a>'
+    + '<a class="mp-btn mp-btn-pdf" href="#" onclick="_scaricaPdfMenu(\''+pdfUrl.replace(/'/g,'%27')+'\');return false;">Scarica il PDF</a>'
     + '<a class="mp-btn mp-btn-qr" href="'+qrUrl+'" target="_blank" rel="noopener" download>Scarica il QR</a>'
     + '<div class="mp-guide">'
     +   '<div class="mp-guide-row"><span class="mp-guide-ico">\ud83d\udcc4</span><div><b>Stampa il PDF</b> e mettilo sui tavoli.</div></div>'

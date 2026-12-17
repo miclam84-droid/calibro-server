@@ -11,10 +11,11 @@
    Poi un passo DESIGN & ESPORT: tipo carta, template, colore, logo, footer,
    anteprima HTML e PDF scaricabile (il deliverable).
 
-   Backend (NON modificato): /v1/menu/crea · /v1/menu/<mid>/salva ·
+   Backend: /v1/menu/crea · /v1/menu/<mid>/salva ·
    /v1/menu/upload-logo · /v1/menu/<mid>/render · /v1/menu/<mid>/pdf.
    Design congelato: solo i token di matter3.css. i18n it/en/es via _L().
-   Anonimo: X-Device-Id da localStorage 'matter_device_id'.
+   Anonimo: X-Device-Id da localStorage 'matter_device_id'; loggato: anche X-Token
+   (G1: crea/salva/pdf/upload-logo riconoscono il proprietario del menu).
    ========================================================================== */
 (function () {
   "use strict";
@@ -34,6 +35,14 @@
       }
       return d;
     } catch (e) { return "anon"; }
+  }
+  /* G1: le rotte dei menu riconoscono il proprietario da X-Token (utente loggato)
+     o, in mancanza, da X-Device-Id. Header comuni alle chiamate sui menu. */
+  function hdrId(extra) {
+    var h = extra || {};
+    h["X-Device-Id"] = devId();
+    try { var tk = localStorage.getItem("matter_token"); if (tk) h["X-Token"] = tk; } catch (e) {}
+    return h;
   }
 
   function L(o) { return (window._L ? window._L(o) : (o && (o.it || ""))); }
@@ -537,7 +546,7 @@
 
     fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Accept": "application/json", "X-Device-Id": devId() },
+      headers: hdrId({ "Content-Type": "application/json", "Accept": "application/json" }),
       body: JSON.stringify(body)
     })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, body: d }; }); })
@@ -640,8 +649,24 @@
   function scaricaPdf() {
     if (!stato.mid) return;
     sincronizzaDesignDaUI();
-    // download: navigo verso l'URL del PDF (il backend risponde come attachment)
-    window.location.href = urlPdf();
+    // G1: il PDF è riservato al proprietario -> serve l'header d'identità, quindi
+    // niente navigazione diretta: scarico con fetch e salvo il blob.
+    fetch(urlPdf(), { headers: hdrId() })
+      .then(function (r) {
+        if (!r.ok) throw new Error(String(r.status));
+        return r.blob();
+      })
+      .then(function (b) {
+        var u = URL.createObjectURL(b), a = document.createElement("a");
+        a.href = u; a.download = "menu.pdf";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(u); }, 10000);
+      })
+      .catch(function (e) {
+        mostraEsito(L({ it: "PDF non scaricato (", en: "PDF not downloaded (", es: "PDF no descargado (" }) +
+          esc(String(e && e.message || "rete")) + "). " +
+          L({ it: "Riprova.", en: "Try again.", es: "Inténtalo de nuevo." }), "err");
+      });
   }
 
   /* upload logo -> url -> ?logo= */
@@ -656,7 +681,7 @@
     dsLogoStato.textContent = L({ it: "Carico il logo…", en: "Uploading logo…", es: "Subiendo el logo…" });
     var fd = new FormData();
     fd.append("file", file);
-    fetch("/v1/menu/upload-logo", { method: "POST", headers: { "X-Device-Id": devId() }, body: fd })
+    fetch("/v1/menu/upload-logo", { method: "POST", headers: hdrId(), body: fd })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, body: d }; }); })
       .then(function (res) {
         var d = res.body || {};

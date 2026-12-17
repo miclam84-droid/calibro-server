@@ -45,6 +45,72 @@ def _ensure_menu_table():
         _release(c)
 
 
+# ── G1: PROPRIETA' DEI MENU (approvato dal revisore 16-17/12) ──
+# Ogni menu ha un proprietario: 'u:<id utente>' se il chiamante ha un token valido
+# (X-Token, come Quaderno e stato-fenomeni), altrimenti 'd:<uuid dispositivo>' da
+# X-Device-Id. NULL = menu orfano (creato prima di G1): la carta resta pubblica,
+# nessuno lo modifica. La colonna NON la crea il codice: la aggiunge il comando
+# sql/G1_menu_proprietario.sql, da eseguire PRIMA di unire questa modifica.
+
+_MSG_COLONNA_MANCANTE = ("proprietà dei menu non ancora attiva: manca la colonna "
+                         "menu.proprietario (eseguire prima sql/G1_menu_proprietario.sql)")
+
+
+def _proprietario_richiesta():
+    """Identità del chiamante come proprietario: 'u:<id>' | 'd:<uuid>' | None.
+    Riusa routes.stato._chiave_utente (token valido -> utente; altrimenti UUID
+    dispositivo di 36 caratteri; valori non plausibili -> nessuna identità)."""
+    try:
+        from routes.stato import _chiave_utente
+        tipo, val = _chiave_utente()
+    except Exception:
+        _log.warning("menu: identità del chiamante non determinabile", exc_info=True)
+        return None
+    if tipo == "user" and val:
+        return "u:" + str(val)
+    if tipo == "device" and val:
+        return "d:" + str(val)
+    return None
+
+
+def _colonna_mancante(exc):
+    """True se l'errore del db è 'colonna proprietario inesistente' (Postgres 42703)."""
+    if getattr(exc, "pgcode", None) == "42703":
+        return True
+    t = str(exc).lower()
+    return "proprietario" in t and "does not exist" in t
+
+
+def _risposta_503():
+    return jsonify({"errore": _MSG_COLONNA_MANCANTE}), 503
+
+
+def _nega_se_non_proprietario(mid, chi=None):
+    """None se il chiamante è il proprietario del menu; altrimenti la risposta da dare:
+    404 (non si rivela se il menu esiste) oppure 503 se manca la colonna."""
+    chi = chi or _proprietario_richiesta()
+    if not chi:
+        return jsonify({"errore": "menu non trovato"}), 404
+    c = _conn(); cur = c.cursor()
+    try:
+        cur.execute("SELECT 1 FROM menu WHERE id=%s AND proprietario=%s", (mid, chi))
+        trovato = cur.fetchone() is not None
+    except Exception as e:
+        try:
+            c.rollback()
+        except Exception:
+            pass
+        if _colonna_mancante(e):
+            _log.error("menu: colonna proprietario mancante (G1 non applicato)")
+            return _risposta_503()
+        raise
+    finally:
+        _release(c)
+    if not trovato:
+        return jsonify({"errore": "menu non trovato"}), 404
+    return None
+
+
 @bp_menu.route("/v1/menu/filosofia", methods=["POST"])
 def menu_filosofia():
     """P7 — Genera il FILO CONDUTTORE (filosofia) di un menu dal brief del locale.
@@ -97,7 +163,10 @@ def menu_filosofia():
 def menu_crea():
     """Crea un nuovo menu vuoto o con voci iniziali.
     Body: {titolo, locale, lingua, voci:[{nome, prezzo, descrizione, ricetta_id?}]}
-    Ritorna l'id del menu creato."""
+    Ritorna l'id del menu creato. Richiede un'identità (X-Token valido o X-Device-Id)."""
+    proprietario = _proprietario_richiesta()
+    if not proprietario:
+        return jsonify({"errore": "identità mancante: serve X-Token o X-Device-Id valido"}), 401
     _ensure_menu_table()
     body = request.get_json(force=True, silent=True) or {}
     mid = "menu-" + uuid.uuid4().hex[:12]
@@ -145,15 +214,19 @@ def menu_crea():
     c = _conn(); cur = c.cursor()
     try:
         cur.execute(
-            "INSERT INTO menu (id, titolo, locale, lingua, voci, tipo_menu, filosofia, tema_grafico) "
-            "VALUES (%s,%s,%s,%s,%s::jsonb,%s,%s,%s)",
-            (mid, titolo, locale, lingua, json.dumps(voci, ensure_ascii=False), tipo_menu, filosofia, tema)
+            "INSERT INTO menu (id, titolo, locale, lingua, voci, tipo_menu, filosofia, tema_grafico, proprietario) "
+            "VALUES (%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)",
+            (mid, titolo, locale, lingua, json.dumps(voci, ensure_ascii=False), tipo_menu, filosofia, tema,
+             proprietario)
         )
         c.commit()
         return jsonify({"id": mid, "titolo": titolo, "voci": len(voci),
                         "tipo_menu": tipo_menu, "tema_grafico": tema})
     except Exception as e:
         c.rollback()
+        if _colonna_mancante(e):
+            _log.error("menu_crea: colonna proprietario mancante (G1 non applicato)")
+            return _risposta_503()
         return jsonify({"errore": str(e)[:150]}), 500
     finally:
         _release(c)
@@ -161,8 +234,11 @@ def menu_crea():
 
 @bp_menu.route("/v1/menu/<mid>", methods=["GET"])
 def menu_get(mid):
-    """Recupera un menu per id."""
+    """Recupera un menu per id (lettura per modifica): solo il proprietario, altrimenti 404."""
     _ensure_menu_table()
+    negato = _nega_se_non_proprietario(mid)
+    if negato is not None:
+        return negato
     c = _conn(); cur = c.cursor()
     try:
         cur.execute("SELECT id, titolo, locale, lingua, voci, note, tipo_menu, filosofia, tema_grafico FROM menu WHERE id=%s", (mid,))
@@ -180,14 +256,16 @@ def menu_get(mid):
 
 @bp_menu.route("/v1/menu/<mid>/salva", methods=["POST"])
 def menu_salva(mid):
-    """Aggiorna un menu esistente (titolo, voci, note). Body come /crea."""
+    """Aggiorna un menu esistente (titolo, voci, note). Body come /crea.
+    Solo il proprietario; a chiunque altro 404."""
     _ensure_menu_table()
+    chi = _proprietario_richiesta()
+    negato = _nega_se_non_proprietario(mid, chi)
+    if negato is not None:
+        return negato
     body = request.get_json(force=True, silent=True) or {}
     c = _conn(); cur = c.cursor()
     try:
-        cur.execute("SELECT id FROM menu WHERE id=%s", (mid,))
-        if not cur.fetchone():
-            return jsonify({"errore": "menu non trovato"}), 404
         campi = []
         valori = []
         if "titolo" in body: campi.append("titolo=%s"); valori.append(body["titolo"])
@@ -198,11 +276,18 @@ def menu_salva(mid):
             campi.append("voci=%s::jsonb"); valori.append(json.dumps(body["voci"], ensure_ascii=False))
         campi.append("aggiornato_il=NOW()")
         valori.append(mid)
-        cur.execute(f"UPDATE menu SET {', '.join(campi)} WHERE id=%s", tuple(valori))
+        valori.append(chi)
+        # il filtro sul proprietario resta anche nell'UPDATE (difesa in profondità)
+        cur.execute(f"UPDATE menu SET {', '.join(campi)} WHERE id=%s AND proprietario=%s", tuple(valori))
+        if getattr(cur, "rowcount", 1) == 0:
+            c.rollback()
+            return jsonify({"errore": "menu non trovato"}), 404
         c.commit()
         return jsonify({"ok": True, "id": mid})
     except Exception as e:
         c.rollback()
+        if _colonna_mancante(e):
+            return _risposta_503()
         return jsonify({"errore": str(e)[:150]}), 500
     finally:
         _release(c)
@@ -246,12 +331,23 @@ def menu_qr(mid):
 
 @bp_menu.route("/v1/menu/lista", methods=["GET"])
 def menu_lista():
-    """Lista dei menu salvati (id, titolo, n voci). Per un eventuale pannello."""
+    """Lista dei menu del CHIAMANTE (id, titolo, n voci). Senza identità: lista vuota."""
+    chi = _proprietario_richiesta()
+    if not chi:
+        return jsonify({"menu": [], "totale": 0})
     _ensure_menu_table()
     c = _conn(); cur = c.cursor()
     try:
-        cur.execute("SELECT id, titolo, locale, lingua, jsonb_array_length(voci) FROM menu ORDER BY aggiornato_il DESC LIMIT 100")
-        out = [{"id": r[0], "titolo": r[1], "locale": r[2], "lingua": r[3], "voci": r[4]} for r in cur.fetchall()]
+        try:
+            cur.execute("SELECT id, titolo, locale, lingua, jsonb_array_length(voci) FROM menu "
+                        "WHERE proprietario=%s ORDER BY aggiornato_il DESC LIMIT 100", (chi,))
+            righe = cur.fetchall()
+        except Exception as e:
+            c.rollback()
+            if _colonna_mancante(e):
+                return _risposta_503()
+            raise
+        out = [{"id": r[0], "titolo": r[1], "locale": r[2], "lingua": r[3], "voci": r[4]} for r in righe]
         return jsonify({"menu": out, "totale": len(out)})
     finally:
         _release(c)
@@ -298,8 +394,12 @@ def _stima_profilo_voce(nome, descrizione=""):
 @bp_menu.route("/v1/menu/<mid>/equilibrio", methods=["GET"])
 def menu_equilibrio(mid):
     """V2: analizza l'equilibrio sensoriale del menu salvato. Ritorna il profilo medio sugli assi del gusto
-    + eventuali avvisi di squilibrio ('vira sull'acido'). Il valore che giustifica il Pro."""
+    + eventuali avvisi di squilibrio ('vira sull'acido'). Il valore che giustifica il Pro.
+    Solo il proprietario; a chiunque altro 404."""
     _ensure_menu_table()
+    negato = _nega_se_non_proprietario(mid)
+    if negato is not None:
+        return negato
     c = _conn(); cur = c.cursor()
     try:
         cur.execute("SELECT titolo, voci FROM menu WHERE id=%s", (mid,))
@@ -549,7 +649,9 @@ def menu_templates():
 def menu_upload_logo():
     """Riceve un file immagine (logo del ristoratore), lo carica su Cloudinary, torna {url}.
     Il frontend poi passa quell'url a /v1/menu/render come ?logo=<url>.
-    Accetta multipart/form-data con campo 'file'."""
+    Accetta multipart/form-data con campo 'file'. Richiede un'identità (X-Token o X-Device-Id)."""
+    if not _proprietario_richiesta():
+        return jsonify({"errore": "identità mancante: serve X-Token o X-Device-Id valido"}), 401
     f = request.files.get("file")
     if not f:
         return jsonify({"errore": "nessun file (campo 'file' mancante)"}), 400
@@ -675,8 +777,11 @@ def menu_pdf(mid):
     """Genera il menu come PDF VERO scaricabile (non 'stampa dal browser').
     Stessi parametri di /render: ?template= ?accent= ?footer= ?logo= (url immagine).
     PDF ad alta fedeltà via PDFShift (= carta web); fallback reportlab se la chiave manca
-    o l'API non risponde. Pronto per la stampa A4."""
+    o l'API non risponde. Pronto per la stampa A4. Solo il proprietario; a chiunque altro 404."""
     _ensure_menu_table()
+    negato = _nega_se_non_proprietario(mid)
+    if negato is not None:
+        return negato
 
     # STRADA VERA: rendo la stessa /carta via PDFShift (HTML->PDF, Chrome) -> PDF = web.
     try:
