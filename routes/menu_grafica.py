@@ -12,6 +12,11 @@
 #   "font": "classica|grazia|moderna|espressiva"|"",  # coppia font (vuoto = default dell'impianto)
 #   "sezioni": [ (nome_sezione, [voce, ...]), ... ],
 #   "legenda": [ (id_allergene, nome), ... ],    # già filtrata sugli allergeni usati
+#   "da_verificare": [ (nome_piatto, [nome_allergene, ...]), ... ],  # possibili, sezione separata
+#   "lingua": "it"|"en"|"es",       # lingua del menu per legenda e «da verificare» (default it)
+#   "allergeni_manuali": bool,      # qualche piatto ha allergeni inseriti a mano dal ristoratore
+#   "avviso_preesistente": bool,    # menu non (del tutto) analizzato: avviso al cliente in alto
+#   "segna_non_analizzate": bool,   # segna le voci senza `allergeni_fonte` («allergeni non analizzati»)
 # }
 # voce = { "nome","prezzo","descrizione","allergeni":[int], "dieta":{vegano,vegetariano,senza_glutine,senza_lattosio} }
 import html as _h
@@ -48,13 +53,140 @@ def _valid_hex(c):
     return ""
 
 
+# Revisore 19/12, terzo giro: i «possibili» restano visibili sulla carta pubblica, ma la
+# distinzione grafica e semantica deve essere inequivocabile:
+#   «Allergeni presenti» = informazione certa dagli ingredienti (numeri accanto al piatto);
+#   «Da verificare»      = possibile presenza, da controllare su etichetta o ricetta effettiva.
+# Non due elenchi equivalenti: la legenda resta il «foot» del template; «Da verificare» è un
+# riquadro tratteggiato, in corsivo, senza grassetti, con la spiegazione PRIMA dei piatti.
+# Testi usati anche dal PDF di riserva (menu_builder.menu_pdf), nella lingua del menu.
+LEGENDA_TESTI = {
+    "it": ("Allergeni presenti",
+           "Informazione certa, in base agli ingredienti dichiarati dal ristoratore: i numeri "
+           "accanto a ogni piatto indicano gli allergeni presenti (Reg. UE 1169/2011)."),
+    "en": ("Allergens present",
+           "Certain information, based on the ingredients declared by the restaurant: the numbers "
+           "next to each dish indicate the allergens present (EU Reg. 1169/2011)."),
+    "es": ("Alérgenos presentes",
+           "Información cierta, según los ingredientes declarados por el restaurante: los números "
+           "junto a cada plato indican los alérgenos presentes (Reg. UE 1169/2011)."),
+}
+DA_VERIFICARE_TESTI = {
+    "it": {"titolo": "Da verificare", "sottotitolo": "Possibile presenza, non accertata",
+           "spiegazione": "Questi non sono allergeni presenti: sono possibili presenze, che "
+                          "dipendono dalla marca o dalla ricetta effettiva e vanno controllate "
+                          "sull'etichetta o sulla ricetta. Un allergene che non compare tra gli "
+                          "«Allergeni presenti» non è una garanzia di assenza: chiedere al personale.",
+           "possibile": "possibile",
+           "non_completa": "Questa sezione non è una verifica completa del piatto: gli allergeni "
+                           "sono dichiarati dal ristoratore.",
+           "manuali": "I piatti con allergeni inseriti a mano dal ristoratore non sono stati "
+                      "analizzati e non compaiono in questa sezione."},
+    "en": {"titolo": "To be checked", "sottotitolo": "Possible presence, not confirmed",
+           "spiegazione": "These are not allergens present: they are possible presences that "
+                          "depend on the brand or the actual recipe and must be checked on the "
+                          "label or the recipe. An allergen not listed under «Allergens present» "
+                          "is not a guarantee of absence: ask the staff.",
+           "possibile": "possible",
+           "non_completa": "This section is not a complete check of the dish: the allergens are "
+                           "declared by the restaurant.",
+           "manuali": "Dishes whose allergens were entered by hand by the restaurant have not "
+                      "been analysed and do not appear in this section."},
+    "es": {"titolo": "Por verificar", "sottotitolo": "Posible presencia, no confirmada",
+           "spiegazione": "Estos no son alérgenos presentes: son posibles presencias que dependen "
+                          "de la marca o de la receta efectiva y deben comprobarse en la etiqueta o "
+                          "en la receta. Un alérgeno que no aparece entre los «Alérgenos "
+                          "presentes» no es una garantía de ausencia: preguntar al personal.",
+           "possibile": "posible",
+           "non_completa": "Esta sección no es una verificación completa del plato: los alérgenos "
+                           "los declara el restaurante.",
+           "manuali": "Los platos con alérgenos introducidos a mano por el restaurante no se han "
+                      "analizado y no aparecen en esta sección."},
+}
+
+
+def _lingua_carta(d):
+    lingua = (d.get("lingua") or "it")
+    return lingua if lingua in ("it", "en", "es") else "it"
+
+
+def _da_verificare_html(d):
+    righe = d.get("da_verificare") or []
+    if not righe:
+        return ""
+    t = DA_VERIFICARE_TESTI[_lingua_carta(d)]
+    voci = "".join(f'<li>{_esc(nome)} — {t["possibile"]}: {_esc(", ".join(allerg))}</li>'
+                   for nome, allerg in righe)
+    coda = t["non_completa"] + (" " + t["manuali"] if d.get("allergeni_manuali") else "")
+    return (f'<div class="foot-verifica" role="note" style="margin-top:22px;padding:12px 14px;'
+            f'border:1.5px dashed currentColor;border-radius:8px;font-size:11px;line-height:1.55;'
+            f'font-style:italic;opacity:.9;text-transform:none;letter-spacing:0;text-align:left">'
+            f'<div style="font-style:normal;font-size:11.5px;letter-spacing:.04em">'
+            f'<span aria-hidden="true" style="display:inline-block;width:1.5em;height:1.5em;'
+            f'line-height:1.5em;text-align:center;border:1px dashed currentColor;border-radius:50%;'
+            f'margin-right:7px">?</span>{_esc(t["titolo"])} — {_esc(t["sottotitolo"])}</div>'
+            f'<div style="margin-top:6px">{_esc(t["spiegazione"])}</div>'
+            f'<ul style="margin:6px 0 0 18px;padding:0">{voci}</ul>'
+            f'<div style="margin-top:6px">{_esc(coda)}</div>'
+            f'</div><!--/verifica-->')
+
+
 def _legenda_html(d):
     leg = " · ".join(f'<b>{i}</b> {_esc(t)}' for i, t in d.get("legenda", []))
     if not leg:
+        return _da_verificare_html(d)
+    etichetta, nota = LEGENDA_TESTI[_lingua_carta(d)]
+    return (f'<div class="foot"><span class="foot-lab">{_esc(etichetta)}</span>{leg}'
+            f'<div class="foot-note">{_esc(nota)}</div></div>') + _da_verificare_html(d)
+
+
+# Revisore 19/12, quarto giro. (1) Menu preesistenti: l'avviso va anche al CLIENTE, sulla carta
+# pubblica: frase breve, visibile (in alto, prima dei piatti), non allarmistica. Non sostituisce
+# la legenda dei presenti né la distinzione certi/possibili, che restano. (2) Le voci salvate
+# senza analisi (es. con /salva) sono riconoscibili voce per voce come «allergeni non analizzati».
+AVVISO_CARTA_TESTI = {
+    "it": {"avviso": "Le informazioni sugli allergeni di questa carta potrebbero non essere "
+                     "aggiornate. Per informazioni complete, chiedi al personale prima di ordinare.",
+           "segno": "allergeni non analizzati",
+           "spiega_segno": "I piatti segnati «allergeni non analizzati» non sono passati "
+                           "dall'analisi degli ingredienti."},
+    "en": {"avviso": "The allergen information on this menu may not be up to date. "
+                     "For complete information, ask the staff before ordering.",
+           "segno": "allergens not analysed",
+           "spiega_segno": "Dishes marked «allergens not analysed» have not gone through the "
+                           "ingredient analysis."},
+    "es": {"avviso": "La información sobre alérgenos de esta carta podría no estar actualizada. "
+                     "Para información completa, pregunta al personal antes de pedir.",
+           "segno": "alérgenos no analizados",
+           "spiega_segno": "Los platos marcados «alérgenos no analizados» no han pasado por el "
+                           "análisis de ingredientes."},
+}
+
+
+def voce_non_analizzata(v):
+    """Voce che non è passata dall'analisi di questa versione: manca `allergeni_fonte` (menu
+    salvato prima del 19/12, o voce scritta con /salva senza ricalcolo)."""
+    return isinstance(v, dict) and "allergeni_fonte" not in v
+
+
+def _avviso_carta_html(d):
+    if not d.get("avviso_preesistente"):
         return ""
-    return (f'<div class="foot"><span class="foot-lab">Allergeni</span>{leg}'
-            f'<div class="foot-note">I numeri accanto a ogni piatto indicano gli allergeni '
-            f'(Reg. UE 1169/2011).</div></div>')
+    t = AVVISO_CARTA_TESTI[_lingua_carta(d)]
+    spiega = (f' {_esc(t["spiega_segno"])}' if d.get("segna_non_analizzate") else "")
+    return (f'<div class="avviso-allergeni" role="note" style="margin:0 0 28px;padding:10px 14px;'
+            f'border:1px solid currentColor;border-radius:8px;font-size:12.5px;line-height:1.5;'
+            f'font-style:normal;font-weight:400;text-transform:none;letter-spacing:0;'
+            f'text-align:left;opacity:.85">{_esc(t["avviso"])}{spiega}</div>')
+
+
+def _segno_non_analizzata(v, d):
+    if not (d.get("segna_non_analizzate") and voce_non_analizzata(v)):
+        return ""
+    t = AVVISO_CARTA_TESTI[_lingua_carta(d)]
+    return (f' <span class="non-analizzata" style="font-family:inherit;font-size:11px;'
+            f'font-weight:400;font-style:italic;text-transform:none;letter-spacing:0;'
+            f'white-space:nowrap;opacity:.8">({_esc(t["segno"])})</span>')
 
 
 # ============================================================
@@ -110,7 +242,7 @@ def _essenziale(d):
             righe += f'''
             <div class="v">
               <div class="v-top">
-                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</span>
+                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</span>
                 {f'<span class="v-prezzo">{pz}</span>' if pz else ''}
               </div>
               {f'<div class="v-desc">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
@@ -163,6 +295,7 @@ def _essenziale(d):
     {f'<div class="mast-kick">{_esc(d.get("locale"))}</div>' if d.get("locale") else ''}
     <h1 class="mast-tit">{_esc(d.get("titolo","Menu"))}</h1>
   </div>
+  {_avviso_carta_html(d)}
   {sez_html}
   {note_html}
   {legenda_html}
@@ -185,7 +318,7 @@ def _osteria(d):
             righe += f'''
             <div class="v">
               <div class="v-top">
-                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</span>
+                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</span>
                 <span class="v-dot"></span>
                 {f'<span class="v-prezzo">{pz}</span>' if pz else ''}
               </div>
@@ -244,6 +377,7 @@ def _osteria(d):
     <div class="mast-rule"></div>
     {f'<div class="mast-loc">{_esc(d.get("locale"))}</div>' if d.get("locale") else ''}
   </div>
+  {_avviso_carta_html(d)}
   {sez_html}
   {note_html}
   {legenda_html}
@@ -297,7 +431,7 @@ def _rivista(d):
             righe += f'''
             <div class="it">
               <div class="it-l">
-                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</div>
+                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</div>
                 {f'<div class="ds">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
                 {f'<div class="dt">{_esc(diet)}</div>' if diet else ''}
               </div>
@@ -356,6 +490,7 @@ def _rivista(d):
     <h1 class="mast-tit">{_esc(d.get("titolo","Menu"))}</h1>
     <div class="rule2"></div>
   </div>
+  {_avviso_carta_html(d)}
   {sez_html}
   {note_html}
   {legenda_html}
@@ -380,7 +515,7 @@ def _griglia(d):
             ds_html = f'<div class="ds">{desc}{dt}</div>' if (desc or dt) else ""
             righe += f'''
               <div class="it">
-                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</div>
+                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</div>
                 {f'<div class="pr">{pz}</div>' if pz else '<div class="pr"></div>'}
                 {ds_html}
               </div>'''
@@ -434,6 +569,7 @@ def _griglia(d):
     <div>{logo_html}{f'<div class="mast-kick">{_esc(d.get("locale"))}</div>' if d.get("locale") else ''}<h1 class="mast-tit">{_esc(d.get("titolo","Menu"))}</h1></div>
     <div class="mast-meta">Carta</div>
   </div>
+  {_avviso_carta_html(d)}
   {sez_html}
   {note_html}
   {legenda_html}
@@ -462,7 +598,7 @@ def _scena(d):
             pz = _esc(v.get("prezzo", ""))
             righe += f'''
             <div class="it">
-              <div class="it-top"><span class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}</span><span class="lead"></span>{f'<span class="pr">{pz}</span>' if pz else ''}</div>
+              <div class="it-top"><span class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</span><span class="lead"></span>{f'<span class="pr">{pz}</span>' if pz else ''}</div>
               {f'<div class="ds">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
               {f'<div class="dt">{_esc(diet)}</div>' if diet else ''}
             </div>'''
@@ -515,6 +651,7 @@ def _scena(d):
     {f'<div class="mast-kick">{_esc(d.get("locale"))}</div>' if d.get("locale") else ''}
     <h1 class="mast-tit">{tit_html}</h1>
   </div>
+  {_avviso_carta_html(d)}
   {sez_html}
   {note_html}
   {legenda_html}

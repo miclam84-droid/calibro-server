@@ -306,7 +306,7 @@ async function caricaTax(nome){
   }catch(e){}
 }
 
-/* nutrizione + allergeni */
+/* nutrizione + allergeni (solo i certi: avvertenza sempre visibile, revisore 19/12 sera) */
 function nutriRiga(campo, valore, unita, sub){
   const cls = sub ? 'nutri-row sub' : 'nutri-row';
   if(valore == null || valore === '') return `<div class="${cls}"><span class="nutri-k">${esc(campo)}</span><span class="nutri-v vuoto">${VUOTO}</span></div>`;
@@ -335,7 +335,8 @@ async function caricaNutri(nome){
         <div class="nutri-card" style="margin-top:10px">${valori.map(v=>`<div class="nutri-row"><span class="nutri-k">${esc(v.campo)}</span><span class="nutri-v">${esc(String(v.valore))}<span class="u">${esc(v.unita||'')}</span></span></div>`).join('')}</div>
         <p class="gloss">${_L({it:'Grezzi compositivi usati per derivare gli assi, ognuno con la sua fonte. Non una misura sensoriale diretta.', en:'Compositional raw data used to derive the axes, each with its source. Not a direct sensory measure.', es:'Datos composicionales en bruto usados para derivar los ejes, cada uno con su fuente. No es una medida sensorial directa.'})}</p></details>` : '';
     const allergHtml = `<p class="allerg-tit">${_L({it:'Allergeni (dedotti dal nome · Reg. UE 1169/2011)', en:'Allergens (inferred from the name · EU Reg. 1169/2011)', es:'Alérgenos (deducidos del nombre · Reg. UE 1169/2011)'})}</p>
-      ${allergeni.length ? `<div class="chips">${allergeni.map(a=>`<span class="chip">${esc(a.nome)}</span>`).join('')}</div>` : `<p class="gloss">${_L({it:'Nessun allergene UE dedotto dal nome. Il professionista verifica e conferma.', en:'No EU allergen inferred from the name. The professional verifies and confirms.', es:'Ningún alérgeno UE deducido del nombre. El profesional verifica y confirma.'})}</p>`}`;
+      ${allergeni.length ? `<div class="chips">${allergeni.map(a=>`<span class="chip">${esc(a.nome)}</span>`).join('')}</div>` : `<p class="gloss">${_L({it:'Nessun allergene UE dedotto dal nome. Il professionista verifica e conferma.', en:'No EU allergen inferred from the name. The professional verifies and confirms.', es:'Ningún alérgeno UE deducido del nombre. El profesional verifica y confirma.'})}</p>`}
+      <p class="gloss allerg-avvertenza">${_L({it:"Qui compaiono solo gli allergeni certi dedotti dal nome: non è una verifica completa dell'assenza di allergeni. Controllare sempre l'etichetta del prodotto usato.", en:"Only the certain allergens inferred from the name are shown here: this is not a complete check that allergens are absent. Always check the label of the product used.", es:"Aquí solo aparecen los alérgenos seguros deducidos del nombre: no es una verificación completa de la ausencia de alérgenos. Comprobar siempre la etiqueta del producto utilizado."})}</p>`;
     $n.innerHTML = `<section class="section"><span class="eyebrow">${_L({it:'Valori nutrizionali', en:'Nutrition values', es:'Valores nutricionales'})}</span>
       <div class="sechead" style="margin-bottom:10px"><p>${_L({it:'Per 100 g, con la fonte. Allergeni dedotti dal nome.', en:'Per 100 g, with the source. Allergens inferred from the name.', es:'Por 100 g, con la fuente. Alérgenos deducidos del nombre.'})}</p></div>
       ${corpoHtml}${compDett}${allergHtml}${d.note_onesta ? `<p class="gloss">${esc(d.note_onesta)}</p>` : ''}</section>`;

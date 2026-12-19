@@ -59,22 +59,19 @@ def test_multi_ingrediente_unione():
     assert {11, 12, 14} <= set(ids)   # sesamo + solfiti + molluschi
 
 
-# ── FALSI POSITIVI NOTI da match-per-sottostringa (xfail, non-strict) ──
+# ── FALSI POSITIVI da match-per-sottostringa: corretti il 19/12 con _FALSE_FRIEND ──
 
-@pytest.mark.xfail(reason="bug noto: 'burro di arachidi' contiene 'burro' -> latte, ma è burro di arachidi", strict=False)
 def test_burro_di_arachidi_non_e_latte():
     ids, _ = deduci_allergeni(["burro di arachidi"])
     assert 5 in ids       # arachidi: corretto
     assert 7 not in ids   # latte: falso positivo
 
 
-@pytest.mark.xfail(reason="bug noto: 'noce moscata' contiene 'noce' -> frutta a guscio, ma è una spezia", strict=False)
 def test_noce_moscata_non_e_frutta_a_guscio():
     ids, _ = deduci_allergeni(["noce moscata"])
     assert 8 not in ids
 
 
-@pytest.mark.xfail(reason="bug noto: 'melagrana' contiene 'grana' -> latte, ma è un frutto", strict=False)
 def test_melagrana_non_e_latte():
     ids, _ = deduci_allergeni(["melagrana"])
     assert 7 not in ids
