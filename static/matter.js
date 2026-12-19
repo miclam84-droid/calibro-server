@@ -3549,19 +3549,20 @@ async function _caricaAllergeniRicetta(dati){
     if(!r.ok || j.stato==='error' || j.errore){ _mostraBoxAllerg(_ALLERG_ERR_BOX); return; }
     var dett=j.dettaglio||[];
     // Il box c'è SEMPRE (revisore 19/12 notte): "nessun allergene certo" non è "sicuro".
-    // Certi = chip pieni; possibili = chip tratteggiati "da verificare"; il warning elenca
-    // motivi e ingredienti con informazione insufficiente.
+    // Certi = chip pieni. Possibili (revisore 19/12 sera): NON come chip dei certi, ma in una
+    // sezione separata marcata "Da verificare", con il motivo scritto. Il warning elenca motivi
+    // e ingredienti con informazione insufficiente.
     var poss=j.allergeni_possibili||[];
     var insuff=j.informazione_insufficiente||[];
-    function _chip(a, possibile){
+    function _chip(a){
       var ico=a.icona||_ALLERGENI_ICONE[(a.id||1)-1]||'glutine';
-      return '<span class="allerg-chip"'+(possibile?' style="opacity:.75;outline:1px dashed currentColor" title="'+e(a.motivo||'')+'"':'')+'><img src="/static/allergeni/'+e(ico)+'.svg" alt=""><span>'+e(a.nome||'')+(possibile?' (possibile)':'')+'</span></span>';
+      return '<span class="allerg-chip"><img src="/static/allergeni/'+e(ico)+'.svg" alt=""><span>'+e(a.nome||'')+'</span></span>';
     }
-    var chips=dett.map(function(a){ return _chip(a, false); }).join('');
-    var chipsPoss=poss.map(function(a){ return _chip(a, true); }).join('');
-    var box='<div class="allerg-box"><div class="allerg-lab">⚠ Allergeni</div>'
+    var chips=dett.map(function(a){ return _chip(a); }).join('');
+    var daVerificare=poss.length?'<div class="allerg-da-verificare" style="margin-top:8px;padding-top:6px;border-top:1px dashed currentColor"><div class="allerg-lab">Da verificare (possibili, non confermati)</div><ul style="margin:4px 0 0 16px;padding:0">'+poss.map(function(a){ return '<li>'+e(a.nome||'')+': '+e(a.motivo||'')+'</li>'; }).join('')+'</ul></div>':'';
+    var box='<div class="allerg-box"><div class="allerg-lab">⚠ Allergeni presenti (certi)</div>'
       + (chips?'<div class="allerg-chips">'+chips+'</div>':'<div class="allerg-warning">Nessun allergene certo individuato'+((poss.length||insuff.length)?': verificare i possibili e gli ingredienti indicati sotto.':'.')+'</div>')
-      + (chipsPoss?'<div class="allerg-lab">Possibili, da verificare</div><div class="allerg-chips">'+chipsPoss+'</div>':'')
+      + daVerificare
       + (j.warning?'<div class="allerg-warning">'+e(j.warning)+'</div>':'')
       + (j.disclaimer?'<div class="allerg-disc">'+e(j.disclaimer)+'</div>':'')
       + '</div>';

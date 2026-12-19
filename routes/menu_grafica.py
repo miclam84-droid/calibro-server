@@ -12,6 +12,7 @@
 #   "font": "classica|grazia|moderna|espressiva"|"",  # coppia font (vuoto = default dell'impianto)
 #   "sezioni": [ (nome_sezione, [voce, ...]), ... ],
 #   "legenda": [ (id_allergene, nome), ... ],    # già filtrata sugli allergeni usati
+#   "da_verificare": [ (nome_piatto, [nome_allergene, ...]), ... ],  # possibili, sezione separata
 # }
 # voce = { "nome","prezzo","descrizione","allergeni":[int], "dieta":{vegano,vegetariano,senza_glutine,senza_lattosio} }
 import html as _h
@@ -48,13 +49,39 @@ def _valid_hex(c):
     return ""
 
 
+# Allergeni POSSIBILI (revisore 19/12 sera): mai accanto al piatto come se fossero presenti;
+# si mostrano in una sezione separata, marcata «da verificare». Usato anche dal PDF di riserva.
+DA_VERIFICARE_TESTI = {
+    "it": ("DA VERIFICARE", "Allergeni possibili, non confermati: non sono indicati come presenti "
+                            "perché dipendono dalla marca o dalla ricetta. Verificare l'etichetta "
+                            "del prodotto usato."),
+    "en": ("TO BE CHECKED", "Possible allergens, not confirmed: they are not listed as present "
+                            "because they depend on the brand or the recipe. Check the label of "
+                            "the product used."),
+    "es": ("POR VERIFICAR", "Alérgenos posibles, no confirmados: no se indican como presentes "
+                            "porque dependen de la marca o de la receta. Comprobar la etiqueta del "
+                            "producto utilizado."),
+}
+
+
+def _da_verificare_html(d):
+    righe = d.get("da_verificare") or []
+    if not righe:
+        return ""
+    titolo, nota = DA_VERIFICARE_TESTI["it"]
+    voci = " · ".join(f'<b>{_esc(nome)}</b>: {_esc(", ".join(allerg))}' for nome, allerg in righe)
+    return (f'<div class="foot foot-verifica" style="border-top:1px dashed currentColor">'
+            f'<span class="foot-lab">{titolo.capitalize()}</span>{voci}'
+            f'<div class="foot-note">{_esc(nota)}</div></div>')
+
+
 def _legenda_html(d):
     leg = " · ".join(f'<b>{i}</b> {_esc(t)}' for i, t in d.get("legenda", []))
     if not leg:
-        return ""
+        return _da_verificare_html(d)
     return (f'<div class="foot"><span class="foot-lab">Allergeni</span>{leg}'
             f'<div class="foot-note">I numeri accanto a ogni piatto indicano gli allergeni '
-            f'(Reg. UE 1169/2011).</div></div>')
+            f'(Reg. UE 1169/2011).</div></div>') + _da_verificare_html(d)
 
 
 # ============================================================

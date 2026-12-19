@@ -55,7 +55,7 @@ _MAPPA = {
         "pasta all'uovo", "carbonara", "tiramis", "crema pasticcera", "pan di spagna", "savoiard",
         "pappardell", "tagliolin", "tajarin", "tonnat", "salsa tartara", "salsa rosa", "advocaat",
         "vov", "bign", "profiterol", "pastiera", "colomba", "panettone", "pandoro", "brioche",
-        "babà", "sfogliatell", "amaretti", "torron", "frangipan", "cantucc", "frolla", "crostat",
+        "babà", "sfogliatell", "amaretti", "frangipan", "cantucc", "frolla", "crostat",
         "crème caramel", "creme caramel", "crema catalana", "crème brûl", "creme brul"),
     # 4 pesce
     4: ("pesce", "acciug", "salmone", "tonno", "tonnat", "branzino", "spigola", "merluzzo",
@@ -67,7 +67,8 @@ _MAPPA = {
     5: ("arachid", "peanut", "satay"),   # "noccioline" da sola è AMBIGUA: vedi _AMBIGUI
     # 6 soia
     6: ("soia", "tofu", "edamame", "tempeh", "miso", "tamari", "shoyu", "teriyaki", "hoisin",
-        "ponzu", "nutella"),
+        "ponzu"),
+    # NON qui: nutella (revisore 19/12 sera: nome generico/di marca → POSSIBILE, vedi _POSSIBILI)
     # 7 latte (e prodotti a base di latte, incluso il lattosio)
     7: ("latte", "burro", "panna", "formagg", "parmigian", "pecorino", "mozzarell", "ricotta",
         "mascarpone", "gorgonzola", "grana", "stracchino", "yogurt", "yoghurt", "cacio",
@@ -79,13 +80,15 @@ _MAPPA = {
         "creme caramel", "crema catalana", "crème brûl", "creme brul", "tiramis", "bign",
         "profiterol", "pastiera", "colomba", "panettone", "pandoro", "brioche", "babà",
         "sfogliatell", "cannol", "frangipan", "frolla", "crostat", "baileys",
-        "crema di whisky", "nutella", "cioccolato bianco"),
+        "crema di whisky", "cioccolato bianco"),
     # 8 frutta a guscio (Allegato II punto 8; NON pinoli, castagne, cocco, noce moscata)
     8: ("mandorl", "nocciol", "noci", "noce", "anacard", "acagi", "pistacch", "pecan",
-        "macadamia", "pralin", "giandu", "frutta secca", "nutella", "frangipan",
-        "torron", "cantucc", "frangelico", "colomba"),
+        "macadamia", "pralin", "giandu", "frutta secca", "frangipan",
+        "cantucc", "colomba"),
     # NON qui (POSSIBILI, revisore 19/12 notte): orzata/orgeat, amaretti (DM 22/7/2005 art. 5:
     # armelline e mandorle «singolarmente o in combinazione»: le mandorle possono mancare).
+    # NON qui (POSSIBILI, revisore 19/12 sera): frangelico, torrone, nutella — il nome generico
+    # non identifica un prodotto o una ricetta; la composizione varia per marca/ricetta.
     # 9 sedano
     9: ("sedano", "sedano rapa"),
     # 10 senape
@@ -164,6 +167,9 @@ _RE_FALSE_FRIEND = (
     (r"\buova\s+di\s+ricci", " echinoderma "),
 )
 
+# Motivo comune per i nomi generici o di marca (revisore 19/12 sera).
+_MOTIVO_MARCA = "varia secondo marca/ricetta: verificare l'etichetta del prodotto usato"
+
 # POSSIBILI: prodotti composti la cui composizione VARIA per marca o ricetta. L'allergene non
 # viene affermato ma segnalato nel warning come "possibile, da verificare sull'etichetta".
 # chiave → ((id, motivo), ...)
@@ -181,8 +187,10 @@ _POSSIBILI = {
     "salsa di soia": ((1, "la maggior parte contiene frumento, alcune no: verificare l'etichetta"),),
     "shoyu": ((1, "la maggior parte contiene frumento, alcune no: verificare l'etichetta"),),
     "teriyaki": ((1, "si fa con salsa di soia, che spesso contiene frumento"),),
-    "amaretti": ((8, "per legge si fanno con mandorle e/o armelline (noccioli di albicocca, che "
-                     "non sono frutta a guscio): le mandorle possono mancare"),),
+    # revisore 19/12 sera: il motivo deve dire composizione variabile + armelline.
+    "amaretti": ((8, "composizione variabile: gli amaretti si fanno con mandorle, con armelline "
+                     "(noccioli di albicocca, che non sono frutta a guscio) o con entrambe, quindi "
+                     "le mandorle possono mancare: verificare l'etichetta"),),
     "surimi": ((1, "spesso amido di frumento"), (2, "a volte estratto di crostacei"),
                (3, "spesso albume d'uovo"), (6, "a volte proteine di soia")),
     "tempura": ((3, "molte pastelle tempura contengono uovo"),),
@@ -193,7 +201,8 @@ _POSSIBILI = {
     "giandu": ((7, "il gianduia al latte contiene latte"),),
     "cioccolat": ((7, "il cioccolato contiene spesso latte o tracce di latte"),
                   (6, "spesso lecitina di soia")),
-    "amaretto": ((8, "il liquore varia per marca; il biscotto contiene mandorle"),
+    "amaretto": ((8, "il liquore varia per marca; il biscotto ha composizione variabile (mandorle, "
+                     "armelline o entrambe): verificare l'etichetta"),
                  (3, "il biscotto contiene albume")),
     "maionese": ((10, "molte maionesi contengono senape"),),
     "salsa tartara": ((10, "a base di maionese, spesso con senape"),),
@@ -213,6 +222,15 @@ _POSSIBILI = {
                     (9, "spesso sale al sedano o gambo di sedano")),
     "frutti di mare": ((2, "il misto può contenere crostacei"),),
     "candit": ((12, "la frutta candita è spesso trattata con solfiti"),),
+    # revisore 19/12 sera: «la classificazione deve essere riferita a una ricetta o a un prodotto
+    # identificabile, non al nome generico». Dal solo nome non si sa quale prodotto è stato usato.
+    "frangelico": ((8, "liquore alla nocciola: " + _MOTIVO_MARCA),),
+    "torron": ((8, "di solito mandorle, nocciole o pistacchi: " + _MOTIVO_MARCA),
+               (3, "di solito contiene albume, ma non tutti i torroni: " + _MOTIVO_MARCA),
+               (5, "esistono torroni di arachidi: " + _MOTIVO_MARCA)),
+    "nutella": ((8, "crema alla nocciola: " + _MOTIVO_MARCA),
+                (7, "di solito contiene latte, ma esistono versioni senza: " + _MOTIVO_MARCA),
+                (6, "spesso lecitina di soia: " + _MOTIVO_MARCA)),
 }
 
 # Nome leggibile della chiave nel warning (le chiavi sono radici: "cornett" → "cornetto").
@@ -221,6 +239,7 @@ _ETICHETTE = {
     "giandu": "gianduia", "cioccolat": "cioccolato", "zabaion": "zabaione",
     "crema pasticc": "crema pasticcera", "cornett": "cornetto", "mortadell": "mortadella",
     "soffritt": "soffritto", "candit": "canditi", "worcester": "salsa Worcestershire",
+    "torron": "torrone",
 }
 
 
@@ -443,7 +462,7 @@ def deduci_allergeni(ingredienti, nome_piatto=""):
 
 
 # Avvertenza: la deduzione è una PROPOSTA, la verifica finale spetta al ristoratore.
-# Il testo base italiano è quello già restituito da /v1/allergeni/deduci.
+# Il testo base italiano è quello già restituito da /v1/allergeni/deduci (ora anche en/es).
 _DISCLAIMER = {
     "it": "Deduzione automatica dagli ingredienti. Il ristoratore deve verificare e "
           "confermare: la responsabilità legale della dichiarazione allergeni è sua.",
@@ -518,7 +537,9 @@ def deduci():
     body = request.json or {}
     ingredienti = body.get("ingredienti", [])
     nome_piatto = body.get("nome_piatto", "") or body.get("nome", "")
-    lang = (body.get("lang") or "it").strip().lower()
+    # lingua it/en/es, altrimenti it (come /nodo dopo #795); un valore non testuale vale it
+    lang = body.get("lang")
+    lang = lang.strip().lower() if isinstance(lang, str) else "it"
     if lang not in ("it", "en", "es"):
         lang = "it"
     # LEGALE: se 'ingredienti' arriva come stringa, iterare sui caratteri produce allergeni
@@ -529,10 +550,10 @@ def deduci():
         return jsonify({"errore": "ingredienti mancanti"}), 400
     r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto)
     # `allergeni` resta = SOLO i certi (compatibilità: Cifra, frontend, menu). Le chiavi nuove
-    # `allergeni_possibili` e `informazione_insufficiente` si aggiungono; il disclaimer (in
-    # italiano come prima) dice esplicitamente quando la lista non basta.
+    # `allergeni_possibili` e `informazione_insufficiente` si aggiungono; il disclaimer dice
+    # esplicitamente quando la lista non basta, nella lingua richiesta (revisore 19/12 sera).
     risposta = _risposta_allergeni(r, lang)
-    risposta["disclaimer"] = _disclaimer("it", r)
+    risposta["disclaimer"] = _disclaimer(lang, r)
     return jsonify(risposta)
 
 

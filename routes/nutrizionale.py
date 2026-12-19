@@ -105,6 +105,13 @@ def _deduci_allergeni_da_nome(nome):
             for i in ids if i in _map]
 
 
+# Revisore 19/12 sera: la scheda mostra solo gli allergeni CERTI dedotti dal nome; va detto che
+# non è una verifica completa (possibili e prodotti di marca non compaiono). Le pagine
+# (scheda-nuovo.html, nutrizione.html) mostrano lo stesso testo in it/en/es.
+AVVERTENZA_ALLERGENI = ("Qui compaiono solo gli allergeni certi dedotti dal nome: non è una "
+                        "verifica completa dell'assenza di allergeni. Controllare sempre "
+                        "l'etichetta del prodotto usato.")
+
 _NOTA = ("Pannello onesto: i valori nutrizionali mostrati sono gli UNICI "
          "realmente misurati e persistiti sul nodo (il `grezzo` compositivo "
          "degli assi derivati, con la sua fonte). Il grafo non contiene un "
@@ -136,6 +143,7 @@ def costruisci_scheda(nome_reale, data):
         "fonte_pannello": fonte_pannello,
         "valori": valori,              # grezzi compositivi degli assi del gusto
         "allergeni": allergeni,
+        "avvertenza_allergeni": AVVERTENZA_ALLERGENI,
         "note_onesta": nota,
     }
 
@@ -178,7 +186,8 @@ def nutrizionale_json(nome):
         return jsonify({"errore": errore}), 500
     if esito is None:
         return jsonify({"trovato": False, "nome_cercato": nome,
-                        "valori": [], "allergeni": [], "note_onesta": _NOTA})
+                        "valori": [], "allergeni": [],
+                        "avvertenza_allergeni": AVVERTENZA_ALLERGENI, "note_onesta": _NOTA})
     nome_reale, data = esito
     return jsonify(costruisci_scheda(nome_reale, data))
 

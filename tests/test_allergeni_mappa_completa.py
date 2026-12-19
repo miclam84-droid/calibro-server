@@ -43,7 +43,8 @@ TABELLA = [
     ("advocaat", {3}, set()),
     ("vov", {3}, {12}),
     ("amaretto", set(), {3, 8}),
-    ("frangelico", {8}, set()),
+    # revisore 19/12 sera: nome generico/di marca → POSSIBILE («varia secondo marca/ricetta»)
+    ("frangelico", set(), {8}),
     ("nocino", {8}, set()),
     # revisore 19/12 notte: orzata = mandorle POSSIBILI (alcuni sciroppi hanno solo aromi)
     ("orzata", set(), {8}),
@@ -171,11 +172,11 @@ TABELLA = [
     ("noccioline", set(), {5, 8}),     # ambiguo: nessuno certo, entrambi possibili (revisore)
     ("burro di arachidi", {5}, set()),
     ("burro di mandorle", {8}, set()),
-    ("nutella", {6, 7, 8}, set()),
+    ("nutella", set(), {6, 7, 8}),         # revisore 19/12 sera: varia secondo marca/ricetta
     ("crema di nocciole", {8}, {6, 7}),
     ("gianduiotti", {8}, {7}),
     ("pralinato", {8}, set()),
-    ("torrone", {3, 8}, set()),
+    ("torrone", set(), {3, 5, 8}),         # revisore 19/12 sera: varia secondo marca/ricetta
     ("frangipane", {1, 3, 7, 8}, set()),
     ("amaretti", {3}, {8}),            # DM 22/7/2005 art. 5: armelline e/o mandorle + albume
     ("cantucci", {1, 3, 8}, set()),

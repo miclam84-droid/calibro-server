@@ -193,6 +193,25 @@ def menu_filosofia():
         return jsonify({"errore": "generazione filosofia fallita", "dettaglio": str(e)[:120]}), 200
 
 
+def _righe_da_verificare(voci, lingua="it"):
+    """Allergeni POSSIBILI delle voci (`allergeni_da_verificare`, salvati da /crea) per la sezione
+    separata «da verificare» di carta e PDF: [(nome piatto, [nomi allergeni])]. Un id che il
+    ristoratore ha messo tra gli allergeni del piatto (certi) non si ripete qui."""
+    from routes.allergeni import ALLERGENI_UE
+    _m = {a["id"]: a for a in ALLERGENI_UE}
+    lingua = lingua if lingua in ("it", "en", "es") else "it"
+    righe = []
+    for v in voci or []:
+        if not isinstance(v, dict):
+            continue
+        certi = set(v.get("allergeni") or [])
+        ids = sorted({p.get("id") for p in (v.get("allergeni_da_verificare") or [])
+                      if isinstance(p, dict) and p.get("id") in _m and p.get("id") not in certi})
+        if ids:
+            righe.append((v.get("nome", ""), [_m[i][lingua] for i in ids]))
+    return righe
+
+
 @bp_menu.route("/v1/menu/crea", methods=["POST"])
 def menu_crea():
     """Crea un nuovo menu vuoto o con voci iniziali.
@@ -215,7 +234,7 @@ def menu_crea():
     tema = body.get("tema_grafico", "gastro-bistrot")  # gastro-bistrot | minimal-blueprint | enoteca-classica
     # ALLERGENI (obbligo di legge UE 1169/2011): deduco gli allergeni per ogni voce dagli ingredienti.
     try:
-        from routes.allergeni import deduci_allergeni, deduci_dieta, ALLERGENI_UE
+        from routes.allergeni import analizza_allergeni, deduci_dieta, ALLERGENI_UE
         _map_all = {a["id"]: a for a in ALLERGENI_UE}
         for v in voci:
             if not isinstance(v, dict):
@@ -232,11 +251,18 @@ def menu_crea():
             if not _fonte:
                 _fonte = [""]
             if not v.get("allergeni"):
-                _ids, _warn = deduci_allergeni(_fonte, nome_piatto=v.get("nome", ""))
+                _r = analizza_allergeni(_fonte, nome_piatto=v.get("nome", ""))
+                _ids, _warn = _r["allergeni"], _r["warning"]
                 v["allergeni"] = _ids
                 v["allergeni_nomi"] = [_map_all[i]["it"] for i in _ids if i in _map_all]
                 if _warn:
                     v["allergeni_warning"] = _warn
+                # POSSIBILI (revisore 19/12 sera): separati dai certi, mai tra i numeri del
+                # piatto; carta e PDF li mostrano in una sezione a parte «da verificare».
+                _dv = [{"id": p["id"], "nome": _map_all[p["id"]]["it"], "motivo": p["motivo"]}
+                       for p in _r["possibili"] if p["id"] in _map_all]
+                if _dv:
+                    v["allergeni_da_verificare"] = _dv
             # regimi dietetici (vegano/vegetariano/senza glutine/lattosio) - come One2One
             if not v.get("dieta"):
                 v["dieta"] = deduci_dieta(_fonte)
@@ -678,6 +704,7 @@ def menu_render(mid):
         "variante": variante,             # chiaro|scuro (token tema)
         "font": font_scelta,              # classica|grazia|moderna|espressiva ("" = default impianto)
         "sezioni": sezioni_ord, "legenda": legenda,
+        "da_verificare": _righe_da_verificare(voci, "it"),   # possibili: sezione separata
     }
     html = render_carta(_tema_richiesto, dati)
     from flask import Response
@@ -1077,6 +1104,36 @@ def menu_pdf(mid):
             # far fallire l'intero PDF per un intoppo sulla legenda — ma l'errore è ora visibile.
             _log.error("menu %s: impossibile costruire la legenda allergeni (obbligo UE 1169/2011); "
                        "PDF generato SENZA legenda, verificare", mid, exc_info=True)
+
+    # DA VERIFICARE (revisore 19/12 sera): gli allergeni POSSIBILI non stanno tra i numeri del
+    # piatto né nella legenda; se ci sono, vanno in una sezione separata, dopo la legenda.
+    try:
+        _lingua_dv = "it"
+        try:
+            _cl = _conn(); _clc = _cl.cursor()
+            _clc.execute("SELECT lingua FROM menu WHERE id=%s", (mid,))
+            _lr = _clc.fetchone(); _clc.close(); _release(_cl)
+            _lingua_dv = (_lr[0] if _lr and _lr[0] in ("it", "en", "es") else "it")
+        except Exception:
+            _log.debug("menu %s: lingua non determinata, fallback 'it'", mid, exc_info=True)
+        _righe_dv = _righe_da_verificare(voci, _lingua_dv)
+        if _righe_dv:
+            from routes.menu_grafica import DA_VERIFICARE_TESTI
+            _tit_dv, _nota_dv = DA_VERIFICARE_TESTI[_lingua_dv]
+            st_dv_tit = ParagraphStyle("DvTit", parent=styles["Normal"], fontName=font_titolo,
+                                       fontSize=8, textColor=ACCENT, spaceAfter=3)
+            st_dv = ParagraphStyle("Dv", parent=styles["Normal"], fontName=font_body, fontSize=7,
+                                   textColor=HexColor("#555555"), leading=10)
+            story.append(Spacer(1, 10))
+            story.append(HRFlowable(width="100%", thickness=0.5, color=LINEA, dash=(2, 2),
+                                    spaceBefore=2, spaceAfter=6))
+            story.append(Paragraph(_tit_dv, st_dv_tit))
+            story.append(Paragraph(" · ".join("<b>%s</b>: %s" % (esc(n), esc(", ".join(a)))
+                                              for n, a in _righe_dv), st_dv))
+            story.append(Paragraph(esc(_nota_dv), st_dv))
+    except Exception:
+        _log.error("menu %s: sezione «da verificare» non costruita; PDF generato senza, "
+                   "verificare", mid, exc_info=True)
 
     # firma d'identità discreta: linea + dicitura Matter Bench (fa capire che è una carta progettata
     # con criteri scientifici, senza invadere il menu).
