@@ -158,15 +158,24 @@ def segna_studiato(fenomeno_id):
         _release_conn(conn)
 
 def merge_device_su_utente(device_id, user_id):
-    """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince."""
+    """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince.
+
+    Usa una connessione SUA: va chiamata DOPO il commit della transazione che ha attivato
+    l'account o creato la sessione (verifica email, login), altrimenti il primo controllo
+    (puo_scrivere: account attivo ADESSO, dati committati) non vede l'attivazione.
+    Restituisce l'esito (revisore 19/12 notte), senza mai sollevare eccezioni:
+      None                 niente da fare (manca il device o l'utente)
+      "fatto"              dati del device spostati sull'account (commit fatto)
+      "account_non_attivo" account non attivo o non più esistente: nulla scritto
+      "errore"             errore del database: tutto annullato, i dati restano sul device"""
     if not device_id or not user_id:
-        return
+        return None
     conn = _get_conn()
     try:
         cur = conn.cursor()
         if not puo_scrivere(cur, "user", user_id):
             conn.rollback()
-            return
+            return "account_non_attivo"
         _init_tabella(cur)
         # per ogni fenomeno del device, sposta su user se non esiste o se è più recente
         cur.execute("""
@@ -184,8 +193,13 @@ def merge_device_su_utente(device_id, user_id):
         # rimuovo le righe del device (ora fuse nell'account)
         cur.execute("DELETE FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s", (device_id,))
         conn.commit()
+        return "fatto"
     except Exception:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return "errore"
     finally:
         _release_conn(conn)
 
