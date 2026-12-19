@@ -3604,6 +3604,15 @@ def _cap_generazioni_ok(device_id, limite=30):
         return True  # in caso di errore non blocco l'utente (fail-open)
 
 
+def _chiave_cap_ip():
+    """Chiave del tetto giornaliero per IP del client (utils.ip_client: X-Real-IP dell'edge, mai
+    X-Forwarded-For a sinistra; IPv6 per rete /64). Nella tabella gen_cap l'IP NON va in chiaro:
+    si salva un'impronta SHA-256 (16 caratteri). È un dato pseudonimo, non anonimo."""
+    import hashlib as _hl
+    from utils import ip_client, _chiave_ip
+    return "ip:" + _hl.sha256(_chiave_ip(ip_client()).encode()).hexdigest()[:16]
+
+
 @bp.route("/v1/genera-ricetta-async", methods=["POST"])
 def genera_ricetta_async():
     """Avvia la generazione in background. Risponde SUBITO con job_id (202).
@@ -3616,7 +3625,11 @@ def genera_ricetta_async():
     # da script/abuso). Un professionista vero non ne genera 30 al giorno — blocca solo gli abusi.
     # Senza X-Device-Id conta l'IP messo dall'edge (prima remote_addr = indirizzo del proxy).
     _dev_cap = request.headers.get("X-Device-Id", "") or ip_client() or "?"
-    if not _cap_generazioni_ok(_dev_cap):
+    # Revisore 19/12: X-Device-Id lo sceglie il client e cambiarlo a ogni richiesta azzerava il
+    # tetto. Ora conta ANCHE per IP del client (stesso valore, 30): vale il più restrittivo.
+    if _dev_cap.startswith("ip:"):
+        _dev_cap = "dev:" + _dev_cap   # un device non può usare la chiave del conto di un IP
+    if not _cap_generazioni_ok(_dev_cap) or not _cap_generazioni_ok(_chiave_cap_ip()):
         return jsonify({"errore": "cap_giornaliero",
                         "messaggio": "Laboratorio saturo: hai raggiunto il limite di generazioni per oggi. Riprova domani."}), 429
     body = request.json or {}
