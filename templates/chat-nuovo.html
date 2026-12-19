@@ -555,12 +555,19 @@ window.I18N_DICT = {
                   var er = new Error("401"); er.scaduta = (d && d.codice==="sessione_scaduta"); throw er;
                 });
               }
-              if(!r.ok) throw new Error(String(r.status)); return r.blob();
+              if(!r.ok) throw new Error(String(r.status));
+              // revisore 19/12, terzo giro: menu creato prima dell'aggiornamento allergeni
+              var preesistente = (r.headers.get("X-Matter-Avviso-Allergeni") === "menu-preesistente");
+              return r.blob().then(function(b){ return {b:b, preesistente:preesistente}; });
             })
-            .then(function(b){
-              var u = URL.createObjectURL(b), a = document.createElement("a");
+            .then(function(x){
+              var u = URL.createObjectURL(x.b), a = document.createElement("a");
               a.href = u; a.download = "menu.pdf"; document.body.appendChild(a); a.click(); a.remove();
               setTimeout(function(){ URL.revokeObjectURL(u); }, 10000);
+              if(x.preesistente) alert(_L({
+                it:"Questo menu è stato creato prima dell'aggiornamento allergeni del 19/12: la sezione «Da verificare» non è stata calcolata per tutti i piatti e non compare nel PDF. Per averla, ricrea il menu.",
+                en:"This menu was created before the 19/12 allergen update: the «To be checked» section was not calculated for all dishes and does not appear in the PDF. To get it, create the menu again.",
+                es:"Este menú se creó antes de la actualización de alérgenos del 19/12: la sección «Por verificar» no se calculó para todos los platos y no aparece en el PDF. Para tenerla, vuelve a crear el menú."}));
             })
             .catch(function(er){
               if(er && er.scaduta){ _menuSessioneScaduta(esito, true); return; }
