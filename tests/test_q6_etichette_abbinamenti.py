@@ -171,3 +171,42 @@ def test_aiuto_nuovo_testo_in_tre_lingue():
     assert HELP_EN in t and HELP_ES in t
     for vecchio in ("ipotesi scientifiche", "scientific hypotheses", "hipótesis científicas"):
         assert vecchio not in t, vecchio
+
+
+# Correzione chiesta dal revisore (19/12): la vecchia affermazione «se condividono molti
+# composti aromatici, e' molto probabile che si abbinino bene» non deve restare nell'aiuto.
+A12_NUOVO = {
+    "it": ("La condivisione di composti aromatici descrive una somiglianza chimica tra "
+           "ingredienti. Non dimostra, da sola, che il loro abbinamento sia gradevole o "
+           "gastronomicamente riuscito."),
+    "en": ("Sharing aroma compounds describes a chemical similarity between ingredients. "
+           "It does not prove, on its own, that their pairing is pleasant or "
+           "gastronomically successful."),
+    "es": ("Compartir compuestos aromáticos describe una similitud química entre "
+           "ingredientes. No demuestra, por sí solo, que su combinación sea agradable o "
+           "gastronómicamente acertada."),
+}
+A12_VECCHIO = {
+    "it": ("molto probabile che si abbinino", "condividono molti composti aromatici"),
+    "en": ("likely to pair", "share many aroma compounds"),
+    "es": ("probable que combinen", "comparten muchos compuestos aromáticos"),
+}
+
+
+@pytest.mark.parametrize("lingua", LINGUE)
+def test_aiuto_rete_sapori_senza_vecchia_affermazione(lingua):
+    t = leggi("templates/help.html")
+    for vecchio in A12_VECCHIO[lingua]:
+        assert vecchio not in t, vecchio
+
+
+@pytest.mark.parametrize("lingua", LINGUE)
+def test_aiuto_rete_sapori_nuovo_testo(lingua):
+    t = leggi("templates/help.html")
+    # italiano: testo statico (HTML) + dizionario a12; inglese e spagnolo: solo a12
+    attese = 2 if lingua == "it" else 1
+    assert t.count(A12_NUOVO[lingua]) == attese
+    # nel dizionario a12 il nuovo testo sta proprio nella voce della lingua giusta
+    a12 = t[t.index("  a12:{"):t.index("  q13:{")]
+    voce = re.search(r"\b" + lingua + r":'((?:[^'\\]|\\.)*)'", a12).group(1)
+    assert A12_NUOVO[lingua] in voce
