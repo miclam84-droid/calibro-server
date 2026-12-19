@@ -186,6 +186,14 @@ function caricaLista(){
     }).catch(function(){ $wrap.innerHTML='<div class="state">'+_L({it:'Non riesco a caricare le schede adesso.',en:"I can't load the sheets right now.",es:'No puedo cargar las fichas ahora mismo.'})+'</div>'; });
 }
 
+// «Cosa sapere» spesso è l'inizio de «Il principio» accorciato (audit 19/12: 20 schede su 25).
+// Se lo ripete, la sezione non si mostra. Confronto solo qui, sul testo: il dato non cambia.
+function cosaSapereRipete(cosa, principio){
+  function n(x){ return String(x==null?'':x).replace(/\u2026\s*$/,'').replace(/\s+/g,' ').trim().toLowerCase(); }
+  var c=n(cosa), p=n(principio);
+  if(!c || !p) return false;
+  return p.indexOf(c)===0 || c.indexOf(p)===0;
+}
 function secP(titolo, testo){ return testo ? '<div class="d-sec"><h3>'+esc(titolo)+'</h3><p>'+esc(testo).replace(/\n+/g,'</p><p>')+'</p></div>' : ''; }
 
 function _uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
@@ -232,7 +240,7 @@ function caricaDettaglio(slug){
       html+='</header>';
       var bers = d.numero_bersaglio || d.header_bersaglio;
       if(bers && bers!==d.nome) html+='<div class="d-bersaglio"><span class="lbl">'+_L({it:'Numero-bersaglio',en:'Target number',es:'Número objetivo'})+'</span>'+esc(bers)+'</div>';
-      html+=secP(_L({it:'Cosa sapere',en:'What to know',es:'Qué saber'}), d.cosa_sapere);
+      if(!cosaSapereRipete(d.cosa_sapere, L(d.principio))) html+=secP(_L({it:'Cosa sapere',en:'What to know',es:'Qué saber'}), d.cosa_sapere);
       html+=secP(_L({it:'Il principio',en:'The principle',es:'El principio'}), L(d.principio));
       html+=secP(_L({it:"L'esperienza",en:'The experience',es:'La experiencia'}), d.esperienza);
       html+=secP(_L({it:'Esecuzione',en:'Execution',es:'Ejecución'}), d.esecuzione);

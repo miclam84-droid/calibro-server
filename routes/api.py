@@ -3848,6 +3848,7 @@ def ponti_ingrediente(ingrediente):
 @bp.route("/v1/principi")
 def lista_principi():
     """Lista dei principi trasversali (le leggi fisiche di Matter) — per la sezione Principi."""
+    from testo_breve import taglia   # descrizione a fine frase/parola, mai a metà parola (audit 19/12)
     from flask import jsonify
     import psycopg2 as _pg
     try:
@@ -3874,7 +3875,7 @@ def lista_principi():
                 desc = scheda
             principi.append({
                 "id": rid, "nome": nome,
-                "descrizione": str(desc)[:250], "formula": str(formula)[:60],
+                "descrizione": taglia(str(desc), 250), "formula": str(formula)[:60],
             })
         _cur.close(); _release_conn(_c)
         return jsonify({"principi": principi, "totale": len(principi)})
@@ -5970,6 +5971,7 @@ def maneggiare_materia():
 @bp.route("/v1/fenomeni-madre")
 def lista_fenomeni_madre():
     """P2c - ATLANTE nuovo: la lista dei FENOMENI MADRE (solo i veri, is_fenomeno_madre)."""
+    from testo_breve import taglia   # principio a fine frase/parola (audit 19/12)
     from flask import jsonify, request
     import os, psycopg2, json
     lang = _lang_valida(request)
@@ -5992,7 +5994,7 @@ def lista_fenomeni_madre():
                 madre.append({"slug":sid,"nome":name,"stato":dd.get("stato_editoriale",""),
                               "strati":dd.get("strati",{}),"n_manifestazioni":n_manif,
                               "categoria":dd.get("categoria") or "trasversale",
-                              "principio":pr[:160]})
+                              "principio":taglia(pr, 160)})
             cur.close()
         return jsonify({"fenomeni_madre":madre,"n":len(madre)})
     except Exception as e:
