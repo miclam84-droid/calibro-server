@@ -23,7 +23,7 @@
   /* ─── identita' dispositivo (stesso pattern delle altre pagine nuove) ─── */
   function devId() {
     try {
-      var d = localStorage.getItem("matter_device_id") || localStorage.getItem("matter_token");
+      var d = localStorage.getItem("matter_device_id");   // mai il token di sessione (revisore 19/12)
       if (!d) {
         d = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()

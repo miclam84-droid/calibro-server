@@ -1,7 +1,8 @@
 // ═══ MATTER-QUADERNO2.js — Il Quaderno (board 4): il FOSSATO. 2 memorie. ═══
 // L1 COMMIT (cosa hai fatto, fattuale) + L2 MAESTRIA (come stai crescendo). La crescita è curva, non voto.
 (function(){
-function _dev(){ return localStorage.getItem('matter_device_id')||localStorage.getItem('matter_token')||'anon'; }
+// device_id da matter.js (_deviceId: UUID v4 in matter_device_id). MAI il token di sessione (revisore 19/12).
+function _dev(){ return (typeof _deviceId==='function') ? _deviceId() : (localStorage.getItem('matter_device_id')||'anon'); }
 function _h(){ return {'X-Device-Id':_dev()}; }
 
 window.apriQuaderno2 = function(){

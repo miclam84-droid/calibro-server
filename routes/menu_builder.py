@@ -71,7 +71,8 @@ _IDENTITA_MANCANTE = {"errore": "identità mancante: serve X-Token o X-Device-Id
 def _uuid_dispositivo(valore):
     """UUID del dispositivo in forma canonica minuscola, oppure None se non è un UUID
     vero scritto 8-4-4-4-12 (niente graffe, 'urn:', forma senza trattini, ecc.)."""
-    v = (valore or "").strip()
+    from utils import device_id_valido
+    v = device_id_valido(valore, uuid=True)   # mai il token di sessione
     if len(v) != 36:
         return None
     try:

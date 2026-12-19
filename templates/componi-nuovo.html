@@ -974,14 +974,15 @@ window.I18N_DICT = {
   var salvaEsito   = document.getElementById("salva-esito");
 
   // identità del dispositivo — stesso pattern di static/matter-quaderno2.js:
-  // localStorage 'matter_device_id' || 'matter_token'; se assente genera un uuid e lo salva.
+  // localStorage 'matter_device_id'; se assente genera un UUID v4 e lo salva.
+  // MAI il token di sessione come device_id (revisore 19/12): finiva in pubblico.
   function devId(){
     try{
-      var d = localStorage.getItem("matter_device_id") || localStorage.getItem("matter_token");
+      var d = localStorage.getItem("matter_device_id");
       if (!d){
         d = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()
-          : ("dev-" + Date.now().toString(16) + "-" + Math.random().toString(16).slice(2, 10));
+          : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c){ var r=Math.random()*16|0, v=c==="x"?r:(r&0x3|0x8); return v.toString(16); });
         localStorage.setItem("matter_device_id", d);
       }
       return d;

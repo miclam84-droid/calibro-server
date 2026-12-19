@@ -229,11 +229,13 @@ window.I18N_DICT = {
 // ─── identità: solo X-Device-Id. Il backend decide user vs device. ───
 function _uuid(){
   try{ if(crypto&&crypto.randomUUID) return crypto.randomUUID(); }catch(e){}
-  return 'dev-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c==='x'?r:(r&0x3|0x8);return v.toString(16);});
 }
+// MAI il token di sessione come device_id (revisore 19/12): pubblicando nella Vetrina
+// finiva nel feed pubblico. Se manca matter_device_id si genera un UUID v4.
 function _dev(){
   try{
-    var d = localStorage.getItem('matter_device_id') || localStorage.getItem('matter_token');
+    var d = localStorage.getItem('matter_device_id');
     if(!d){ d = _uuid(); try{ localStorage.setItem('matter_device_id', d); }catch(e){} }
     return d;
   }catch(e){ return 'anon'; }

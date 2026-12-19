@@ -6,6 +6,7 @@
 # ============================================================
 from flask import Blueprint, request, jsonify
 import os, json, re
+from utils import device_id_valido
 from db import _get_conn, _release_conn
 from auth import _utente_da_token, blocca_account
 
@@ -37,9 +38,9 @@ def _chiave_utente():
         uid = _utente_da_token(token)
         if uid:
             return ("user", str(uid))
-    dev = request.headers.get("X-Device-Id","").strip()
-    # valido: UUID v4 puro, 36 char
-    if dev and re.fullmatch(r"[0-9a-fA-F-]{36}", dev):
+    # valido: UUID v4 puro, 36 char (regola di sempre) e mai il token di sessione
+    dev = device_id_valido(request.headers.get("X-Device-Id"), uuid=True)
+    if dev:
         return ("device", dev)
     return (None, None)
 
@@ -168,7 +169,8 @@ def merge_device_su_utente(device_id, user_id):
       "fatto"              dati del device spostati sull'account (commit fatto)
       "account_non_attivo" account non attivo o non più esistente: nulla scritto
       "errore"             errore del database: tutto annullato, i dati restano sul device"""
-    if not device_id or not user_id:
+    # #810: il token di sessione non è mai un device_id; qui serve un UUID valido.
+    if not device_id_valido(device_id, uuid=True) or not user_id:
         return None
     conn = _get_conn()
     try:
