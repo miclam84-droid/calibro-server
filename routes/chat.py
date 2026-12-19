@@ -1344,6 +1344,17 @@ def chiedi_stream():
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+# Lingue della scheda di un nodo (revisore 19/12 notte). La risposta AI è salvata nel nodo con la
+# chiave risposta_cache_<lang>: con lang libero, un ?lang= sempre diverso era sempre «senza cache»
+# (una chiamata AI e una scrittura nel nodo a ogni richiesta). Ora solo it, en, es; il resto vale it.
+_LINGUE_NODO = ("it", "en", "es")
+
+
+def _lang_nodo():
+    lang = (request.args.get("lang") or "").strip().lower()
+    return lang if lang in _LINGUE_NODO else "it"
+
+
 @bp.route("/nodo", methods=["POST"])
 def nodo():
     """Click su un nodo dalla scheda: interroga il grafo PER ID (non per testo).
@@ -1364,7 +1375,7 @@ def nodo():
     contesto = cerca_contesto(db, n["name"].split()[0])
     if not contesto or not contesto.get("fenomeni"):
         return jsonify({"risposta": None, "nota": "Nessun fenomeno collegato."})
-    lang = request.args.get('lang','it')
+    lang = _lang_nodo()
     domanda = f"Spiegami {n['name']} e i fenomeni che lo governano."
     prompt = costruisci_prompt(domanda, contesto, lang=lang)
     # traccia "studiato" se richiesto (?traccia=1) — feature stato-fenomeno
