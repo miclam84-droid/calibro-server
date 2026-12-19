@@ -233,6 +233,51 @@ def _nomi_composizione_ignota(testo):
     return [nome for rx, nome in _COMPOSIZIONE_IGNOTA_VEGANO if rx.search(testo)]
 
 
+# NOMI GENERICI, DI MARCA O DI PIATTI COMPOSTI (revisore 19/12, priorità alta, stessa prudenza
+# del bollino vegano): dal solo nome «senza glutine», «senza lattosio» e «vegetariano» NON si
+# affermano se la composizione è ignota o se il prodotto/piatto tipicamente contiene
+# quell'elemento. Nel dubbio il badge non si dà. Tocca SOLO i badge dieta, non gli allergeni.
+# Regole a confini di parola: «cannolicchi», «baba ganoush», «colombaccio» non sono toccati.
+_COMPOSIZIONE_IGNOTA_DIETA = (
+    # latte scremato in polvere; prodotto di marca
+    (re.compile(r"\bnutella\b"), ("senza_lattosio",)),
+    # creme spalmabili: spesso latte, composizione secondo marca
+    (re.compile(r"\bcrem[ae]\s+(?:di|alla|alle)\s+nocciol[ae]\b"), ("senza_lattosio",)),
+    # savoiardi (farina) e mascarpone
+    (re.compile(r"\btiramis[uù]\b"), ("senza_glutine", "senza_lattosio")),
+    # guanciale o pancetta
+    (re.compile(r"\bcarbonar[ae]\b"), ("vegetariano",)),
+    # besciamella e parmigiano
+    (re.compile(r"\blasagn[ae]\b"), ("senza_lattosio",)),
+    # ripieno di ricotta
+    (re.compile(r"\bcannol[oi]\b"), ("senza_lattosio",)),
+    # impasto con farina e burro
+    (re.compile(r"\bbab[aà]\b(?!\s+gh?anou)"), ("senza_glutine", "senza_lattosio")),
+    # ricotta nel ripieno; strutto nell'impasto tradizionale
+    (re.compile(r"\bsfogliatell[ae]\b"), ("senza_lattosio", "vegetariano")),
+    # frolla e grano; ricotta
+    (re.compile(r"\bpastier[ae]\b"), ("senza_glutine", "senza_lattosio")),
+    # farina; burro o latte nell'impasto
+    (re.compile(r"\bcornett[oi]\b"), ("senza_glutine", "senza_lattosio")),
+    (re.compile(r"\bcroissants?\b"), ("senza_glutine", "senza_lattosio")),
+    # lievitati con farina di frumento e burro per legge (DM 22/7/2005)
+    (re.compile(r"\bpanetton(?:e|i|cin[oi])\b"), ("senza_glutine", "senza_lattosio")),
+    (re.compile(r"\bpandor[oi]\b"), ("senza_glutine", "senza_lattosio")),
+    (re.compile(r"\bcolomb[ae]\b"), ("senza_glutine", "senza_lattosio")),
+    # pesto classico: parmigiano e/o pecorino
+    (re.compile(r"\bpest[oi]\b"), ("senza_lattosio",)),
+)
+
+
+def _regimi_non_affermabili(testo):
+    """Regimi (chiavi di deduci_dieta) che dal solo nome nel testo (minuscolo) non si affermano."""
+    negati = set()
+    for rx, regimi in _COMPOSIZIONE_IGNOTA_DIETA:
+        if rx.search(testo):
+            negati.update(regimi)
+    return negati
+
+
 def deduci_dieta(ingredienti):
     """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio."""
     testo = ""
@@ -240,14 +285,18 @@ def deduci_dieta(ingredienti):
         nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
         testo += " " + nome.lower()
     ids_all, _ = deduci_allergeni(ingredienti)
+    negati = _regimi_non_affermabili(testo)
     # Coerenza (corsia veloce 19/12): se il sistema stesso deduce un allergene di origine
     # animale (2 crostacei, 3 uova, 4 pesce, 7 latte, 14 molluschi), «vegano» non si afferma.
+    # Allo stesso modo, se dal nome non si afferma «senza lattosio» o «vegetariano», niente
+    # «vegano» (altrimenti «vegetariano or vegano» riaffermerebbe il vegetariano negato).
     vegano = (not any(k in testo for k in _NON_VEGANO)
               and not _nomi_composizione_ignota(testo)
-              and not (set(ids_all) & {2, 3, 4, 7, 14}))
-    vegetariano = not any(k in testo for k in _NON_VEGETARIANO)
-    senza_glutine = 1 not in ids_all
-    senza_lattosio = 7 not in ids_all
+              and not (set(ids_all) & {2, 3, 4, 7, 14})
+              and not (negati & {"senza_lattosio", "vegetariano"}))
+    vegetariano = not any(k in testo for k in _NON_VEGETARIANO) and "vegetariano" not in negati
+    senza_glutine = 1 not in ids_all and "senza_glutine" not in negati
+    senza_lattosio = 7 not in ids_all and "senza_lattosio" not in negati
     return {"vegano": vegano, "vegetariano": vegetariano or vegano,
             "senza_glutine": senza_glutine, "senza_lattosio": senza_lattosio}
 
