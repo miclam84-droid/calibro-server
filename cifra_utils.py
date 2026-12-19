@@ -179,16 +179,39 @@ def classifica_tcs(aw=None, aw_fonte="assente", ph=None, ph_fonte="assente",
     }
 
 
+# ── Contenimento sicurezza (decisione del revisore 19/12 notte) ──────────────
+# Matter NON valuta la sicurezza ne' la durata di conservazione di un prodotto: non c'e'
+# una base documentale per farlo. I campi del contratto con Cifra restano presenti ma
+# senza valori rassicuranti: shelf_life_giorni e metodo_conservazione = null,
+# flag_rischio = "non_valutabile" (prima null voleva dire "nessun avviso"), valutabile = false.
+SICUREZZA_FLAG_NON_VALUTABILE = "non_valutabile"
+SICUREZZA_MOTIVO = (
+    "Matter non calcola la sicurezza né la durata di conservazione: "
+    "non esiste una base documentale per stimarle da pH, Aw o temperatura."
+)
+SICUREZZA_AVVERTENZA = (
+    "Durata e modalità di conservazione le stabilisce il titolare (OSA) con il proprio "
+    "piano HACCP, prove o dati del produttore. Nessun valore qui è una garanzia di sicurezza."
+)
+SICUREZZA_DISCLAIMER = (
+    "Valori orientativi basati su modelli scientifici. "
+    "Non sostituiscono test microbiologici né la consulenza "
+    "di un professionista HACCP abilitato."
+)
+
+
 def _calcola_profilo_sicurezza(ph=None, brix=None, aw=None, idratazione=None,
-                               temperatura=4.0, nome=None, disciplina=None,
+                               temperatura=None, nome=None, disciplina=None,
                                aw_fonte="assente", ph_fonte="assente",
                                trattamento="ignoto", confezionato="ignoto", categoria="ignoto"):
-    """Helper condiviso per il calcolo del profilo sicurezza alimentare.
-    Usato sia dall'endpoint con ricetta salvata che dall'endpoint stateless Cifra.
-    Tutti i parametri sono opzionali — i valori mancanti restano None.
+    """Helper condiviso per il profilo sicurezza (endpoint Cifra e quaderno).
+    CONTENIMENTO: non restituisce piu' durata, rischio o metodi di conservazione.
+    Riporta solo i dati ricevuti (pH, Aw o la sua stima, temperatura) e il confronto
+    della temperatura con la fascia 4-60 °C. Un valore mancante resta None: la
+    temperatura assente NON diventa 4 °C e lo 0 °C resta 0.
     """
-    # ── Stima Aw ────────────────────────────────────────────
-    aw_stimata = aw  # se Cifra la manda direttamente, usiamo quella
+    # ── Aw: quella inviata, o la stima di prima (vedi limiti nella PR) ──
+    aw_stimata = aw
     if aw_stimata is None:
         if brix is not None:
             aw_stimata = round(1.0 - float(brix) * 0.0023, 3)
@@ -196,68 +219,31 @@ def _calcola_profilo_sicurezza(ph=None, brix=None, aw=None, idratazione=None,
             aw_stimata = round(0.95 + float(idratazione) * 0.0004, 3)
             aw_stimata = min(aw_stimata, 0.99)
 
-    t_cons = float(temperatura) if temperatura else 4.0
+    t_cons = float(temperatura) if temperatura is not None else None
     ph_val = float(ph) if ph else None
-    zona_pericolo = (t_cons > 4.0 and t_cons < 60.0)
+    zona_pericolo = (4.0 < t_cons < 60.0) if t_cons is not None else None
 
-    # ── Score Hurdle Technology ──────────────────────────────
-    score = 0
-    if aw_stimata is not None:
-        if aw_stimata < 0.60: score += 4
-        elif aw_stimata < 0.85: score += 3
-        elif aw_stimata < 0.93: score += 2
-        elif aw_stimata < 0.97: score += 1
-    if ph_val is not None:
-        if ph_val < 3.5: score += 4
-        elif ph_val < 4.0: score += 3
-        elif ph_val < 4.6: score += 2
-        elif ph_val < 5.5: score += 1
-    if t_cons <= 4: score += 2
-    elif t_cons <= 8: score += 1
-
-    giorni_map = [1, 2, 4, 7, 14, 30, 90, 180]
-    shelf_life = giorni_map[min(score, 7)]
-
-    # ── Flag rischio ─────────────────────────────────────────
-    metodo_conservazione = []
+    note = "Non valutabile: Matter non stima la durata di conservazione."
     if zona_pericolo:
-        flag_rischio = "conservare fuori dalla zona di pericolo (4°C–60°C)"
-        metodo_conservazione = ["refrigerazione"]
-    elif t_cons <= 4:
-        flag_rischio = "conservare sotto 4°C — shelf life limitata" if shelf_life <= 3 else None
-        metodo_conservazione = ["refrigerazione"]
-    else:
-        flag_rischio = "verificare temperatura di conservazione"
-        metodo_conservazione = ["refrigerazione"]
-
-    if aw_stimata and aw_stimata < 0.85:
-        metodo_conservazione.append("conservazione a temperatura ambiente")
-    if ph_val and ph_val < 4.6:
-        metodo_conservazione.append("acidificazione")
-
-    note = (f"shelf life orientativa {shelf_life} giorni a {t_cons}°C"
-            + (f" · pH {ph_val}" if ph_val else "")
-            + (f" · Aw {aw_stimata}" if aw_stimata else ""))
+        note += " La temperatura indicata è nella fascia 4-60 °C."
 
     profilo = {
+        "valutabile": False,
+        "motivo": SICUREZZA_MOTIVO,
+        "avvertenza": SICUREZZA_AVVERTENZA,
         "aw_stimata": aw_stimata,
         "ph_stimato": ph_val,
         "temperatura_conservazione_max_c": t_cons,
-        "shelf_life_giorni": shelf_life,
+        "shelf_life_giorni": None,
         "zona_pericolo": zona_pericolo,
-        "flag_rischio": flag_rischio,
-        "metodo_conservazione": metodo_conservazione,
+        "flag_rischio": SICUREZZA_FLAG_NON_VALUTABILE,
+        "metodo_conservazione": None,
         "note_sicurezza": note,
-        "disclaimer": (
-            "Valori orientativi basati su modelli scientifici. "
-            "Non sostituiscono test microbiologici né la consulenza "
-            "di un professionista HACCP abilitato."
-        )
+        "disclaimer": SICUREZZA_DISCLAIMER,
     }
 
     # ── Campi additivi TCS (zona_pericolo modello definitivo) — SOLO dietro flag. ──
-    # Flag OFF (default) => profilo IDENTICO a prima: Cifra non vede nulla di nuovo.
-    # Non tocca zona_pericolo/shelf_life/flag_rischio: aggiunge solo 5 chiavi nuove.
+    # Flag OFF (default) => nessuna chiave TCS. Non tocca i campi sopra: aggiunge solo 5 chiavi.
     if os.environ.get("MATTER_TCS_CLASSIFICAZIONE", "off").lower() in ("on", "1", "true"):
         profilo.update(classifica_tcs(
             aw=aw, aw_fonte=aw_fonte, ph=ph, ph_fonte=ph_fonte,

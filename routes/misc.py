@@ -1362,14 +1362,22 @@ def cifra_ingrediente(nodo_id):
         op = dd.get("operativo", {})
         yld = op.get("yield", 100)
         molt = round(100 / yld, 3) if yld else 1.0
-        sl = op.get("shelf_life_giorni", 999)
-        if sl <= 2: semaforo = "rosso"
+        # Contenimento 19/12: prima la shelf life ASSENTE diventava 999 giorni = semaforo «verde».
+        # Ora il dato mancante resta null e il semaforo dice «non_valutabile», mai verde.
+        sl = op.get("shelf_life_giorni")
+        sl_motivo = None
+        if sl is None:
+            semaforo = "non_valutabile"
+            sl_motivo = ("Shelf life non disponibile: usa la scadenza indicata "
+                         "dal produttore in etichetta.")
+        elif sl <= 2: semaforo = "rosso"
         elif sl <= 7: semaforo = "giallo"
         else: semaforo = "verde"
         return jsonify({
             "nome": nome, "yield_perc": yld, "scarto_perc": op.get("scarto_perc", 100-yld),
             "moltiplicatore_costo_reale": molt, "allergeni": op.get("allergeni", []),
-            "shelf_life_giorni": sl, "conservazione": op.get("conservazione", ""),
+            "shelf_life_giorni": sl, "shelf_life_motivo": sl_motivo,
+            "conservazione": op.get("conservazione", ""),
             "semaforo_haccp": semaforo, "stagione": op.get("stagione", ""),
         })
     except Exception as e:
