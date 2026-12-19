@@ -151,6 +151,21 @@ def registra():
             return jsonify({"errore":_err("email_gia_registrata", lang_reg_fallback)}), 409
         return jsonify({"errore":str(e)}), 500
 
+_MSG_VERIFICA_NON_DISPONIBILE = {
+    "it": "Conferma dell'email momentaneamente non disponibile. Il link resta valido: riprova più tardi.",
+    "en": "Email confirmation is temporarily unavailable. Your link is still valid: please try again later.",
+    "es": "La confirmación del email no está disponible por ahora. El enlace sigue siendo válido: inténtalo más tarde.",
+}
+
+
+def _colonna_bloccato_mancante(exc):
+    """True se l'errore del db è 'colonna bloccato_il inesistente' (Postgres 42703)."""
+    if getattr(exc, "pgcode", None) == "42703":
+        return True
+    t = str(exc).lower()
+    return "bloccato_il" in t and "does not exist" in t
+
+
 @bp.route("/v1/auth/verifica-email", methods=["POST"])
 def verifica_email_route():
     """AC2b — Attiva account dal token email. Ritorna token sessione."""
@@ -162,18 +177,44 @@ def verifica_email_route():
         import psycopg2
         conn = _get_conn()
         cur = conn.cursor()
+        # Consumo ATOMICO del link (revisore 19/12): un solo UPDATE ... WHERE usato=FALSE RETURNING.
+        # Due richieste con lo stesso link: la seconda aspetta il lucchetto sulla riga, la ritrova
+        # usata e riceve 400. Nella stessa transazione dell'attivazione: se poi si annulla (503),
+        # il link torna valido.
         cur.execute(
-            "SELECT email FROM verifica_email WHERE token=%s AND scade>NOW() AND usato=FALSE", (tok,)
+            "UPDATE verifica_email SET usato=TRUE WHERE token=%s AND scade>NOW() AND usato=FALSE "
+            "RETURNING email", (tok,)
         )
         row = cur.fetchone()
         if not row:
             cur.close(); _release_conn(conn)
             return jsonify({"errore":"Link non valido o scaduto. Registrati di nuovo."}), 400
         email = row[0]
-        cur.execute("UPDATE utenti SET attivo=TRUE WHERE email=%s", (email,))
-        cur.execute("UPDATE verifica_email SET usato=TRUE WHERE token=%s", (tok,))
-        cur.execute("SELECT id, piano FROM utenti WHERE email=%s", (email,))
-        user_id, piano = cur.fetchone()
+        # Attiva SOLO un account non bloccato (utenti.bloccato_il, sql/B1_utenti_bloccato.sql).
+        # attivo=FALSE vuol dire sia «email da verificare» sia «bloccato»: senza la colonna non
+        # si distinguono, quindi se manca non si attiva nessuno (503) e il link resta valido.
+        try:
+            cur.execute("UPDATE utenti SET attivo=TRUE WHERE email=%s AND bloccato_il IS NULL "
+                        "RETURNING id, piano", (email,))
+        except Exception as e_col:
+            if not _colonna_bloccato_mancante(e_col):
+                raise
+            try: conn.rollback()
+            except Exception: pass
+            cur.close(); _release_conn(conn)
+            _log.error("verifica-email: colonna utenti.bloccato_il mancante (sql/B1_utenti_bloccato.sql "
+                       "non eseguito): nessun account attivato.")
+            _lang_503 = body.get("lang") or request.args.get("lang") or "it"
+            return jsonify({"errore": _MSG_VERIFICA_NON_DISPONIBILE.get(
+                _lang_503, _MSG_VERIFICA_NON_DISPONIBILE["it"])}), 503
+        attivato = cur.fetchone()
+        if not attivato:
+            # account bloccato o non più esistente: link consumato, nessuna sessione, stesso
+            # messaggio di un link non valido (non si rivela che l'account è bloccato).
+            conn.commit(); cur.close(); _release_conn(conn)
+            _log.warning("verifica-email: link valido ma account bloccato o inesistente, nessuna attivazione.")
+            return jsonify({"errore":"Link non valido o scaduto. Registrati di nuovo."}), 400
+        user_id, piano = attivato
         token_sess = _genera_token()
         cur.execute("INSERT INTO sessioni (token, user_id) VALUES (%s,%s)", (token_sess, user_id))
         _dev = request.headers.get("X-Device-Id","").strip()
