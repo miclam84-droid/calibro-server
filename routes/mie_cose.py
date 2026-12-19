@@ -2,6 +2,7 @@
 import json
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
+from utils import device_id_valido
 
 bp_mie = Blueprint("mie_cose", __name__)
 
@@ -30,11 +31,12 @@ def _device():
     # La query string ?device_id= NON è più accettata: un device_id dentro un URL trapela
     # nei log del server, nella cronologia, nel Referer e nei link condivisi, e chiunque lo
     # intercetti potrebbe leggere/scrivere i dati personali altrui (IDOR). Vedi routes/stato.py.
-    dev = request.headers.get("X-Device-Id")
+    # Mai il token di sessione come device_id (utils.device_id_valido): rifiutato = assente.
+    dev = device_id_valido(request.headers.get("X-Device-Id"))
     if dev:
         return dev
     if request.is_json:
-        dev = (request.json or {}).get("device_id")
+        dev = device_id_valido((request.json or {}).get("device_id"))
         if dev:
             return dev
     return ""

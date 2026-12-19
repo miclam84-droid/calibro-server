@@ -8,7 +8,7 @@ from ai import (cerca_contesto, costruisci_prompt, chiedi_mistral, estrai_entita
                _scheda_tradotta, _traduci_nome, _numero_bersaglio as _nb,
                cerca_fuzzy, fenomeni_suggeriti, log_evento)
 from contenuto import _scheda_lang, _numero_bersaglio
-from utils import _err, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response, ip_client
+from utils import _err, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response, ip_client, device_id_valido
 from auth import _utente_da_token
 from config import DATABASE_URL
 import os, json
@@ -496,7 +496,7 @@ def chiedi():
     ip = ip_client()
     # device-id stabile dal frontend (localStorage UUID): più affidabile dell'IP per il trial.
     # Due baristi sullo stesso wifi hanno IP uguale ma device-id diversi → non si bruciano le chat a vicenda.
-    device_id = (request.headers.get("X-Device-Id", "") or "").strip()[:80]
+    device_id = device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
     if not _check_rate_limit(ip):
         return jsonify({"errore":"Troppe richieste. Aspetta un minuto e riprova."}), 429
     # rate limit AI severo: /chiedi chiama l'AI, protegge il credito da loop
@@ -947,7 +947,7 @@ def chiedi_stream():
     _hist = payload.get("history", []) or []   # coppie {q, r} dal client: memoria di conversazione
     if _collaudo:
         _hist = []   # ogni domanda del collaudo parte senza storia, qualunque cosa mandi il client
-    device_id = (request.headers.get("X-Device-Id", "") or "").strip()[:80]
+    device_id = device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
     lang = request.args.get("lang", "it")
     # rate-limit: lo streaming usa Sonnet (costoso). Stesso limite di /chiedi.
     if not _check_rate_limit_ai(_chiave_rate()):

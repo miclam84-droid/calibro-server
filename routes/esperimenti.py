@@ -4,6 +4,7 @@
 Consolidamento (OpenAI punto 5): ogni esperimento completato alimenta il Notebook."""
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
+from utils import device_id_valido
 from config import DATABASE_URL
 import json
 
@@ -53,7 +54,8 @@ def completa_esperimento():
         return jsonify({"errore": "db non disponibile"}), 503
     body = request.json or {}
     fenomeno_id = (body.get("fenomeno_id") or "").strip()
-    device_id = (request.headers.get("X-Device-Id", "") or body.get("device_id", "") or "").strip()[:80]
+    device_id = (device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
+                 or device_id_valido(body.get("device_id"), max_len=80))
     esito = (body.get("esito") or "").strip()[:200]
     nota = (body.get("nota") or "").strip()[:500]
     if not fenomeno_id:
@@ -79,7 +81,8 @@ def miei_esperimenti():
     """Gli esperimenti completati dall'utente (per il Quaderno). device_id da header."""
     if not DATABASE_URL:
         return jsonify({"esperimenti": []})
-    device_id = (request.headers.get("X-Device-Id", "") or request.args.get("device_id", "") or "").strip()[:80]
+    device_id = (device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
+                 or device_id_valido(request.args.get("device_id"), max_len=80))
     if not device_id:
         return jsonify({"esperimenti": []})
     conn = _get_conn()

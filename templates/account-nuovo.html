@@ -279,10 +279,11 @@ window.I18N_DICT = {
     try{ localStorage.removeItem(K_EMAIL); }catch(e){}
   }
 
-  // device id: stesso pattern delle altre pagine nuove (serve al merge anonimo->account)
+  // device id: stesso pattern delle altre pagine nuove (serve al merge anonimo->account).
+  // MAI il token di sessione come device_id (revisore 19/12).
   function devId(){
     try{
-      var d = localStorage.getItem(K_DEV) || localStorage.getItem(K_TOKEN);
+      var d = localStorage.getItem(K_DEV);
       if(!d){
         d = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()

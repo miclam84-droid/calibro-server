@@ -7,6 +7,7 @@
 import json
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
+from utils import device_id_valido
 
 bp_community = Blueprint("community", __name__)
 
@@ -47,13 +48,17 @@ def _ensure_tabelle():
 
 
 def _device():
-    dev = request.headers.get("X-Device-Id")
+    # Mai il token di sessione come device_id (utils.device_id_valido): rifiutato = assente,
+    # quindi 400 "device mancante" come per chi non manda nulla.
+    dev = device_id_valido(request.headers.get("X-Device-Id"))
     if dev:
         return dev
     body = request.json if request.is_json else None
-    if body and body.get("device_id"):
-        return body["device_id"]
-    return request.args.get("device_id", "")
+    if isinstance(body, dict):
+        dev = device_id_valido(body.get("device_id"))
+        if dev:
+            return dev
+    return device_id_valido(request.args.get("device_id"))
 
 
 def _link_esterno(tipo, valore):
@@ -111,7 +116,7 @@ def feed():
     conn = _get_conn(); cur = conn.cursor()
     try:
         cur.execute("""
-            SELECT id, autore_nome, autore_postazione, nome, dati, dal_team, creato_il, device_id
+            SELECT id, autore_nome, autore_postazione, nome, dati, dal_team, creato_il
             FROM ricette_pubbliche WHERE lingua=%s
             ORDER BY creato_il DESC LIMIT 20 OFFSET %s
         """, (lingua, offset))
@@ -121,7 +126,8 @@ def feed():
             ricette.append({
                 "id": r[0], "autore": r[1], "postazione": r[2], "nome": r[3],
                 "dati": d, "dal_team": r[5], "creato_il": str(r[6]),
-                "autore_device": r[7],
+                # niente device_id dell'autore: il feed è pubblico. «Connetti» passa
+                # dall'id della ricetta (GET /v1/community/profilo?id_pubblica=<id>).
             })
         return jsonify({"ricette": ricette, "totale": len(ricette)})
     finally:
@@ -130,7 +136,9 @@ def feed():
 
 @bp_community.route("/v1/community/profilo", methods=["GET", "POST"])
 def profilo():
-    """GET ?device_id=... → profilo leggero + link esterno. POST → salva il proprio profilo."""
+    """GET ?id_pubblica=<id ricetta del feed> → profilo leggero + link esterno dell'autore
+    (senza mai restituire il suo device_id); GET ?device_id=... → il proprio profilo.
+    POST → salva il proprio profilo."""
     _ensure_tabelle()
     conn = _get_conn(); cur = conn.cursor()
     try:
@@ -150,7 +158,21 @@ def profilo():
             conn.commit()
             return jsonify({"ok": True})
         # GET
-        dev = request.args.get("device_id", "")
+        id_pub = request.args.get("id_pubblica")
+        if id_pub is not None:
+            # «Connetti» dal feed: il device dell'autore si cerca qui, non esce mai
+            try:
+                id_pub = int(id_pub)
+            except (TypeError, ValueError):
+                return jsonify({"trovato": False})
+            cur.execute("SELECT device_id FROM ricette_pubbliche WHERE id=%s AND NOT COALESCE(dal_team, FALSE)",
+                        (id_pub,))
+            riga = cur.fetchone()
+            dev = device_id_valido(riga[0]) if riga else ""
+        else:
+            dev = device_id_valido(request.args.get("device_id"))
+        if not dev:
+            return jsonify({"trovato": False})
         cur.execute("SELECT nome, postazione, contatto_tipo, contatto_valore FROM profili WHERE device_id=%s", (dev,))
         r = cur.fetchone()
         if not r:

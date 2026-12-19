@@ -13,6 +13,7 @@ import json
 import uuid
 
 from flask import Blueprint, request, jsonify
+from utils import device_id_valido
 
 try:
     from db import _get_conn, _release_conn
@@ -40,7 +41,7 @@ def _chiave():
             pass
     # fallback minimale
     tok = request.headers.get("X-Token", "").strip()
-    dev = request.headers.get("X-Device-Id", "").strip()
+    dev = device_id_valido(request.headers.get("X-Device-Id"))
     if dev:
         return ("device", dev)
     if tok:

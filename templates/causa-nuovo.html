@@ -328,11 +328,12 @@ window.I18N_DICT = {
   "use strict";
 
   // ─── identità del dispositivo — stesso pattern di componi-nuovo / matter-quaderno2.js ───
-  // localStorage 'matter_device_id' || 'matter_token'; se assente genera un UUID valido
+  // localStorage 'matter_device_id'; se assente genera un UUID valido
   // (36 char: il backend accetta SOLO UUID da 36 char) e lo salva. Header X-Device-Id.
+  // MAI il token di sessione come device_id (revisore 19/12).
   function devId(){
     try{
-      var d = localStorage.getItem("matter_device_id") || localStorage.getItem("matter_token");
+      var d = localStorage.getItem("matter_device_id");
       if (!d){
         d = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()
@@ -666,9 +667,10 @@ window.I18N_DICT = {
   function isPro(){ return !!getTok() && getPiano() === "pro"; }
 
   // device id: stesso pattern delle altre pagine nuove (serve al merge anonimo->account)
+  // mai il token di sessione come device_id (revisore 19/12)
   function devId(){
     try{
-      var d = localStorage.getItem("matter_device_id") || localStorage.getItem("matter_token");
+      var d = localStorage.getItem("matter_device_id");
       if(!d){
         d = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()
