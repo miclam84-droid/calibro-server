@@ -82,7 +82,8 @@ def _genera_token():
     return secrets.token_urlsafe(32)
 
 def _utente_da_token(token):
-    """Restituisce user_id se il token è valido e non scaduto."""
+    """Restituisce user_id se il token è valido, non scaduto e l'account esiste ed è attivo.
+    Account disattivato (attivo FALSE o NULL) o cancellato → None, come un token non valido."""
     if not DATABASE_URL or not token:
         return None
     try:
@@ -90,7 +91,8 @@ def _utente_da_token(token):
         conn = _get_conn()
         cur = conn.cursor()
         cur.execute(
-            "SELECT user_id FROM sessioni WHERE token=%s AND scade > NOW()",
+            "SELECT s.user_id FROM sessioni s JOIN utenti u ON u.id = s.user_id "
+            "WHERE s.token=%s AND s.scade > NOW() AND u.attivo = TRUE",
             (token,))
         row = cur.fetchone()
         cur.close(); _release_conn(conn)
