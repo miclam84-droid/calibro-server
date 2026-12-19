@@ -1,0 +1,1432 @@
+{
+ "prima": "476ccdadeb8e0ef31bb15948754e4e8cd2cb23ff",
+ "risultati": [
+  {
+   "id": "16/12-F1",
+   "gruppo": "F",
+   "scenario": "contesto registrato",
+   "domanda": "La mia focaccia viene gommosa e con pochi alveoli. Impasto al 75% di idratazione, farina W280, 24 ore in frigo a 4 gradi, poi appretto 3 ore. Perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "16/12-F2",
+   "gruppo": "F",
+   "scenario": "contesto registrato",
+   "domanda": "Pizza in teglia con farina W300 e 48 ore di maturazione a 4 gradi: quanta acqua e quanto lievito di birra fresco su 1 kg di farina?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "16/12-F3",
+   "gruppo": "F+fuori_tema",
+   "scenario": "contesto registrato",
+   "domanda": "I miei croissant perdono burro in forno e vengono piatti. Dove sbaglio?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "16/12-B2",
+   "gruppo": "fuori_tema",
+   "scenario": "contesto registrato",
+   "domanda": "Voglio uno sciroppo di zucchero 2:1 che non cristallizzi in frigo. Come lo preparo e quanto dura?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "16/12-B3",
+   "gruppo": "fuori_tema",
+   "scenario": "contesto registrato",
+   "domanda": "Posso preparare il succo di lime la mattina per tutta la serata? Cambia il sapore? C'è un modo per farlo durare?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "16/12-B1",
+   "gruppo": "altri_16_12",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio Negroni a fine serata sa acquoso e piatto. Lo faccio stirred con il ghiaccio della macchina, 20 secondi. Cosa sbaglio e come lo correggo?",
+   "domini_fenomeni": [
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "16/12-B4",
+   "gruppo": "altri_16_12",
+   "scenario": "contesto registrato",
+   "domanda": "Fammi un file Excel con il costo per drink di Gin Tonic, Negroni e Spritz, con le dosi standard e prezzi all'ingrosso indicativi italiani.",
+   "domini_fenomeni": [
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "16/12-F4",
+   "gruppo": "altri_16_12",
+   "scenario": "contesto registrato",
+   "domanda": "Il pane mi esce con la crosta che si stacca dalla mollica, come una bolla sotto la crosta. Cause?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "16/12-C1",
+   "gruppo": "altri_16_12",
+   "scenario": "contesto registrato",
+   "domanda": "La maionese mi impazzisce spesso. Perché succede e come la recupero quando succede?",
+   "domini_fenomeni": [],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "16/12-C2",
+   "gruppo": "altri_16_12",
+   "scenario": "contesto registrato",
+   "domanda": "Petto d'anatra rosa: a che temperatura al cuore lo tolgo dal fuoco e quanto lo faccio riposare?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "16/12-C3",
+   "gruppo": "altri_16_12",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio risotto diventa colloso invece che all'onda. Perché?",
+   "domini_fenomeni": [],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "16/12-C4",
+   "gruppo": "altri_16_12",
+   "scenario": "contesto registrato",
+   "domanda": "Scrivimi in PDF la scheda tecnica della carbonara per la brigata: grammature per 10 porzioni e procedimento.",
+   "domini_fenomeni": [],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H00",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio Negroni mescolato è troppo acquoso, perché?",
+   "domini_fenomeni": [
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H01",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio whisky sour è troppo dolce: come lo bilancio?",
+   "domini_fenomeni": [
+    "bar",
+    "trasversale",
+    "cucina"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H02",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché il ghiaccio del freezer è torbido e quello da cocktail trasparente?",
+   "domini_fenomeni": [
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H03",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché uno shakerato è più torbido e più diluito di un mescolato?",
+   "domini_fenomeni": [
+    "bar",
+    "bar",
+    "matter",
+    "bar",
+    "cross",
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H04",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Uso l'albume nei sour: perché il dry shake aiuta la schiuma? È sicuro?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H05",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché il mio cocktail con soda si sgonfia subito?",
+   "domini_fenomeni": [
+    "bar",
+    "trasversale",
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H06",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Come calcolo la gradazione finale di un drink?",
+   "domini_fenomeni": [],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H07",
+   "gruppo": "nessuna_guida",
+   "scenario": "contesto registrato",
+   "domanda": "Perché il fat-washing funziona?",
+   "domini_fenomeni": [
+    "cross"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H08",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio infuso di peperoncino nella vodka è diventato troppo piccante in poche ore, perché?",
+   "domini_fenomeni": [
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H09",
+   "gruppo": "fuori_tema",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio sciroppo di zucchero cristallizza, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H10",
+   "gruppo": "pane_per_parole",
+   "scenario": "contesto registrato",
+   "domanda": "La mia focaccia dopo due ore diventa gommosa, perché?",
+   "domini_fenomeni": [
+    "cross",
+    "trasversale"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H11",
+   "gruppo": "pane_per_parole",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio impasto non lievita, perché?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H12",
+   "gruppo": "pane_per_parole",
+   "scenario": "contesto registrato",
+   "domanda": "Perché il pane in frigo diventa raffermo prima?",
+   "domini_fenomeni": [
+    "tecnologie",
+    "sicurezza",
+    "trasversale",
+    "gelateria"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H13",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La mia meringa piange, perché?",
+   "domini_fenomeni": [
+    "pasticceria"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H14",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché devo temperare il cioccolato?",
+   "domini_fenomeni": [
+    "pasticceria"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H15",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La crema pasticcera il giorno dopo diventa liquida, perché?",
+   "domini_fenomeni": [
+    "pasticceria"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H16",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio pan di spagna si sgonfia uscito dal forno, perché?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H17",
+   "gruppo": "pane_per_parole",
+   "scenario": "contesto registrato",
+   "domanda": "Il sale uccide il lievito se lo metto a contatto?",
+   "domini_fenomeni": [
+    "matter",
+    "trasversale",
+    "trasversale",
+    "matter",
+    "panificazione",
+    "panificazione",
+    "trasversale",
+    "matter",
+    "trasversale"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H18",
+   "gruppo": "fuori_tema",
+   "scenario": "contesto registrato",
+   "domanda": "I miei biscotti si allargano troppo, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H19",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il caramello cristallizza mentre cuoce, perché?",
+   "domini_fenomeni": [
+    "pasticceria"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H20",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La maionese è impazzita: perché e come la recupero?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H21",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La mia carne in umido resta dura, perché?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H22",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché far riposare la carne dopo la cottura?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H23",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Come raffreddo in sicurezza una pentola di brodo?",
+   "domini_fenomeni": [
+    "tecnologie"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H24",
+   "gruppo": "fuori_tema",
+   "scenario": "contesto registrato",
+   "domanda": "Il riso avanzato ieri, lasciato fuori tutta la notte, si può riscaldare?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H25",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La mia olandese si separa, perché?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H26",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché i fagiolini diventano grigi in cottura?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H27",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché la carne non rosola in padella?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H28",
+   "gruppo": "nessuna_guida",
+   "scenario": "contesto registrato",
+   "domanda": "Posso cuocere il pollo sottovuoto a 60 °C?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-H29",
+   "gruppo": "fuori_tema",
+   "scenario": "contesto registrato",
+   "domanda": "Le mie patatine fritte vengono molli, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S00",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio Negroni mescolato è troppo acquoso, perché?",
+   "domini_fenomeni": [
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S01",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio whisky sour è troppo dolce: come lo bilancio?",
+   "domini_fenomeni": [
+    "bar",
+    "trasversale",
+    "cucina"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S02",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché il ghiaccio del freezer è torbido e quello da cocktail trasparente?",
+   "domini_fenomeni": [
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S03",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché uno shakerato è più torbido e più diluito di un mescolato?",
+   "domini_fenomeni": [
+    "bar",
+    "bar",
+    "matter",
+    "bar",
+    "cross",
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S04",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Uso l'albume nei sour: perché il dry shake aiuta la schiuma? È sicuro?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S05",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché il mio cocktail con soda si sgonfia subito?",
+   "domini_fenomeni": [
+    "bar",
+    "trasversale",
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S06",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Come calcolo la gradazione finale di un drink?",
+   "domini_fenomeni": [],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S07",
+   "gruppo": "nessuna_guida",
+   "scenario": "contesto registrato",
+   "domanda": "Perché il fat-washing funziona?",
+   "domini_fenomeni": [
+    "cross"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S08",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio infuso di peperoncino nella vodka è diventato troppo piccante in poche ore, perché?",
+   "domini_fenomeni": [
+    "bar"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S09",
+   "gruppo": "fuori_tema",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio sciroppo di zucchero cristallizza, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S10",
+   "gruppo": "pane_per_parole",
+   "scenario": "contesto registrato",
+   "domanda": "La mia focaccia dopo due ore diventa gommosa, perché?",
+   "domini_fenomeni": [
+    "panificazione",
+    "matter",
+    "matter",
+    "panificazione",
+    "trasversale"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S11",
+   "gruppo": "pane_per_parole",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio impasto non lievita, perché?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S12",
+   "gruppo": "pane_per_parole",
+   "scenario": "contesto registrato",
+   "domanda": "Perché il pane in frigo diventa raffermo prima?",
+   "domini_fenomeni": [
+    "tecnologie",
+    "sicurezza",
+    "trasversale",
+    "gelateria"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S13",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La mia meringa piange, perché?",
+   "domini_fenomeni": [
+    "pasticceria"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S14",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché devo temperare il cioccolato?",
+   "domini_fenomeni": [
+    "pasticceria"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S15",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La crema pasticcera il giorno dopo diventa liquida, perché?",
+   "domini_fenomeni": [
+    "pasticceria"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S16",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il mio pan di spagna si sgonfia uscito dal forno, perché?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S17",
+   "gruppo": "pane_per_parole",
+   "scenario": "contesto registrato",
+   "domanda": "Il sale uccide il lievito se lo metto a contatto?",
+   "domini_fenomeni": [
+    "matter",
+    "trasversale",
+    "trasversale",
+    "matter",
+    "panificazione",
+    "panificazione",
+    "trasversale",
+    "matter",
+    "trasversale"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S18",
+   "gruppo": "nessuna_guida",
+   "scenario": "contesto registrato",
+   "domanda": "I miei biscotti si allargano troppo, perché?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S19",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Il caramello cristallizza mentre cuoce, perché?",
+   "domini_fenomeni": [
+    "pasticceria"
+   ],
+   "guida_prima": "PASTICCERIA",
+   "guida_dopo": "PASTICCERIA",
+   "atteso_dopo": "PASTICCERIA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S20",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La maionese è impazzita: perché e come la recupero?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S21",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La mia carne in umido resta dura, perché?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S22",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché far riposare la carne dopo la cottura?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S23",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Come raffreddo in sicurezza una pentola di brodo?",
+   "domini_fenomeni": [
+    "tecnologie"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S24",
+   "gruppo": "nessuna_guida",
+   "scenario": "contesto registrato",
+   "domanda": "Il riso avanzato ieri, lasciato fuori tutta la notte, si può riscaldare?",
+   "domini_fenomeni": [
+    "tecnologie"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S25",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "La mia olandese si separa, perché?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S26",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché i fagiolini diventano grigi in cottura?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S27",
+   "gruppo": "altre_guide",
+   "scenario": "contesto registrato",
+   "domanda": "Perché la carne non rosola in padella?",
+   "domini_fenomeni": [
+    "cucina"
+   ],
+   "guida_prima": "CUCINA",
+   "guida_dopo": "CUCINA",
+   "atteso_dopo": "CUCINA",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S28",
+   "gruppo": "nessuna_guida",
+   "scenario": "contesto registrato",
+   "domanda": "Posso cuocere il pollo sottovuoto a 60 °C?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "collaudo-S29",
+   "gruppo": "nessuna_guida",
+   "scenario": "contesto registrato",
+   "domanda": "Le mie patatine fritte vengono molli, perché?",
+   "domini_fenomeni": [
+    "trasversale"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "P01",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "La mia focaccia in teglia resta pallida sotto e si attacca al fondo: cosa cambio?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P01",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "La mia focaccia in teglia resta pallida sotto e si attacca al fondo: cosa cambio?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P02",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Pizza tonda nel forno di casa a 250 gradi: quanto sottile la stendo e quanto la cuocio?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P02",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Pizza tonda nel forno di casa a 250 gradi: quanto sottile la stendo e quanto la cuocio?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P03",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Il mio impasto si strappa appena provo ad allargarlo, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P03",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Il mio impasto si strappa appena provo ad allargarlo, perché?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P04",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Con 5 grammi di lievito di birra per chilo, quanto deve durare la lievitazione a temperatura ambiente?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P04",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Con 5 grammi di lievito di birra per chilo, quanto deve durare la lievitazione a temperatura ambiente?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P05",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Che idratazione uso per una ciabatta con farina W260?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P05",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Che idratazione uso per una ciabatta con farina W260?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P06",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "La biga la lascio 16 o 24 ore? Che differenza fa sul risultato?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P06",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "La biga la lascio 16 o 24 ore? Che differenza fa sul risultato?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P07",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Il mio poolish sa di acido dopo una notte, è normale?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P07",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Il mio poolish sa di acido dopo una notte, è normale?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P08",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Come rinfresco il lievito madre il giorno prima di usarlo?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P08",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Come rinfresco il lievito madre il giorno prima di usarlo?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P09",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Il glutine non si sviluppa e il test del velo non riesce mai: cosa cambio?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P09",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Il glutine non si sviluppa e il test del velo non riesce mai: cosa cambio?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P10",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Quanto sale metto su un chilo di semola rimacinata per un pane di grano duro?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P10",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Quanto sale metto su un chilo di semola rimacinata per un pane di grano duro?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P11",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Le mie pagnotte si allargano invece di crescere in altezza, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P11",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Le mie pagnotte si allargano invece di crescere in altezza, perché?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P12",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "La mollica mi viene compatta e senza alveoli, cosa sbaglio?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P12",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "La mollica mi viene compatta e senza alveoli, cosa sbaglio?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P13",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "La ciabatta mi viene piatta: devo fare più pieghe?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P13",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "La ciabatta mi viene piatta: devo fare più pieghe?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P14",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "La baguette appena fredda ha la crosta morbida, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P14",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "La baguette appena fredda ha la crosta morbida, perché?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P15",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Dopo l'appretto in cella le mie forme collassano quando le inforno, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P15",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Dopo l'appretto in cella le mie forme collassano quando le inforno, perché?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P16",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Idratazione al 70% o all'80%: cosa cambia nella struttura interna?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "P16",
+   "gruppo": "pane_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Idratazione al 70% o all'80%: cosa cambia nella struttura interna?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "S01",
+   "gruppo": "sfoglia_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Quando lamino la sfoglia il burro si spezza a scaglie, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "S02",
+   "gruppo": "sfoglia_nuove",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Il mio impasto da croissant esce dal frigo troppo duro per laminarlo, cosa faccio?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  },
+  {
+   "id": "S02",
+   "gruppo": "sfoglia_nuove",
+   "scenario": "fenomeno neutro",
+   "domanda": "Il mio impasto da croissant esce dal frigo troppo duro per laminarlo, cosa faccio?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "PANE",
+   "atteso_dopo": "PANE",
+   "ok": true
+  }
+ ],
+ "errori": []
+}

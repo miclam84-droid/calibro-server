@@ -150,7 +150,7 @@ def main():
     tab("Panificazione nel collaudo (guida entrata per parole)", lambda r: r["gruppo"] == "pane_per_parole")
     tab("Panificazione: 16 domande nuove, la guida DEVE entrare", lambda r: r["gruppo"] == "pane_nuove")
     tab("Sfoglia e croissant: domande nuove", lambda r: r["gruppo"] == "sfoglia_nuove")
-    tab("Altre guide (bar, pasticceria, cucina, caffè): devono restare uguali",
+    tab("Tutti gli altri casi noti: la guida non deve cambiare",
         lambda r: r["gruppo"] in ("altre_guide", "altri_16_12", "nessuna_guida"), colonna_guida=True)
 
     n_ok = sum(r["ok"] for r in risultati)
