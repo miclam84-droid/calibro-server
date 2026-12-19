@@ -5,7 +5,8 @@ A) il 24-26 °C è detto per quello che è: temperatura dell'impasto a fine impa
 B) la guida del pane entra solo per le parole della domanda, mai per il settore del
    fenomeno scelto. Le altre guide (bar, pasticceria, cucina, caffè) non cambiano.
 
-Casi presi da docs/audit/q2/ (72 casi della diagnosi Q2 + 18 domande nuove).
+Casi presi da docs/audit/q2/ (72 casi della diagnosi Q2 + 18 domande nuove + 15 domande
+negative con «mollica» e «idratazione/idratare» fuori dal pane, chieste dal revisore il 19/12).
 Nessuna AI, nessun database, nessuna rete."""
 import json
 import os
@@ -70,3 +71,30 @@ def test_testo_24_26_qualificato():
     for k in ("fine impastamento", "impasti diretti", "dopo il frigo", "sfoglia", "croissant"):
         assert k in frase, k
     assert "mira 24-26" not in g
+
+
+def _negativi(gruppo):
+    nuovi = json.load(open(os.path.join(CARTELLA, "casi_nuovi_q2.json"), encoding="utf-8"))
+    return [c for c in nuovi if c["gruppo"] == gruppo]
+
+
+NEG_MOLLICA = _negativi("negativi_mollica")
+NEG_IDRATAZIONE = _negativi("negativi_idratazione")
+# contesti peggiori: fenomeno di panificazione (es. fen-idratazione) o nessun settore utile
+CONTESTI_NEG = (["panificazione"], ["matter"], [])
+
+
+@pytest.mark.parametrize("caso", NEG_MOLLICA + NEG_IDRATAZIONE, ids=[c["id"] for c in NEG_MOLLICA + NEG_IDRATAZIONE])
+def test_negativi_mollica_idratazione_senza_guida_pane(caso):
+    # Richiesta del revisore (19/12): se la guida pane entra soltanto perché compare
+    # «mollica» o «idratazion», il test deve fallire.
+    for domini in CONTESTI_NEG:
+        assert _guida(caso["domanda"], domini) != "PANE", (caso["id"], domini)
+
+
+def test_negativi_sono_mirati():
+    # i negativi contengono davvero la parola sotto esame (altrimenti non provano nulla)
+    assert len(NEG_MOLLICA) >= 4 and all("mollica" in c["domanda"].lower() for c in NEG_MOLLICA)
+    con_parola = [c for c in NEG_IDRATAZIONE if "idratazion" in c["domanda"].lower()]
+    assert len(con_parola) >= 4
+    assert all(re.search(r"idrata", c["domanda"].lower()) for c in NEG_IDRATAZIONE)

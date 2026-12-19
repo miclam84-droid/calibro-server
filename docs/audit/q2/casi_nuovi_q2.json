@@ -265,5 +265,230 @@
    ]
   },
   "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "NM1",
+  "gruppo": "negativi_mollica",
+  "domanda": "Per le polpette ammollo la mollica nel latte: quanto la strizzo perché non vengano molli?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM2",
+  "gruppo": "negativi_mollica",
+  "domanda": "Polpette al sugo con mollica di pane raffermo ammollata nel latte: perché in cottura si sfaldano?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM3",
+  "gruppo": "negativi_mollica",
+  "domanda": "Gratin di cozze: la crosta di mollica e pecorino resta chiara, devo alzare il grill?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM4",
+  "gruppo": "negativi_mollica",
+  "domanda": "Peperoni ripieni con mollica, capperi e olive: il ripieno mi viene asciutto, perché?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM5",
+  "gruppo": "negativi_mollica",
+  "domanda": "Cotoletta: se uso la mollica fresca al posto del pangrattato la panatura si stacca, cosa cambio?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM6",
+  "gruppo": "negativi_mollica",
+  "domanda": "Mollica di pane tostata in padella con le alici per condire la pasta: come la tengo croccante?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI1",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Ceci secchi: quante ore di idratazione in acqua fredda prima della cottura?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI2",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Fagioli borlotti secchi: l'idratazione in frigo o a temperatura ambiente cambia qualcosa?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI3",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Colla di pesce: quanto tempo di idratazione in acqua fredda e quanta acqua per foglio?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI4",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Semi di chia: quanto li lascio in idratazione nel latte di mandorla per un pudding?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI5",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Pasta fresca all'uovo: l'idratazione giusta la regolo con i tuorli o aggiungendo acqua?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI6",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Riso per sushi: quanti minuti di idratazione dopo il lavaggio prima di cuocerlo?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI7",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Funghi porcini secchi: come faccio l'idratazione senza perdere aroma?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI8",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Cocktail con semi di basilico: quanto tempo di idratazione prima di servirli?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "NI9",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Devo idratare la gelatina in fogli in acqua fredda o calda?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
  }
 ]

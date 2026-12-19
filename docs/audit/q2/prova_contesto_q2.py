@@ -15,7 +15,9 @@ Casi:
                        + 12 risposte del 16/12 (solo il primo fenomeno è noto).
   casi_nuovi_q2.json — 16 domande di panificazione inventate (la guida DEVE entrare),
                        ognuna con fenomeno di panificazione e con fenomeno neutro,
-                       + 2 domande di sfoglia/croissant.
+                       + 2 domande di sfoglia/croissant
+                       + 15 domande negative (revisore 19/12): «mollica» e
+                       «idratazione/idratare» fuori dal pane, la guida pane NON deve entrare.
 
 Uso (dalla radice del repo):
   python docs/audit/q2/prova_contesto_q2.py [--prima <commit>]
@@ -150,6 +152,10 @@ def main():
     tab("Panificazione nel collaudo (guida entrata per parole)", lambda r: r["gruppo"] == "pane_per_parole")
     tab("Panificazione: 16 domande nuove, la guida DEVE entrare", lambda r: r["gruppo"] == "pane_nuove")
     tab("Sfoglia e croissant: domande nuove", lambda r: r["gruppo"] == "sfoglia_nuove")
+    tab("Negativi «mollica» fuori dal pane: la guida pane NON deve entrare",
+        lambda r: r["gruppo"] == "negativi_mollica", colonna_guida=True)
+    tab("Negativi «idratazione/idratare» fuori dal pane: la guida pane NON deve entrare",
+        lambda r: r["gruppo"] == "negativi_idratazione", colonna_guida=True)
     tab("Tutti gli altri casi noti: la guida non deve cambiare",
         lambda r: r["gruppo"] in ("altre_guide", "altri_16_12", "nessuna_guida"), colonna_guida=True)
 
