@@ -8,7 +8,7 @@ from ai import (cerca_contesto, costruisci_prompt, chiedi_mistral, estrai_entita
                _scheda_tradotta, _traduci_nome, _numero_bersaglio as _nb,
                cerca_fuzzy, fenomeni_suggeriti, log_evento)
 from contenuto import _scheda_lang, _numero_bersaglio
-from utils import _err, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response
+from utils import _err, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response, ip_client
 from auth import _utente_da_token
 from config import DATABASE_URL
 import os, json
@@ -446,8 +446,9 @@ def _rimborsa_trial(row_id):
 
 @bp.route("/chiedi", methods=["POST"])
 def chiedi():
-    # IN4: rate limiting per IP
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    # IN4: rate limiting per IP. IP solo dal proxy fidato (utils.ip_client), mai il primo
+    # elemento di X-Forwarded-For che scrive il client (revisore 19/12)
+    ip = ip_client()
     # device-id stabile dal frontend (localStorage UUID): più affidabile dell'IP per il trial.
     # Due baristi sullo stesso wifi hanno IP uguale ma device-id diversi → non si bruciano le chat a vicenda.
     device_id = (request.headers.get("X-Device-Id", "") or "").strip()[:80]
@@ -920,7 +921,7 @@ def chiedi_stream():
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
     # GATE TRIAL/PAYWALL: lo stream prima NON lo aveva -> Sonnet gratis illimitato agli anonimi.
     # Stesso gate di /chiedi (5 assaggi per device, fail-closed), prima di aprire lo streaming.
-    _ip_s = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    _ip_s = ip_client()   # IP solo dal proxy fidato, come /chiedi (revisore 19/12)
     _tok_s = (payload.get("token", "") or request.headers.get("X-Token", "")).strip()
     if _collaudo:
         _tinfo = {"piano": "pro" if _collaudo == "sonnet" else "free", "collaudo": True}

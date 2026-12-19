@@ -103,14 +103,30 @@ def banco_profilo_page():
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
 
+def _scheda_esiste(slug):
+    """La scheda esiste? Stessa ricerca di /v1/scheda-scienza (id esatto o nome che la
+    contiene, solo Fenomeno/Tecnica). True/False; None se il DB non risponde. Solo lettura."""
+    try:
+        from db import carica_grafo
+        righe = carica_grafo().execute(
+            "SELECT id FROM nodes WHERE (id=? OR LOWER(name) LIKE LOWER(?)) AND type IN ('Fenomeno','Tecnica') LIMIT 1",
+            (slug, f"%{slug}%")).fetchall()
+        return bool(righe)
+    except Exception:
+        return None
+
+
 @bp.route("/scienza")
 @bp.route("/scienza/<path:slug>")
 def scienza_page(slug=None):
     """SCHEDE SCIENZA — i 355 fenomeni/tecniche del grafo, finora raggiungibili solo via JSON.
     Lista per disciplina a /scienza; dettaglio a /scienza/<slug>. Cablato a /v1/schede-scienza
-    e /v1/scheda-scienza/<slug>. Stessa pagina serve entrambi (routing lato client)."""
+    e /v1/scheda-scienza/<slug>. Stessa pagina serve entrambi (routing lato client).
+    Scheda inesistente: stessa pagina (mostra «Scheda non trovata» con ricerca) ma HTTP 404
+    (audit 19/12); se il DB non risponde resta 200."""
     from flask import make_response
-    resp = make_response(render_template("scienza.html"))
+    stato = 404 if (slug and _scheda_esiste(slug) is False) else 200
+    resp = make_response(render_template("scienza.html"), stato)
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
 
