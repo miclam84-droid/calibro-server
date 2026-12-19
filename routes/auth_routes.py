@@ -324,21 +324,23 @@ def reset_conferma():
 
 @bp.route("/v1/auth/cancella-account", methods=["DELETE"])
 def cancella_account():
-    """Self-service GDPR: cancella o anonimizza TUTTE le righe legate all'account
-    (cancellazione_account.cancella_dati_account), in una sola transazione.
-    Richiede token attivo + conferma password. L'utente è solo quello del token:
-    id, email o device_id nel corpo della richiesta vengono ignorati."""
+    """Self-service GDPR: cancella o anonimizza le righe legate all'account
+    (cancellazione_account.cancella_dati_account), in una sola transazione; la riga in utenti
+    si cancella. Richiede token attivo + conferma password. L'utente è solo quello del token:
+    id, email o device_id nel corpo della richiesta vengono ignorati. `lang` (it|en|es) sceglie
+    la lingua dei testi. Specifica: docs/sprint5/SPEC-CANCELLAZIONE-ACCOUNT.md."""
+    from cancellazione_account import cancella_dati_account, testo
+    body = request.get_json(silent=True) or {}
+    lang = body.get("lang")
     token = request.headers.get("Authorization","").replace("Bearer ","")
     user_id = _utente_da_token(token)
     if not user_id:
-        return jsonify({"errore":"autenticazione richiesta"}), 401
-    body = request.get_json(silent=True) or {}
+        return jsonify({"errore": testo("autenticazione", lang)}), 401
     password = body.get("password","")
     if not password:
-        return jsonify({"errore":"inserisci la password per confermare"}), 400
+        return jsonify({"errore": testo("password_mancante", lang)}), 400
     if not DATABASE_URL:
-        return jsonify({"errore":"database non disponibile"}), 503
-    from cancellazione_account import cancella_dati_account
+        return jsonify({"errore": testo("db", lang)}), 503
     conn = None
     try:
         conn = _get_conn()
@@ -348,15 +350,11 @@ def cancella_account():
         row = cur.fetchone()
         if not row or not _verifica_pw(password, row[0]):
             conn.rollback(); cur.close()
-            return jsonify({"errore":"password non corretta"}), 401
+            return jsonify({"errore": testo("password_errata", lang)}), 401
         conti = cancella_dati_account(cur, user_id)
         conn.commit(); cur.close()
         _log.info("cancella-account: righe toccate per tabella %s", conti)
-        return jsonify({"ok": True, "messaggio": (
-            "Account cancellato. Abbiamo cancellato i dati legati al tuo account: quaderno, misure, "
-            "menu, conversazioni e richieste di supporto. Le statistiche d'uso restano solo senza "
-            "il tuo nome e senza i tuoi testi. Le copie di sicurezza cifrate si cancellano da sole "
-            "entro 90 giorni.")})
+        return jsonify({"ok": True, "messaggio": testo("ok", lang)})
     except Exception:
         _log.exception("cancella-account: errore, annullo tutto")
         try:
@@ -364,8 +362,7 @@ def cancella_account():
                 conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": "Non è stato possibile cancellare l'account: nessun dato è stato "
-                                  "cancellato. Riprova tra poco o scrivi a privacy@matterlab.app."}), 500
+        return jsonify({"errore": testo("errore", lang)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)

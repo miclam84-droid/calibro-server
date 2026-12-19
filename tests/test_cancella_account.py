@@ -10,7 +10,13 @@ Due gruppi di test:
      tabella), le righe anonimizzate restano senza identificativi, i dati di B identici;
    - tabelle/colonne che in produzione non ci sono (conversazioni, menu.proprietario,
      log_domande.user_id) → nessun errore;
-   - un passo fallisce a metà → rollback completo: il database è identico a prima.
+   - un passo fallisce a metà → rollback completo: il database è identico a prima;
+   - un vincolo verso `utenti` che il codice non conosce → si annulla tutto, prima di cancellare.
+
+Decisioni del revisore 19/12 notte: la riga in `utenti` si CANCELLA (non più segnaposto),
+log_domande ANONIMIZZATA (nessuna associazione all'utente), stripe_events.user_id = NULL.
+Il messaggio dice cosa viene cancellato e cosa NO (abbonamento Stripe, dati del dispositivo
+senza account), in italiano, inglese e spagnolo.
 """
 import glob
 import os
@@ -147,6 +153,48 @@ def test_errore_a_meta_rollback_e_messaggio_generico(finto):
     assert "nessun dato è stato cancellato" in corpo["errore"].lower()
     assert finto["conn"].commit_fatti == 0
     assert finto["conn"].rollback_fatti >= 1
+
+
+def test_riga_utenti_cancellata_dopo_le_sessioni(finto):
+    r = finto["client"].delete("/v1/auth/cancella-account", json={"password": PW},
+                               headers={"Authorization": "Bearer tok-sette"})
+    assert r.status_code == 200, r.get_json()
+    sql = [s.strip() for s, _ in _scritture(finto["conn"])]
+    i_sess = next(i for i, s in enumerate(sql) if s.startswith("DELETE FROM sessioni"))
+    i_ute = next(i for i, s in enumerate(sql) if s.startswith("DELETE FROM utenti"))
+    assert i_sess < i_ute == len(sql) - 1            # l'account per ultimo
+    assert not any(s.startswith("UPDATE utenti") for s in sql)
+
+
+TESTI_ATTESI = {
+    "it": ("Account cancellato", "NON abbiamo cancellato", "Stripe", "senza account", "privacy@matterlab.app", "90 giorni"),
+    "en": ("Account deleted", "We have NOT deleted", "Stripe", "without an account", "privacy@matterlab.app", "90 days"),
+    "es": ("Cuenta eliminada", "NO hemos eliminado", "Stripe", "sin cuenta", "privacy@matterlab.app", "90 días"),
+}
+
+
+@pytest.mark.parametrize("lang,attesa", [("it", "it"), ("en", "en"), ("es", "es"), ("EN", "en"),
+                                         ("fr", "it"), (None, "it")])
+def test_messaggio_dice_cosa_si_cancella_e_cosa_no(finto, lang, attesa):
+    corpo = {"password": PW}
+    if lang is not None:
+        corpo["lang"] = lang
+    r = finto["client"].delete("/v1/auth/cancella-account", json=corpo,
+                               headers={"Authorization": "Bearer tok-sette"})
+    assert r.status_code == 200, r.get_json()
+    msg = r.get_json()["messaggio"]
+    for pezzo in TESTI_ATTESI[attesa]:
+        assert pezzo in msg, (attesa, pezzo)
+    # non si presenta come cancellazione completa
+    assert "tutti i tuoi dati" not in msg.lower() and "dati sono stati rimossi" not in msg.lower()
+
+
+def test_errore_in_inglese_se_richiesto(finto):
+    finto["conn"].esplodi_su = "DELETE FROM quaderno_record"
+    r = finto["client"].delete("/v1/auth/cancella-account", json={"password": PW, "lang": "en"},
+                               headers={"Authorization": "Bearer tok-sette"})
+    assert r.status_code == 500
+    assert "no data has been deleted" in r.get_json()["errore"].lower()
 
 
 def test_nessun_ddl_nel_codice_della_cancellazione():
@@ -388,19 +436,21 @@ def test_pg_a_cancella_nessuna_riga_di_a_resta_b_intatto(pg, monkeypatch):
     for segno in SEGNI_DI_A:
         assert _righe_con(dopo, segno) == {}, segno
     cur = conn.cursor()
-    # nessun riferimento all'id di A, salvo il segnaposto anonimo in utenti e stripe_events (TIENI)
+    # nessun riferimento all'id di A in nessuna tabella (revisore 19/12 notte: niente segnaposto)
     for t, q in (("log_domande", "user_id = '1'"), ("conversazioni", "user_id = '1'"),
                  ("esperimenti", "user_id = '1'"), ("quaderno_record", "chiave = '1'"),
                  ("stato_fenomeni", "chiave = '1'"), ("misure_banco", "chiave = '1'"),
                  ("verifiche_proprieta", "chiave = '1'"), ("menu", "proprietario = 'u:1'"),
                  ("trial_chat", "user_id = 1"), ("trial_uso", "user_id = '1'"), ("app_logs", "user_id = 1"),
                  ("funnel_eventi", "user_id = '1'"), ("ai_usage_log", "user_id = '1'"),
-                 ("sessioni", "user_id = 1")):
+                 ("sessioni", "user_id = 1"), ("stripe_events", "user_id = '1'"), ("utenti", "id = 1")):
         cur.execute(f"SELECT count(*) FROM {t} WHERE {q}")
         assert cur.fetchone()[0] == 0, t
-    cur.execute("SELECT email, password_h, attivo, profilo_sensoriale FROM utenti WHERE id = 1")
-    email, pwh, attivo, profilo = cur.fetchone()
-    assert email.endswith("@matter.deleted") and pwh == "DELETED" and attivo is False and profilo is None
+    cur.execute("SELECT count(*) FROM utenti WHERE password_h = 'DELETED' OR email LIKE '%%matter.deleted'")
+    assert cur.fetchone()[0] == 0                    # nessun segnaposto
+    # stripe_events: l'evento resta (idempotenza dei pagamenti), senza id utente
+    cur.execute("SELECT event_type, user_id FROM stripe_events WHERE event_id = 'evt1'")
+    assert cur.fetchall() == [("checkout", None)]
     # anonimizzate: le righe restano (conteggi), senza identificativi
     cur.execute("SELECT tipo, domanda, feedback_nota FROM log_domande WHERE user_id IS NULL ORDER BY tipo")
     assert cur.fetchall() == [("nodo", "Reazione di Maillard", None), ("risposta", None, None)]
@@ -408,7 +458,7 @@ def test_pg_a_cancella_nessuna_riga_di_a_resta_b_intatto(pg, monkeypatch):
     assert cur.fetchone()[0] == 2
     cur.execute("SELECT count(*) FROM ai_usage_log WHERE user_id IS NULL")
     assert cur.fetchone()[0] == 1
-    # restano: dispositivo anonimo non collegabile, menu orfano, stripe_events (TIENI)
+    # restano: dispositivo anonimo non collegabile, menu orfano
     cur.execute("SELECT count(*) FROM misure_salvate WHERE device_id = %s", (DEV_ANONIMO,))
     assert cur.fetchone()[0] == 1
     cur.execute("SELECT count(*) FROM menu WHERE id = 'orfano'")
@@ -418,8 +468,7 @@ def test_pg_a_cancella_nessuna_riga_di_a_resta_b_intatto(pg, monkeypatch):
     # B intatto: ogni riga che contiene un segno di B è identica a prima, in ogni tabella
     for segno in ("DATO-B", "b@example.com", "B@EXAMPLE.COM", TOK_B, "10.0.0.2"):
         assert _righe_con(dopo, segno) == _righe_con(prima, segno), segno
-    for t, segno in (("sessioni", TOK_B), ("stripe_events", "evt2"), ("stripe_events", "evt1"),
-                     ("utenti", "b@example.com")):
+    for t, segno in (("sessioni", TOK_B), ("stripe_events", "evt2"), ("utenti", "b@example.com")):
         assert [x for x in dopo[t] if segno in x] == [x for x in prima[t] if segno in x], (t, segno)
     # la sessione di A non vale più
     r2 = _cancella_a(_client_su(monkeypatch, conn))
@@ -456,4 +505,32 @@ def test_pg_un_passo_fallisce_rollback_completo(pg, monkeypatch):
     assert r.status_code == 500
     assert "guasto simulato" not in str(r.get_json())
     assert _fotografia(conn) == prima
+    conn.close()
+
+
+def test_pg_vincolo_non_gestito_verso_utenti_annulla_tutto(pg, monkeypatch):
+    """Una tabella con un vincolo verso utenti(id) che il codice non conosce: invece di
+    lasciare un riferimento appeso (o cancellare a cascata senza saperlo) si annulla tutto
+    PRIMA di toccare qualsiasi riga: 500 e database identico."""
+    schema = dict(SCHEMA)
+    schema["fatture_prova"] = "id SERIAL PRIMARY KEY, user_id INTEGER REFERENCES utenti(id) ON DELETE CASCADE, importo INTEGER"
+    conn = _nuovo_db(pg, schema)
+    cur = conn.cursor()
+    cur.execute("INSERT INTO fatture_prova (user_id, importo) VALUES (1, 10)")
+    conn.commit()
+    prima = _fotografia(conn)
+    r = _cancella_a(_client_su(monkeypatch, conn))
+    assert r.status_code == 500
+    assert "fatture_prova" not in str(r.get_json())      # il nome resta nel log del server
+    assert _fotografia(conn) == prima
+    conn.close()
+
+
+def test_pg_email_di_nuovo_libera_dopo_la_cancellazione(pg, monkeypatch):
+    conn = _nuovo_db(pg, SCHEMA)
+    assert _cancella_a(_client_su(monkeypatch, conn)).status_code == 200
+    cur = conn.cursor()
+    cur.execute("INSERT INTO utenti (email, password_h) VALUES ('a@example.com', 'x') RETURNING id")
+    assert cur.fetchone()[0] != 1                     # SERIAL: l'id di A non viene riusato
+    conn.rollback()
     conn.close()

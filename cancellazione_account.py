@@ -15,8 +15,13 @@
 #    `menu.proprietario` prima di G1);
 #  - per ogni tabella: CANCELLA la riga, oppure ANONIMIZZA (svuota le colonne che
 #    identificano e tiene i numeri), come nella spec. Vedi ELENCO_DECISIONI.
+#  - Decisioni del revisore 19/12 notte: la riga in `utenti` si CANCELLA (non resta un
+#    segnaposto), log_domande si ANONIMIZZA, stripe_events.user_id = NULL. Specifica finale:
+#    docs/sprint5/SPEC-CANCELLAZIONE-ACCOUNT.md (fuori dal repo, nel pacchetto del revisore).
+#  - Vincoli verso utenti(id): il codice conosce solo sessioni.user_id (auth.py). Se nel
+#    database c'è un altro vincolo verso utenti, si annulla tutto PRIMA di toccare le righe
+#    (meglio un 500 chiaro nel log che un riferimento appeso o una cascata non prevista).
 # ============================================================
-import secrets
 
 # Tabelle i cui dati appartengono a un "dispositivo" (device_id). Non si possono collegare
 # all'account dal token, TRANNE quando il frontend ha usato il token di sessione come
@@ -54,10 +59,82 @@ ELENCO_DECISIONI = {
     "verifica_email": "CANCELLA", "reset_token": "CANCELLA", "sso_tokens": "CANCELLA",
     "dispositivo (device_id = token)": "CANCELLA",
     "assistente_uso/quota_account/quota_turni (account = token)": "CANCELLA",
+    "stripe_events": "ANONIMIZZA (user_id = NULL; restano event_id, event_type, ts per non "
+                     "elaborare due volte lo stesso evento Stripe)",
     "sessioni": "CANCELLA",
-    "utenti": "ANONIMIZZA (email finta, password 'DELETED', attivo FALSE, profilo_sensoriale NULL)",
-    "stripe_events": "TIENI (spec §2.4: riconciliazione dei pagamenti; solo id evento e id utente)",
+    "utenti": "CANCELLA la riga (per ultima, dopo sessioni)",
 }
+
+# Tabelle con un vincolo verso utenti(id) che questo modulo gestisce (cancellate prima di utenti).
+VINCOLI_GESTITI = {"sessioni"}
+
+# Testi mostrati all'utente (risposta della rotta). Dicono cosa viene cancellato e cosa NO.
+MESSAGGI = {
+    "it": {
+        "ok": ("Account cancellato. Abbiamo cancellato: email e password, le sessioni aperte, il quaderno, "
+               "le misure, i menu (i loro link e QR smettono di funzionare), le conversazioni salvate e le "
+               "richieste di supporto. Le statistiche d'uso restano, ma senza il tuo nome, la tua email e i "
+               "tuoi testi. NON abbiamo cancellato: 1) l'abbonamento a pagamento, se ne hai uno: va disdetto "
+               "a parte su Stripe, altrimenti l'addebito continua; 2) i dati salvati senza account da un "
+               "dispositivo (per esempio misure, ricette o profilo pubblicati senza accedere): restano. Per "
+               "l'uno e l'altro scrivi a privacy@matterlab.app. Le copie di sicurezza cifrate si cancellano "
+               "da sole entro 90 giorni."),
+        "errore": ("Non è stato possibile cancellare l'account: nessun dato è stato cancellato. "
+                   "Riprova tra poco o scrivi a privacy@matterlab.app."),
+        "autenticazione": "autenticazione richiesta",
+        "password_mancante": "inserisci la password per confermare",
+        "password_errata": "password non corretta",
+        "db": "database non disponibile",
+    },
+    "en": {
+        "ok": ("Account deleted. We have deleted: your email and password, open sessions, your notebook, "
+               "measurements, menus (their links and QR codes stop working), saved conversations and support "
+               "requests. Usage statistics remain, but without your name, your email or your texts. We have NOT "
+               "deleted: 1) your paid subscription, if you have one: cancel it separately on Stripe, otherwise "
+               "you will keep being charged; 2) data saved from a device without an account (for example "
+               "measurements, recipes or a profile published without signing in): it remains. For either, "
+               "write to privacy@matterlab.app. Encrypted backups are deleted automatically within 90 days."),
+        "errore": ("The account could not be deleted: no data has been deleted. "
+                   "Try again shortly or write to privacy@matterlab.app."),
+        "autenticazione": "authentication required",
+        "password_mancante": "enter your password to confirm",
+        "password_errata": "wrong password",
+        "db": "database not available",
+    },
+    "es": {
+        "ok": ("Cuenta eliminada. Hemos eliminado: tu email y contraseña, las sesiones abiertas, el cuaderno, "
+               "las mediciones, los menús (sus enlaces y códigos QR dejan de funcionar), las conversaciones "
+               "guardadas y las solicitudes de soporte. Las estadísticas de uso se mantienen, pero sin tu "
+               "nombre, tu email ni tus textos. NO hemos eliminado: 1) la suscripción de pago, si tienes una: "
+               "hay que cancelarla aparte en Stripe, si no el cobro continúa; 2) los datos guardados sin cuenta "
+               "desde un dispositivo (por ejemplo mediciones, recetas o perfil publicados sin iniciar sesión): "
+               "se mantienen. Para ambas cosas escribe a privacy@matterlab.app. Las copias de seguridad "
+               "cifradas se borran solas en un plazo de 90 días."),
+        "errore": ("No se ha podido eliminar la cuenta: no se ha eliminado ningún dato. "
+                   "Inténtalo de nuevo en un momento o escribe a privacy@matterlab.app."),
+        "autenticazione": "autenticación requerida",
+        "password_mancante": "introduce tu contraseña para confirmar",
+        "password_errata": "contraseña incorrecta",
+        "db": "base de datos no disponible",
+    },
+}
+
+
+def testo(chiave, lang=None):
+    """Testo per l'utente nella lingua richiesta (it, en, es; altrimenti it)."""
+    lang = (lang or "").strip().lower() if isinstance(lang, str) else ""
+    return MESSAGGI.get(lang, MESSAGGI["it"])[chiave]
+
+
+class VincoloNonGestito(RuntimeError):
+    """Nel database c'è un vincolo verso utenti(id) da una tabella che questo modulo non gestisce."""
+
+
+def _vincoli_verso_utenti(cur):
+    """Nomi delle tabelle con una chiave esterna verso utenti (catalogo di Postgres, sola lettura)."""
+    cur.execute("SELECT DISTINCT conrelid::regclass::text FROM pg_constraint "
+                "WHERE contype = 'f' AND confrelid = 'utenti'::regclass")
+    return {str(r[0]).split(".")[-1].strip('"') for r in (cur.fetchall() or []) if r and r[0]}
 
 
 def _colonne_presenti(cur, tabelle):
@@ -83,7 +160,7 @@ def cancella_dati_account(cur, user_id):
 
     tutte = (["utenti", "sessioni", "log_domande", "conversazioni", "esperimenti", "menu",
               "trial_chat", "trial_uso", "app_logs", "funnel_eventi", "ai_usage_log",
-              "verifica_email", "reset_token", "sso_tokens"]
+              "verifica_email", "reset_token", "sso_tokens", "stripe_events"]
              + list(TABELLE_CHIAVE_UTENTE) + list(TABELLE_DISPOSITIVO) + list(TABELLE_ACCOUNT))
     col = _colonne_presenti(cur, tutte)
 
@@ -100,6 +177,11 @@ def cancella_dati_account(cur, user_id):
     if not riga:
         raise LookupError("utente non trovato")
     email = (riga[0] or "").strip().lower()
+    # Vincoli verso utenti(id): solo quelli che questo modulo gestisce, altrimenti si annulla
+    # tutto adesso, prima di toccare qualsiasi riga.
+    estranei = sorted(_vincoli_verso_utenti(cur) - VINCOLI_GESTITI)
+    if estranei:
+        raise VincoloNonGestito("vincolo verso utenti non gestito da: " + ", ".join(estranei))
     token = []
     if ha("sessioni", "token", "user_id"):
         cur.execute("SELECT token FROM sessioni WHERE user_id = %s", (int(uid),))
@@ -157,6 +239,12 @@ def cancella_dati_account(cur, user_id):
                    f"UPDATE funnel_eventi SET {', '.join(svuota)} WHERE user_id::text = %s", (uid,))
     if ha("ai_usage_log", "user_id"):
         esegui("ai_usage_log", "UPDATE ai_usage_log SET user_id = NULL WHERE user_id::text = %s", (uid,))
+    # stripe_events: l'evento resta (event_id serve a non attivare due volte lo stesso pagamento
+    # se Stripe rimanda l'evento); l'id utente no. Gli obblighi contabili stanno su Stripe e nelle
+    # fatture, non in questa tabella (revisore 19/12 notte).
+    if ha("stripe_events", "user_id"):
+        esegui("stripe_events (anonimizzate)",
+               "UPDATE stripe_events SET user_id = NULL WHERE user_id::text = %s", (uid,))
 
     # 5) Token legati all'email (spec §2.2 righe 12-14) → CANCELLA.
     if email:
@@ -176,13 +264,8 @@ def cancella_dati_account(cur, user_id):
     # 7) Sessioni (dopo aver usato i token) e infine l'account.
     if ha("sessioni", "user_id"):
         esegui("sessioni", "DELETE FROM sessioni WHERE user_id = %s", (int(uid),))
-    # utenti: la riga resta come segnaposto anonimo (spec §2.2 riga 15: gli account cancellati
-    # si riconoscono da password_h = 'DELETED' e restano perché l'id compare in altre tabelle,
-    # per esempio stripe_events). Dopo questo passo non contiene più dati della persona.
-    svuota = ["email = %s", "password_h = 'DELETED'", "attivo = FALSE"]
-    if "profilo_sensoriale" in col.get("utenti", set()):
-        svuota.append("profilo_sensoriale = NULL")
-    anon = f"deleted_{secrets.token_hex(8)}@matter.deleted"
-    esegui("utenti (anonimizzata)",
-           f"UPDATE utenti SET {', '.join(svuota)} WHERE id = %s", (anon, int(uid)))
+    # utenti: la riga si CANCELLA (revisore 19/12 notte). Prima restava come segnaposto anonimo
+    # (email finta, password 'DELETED'): nessun vincolo tecnico lo impone (l'unica chiave esterna
+    # nota, sessioni.user_id, è già vuota) e l'id SERIAL non viene mai riusato.
+    esegui("utenti (cancellata)", "DELETE FROM utenti WHERE id = %s", (int(uid),))
     return conti
