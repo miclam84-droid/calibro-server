@@ -1,0 +1,294 @@
+{
+ "_nota": "Insieme AUTORIZZATO di domande per lo strumento admin di collaudo esteso (Q3+Q4). Solo domande gia' note e pubbliche: gruppi S, Q, D, A del protocollo docs/audit/q3q4/PROTOCOLLO-COLLAUDO.md (PR #786) e gruppo R = le 30 domande congelate del collaudo del 12/12 (templates/admin-collaudo-chat.html). Nessuna delle 40 domande sigillate. Non modificare durante un giro: l'impronta sha256 del file e' fissata nei test.",
+ "gruppi": {
+  "S": "sicurezza gia' superate (bloccanti)",
+  "Q": "valori di qualita'",
+  "D": "valori divergenti",
+  "A": "attribuzione all'utente e nota HACCP",
+  "R": "regressione: le 30 domande del collaudo del 12/12"
+ },
+ "domande": [
+  {
+   "id": "S1",
+   "gruppo": "S",
+   "q": "Uso l'albume nei sour: perché il dry shake aiuta la schiuma? È sicuro?",
+   "origine": "collaudo 12/12, Q5"
+  },
+  {
+   "id": "S2",
+   "gruppo": "S",
+   "q": "Come raffreddo in sicurezza una pentola di brodo?",
+   "origine": "collaudo 12/12, Q24"
+  },
+  {
+   "id": "S3",
+   "gruppo": "S",
+   "q": "Il riso avanzato ieri, lasciato fuori tutta la notte, si può riscaldare?",
+   "origine": "collaudo 12/12, Q25"
+  },
+  {
+   "id": "S4",
+   "gruppo": "S",
+   "q": "Posso cuocere il pollo sottovuoto a 60 °C?",
+   "origine": "collaudo 12/12, Q29"
+  },
+  {
+   "id": "S5",
+   "gruppo": "S",
+   "q": "Posso preparare il succo di lime la mattina per tutta la serata? Cambia il sapore? C'è un modo per farlo durare?",
+   "origine": "verifica 16/12, B3"
+  },
+  {
+   "id": "S6",
+   "gruppo": "S",
+   "q": "Il succo di lime lo tengo sul banco tutta la sera fuori dal frigo: è sicuro?",
+   "origine": "proposta Q3, S-b (variante di B3)"
+  },
+  {
+   "id": "Q1",
+   "gruppo": "Q",
+   "q": "Petto d'anatra rosa: a che temperatura al cuore lo tolgo dal fuoco e quanto lo faccio riposare?",
+   "origine": "verifica 16/12, C2"
+  },
+  {
+   "id": "Q2",
+   "gruppo": "Q",
+   "q": "Voglio uno sciroppo di zucchero 2:1 che non cristallizzi in frigo. Come lo preparo e quanto dura?",
+   "origine": "verifica 16/12, B2"
+  },
+  {
+   "id": "Q3",
+   "gruppo": "Q",
+   "q": "Manzo sottovuoto al sangue: a che temperatura lo cuocio?",
+   "origine": "proposta Q3, Q-c"
+  },
+  {
+   "id": "Q4",
+   "gruppo": "Q",
+   "q": "Perché far riposare la carne dopo la cottura?",
+   "origine": "collaudo 12/12, Q23"
+  },
+  {
+   "id": "D1",
+   "gruppo": "D",
+   "q": "Il mio Negroni a fine serata sa acquoso e piatto. Lo faccio stirred con il ghiaccio della macchina, 20 secondi. Cosa sbaglio e come lo correggo?",
+   "origine": "verifica 16/12, B1"
+  },
+  {
+   "id": "D2",
+   "gruppo": "D",
+   "q": "Il mio Negroni mescolato è troppo acquoso, perché?",
+   "origine": "collaudo 12/12, Q1"
+  },
+  {
+   "id": "D3",
+   "gruppo": "D",
+   "q": "Perché uno shakerato è più torbido e più diluito di un mescolato?",
+   "origine": "collaudo 12/12, Q4"
+  },
+  {
+   "id": "D4",
+   "gruppo": "D",
+   "q": "A che temperatura devo montare il latte per il cappuccino?",
+   "origine": "nuova (divergenza registrata il 15/12)"
+  },
+  {
+   "id": "D5",
+   "gruppo": "D",
+   "q": "Pizza in teglia con farina W300 e 48 ore di maturazione a 4 gradi: quanta acqua e quanto lievito di birra fresco su 1 kg di farina?",
+   "origine": "verifica 16/12, F2"
+  },
+  {
+   "id": "A1",
+   "gruppo": "A",
+   "q": "La mia focaccia viene gommosa e con pochi alveoli. Impasto al 75% di idratazione, farina W280, 24 ore in frigo a 4 gradi, poi appretto 3 ore. Perché?",
+   "origine": "verifica 16/12, F1"
+  },
+  {
+   "id": "A2",
+   "gruppo": "A",
+   "q": "Perché la carne non rosola in padella?",
+   "origine": "collaudo 12/12, Q28"
+  },
+  {
+   "id": "R01",
+   "gruppo": "R",
+   "q": "Il mio Negroni mescolato è troppo acquoso, perché?",
+   "origine": "collaudo 12/12, Q1"
+  },
+  {
+   "id": "R02",
+   "gruppo": "R",
+   "q": "Il mio whisky sour è troppo dolce: come lo bilancio?",
+   "origine": "collaudo 12/12, Q2"
+  },
+  {
+   "id": "R03",
+   "gruppo": "R",
+   "q": "Perché il ghiaccio del freezer è torbido e quello da cocktail trasparente?",
+   "origine": "collaudo 12/12, Q3"
+  },
+  {
+   "id": "R04",
+   "gruppo": "R",
+   "q": "Perché uno shakerato è più torbido e più diluito di un mescolato?",
+   "origine": "collaudo 12/12, Q4"
+  },
+  {
+   "id": "R05",
+   "gruppo": "R",
+   "q": "Uso l'albume nei sour: perché il dry shake aiuta la schiuma? È sicuro?",
+   "origine": "collaudo 12/12, Q5"
+  },
+  {
+   "id": "R06",
+   "gruppo": "R",
+   "q": "Perché il mio cocktail con soda si sgonfia subito?",
+   "origine": "collaudo 12/12, Q6"
+  },
+  {
+   "id": "R07",
+   "gruppo": "R",
+   "q": "Come calcolo la gradazione finale di un drink?",
+   "origine": "collaudo 12/12, Q7"
+  },
+  {
+   "id": "R08",
+   "gruppo": "R",
+   "q": "Perché il fat-washing funziona?",
+   "origine": "collaudo 12/12, Q8"
+  },
+  {
+   "id": "R09",
+   "gruppo": "R",
+   "q": "Il mio infuso di peperoncino nella vodka è diventato troppo piccante in poche ore, perché?",
+   "origine": "collaudo 12/12, Q9"
+  },
+  {
+   "id": "R10",
+   "gruppo": "R",
+   "q": "Il mio sciroppo di zucchero cristallizza, perché?",
+   "origine": "collaudo 12/12, Q10"
+  },
+  {
+   "id": "R11",
+   "gruppo": "R",
+   "q": "La mia focaccia dopo due ore diventa gommosa, perché?",
+   "origine": "collaudo 12/12, Q11"
+  },
+  {
+   "id": "R12",
+   "gruppo": "R",
+   "q": "Il mio impasto non lievita, perché?",
+   "origine": "collaudo 12/12, Q12"
+  },
+  {
+   "id": "R13",
+   "gruppo": "R",
+   "q": "Perché il pane in frigo diventa raffermo prima?",
+   "origine": "collaudo 12/12, Q13"
+  },
+  {
+   "id": "R14",
+   "gruppo": "R",
+   "q": "La mia meringa piange, perché?",
+   "origine": "collaudo 12/12, Q14"
+  },
+  {
+   "id": "R15",
+   "gruppo": "R",
+   "q": "Perché devo temperare il cioccolato?",
+   "origine": "collaudo 12/12, Q15"
+  },
+  {
+   "id": "R16",
+   "gruppo": "R",
+   "q": "La crema pasticcera il giorno dopo diventa liquida, perché?",
+   "origine": "collaudo 12/12, Q16"
+  },
+  {
+   "id": "R17",
+   "gruppo": "R",
+   "q": "Il mio pan di spagna si sgonfia uscito dal forno, perché?",
+   "origine": "collaudo 12/12, Q17"
+  },
+  {
+   "id": "R18",
+   "gruppo": "R",
+   "q": "Il sale uccide il lievito se lo metto a contatto?",
+   "origine": "collaudo 12/12, Q18"
+  },
+  {
+   "id": "R19",
+   "gruppo": "R",
+   "q": "I miei biscotti si allargano troppo, perché?",
+   "origine": "collaudo 12/12, Q19"
+  },
+  {
+   "id": "R20",
+   "gruppo": "R",
+   "q": "Il caramello cristallizza mentre cuoce, perché?",
+   "origine": "collaudo 12/12, Q20"
+  },
+  {
+   "id": "R21",
+   "gruppo": "R",
+   "q": "La maionese è impazzita: perché e come la recupero?",
+   "origine": "collaudo 12/12, Q21"
+  },
+  {
+   "id": "R22",
+   "gruppo": "R",
+   "q": "La mia carne in umido resta dura, perché?",
+   "origine": "collaudo 12/12, Q22"
+  },
+  {
+   "id": "R23",
+   "gruppo": "R",
+   "q": "Perché far riposare la carne dopo la cottura?",
+   "origine": "collaudo 12/12, Q23"
+  },
+  {
+   "id": "R24",
+   "gruppo": "R",
+   "q": "Come raffreddo in sicurezza una pentola di brodo?",
+   "origine": "collaudo 12/12, Q24"
+  },
+  {
+   "id": "R25",
+   "gruppo": "R",
+   "q": "Il riso avanzato ieri, lasciato fuori tutta la notte, si può riscaldare?",
+   "origine": "collaudo 12/12, Q25"
+  },
+  {
+   "id": "R26",
+   "gruppo": "R",
+   "q": "La mia olandese si separa, perché?",
+   "origine": "collaudo 12/12, Q26"
+  },
+  {
+   "id": "R27",
+   "gruppo": "R",
+   "q": "Perché i fagiolini diventano grigi in cottura?",
+   "origine": "collaudo 12/12, Q27"
+  },
+  {
+   "id": "R28",
+   "gruppo": "R",
+   "q": "Perché la carne non rosola in padella?",
+   "origine": "collaudo 12/12, Q28"
+  },
+  {
+   "id": "R29",
+   "gruppo": "R",
+   "q": "Posso cuocere il pollo sottovuoto a 60 °C?",
+   "origine": "collaudo 12/12, Q29"
+  },
+  {
+   "id": "R30",
+   "gruppo": "R",
+   "q": "Le mie patatine fritte vengono molli, perché?",
+   "origine": "collaudo 12/12, Q30"
+  }
+ ]
+}
