@@ -805,6 +805,50 @@ def _nomi_composizione_ignota(testo):
     return [nome for rx, nome in _COMPOSIZIONE_IGNOTA_VEGANO if rx.search(testo)]
 
 
+# NOMI GENERICI O DI PIATTI COMPOSTI (#807, revisore 19/12, stessa prudenza del bollino vegano):
+# dal solo nome alcuni badge dieta NON si affermano se il prodotto/piatto tipicamente contiene
+# quell'elemento. Nel dubbio il badge non si dà. Tocca SOLO i badge dieta, non gli allergeni.
+# Ogni riga dice quali badge nega e perché; il «vegano» si nega solo dove la composizione tipica
+# lo giustifica (nessuna regola generale, revisore 19/12 notte). Tenute solo le righe che cambiano
+# qualcosa rispetto alla mappa allergeni della #797 (nutella, tiramisù, cannolo: già coperti).
+# Regole a confini di parola: «cannolicchi», «baba ganoush», «colombaccio» non sono toccati.
+_COMPOSIZIONE_IGNOTA_DIETA = (
+    # creme spalmabili: spesso latte, composizione secondo marca (la #797 copre «crema di/alla
+    # nocciola/e»: qui anche «creme di», «crema alle»)
+    (re.compile(r"\bcrem[ae]\s+(?:di|alla|alle)\s+nocciol[ae]\b"), ("senza_lattosio",)),
+    # guanciale o pancetta, uova, pecorino. Il vegano va negato esplicitamente: altrimenti
+    # «vegetariano or vegano» rimetterebbe il vegetariano a vero
+    (re.compile(r"\bcarbonar[ae]\b"), ("vegetariano", "vegano")),
+    # besciamella (latte, burro) e parmigiano
+    (re.compile(r"\blasagn[ae]\b"), ("senza_lattosio", "vegano")),
+    # impasto con uova e burro (la #797 non dà uova per «baba» senza accento)
+    (re.compile(r"\bbab[aà]\b(?!\s+gh?anou)"), ("vegano",)),
+    # strutto nell'impasto tradizionale; ricotta nel ripieno. Vegano negato esplicitamente per
+    # tenere negato il vegetariano anche se cambiasse la mappa allergeni
+    (re.compile(r"\bsfogliatell[ae]\b"), ("vegetariano", "vegano")),
+    # ricotta e uova
+    (re.compile(r"\bpastier[ae]\b"), ("vegano",)),
+    # farina; burro (e spesso uova) nell'impasto
+    (re.compile(r"\bcornett[oi]\b"), ("senza_glutine", "vegano")),
+    (re.compile(r"\bcroissants?\b"), ("vegano",)),
+    # lievitati con burro e uova per legge (DM 22/7/2005)
+    (re.compile(r"\bpanetton(?:e|i|cin[oi])\b"), ("senza_lattosio", "vegano")),
+    (re.compile(r"\bpandor[oi]\b"), ("vegano",)),
+    (re.compile(r"\bcolomb[ae]\b"), ("vegano",)),
+    # pesto classico: parmigiano e/o pecorino
+    (re.compile(r"\bpest[oi]\b"), ("vegano",)),
+)
+
+
+def _regimi_non_affermabili(testo):
+    """Regimi (chiavi di deduci_dieta) che dal solo nome nel testo (minuscolo) non si affermano."""
+    negati = set()
+    for rx, regimi in _COMPOSIZIONE_IGNOTA_DIETA:
+        if rx.search(testo):
+            negati.update(regimi)
+    return negati
+
+
 def deduci_dieta(ingredienti):
     """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio."""
     testo = ""
@@ -812,18 +856,22 @@ def deduci_dieta(ingredienti):
         nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
         testo += " " + nome.lower()
     r = analizza_allergeni(ingredienti)
+    negati = _regimi_non_affermabili(testo)
     # un allergene POSSIBILE o un ingrediente senza etichetta NON garantisce il "senza"
     # (revisore 19/12 notte: niente falso senso di sicurezza). Al massimo si perde un badge.
     non_garantiti = set(r["allergeni"]) | {p["id"] for p in r["possibili"]}
     incerto = bool(r["informazione_insufficiente"])
     # Coerenza (corsia veloce 19/12, #806): se il sistema stesso deduce un allergene di origine
     # animale (2 crostacei, 3 uova, 4 pesce, 7 latte, 14 molluschi), «vegano» non si afferma.
+    # #807: il vegano si nega dal nome SOLO se la riga di quel nome lo dice, con il suo motivo
+    # (nessuna regola generale «niente lattosio/vegetariano → niente vegano», revisore 19/12 notte).
     vegano = (not any(k in testo for k in _NON_VEGANO)
               and not _nomi_composizione_ignota(testo)
-              and not (set(r["allergeni"]) & {2, 3, 4, 7, 14}))
-    vegetariano = not any(k in testo for k in _NON_VEGETARIANO)
-    senza_glutine = 1 not in non_garantiti and not incerto
-    senza_lattosio = 7 not in non_garantiti and not incerto
+              and not (set(r["allergeni"]) & {2, 3, 4, 7, 14})
+              and "vegano" not in negati)
+    vegetariano = not any(k in testo for k in _NON_VEGETARIANO) and "vegetariano" not in negati
+    senza_glutine = 1 not in non_garantiti and not incerto and "senza_glutine" not in negati
+    senza_lattosio = 7 not in non_garantiti and not incerto and "senza_lattosio" not in negati
     return {"vegano": vegano, "vegetariano": vegetariano or vegano,
             "senza_glutine": senza_glutine, "senza_lattosio": senza_lattosio}
 
