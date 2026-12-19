@@ -2,6 +2,8 @@
 Deduzione DETERMINISTICA dagli ingredienti (non AI: su una cosa legale non si può "dimenticare"
 un allergene). Vantaggio su One2One: deduciamo dagli ingredienti reali, non da una foto del menu.
 I 14 allergeni sono un ENUM FISSO UE, non modificabile."""
+import re
+
 from flask import Blueprint, request, jsonify
 
 bp_allergeni = Blueprint("allergeni", __name__)
@@ -213,6 +215,23 @@ _LATTICINI_UOVA = ("uovo", "uova", "tuorlo", "albume", "latte", "burro", "panna"
 _NON_VEGANO = _CARNE + _PESCE + _LATTICINI_UOVA
 _NON_VEGETARIANO = _CARNE + _PESCE
 
+# NOMI GENERICI O DI MARCA (revisore 19/12, corsia veloce): dal solo nome non si conosce la
+# composizione del prodotto usato, quindi NON si afferma «vegano». La Nutella contiene latte;
+# il torrone di solito albume e miele; le creme di nocciole spesso latte; gli amaretti albume.
+# Regole a confini di parola: «torrontés» (vitigno) e «amaretto» (liquore) non sono toccati.
+# Tocca solo il bollino vegano: vegetariano, senza glutine e senza lattosio restano come prima.
+_COMPOSIZIONE_IGNOTA_VEGANO = (
+    (re.compile(r"\bnutella\b"), "nutella"),
+    (re.compile(r"\btorron(?:e|i|cino|cini)\b"), "torrone"),
+    (re.compile(r"\bcrem[ae]\s+(?:di|alla|alle)\s+nocciol[ae]\b"), "crema di nocciole"),
+    (re.compile(r"\bamaretti\b"), "amaretti"),
+)
+
+
+def _nomi_composizione_ignota(testo):
+    """Nomi generici/di marca presenti nel testo (minuscolo) per cui il vegano non è affermabile."""
+    return [nome for rx, nome in _COMPOSIZIONE_IGNOTA_VEGANO if rx.search(testo)]
+
 
 def deduci_dieta(ingredienti):
     """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio."""
@@ -221,7 +240,8 @@ def deduci_dieta(ingredienti):
         nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
         testo += " " + nome.lower()
     ids_all, _ = deduci_allergeni(ingredienti)
-    vegano = not any(k in testo for k in _NON_VEGANO)
+    vegano = (not any(k in testo for k in _NON_VEGANO)
+              and not _nomi_composizione_ignota(testo))
     vegetariano = not any(k in testo for k in _NON_VEGETARIANO)
     senza_glutine = 1 not in ids_all
     senza_lattosio = 7 not in ids_all
