@@ -3445,7 +3445,8 @@ async function _generaRicettaAsync(richiesta, titoloVista, _retry, _disciplina){
       body:JSON.stringify({richiesta:richiesta, disciplina:disc})});
     var j=await r.json();
     jobId=j.job_id;
-    if(!jobId){ _genRicErrore('Non riesco ad avviare la creazione.'); return; }
+    // Rifiuto del server (503 fail-closed, 429 tetti): mostra il suo "messaggio" (escapato da _genRicErrore).
+    if(!jobId){ _genRicErrore((typeof j.messaggio==='string' && j.messaggio.trim()) ? j.messaggio : 'Non riesco ad avviare la creazione.'); return; }
   }catch(e){ _genRicErrore('Errore di rete.'); return; }
   if(!_retry) _incDomande();
   var tentativi=0;
