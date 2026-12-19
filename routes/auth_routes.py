@@ -324,32 +324,48 @@ def reset_conferma():
 
 @bp.route("/v1/auth/cancella-account", methods=["DELETE"])
 def cancella_account():
-    """Self-service GDPR: anonimizza email e hash, invalida sessioni.
-    Richiede token attivo + conferma password."""
+    """Self-service GDPR: cancella o anonimizza TUTTE le righe legate all'account
+    (cancellazione_account.cancella_dati_account), in una sola transazione.
+    Richiede token attivo + conferma password. L'utente è solo quello del token:
+    id, email o device_id nel corpo della richiesta vengono ignorati."""
     token = request.headers.get("Authorization","").replace("Bearer ","")
     user_id = _utente_da_token(token)
     if not user_id:
         return jsonify({"errore":"autenticazione richiesta"}), 401
-    body = request.json or {}
+    body = request.get_json(silent=True) or {}
     password = body.get("password","")
     if not password:
         return jsonify({"errore":"inserisci la password per confermare"}), 400
     if not DATABASE_URL:
         return jsonify({"errore":"database non disponibile"}), 503
+    from cancellazione_account import cancella_dati_account
+    conn = None
     try:
-        import psycopg2, secrets as _sec
         conn = _get_conn()
+        conn.rollback()   # transazione pulita: tutto quello che segue si conferma o si annulla insieme
         cur = conn.cursor()
         cur.execute("SELECT password_h FROM utenti WHERE id=%s AND attivo=TRUE", (user_id,))
         row = cur.fetchone()
         if not row or not _verifica_pw(password, row[0]):
-            cur.close(); _release_conn(conn)
+            conn.rollback(); cur.close()
             return jsonify({"errore":"password non corretta"}), 401
-        anon = f"deleted_{_sec.token_hex(8)}@matter.deleted"
-        cur.execute("UPDATE utenti SET email=%s, password_h='DELETED', attivo=FALSE WHERE id=%s",
-                    (anon, user_id))
-        cur.execute("DELETE FROM sessioni WHERE user_id=%s", (user_id,))
-        conn.commit(); cur.close(); _release_conn(conn)
-        return jsonify({"ok":True,"messaggio":"Account cancellato. I tuoi dati sono stati rimossi."})
-    except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        conti = cancella_dati_account(cur, user_id)
+        conn.commit(); cur.close()
+        _log.info("cancella-account: righe toccate per tabella %s", conti)
+        return jsonify({"ok": True, "messaggio": (
+            "Account cancellato. Abbiamo cancellato i dati legati al tuo account: quaderno, misure, "
+            "menu, conversazioni e richieste di supporto. Le statistiche d'uso restano solo senza "
+            "il tuo nome e senza i tuoi testi. Le copie di sicurezza cifrate si cancellano da sole "
+            "entro 90 giorni.")})
+    except Exception:
+        _log.exception("cancella-account: errore, annullo tutto")
+        try:
+            if conn is not None:
+                conn.rollback()
+        except Exception:
+            pass
+        return jsonify({"errore": "Non è stato possibile cancellare l'account: nessun dato è stato "
+                                  "cancellato. Riprova tra poco o scrivi a privacy@matterlab.app."}), 500
+    finally:
+        if conn is not None:
+            _release_conn(conn)
