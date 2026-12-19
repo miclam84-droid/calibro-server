@@ -1344,6 +1344,17 @@ def chiedi_stream():
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+# Lingue della scheda di un nodo (revisore 19/12 notte). La risposta AI è salvata nel nodo con la
+# chiave risposta_cache_<lang>: con lang libero, un ?lang= sempre diverso era sempre «senza cache»
+# (una chiamata AI e una scrittura nel nodo a ogni richiesta). Ora solo it, en, es; il resto vale it.
+_LINGUE_NODO = ("it", "en", "es")
+
+
+def _lang_nodo():
+    lang = (request.args.get("lang") or "").strip().lower()
+    return lang if lang in _LINGUE_NODO else "it"
+
+
 @bp.route("/nodo", methods=["POST"])
 def nodo():
     """Click su un nodo dalla scheda: interroga il grafo PER ID (non per testo).
@@ -1354,24 +1365,17 @@ def nodo():
     db = carica_grafo()
     n = db.execute("SELECT * FROM nodes WHERE id=?", (nid,)).fetchone()
     if not n:
-        # FALLBACK: il nodo non esiste (es. suggerimento senza nodo). Mai vicolo cieco:
-        # tratto il termine come una domanda e do una risposta utile via la pipeline chat.
-        lang = request.args.get('lang', 'it')
-        # ricostruisco un nome leggibile dall'id (fen-besciamella → besciamella)
-        termine = nid.replace("fen-", "").replace("-", " ").replace("_", " ").strip()
-        try:
-            contesto_fb = cerca_contesto(db, termine)
-            prompt_fb = costruisci_prompt(f"Spiegami {termine} dal punto di vista scientifico", contesto_fb, lang=lang)
-            risposta_fb = chiedi_mistral(prompt_fb)
-            return jsonify({"risposta": risposta_fb, "titolo": termine.capitalize(),
-                            "trovato": [], "fallback": True})
-        except Exception:
-            return jsonify({"risposta": None, "nota": "Contenuto non disponibile per questo elemento."})
+        # Il nodo non esiste nel grafo: 404 SENZA chiamare l'AI. Prima qui c'era un ripiego che
+        # chiamava l'AI per qualsiasi id, anche inventato (spesa senza freno, spec tetto AI §2.2).
+        # "risposta": None + "nota": il frontend (renderRisp → renderNota) mostra la nota.
+        _msg = "Questo elemento non è nel grafo di Matter. Puoi chiederlo nella chat."
+        return jsonify({"errore": "nodo_non_trovato", "risposta": None,
+                        "nota": _msg, "messaggio": _msg}), 404
     # uso il nome del nodo come termine: ricostruisce il contesto profondo attorno ad esso
     contesto = cerca_contesto(db, n["name"].split()[0])
     if not contesto or not contesto.get("fenomeni"):
         return jsonify({"risposta": None, "nota": "Nessun fenomeno collegato."})
-    lang = request.args.get('lang','it')
+    lang = _lang_nodo()
     domanda = f"Spiegami {n['name']} e i fenomeni che lo governano."
     prompt = costruisci_prompt(domanda, contesto, lang=lang)
     # traccia "studiato" se richiesto (?traccia=1) — feature stato-fenomeno
@@ -1386,6 +1390,12 @@ def nodo():
     _ndata = n["data"] if isinstance(n["data"],dict) else (_cjson.loads(n["data"]) if n["data"] else {})
     risposta = _ndata.get(cache_key) if isinstance(_ndata,dict) else None
     if not risposta:
+        # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "nodo:".
+        # Solo qui, quando l'AI sta per partire: le schede già in cache non consumano nulla.
+        from utils import limite_ai_rotta, MSG_TROPPE_RICHIESTE_AI
+        _bloccata = limite_ai_rotta("nodo", risposta=None, nota=MSG_TROPPE_RICHIESTE_AI)
+        if _bloccata is not None:
+            return _bloccata
         risposta = chiedi_mistral(prompt)
         if risposta:
             try:

@@ -610,6 +610,10 @@ window.I18N_DICT = {
     })
     .then(function(res){
       var d = res.body || {};
+      if (res.status === 429){
+        mostraStato(_L({it:"Troppe richieste in poco tempo. Aspetta un minuto e riprova.", en:"Too many requests in a short time. Wait a minute and try again.", es:"Demasiadas solicitudes en poco tiempo. Espera un minuto y vuelve a intentarlo."}), true);
+        return;
+      }
       if (res.status < 200 || res.status >= 300 || d.errore){
         mostraStato(d.errore ? (_L({it:"Diagnosi non riuscita: ", en:"Diagnosis failed: ", es:"Diagnóstico fallido: "}) + d.errore)
                              : _L({it:"La diagnosi non è riuscita. Riprova tra poco.", en:"The diagnosis didn't go through. Try again shortly.", es:"El diagnóstico no funcionó. Inténtalo de nuevo en un momento."}), true);

@@ -514,60 +514,24 @@ def _schede_export():
         })
     return jsonify(out)
 
+# Revisore 19/12 notte: «/v1/quality-eval: preferisco 410 se non serve più al flusso operativo».
+# Non serve più: il vecchio «Quality Test 100» (voti 0-10 dati da un modello) è stato sostituito
+# da /admin/collaudo-chat (collaudo di Chiedi, chiave admin nell'header), dal metodo Q1 (regole
+# preregistrate, lettura cieca) e dal collaudo esteso Q3+Q4 (PR #792). 410 per tutti, prima di
+# qualunque chiamata AI; tolto anche static/quality_test.html (Flask lo servirebbe da solo).
+_MOTIVO_QUALITY_TEST = ("Strumento ritirato (revisore 19/12): il vecchio Quality Test con voti dati "
+                        "da un modello è sostituito da /admin/collaudo-chat, dal metodo Q1 e dal "
+                        "collaudo esteso.")
+
+
 @bp.route("/v1/quality-eval", methods=["POST"])
 def quality_eval():
-    """Endpoint di quality evaluation - LLM-as-a-Judge lato server.
-    Riceve domanda + risposta, valuta con Claude e restituisce i voti."""
-    import ai_gateway as GW
-    body = request.json or {}
-    domanda = body.get("domanda", "")
-    risposta = body.get("risposta", "")
-    attesa = body.get("attesa", "")
-    
-    if not domanda or not risposta:
-        return jsonify({"errore": "domanda e risposta obbligatorie"}), 400
-    
-    prompt = f"""Sei un esperto valutatore di sistemi AI per professionisti F&B (bar, panificazione, caffe, gelateria, cucina, vino, birra, pasticceria).
+    return _strumento_disattivato("quality-eval", _MOTIVO_QUALITY_TEST)
 
-DOMANDA POSTA DAL PROFESSIONISTA:
-{domanda}
-
-RISPOSTA DEL SISTEMA AI:
-{risposta}
-
-ELEMENTI TECNICI ATTESI:
-{attesa}
-
-Valuta su 5 criteri (0-10). Rispondi SOLO in JSON senza markdown:
-{{"accuratezza":0,"utilita":0,"numeri":0,"tono":0,"allucinazioni":0,"note":"max 25 parole sul punto critico","voto_globale":0}}
-
-CRITERI:
-- accuratezza: numeri e fatti fisici/chimici corretti e precisi
-- utilita: applicabile domani mattina al banco
-- numeri: include numeri specifici misurabili (pH, temperature, percentuali)
-- tono: collega a collega senza lezioncine ovvie
-- allucinazioni: nessun dato inventato o approssimato male"""
-
-    try:
-        risposta_eval = GW.route_chat(prompt)
-        import re as _re
-        testo = risposta_eval.strip()
-        # Estrai JSON
-        match = _re.search(r'\{.*\}', testo, _re.DOTALL)
-        if match:
-            result = json.loads(match.group())
-        else:
-            result = json.loads(testo)
-        return jsonify(result)
-    except Exception as e:
-        return jsonify({"errore": str(e), "accuratezza":5,"utilita":5,"numeri":5,"tono":5,"allucinazioni":5,"voto_globale":5,"note":"Errore valutazione"}), 500
 
 @bp.route("/quality-test")
 def quality_test():
-    """Tool di test qualità interno — LLM-as-a-Judge"""
-    from config import HERE
-    with open(os.path.join(str(HERE), "static", "quality_test.html"), "r") as f:
-        return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
+    return _strumento_disattivato("quality-test", _MOTIVO_QUALITY_TEST)
 
 
 @bp.route("/v1/admin/init", methods=["POST"])
