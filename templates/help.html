@@ -470,8 +470,15 @@ async function inviaRichiestaSupporto(){
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({testo:txt})
     });
-    const j=await r.json();
+    const j=await r.json().catch(()=>({}));
     const reply=document.getElementById('support-reply');
+    if(!r.ok){
+      // 429 (troppi messaggi) o altro errore: mostro il messaggio del server
+      reply.textContent=j.messaggio||_L({it:'Invio non riuscito. Riprova tra poco.',en:'Sending failed. Try again shortly.',es:'No se ha podido enviar. Inténtalo en un momento.'});
+      reply.style.display='block';
+      btn.textContent=_L({it:'Riprova',en:'Try again',es:'Reintentar'}); btn.disabled=false;
+      return;
+    }
     reply.textContent=j.risposta||_L({it:'Messaggio ricevuto. Ti rispondo presto.',en:"Message received. I'll reply soon.",es:'Mensaje recibido. Te respondo pronto.'});
     reply.style.display='block';
     btn.textContent=_L({it:'Inviato ✓',en:'Sent ✓',es:'Enviado ✓'});
