@@ -193,6 +193,88 @@ def menu_filosofia():
         return jsonify({"errore": "generazione filosofia fallita", "dettaglio": str(e)[:120]}), 200
 
 
+def _righe_da_verificare(voci, lingua="it"):
+    """Allergeni POSSIBILI delle voci (`allergeni_da_verificare`, salvati da /crea) per la sezione
+    separata «da verificare» di carta e PDF: [(nome piatto, [nomi allergeni])]. Un id che il
+    ristoratore ha messo tra gli allergeni del piatto (certi) non si ripete qui."""
+    from routes.allergeni import ALLERGENI_UE
+    _m = {a["id"]: a for a in ALLERGENI_UE}
+    lingua = lingua if lingua in ("it", "en", "es") else "it"
+    righe = []
+    for v in voci or []:
+        if not isinstance(v, dict):
+            continue
+        certi = set(v.get("allergeni") or [])
+        ids = sorted({p.get("id") for p in (v.get("allergeni_da_verificare") or [])
+                      if isinstance(p, dict) and p.get("id") in _m and p.get("id") not in certi})
+        if ids:
+            righe.append((v.get("nome", ""), [_m[i][lingua] for i in ids]))
+    return righe
+
+
+def _allergeni_manuali(voci):
+    """True se qualche voce ha gli allergeni inseriti a mano dal ristoratore (nessuna deduzione,
+    quindi nessun «da verificare» calcolato per quel piatto)."""
+    return any(isinstance(v, dict) and v.get("allergeni_fonte") == "ristoratore" for v in voci or [])
+
+
+# MENU PREESISTENTI (revisore 19/12, terzo giro): la sezione «Da verificare» esiste solo per le
+# voci create da questa versione in poi (/crea segna ogni voce con `allergeni_fonte`). Un menu
+# salvato prima non è stato ricalcolato: va detto al ristoratore, non deve sembrare aggiornato.
+AVVISO_MENU_PREESISTENTE = {
+    "it": "Questo menu è stato creato prima dell'aggiornamento allergeni del 19/12: la sezione "
+          "«Da verificare» (allergeni possibili) non è stata calcolata per tutti i piatti e non "
+          "compare sulla carta né sul PDF. Per averla, ricrea il menu.",
+    "en": "This menu was created before the 19/12 allergen update: the «To be checked» section "
+          "(possible allergens) was not calculated for all dishes and does not appear on the menu "
+          "or the PDF. To get it, create the menu again.",
+    "es": "Este menú se creó antes de la actualización de alérgenos del 19/12: la sección «Por "
+          "verificar» (alérgenos posibles) no se calculó para todos los platos y no aparece en la "
+          "carta ni en el PDF. Para tenerla, vuelve a crear el menú.",
+}
+_HEADER_AVVISO = "X-Matter-Avviso-Allergeni"
+
+
+def _menu_preesistente(voci):
+    """True se almeno una voce non è passata dall'analisi di questa versione (manca
+    `allergeni_fonte`): il suo «da verificare» non è stato calcolato."""
+    return any(isinstance(v, dict) and "allergeni_fonte" not in v for v in voci or [])
+
+
+# VOCI NON ANALIZZATE (revisore 19/12, quarto giro): una voce senza `allergeni_fonte` (salvata
+# con /salva senza ricalcolo, o da un menu di prima) non è solo «preesistente» per il codice:
+# va resa riconoscibile. Carta e PDF la segnano «allergeni non analizzati» (menu_grafica); al
+# ristoratore lo dicono /salva, /crea e GET con l'elenco delle voci.
+AVVISO_VOCI_NON_ANALIZZATE = {
+    "it": "Queste voci non sono state analizzate (salvate senza ricalcolo degli allergeni): {nomi}. "
+          "Sulla carta e sul PDF compaiono come «allergeni non analizzati», con un avviso ai "
+          "clienti. Per analizzarle, ricrea il menu.",
+    "en": "These items have not been analysed (saved without recalculating allergens): {nomi}. "
+          "On the menu and the PDF they appear as «allergens not analysed», with a notice for "
+          "customers. To analyse them, create the menu again.",
+    "es": "Estos elementos no se han analizado (guardados sin recalcular los alérgenos): {nomi}. "
+          "En la carta y en el PDF aparecen como «alérgenos no analizados», con un aviso para los "
+          "clientes. Para analizarlos, vuelve a crear el menú.",
+}
+
+
+def _voci_non_analizzate(voci):
+    """Nomi delle voci senza `allergeni_fonte` (non passate dall'analisi di questa versione)."""
+    from routes.menu_grafica import voce_non_analizzata
+    return [str(v.get("nome") or "") for v in voci or [] if voce_non_analizzata(v)]
+
+
+def _info_non_analizzate(voci, lingua):
+    """{voci_non_analizzate: [...], avviso_voci_non_analizzate?: testo} per le risposte JSON."""
+    nomi = _voci_non_analizzate(voci)
+    out = {"voci_non_analizzate": nomi}
+    if nomi:
+        lingua = lingua if lingua in ("it", "en", "es") else "it"
+        out["avviso_voci_non_analizzate"] = AVVISO_VOCI_NON_ANALIZZATE[lingua].format(
+            nomi=", ".join(nomi))
+    return out
+
+
 @bp_menu.route("/v1/menu/crea", methods=["POST"])
 def menu_crea():
     """Crea un nuovo menu vuoto o con voci iniziali.
@@ -209,13 +291,17 @@ def menu_crea():
     titolo = body.get("titolo", "Menu senza titolo")
     locale = body.get("locale", "")
     lingua = body.get("lingua", "it")
+    # lingua di motivi e avvertenze salvati nelle voci (revisore 19/12, terzo giro)
+    _lingua_all = lingua.strip().lower() if isinstance(lingua, str) else "it"
+    if _lingua_all not in ("it", "en", "es"):
+        _lingua_all = "it"
     voci = body.get("voci", [])
     tipo_menu = body.get("tipo_menu", "food")   # food | drink | wine | fuso
     filosofia = body.get("filosofia", "")
     tema = body.get("tema_grafico", "gastro-bistrot")  # gastro-bistrot | minimal-blueprint | enoteca-classica
     # ALLERGENI (obbligo di legge UE 1169/2011): deduco gli allergeni per ogni voce dagli ingredienti.
     try:
-        from routes.allergeni import deduci_allergeni, deduci_dieta, ALLERGENI_UE
+        from routes.allergeni import analizza_allergeni, deduci_dieta, ALLERGENI_UE
         _map_all = {a["id"]: a for a in ALLERGENI_UE}
         for v in voci:
             if not isinstance(v, dict):
@@ -231,12 +317,25 @@ def menu_crea():
                     _fonte.append(str(_src))
             if not _fonte:
                 _fonte = [""]
-            if not v.get("allergeni"):
-                _ids, _warn = deduci_allergeni(_fonte, nome_piatto=v.get("nome", ""))
+            if v.get("allergeni"):
+                # inseriti a mano: nessuna deduzione, nessun «da verificare» (carta e PDF lo dicono)
+                v["allergeni_fonte"] = "ristoratore"
+            else:
+                _r = analizza_allergeni(_fonte, nome_piatto=v.get("nome", ""), lang=_lingua_all)
+                _ids, _warn = _r["allergeni"], _r["warning"]
                 v["allergeni"] = _ids
                 v["allergeni_nomi"] = [_map_all[i]["it"] for i in _ids if i in _map_all]
                 if _warn:
                     v["allergeni_warning"] = _warn
+                # POSSIBILI (revisore 19/12 sera): separati dai certi, mai tra i numeri del
+                # piatto; carta e PDF li mostrano in una sezione a parte «da verificare».
+                _dv = [{"id": p["id"], "nome": _map_all[p["id"]][_lingua_all], "motivo": p["motivo"]}
+                       for p in _r["possibili"] if p["id"] in _map_all]
+                if _dv:
+                    v["allergeni_da_verificare"] = _dv
+                # analizzata da questa versione: il «da verificare» è calcolato (vedi
+                # _menu_preesistente). Si segna per ultimo: se l'analisi fallisce, manca.
+                v["allergeni_fonte"] = "dedotti"
             # regimi dietetici (vegano/vegetariano/senza glutine/lattosio) - come One2One
             if not v.get("dieta"):
                 v["dieta"] = deduci_dieta(_fonte)
@@ -256,8 +355,10 @@ def menu_crea():
              proprietario)
         )
         c.commit()
-        return jsonify({"id": mid, "titolo": titolo, "voci": len(voci),
-                        "tipo_menu": tipo_menu, "tema_grafico": tema})
+        out = {"id": mid, "titolo": titolo, "voci": len(voci),
+               "tipo_menu": tipo_menu, "tema_grafico": tema}
+        out.update(_info_non_analizzate(voci, _lingua_all))
+        return jsonify(out)
     except Exception as e:
         c.rollback()
         if _colonna_mancante(e):
@@ -285,10 +386,14 @@ def menu_get(mid):
         if not r:
             return jsonify({"errore": "menu non trovato"}), 404
         voci = r[4] if isinstance(r[4], list) else (json.loads(r[4]) if r[4] else [])
-        return jsonify({"id": r[0], "titolo": r[1], "locale": r[2], "lingua": r[3],
-                        "voci": voci, "note": r[5],
-                        "tipo_menu": r[6] or "food", "filosofia": r[7] or "",
-                        "tema_grafico": r[8] or "gastro-bistrot"})
+        out = {"id": r[0], "titolo": r[1], "locale": r[2], "lingua": r[3],
+               "voci": voci, "note": r[5],
+               "tipo_menu": r[6] or "food", "filosofia": r[7] or "",
+               "tema_grafico": r[8] or "gastro-bistrot"}
+        if _menu_preesistente(voci):
+            out["avviso_allergeni"] = AVVISO_MENU_PREESISTENTE.get(r[3], AVVISO_MENU_PREESISTENTE["it"])
+        out.update(_info_non_analizzate(voci, r[3]))
+        return jsonify(out)
     finally:
         _release(c)
 
@@ -323,8 +428,17 @@ def menu_salva(mid):
         if getattr(cur, "rowcount", 1) == 0:
             c.rollback()
             return jsonify({"errore": "menu non trovato"}), 404
+        out = {"ok": True, "id": mid}
+        if isinstance(body.get("voci"), list):
+            # voci scritte senza analisi: il ristoratore deve saperlo (revisore 19/12, quarto giro)
+            _lingua_s = body.get("lingua")
+            if _lingua_s not in ("it", "en", "es"):
+                cur.execute("SELECT lingua FROM menu WHERE id=%s", (mid,))
+                _rl = cur.fetchone()
+                _lingua_s = _rl[0] if _rl else "it"
+            out.update(_info_non_analizzate(body["voci"], _lingua_s))
         c.commit()
-        return jsonify({"ok": True, "id": mid})
+        return jsonify(out)
     except Exception as e:
         c.rollback()
         if _colonna_mancante(e):
@@ -651,6 +765,16 @@ def menu_render(mid):
     else:
         sezioni_ord = [("", list(voci))]
 
+    # lingua del menu per legenda e «da verificare» (come il PDF di riserva); fallback it
+    _lingua_carta = "it"
+    try:
+        _c3 = _conn(); _cur3 = _c3.cursor()
+        _cur3.execute("SELECT lingua FROM menu WHERE id=%s", (mid,))
+        _lr3 = _cur3.fetchone(); _cur3.close(); _release(_c3)
+        _lingua_carta = (_lr3[0] if _lr3 and _lr3[0] in ("it", "en", "es") else "it")
+    except Exception:
+        _log.debug("menu %s: lingua non determinata, fallback 'it'", mid, exc_info=True)
+
     # legenda allergeni (obbligo UE 1169/2011) dagli allergeni effettivamente usati
     _all_usati = set()
     for _vv in voci:
@@ -661,7 +785,7 @@ def menu_render(mid):
         try:
             from routes.allergeni import ALLERGENI_UE as _AU
             _ml = {a['id']: a for a in _AU}
-            legenda = [(x, _ml[x]['it']) for x in sorted(_all_usati) if x in _ml]
+            legenda = [(x, _ml[x][_lingua_carta]) for x in sorted(_all_usati) if x in _ml]
         except Exception:
             # LEGALE (Reg. UE 1169/2011): la legenda è obbligatoria anche sul menu digitale.
             # Si logga (Sentry) invece di ingoiare, ma non si blocca la pagina.
@@ -678,10 +802,19 @@ def menu_render(mid):
         "variante": variante,             # chiaro|scuro (token tema)
         "font": font_scelta,              # classica|grazia|moderna|espressiva ("" = default impianto)
         "sezioni": sezioni_ord, "legenda": legenda,
+        "da_verificare": _righe_da_verificare(voci, _lingua_carta),   # possibili: sezione separata
+        "lingua": _lingua_carta,
+        "allergeni_manuali": _allergeni_manuali(voci),
+        # revisore 19/12, quarto giro: avviso al cliente in alto + voci segnate «non analizzate»
+        "avviso_preesistente": _menu_preesistente(voci),
+        "segna_non_analizzate": True,
     }
     html = render_carta(_tema_richiesto, dati)
     from flask import Response
-    return Response(html, mimetype="text/html")
+    resp = Response(html, mimetype="text/html")
+    if _menu_preesistente(voci):
+        resp.headers[_HEADER_AVVISO] = "menu-preesistente"
+    return resp
 
 @bp_menu.route("/v1/menu/templates", methods=["GET"])
 def menu_templates():
@@ -851,8 +984,12 @@ def menu_pdf(mid):
             _pdf_bytes = _pdf_via_pdfshift(_html) if (_html and _html.strip()) else None
             if _pdf_bytes:
                 from flask import Response as _Resp
-                return _Resp(_pdf_bytes, mimetype="application/pdf",
-                             headers={"Content-Disposition": 'attachment; filename="menu.pdf"'})
+                _h = {"Content-Disposition": 'attachment; filename="menu.pdf"'}
+                # menu preesistente: l'avviso al ristoratore viaggia con il PDF (vedi menu_render)
+                _avv = getattr(_resp_html, "headers", {}).get(_HEADER_AVVISO)
+                if _avv:
+                    _h[_HEADER_AVVISO] = _avv
+                return _Resp(_pdf_bytes, mimetype="application/pdf", headers=_h)
     except Exception:
         _log.warning("menu %s: PDFShift non disponibile, uso reportlab", mid, exc_info=True)
     c = _conn(); cur = c.cursor()
@@ -971,6 +1108,24 @@ def menu_pdf(mid):
         story.append(Paragraph(esc(locale), st_locale))
     story.append(HRFlowable(width="40%", thickness=1.2, color=LINEA, spaceBefore=4, spaceAfter=8, hAlign="CENTER"))
 
+    # MENU NON (DEL TUTTO) ANALIZZATO (revisore 19/12, quarto giro): avviso al cliente in alto,
+    # prima dei piatti, come sulla carta web; le voci non analizzate sono segnate una per una.
+    from routes.menu_grafica import AVVISO_CARTA_TESTI, voce_non_analizzata
+    _lingua_avv = "it"
+    try:
+        _cl = _conn(); _clc = _cl.cursor()
+        _clc.execute("SELECT lingua FROM menu WHERE id=%s", (mid,))
+        _lr = _clc.fetchone(); _clc.close(); _release(_cl)
+        _lingua_avv = (_lr[0] if _lr and _lr[0] in ("it", "en", "es") else "it")
+    except Exception:
+        _log.debug("menu %s: lingua non determinata, fallback 'it'", mid, exc_info=True)
+    _t_avv = AVVISO_CARTA_TESTI[_lingua_avv]
+    if _menu_preesistente(voci):
+        st_avv = ParagraphStyle("Avv", parent=styles["Normal"], fontName=font_body, fontSize=9,
+                                textColor=INK, leading=12, borderColor=HexColor("#999999"),
+                                borderWidth=0.6, borderPadding=6, spaceBefore=4, spaceAfter=12)
+        story.append(Paragraph(esc(_t_avv["avviso"] + " " + _t_avv["spiega_segno"]), st_avv))
+
     # raggruppo per sezione
     _allergeni_usati = set()  # raccolgo gli allergeni presenti per la legenda finale
     def riga_voce(v):
@@ -980,6 +1135,8 @@ def menu_pdf(mid):
         if _all:
             _allergeni_usati.update(_all)
             nome = nome + ' <font size="7" color="#888888">(' + ", ".join(str(a) for a in sorted(_all)) + ')</font>'
+        if voce_non_analizzata(v):
+            nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno"]) + ')</i></font>'
         t = Table([[Paragraph(nome, st_nome), Paragraph(prezzo, st_prezzo)]],
                   colWidths=[125*mm, 35*mm])
         t.setStyle(TableStyle([("VALIGN",(0,0),(-1,-1),"TOP"),("LEFTPADDING",(0,0),(-1,-1),0),
@@ -1058,17 +1215,17 @@ def menu_pdf(mid):
             _voci_leg = ["<b>%d</b> %s" % (i, _map_leg[i][_lingua_menu]) for i in sorted(_allergeni_usati) if i in _map_leg]
             story.append(Spacer(1, 16))
             story.append(HRFlowable(width="100%", thickness=0.5, color=LINEA, spaceBefore=2, spaceAfter=6))
-            _tit_all = {"it": "ALLERGENI", "en": "ALLERGENS", "es": "ALÉRGENOS"}.get(_lingua_menu, "ALLERGENI")
+            # «Allergeni presenti» = informazione certa (revisore 19/12, terzo giro)
+            from routes.menu_grafica import LEGENDA_TESTI
+            _tit_all, _nota_all = LEGENDA_TESTI[_lingua_menu]
+            _tit_all = _tit_all.upper()
             st_all_tit = ParagraphStyle("AllTit", parent=styles["Normal"], fontName=font_titolo, fontSize=8,
                                         textColor=ACCENT, spaceAfter=3)
             st_all = ParagraphStyle("All", parent=styles["Normal"], fontName=font_body, fontSize=7,
                                     textColor=HexColor("#555555"), leading=10)
             story.append(Paragraph(_tit_all, st_all_tit))
             story.append(Paragraph(" · ".join(_voci_leg), st_all))
-            _nota_all = {"it": "I numeri accanto a ogni piatto indicano gli allergeni presenti (Reg. UE 1169/2011).",
-                         "en": "Numbers next to each dish indicate allergens present (EU Reg. 1169/2011).",
-                         "es": "Los números junto a cada plato indican los alérgenos presentes (Reg. UE 1169/2011)."}.get(_lingua_menu)
-            story.append(Paragraph(_nota_all, st_all))
+            story.append(Paragraph(esc(_nota_all), st_all))
         except Exception:
             # LEGALE (Reg. UE 1169/2011): la legenda allergeni è obbligatoria. Se la sua
             # costruzione fallisce NON deve sparire in silenzio: un menu senza legenda è un
@@ -1077,6 +1234,45 @@ def menu_pdf(mid):
             # far fallire l'intero PDF per un intoppo sulla legenda — ma l'errore è ora visibile.
             _log.error("menu %s: impossibile costruire la legenda allergeni (obbligo UE 1169/2011); "
                        "PDF generato SENZA legenda, verificare", mid, exc_info=True)
+
+    # DA VERIFICARE (revisore 19/12 sera): gli allergeni POSSIBILI non stanno tra i numeri del
+    # piatto né nella legenda; se ci sono, vanno in una sezione separata, dopo la legenda.
+    try:
+        _lingua_dv = "it"
+        try:
+            _cl = _conn(); _clc = _cl.cursor()
+            _clc.execute("SELECT lingua FROM menu WHERE id=%s", (mid,))
+            _lr = _clc.fetchone(); _clc.close(); _release(_cl)
+            _lingua_dv = (_lr[0] if _lr and _lr[0] in ("it", "en", "es") else "it")
+        except Exception:
+            _log.debug("menu %s: lingua non determinata, fallback 'it'", mid, exc_info=True)
+        _righe_dv = _righe_da_verificare(voci, _lingua_dv)
+        if _righe_dv:
+            # revisore 19/12, terzo giro: NON un secondo elenco come la legenda. Tratteggio sopra
+            # e sotto, corsivo (Helvetica-Oblique, sempre disponibile), grigio, niente grassetti,
+            # sottotitolo «possibile presenza, non accertata» e spiegazione PRIMA dei piatti.
+            from routes.menu_grafica import DA_VERIFICARE_TESTI
+            _t = DA_VERIFICARE_TESTI[_lingua_dv]
+            st_dv_tit = ParagraphStyle("DvTit", parent=styles["Normal"], fontName="Helvetica",
+                                       fontSize=8, textColor=HexColor("#555555"), spaceAfter=1)
+            st_dv = ParagraphStyle("Dv", parent=styles["Normal"], fontName="Helvetica-Oblique",
+                                   fontSize=7, textColor=HexColor("#555555"), leading=10)
+            story.append(Spacer(1, 10))
+            story.append(HRFlowable(width="100%", thickness=0.5, color=LINEA, dash=(2, 2),
+                                    spaceBefore=2, spaceAfter=6))
+            story.append(Paragraph(esc(_t["titolo"].upper()), st_dv_tit))
+            story.append(Paragraph(esc(_t["sottotitolo"]), st_dv))
+            story.append(Paragraph(esc(_t["spiegazione"]), st_dv))
+            for _n, _a in _righe_dv:
+                story.append(Paragraph("– %s — %s: %s" % (esc(_n), esc(_t["possibile"]),
+                                                          esc(", ".join(_a))), st_dv))
+            _coda = _t["non_completa"] + (" " + _t["manuali"] if _allergeni_manuali(voci) else "")
+            story.append(Paragraph(esc(_coda), st_dv))
+            story.append(HRFlowable(width="100%", thickness=0.5, color=LINEA, dash=(2, 2),
+                                    spaceBefore=4, spaceAfter=2))
+    except Exception:
+        _log.error("menu %s: sezione «da verificare» non costruita; PDF generato senza, "
+                   "verificare", mid, exc_info=True)
 
     # firma d'identità discreta: linea + dicitura Matter Bench (fa capire che è una carta progettata
     # con criteri scientifici, senza invadere il menu).
@@ -1088,5 +1284,8 @@ def menu_pdf(mid):
     doc.build(story)
     buf.seek(0)
     from flask import send_file
-    return send_file(buf, mimetype="application/pdf", as_attachment=True,
-                     download_name=f"menu-{esc(titolo or mid)[:30].replace(' ','-')}.pdf")
+    _resp_pdf = send_file(buf, mimetype="application/pdf", as_attachment=True,
+                          download_name=f"menu-{esc(titolo or mid)[:30].replace(' ','-')}.pdf")
+    if _menu_preesistente(voci):
+        _resp_pdf.headers[_HEADER_AVVISO] = "menu-preesistente"
+    return _resp_pdf
