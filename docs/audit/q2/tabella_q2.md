@@ -86,6 +86,46 @@ PRIMA = `routes/chat.py` al commit `476ccda`; DOPO = cartella di lavoro. Nessuna
 | S02 | Il mio impasto da croissant esce dal frigo troppo duro per laminarlo,  | fenomeno di panificazione | sì | sì | sì | ok |
 | S02 | Il mio impasto da croissant esce dal frigo troppo duro per laminarlo,  | fenomeno neutro | sì | sì | sì | ok |
 
+## Negativi «mollica» fuori dal pane: la guida pane NON deve entrare (12)
+
+| Caso | Domanda | Settori fenomeni | Guida prima | Guida dopo | Attesa dopo | Esito |
+|---|---|---|---|---|---|---|
+| NM1 | Per le polpette ammollo la mollica nel latte: quanto la strizzo perché | panificazione | PANE | — | — | ok |
+| NM1 | Per le polpette ammollo la mollica nel latte: quanto la strizzo perché | matter | — | — | — | ok |
+| NM2 | Polpette al sugo con mollica di pane raffermo ammollata nel latte: per | panificazione | PANE | — | — | ok |
+| NM2 | Polpette al sugo con mollica di pane raffermo ammollata nel latte: per | matter | PANE | — | — | ok |
+| NM3 | Gratin di cozze: la crosta di mollica e pecorino resta chiara, devo al | panificazione | PANE | — | — | ok |
+| NM3 | Gratin di cozze: la crosta di mollica e pecorino resta chiara, devo al | matter | — | — | — | ok |
+| NM4 | Peperoni ripieni con mollica, capperi e olive: il ripieno mi viene asc | panificazione | PANE | — | — | ok |
+| NM4 | Peperoni ripieni con mollica, capperi e olive: il ripieno mi viene asc | matter | — | — | — | ok |
+| NM5 | Cotoletta: se uso la mollica fresca al posto del pangrattato la panatu | panificazione | PANE | — | — | ok |
+| NM5 | Cotoletta: se uso la mollica fresca al posto del pangrattato la panatu | matter | — | — | — | ok |
+| NM6 | Mollica di pane tostata in padella con le alici per condire la pasta:  | panificazione | PANE | — | — | ok |
+| NM6 | Mollica di pane tostata in padella con le alici per condire la pasta:  | matter | PANE | — | — | ok |
+
+## Negativi «idratazione/idratare» fuori dal pane: la guida pane NON deve entrare (18)
+
+| Caso | Domanda | Settori fenomeni | Guida prima | Guida dopo | Attesa dopo | Esito |
+|---|---|---|---|---|---|---|
+| NI1 | Ceci secchi: quante ore di idratazione in acqua fredda prima della cot | panificazione | PANE | — | — | ok |
+| NI1 | Ceci secchi: quante ore di idratazione in acqua fredda prima della cot | matter | — | — | — | ok |
+| NI2 | Fagioli borlotti secchi: l'idratazione in frigo o a temperatura ambien | panificazione | PANE | — | — | ok |
+| NI2 | Fagioli borlotti secchi: l'idratazione in frigo o a temperatura ambien | matter | — | — | — | ok |
+| NI3 | Colla di pesce: quanto tempo di idratazione in acqua fredda e quanta a | panificazione | PANE | — | — | ok |
+| NI3 | Colla di pesce: quanto tempo di idratazione in acqua fredda e quanta a | matter | — | — | — | ok |
+| NI4 | Semi di chia: quanto li lascio in idratazione nel latte di mandorla pe | panificazione | PANE | — | — | ok |
+| NI4 | Semi di chia: quanto li lascio in idratazione nel latte di mandorla pe | matter | — | — | — | ok |
+| NI5 | Pasta fresca all'uovo: l'idratazione giusta la regolo con i tuorli o a | panificazione | PANE | — | — | ok |
+| NI5 | Pasta fresca all'uovo: l'idratazione giusta la regolo con i tuorli o a | matter | — | — | — | ok |
+| NI6 | Riso per sushi: quanti minuti di idratazione dopo il lavaggio prima di | panificazione | PANE | — | — | ok |
+| NI6 | Riso per sushi: quanti minuti di idratazione dopo il lavaggio prima di | matter | — | — | — | ok |
+| NI7 | Funghi porcini secchi: come faccio l'idratazione senza perdere aroma? | panificazione | PANE | — | — | ok |
+| NI7 | Funghi porcini secchi: come faccio l'idratazione senza perdere aroma? | matter | — | — | — | ok |
+| NI8 | Cocktail con semi di basilico: quanto tempo di idratazione prima di se | panificazione | BAR | BAR | BAR | ok |
+| NI8 | Cocktail con semi di basilico: quanto tempo di idratazione prima di se | matter | BAR | BAR | BAR | ok |
+| NI9 | Devo idratare la gelatina in fogli in acqua fredda o calda? | panificazione | PANE | — | — | ok |
+| NI9 | Devo idratare la gelatina in fogli in acqua fredda o calda? | matter | — | — | — | ok |
+
 ## Tutti gli altri casi noti: la guida non deve cambiare (54)
 
 | Caso | Domanda | Settori fenomeni | Guida prima | Guida dopo | Attesa dopo | Esito |
@@ -147,6 +187,6 @@ PRIMA = `routes/chat.py` al commit `476ccda`; DOPO = cartella di lavoro. Nessuna
 
 ## Totali
 
-- righe controllate: 107; esito atteso dopo: 107/107
-- guida pane presente: prima 48, dopo 45
+- righe controllate: 137; esito atteso dopo: 137/137
+- guida pane presente: prima 64, dopo 45
 - controlli falliti: 0

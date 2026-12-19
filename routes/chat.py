@@ -275,10 +275,18 @@ def _dominio_domanda(domanda, contesto):
     # 1) keyword esplicite forti nella domanda (segnale più affidabile)
     if any(k in d for k in ("cocktail", "drink", "negroni", "sour", "gin", "vermouth", "shake", "distillato", "mixology", " bar", "spritz", "americano")):
         return "bar"
-    if any(k in d for k in ("pane", "impasto", "lievit", "farina", "glutin", "pizza", "biga", "poolish", "lievito madre", "focaccia",
-                            # Q2: la guida pane entra solo per parole (vedi punto 2), quindi servono
-                            # anche le parole del pane che non contengono le precedenti
-                            "pagnott", "mollica", "alveol", "ciabatta", "baguette", "appretto", "idratazion")):
+    # Q2 (revisore 19/12): «mollica di pane» in una ricetta (polpette, ripieni, gratin) è un
+    # ingrediente di cucina, non una domanda sul pane: non conta come parola «pane».
+    import re
+    dp = d.replace("mollica di pane", "mollica")
+    if any(k in dp for k in ("pane", "impasto", "lievit", "farina", "glutin", "pizza", "biga", "poolish", "lievito madre", "focaccia",
+                             # Q2: la guida pane entra solo per parole (vedi punto 2), quindi servono
+                             # anche le parole del pane che non contengono le precedenti.
+                             # «mollica» da sola no: polpette, panature, gratin, ripieni.
+                             "pagnott", "alveol", "ciabatta", "baguette", "appretto")) \
+            or ("idratazion" in dp and re.search(r"\d\s*%", dp)):
+        # «idratazione» da sola no (legumi, colla di pesce, chia, riso, funghi secchi):
+        # conta solo con una percentuale («idratazione al 70%»), la misura del fornaio
         return "panificazione"
     if any(k in d for k in ("cioccolat", "ganache", "meringa", "temperagg", "pasticc", "crema pasticc", "pan di spagna")):
         return "pasticceria"

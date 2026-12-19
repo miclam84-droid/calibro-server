@@ -1426,6 +1426,396 @@
    "guida_dopo": "PANE",
    "atteso_dopo": "PANE",
    "ok": true
+  },
+  {
+   "id": "NM1",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Per le polpette ammollo la mollica nel latte: quanto la strizzo perché non vengano molli?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM1",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno neutro",
+   "domanda": "Per le polpette ammollo la mollica nel latte: quanto la strizzo perché non vengano molli?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM2",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Polpette al sugo con mollica di pane raffermo ammollata nel latte: perché in cottura si sfaldano?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM2",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno neutro",
+   "domanda": "Polpette al sugo con mollica di pane raffermo ammollata nel latte: perché in cottura si sfaldano?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM3",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Gratin di cozze: la crosta di mollica e pecorino resta chiara, devo alzare il grill?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM3",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno neutro",
+   "domanda": "Gratin di cozze: la crosta di mollica e pecorino resta chiara, devo alzare il grill?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM4",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Peperoni ripieni con mollica, capperi e olive: il ripieno mi viene asciutto, perché?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM4",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno neutro",
+   "domanda": "Peperoni ripieni con mollica, capperi e olive: il ripieno mi viene asciutto, perché?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM5",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Cotoletta: se uso la mollica fresca al posto del pangrattato la panatura si stacca, cosa cambio?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM5",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno neutro",
+   "domanda": "Cotoletta: se uso la mollica fresca al posto del pangrattato la panatura si stacca, cosa cambio?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM6",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Mollica di pane tostata in padella con le alici per condire la pasta: come la tengo croccante?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NM6",
+   "gruppo": "negativi_mollica",
+   "scenario": "fenomeno neutro",
+   "domanda": "Mollica di pane tostata in padella con le alici per condire la pasta: come la tengo croccante?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI1",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Ceci secchi: quante ore di idratazione in acqua fredda prima della cottura?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI1",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Ceci secchi: quante ore di idratazione in acqua fredda prima della cottura?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI2",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Fagioli borlotti secchi: l'idratazione in frigo o a temperatura ambiente cambia qualcosa?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI2",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Fagioli borlotti secchi: l'idratazione in frigo o a temperatura ambiente cambia qualcosa?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI3",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Colla di pesce: quanto tempo di idratazione in acqua fredda e quanta acqua per foglio?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI3",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Colla di pesce: quanto tempo di idratazione in acqua fredda e quanta acqua per foglio?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI4",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Semi di chia: quanto li lascio in idratazione nel latte di mandorla per un pudding?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI4",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Semi di chia: quanto li lascio in idratazione nel latte di mandorla per un pudding?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI5",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Pasta fresca all'uovo: l'idratazione giusta la regolo con i tuorli o aggiungendo acqua?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI5",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Pasta fresca all'uovo: l'idratazione giusta la regolo con i tuorli o aggiungendo acqua?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI6",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Riso per sushi: quanti minuti di idratazione dopo il lavaggio prima di cuocerlo?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI6",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Riso per sushi: quanti minuti di idratazione dopo il lavaggio prima di cuocerlo?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI7",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Funghi porcini secchi: come faccio l'idratazione senza perdere aroma?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI7",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Funghi porcini secchi: come faccio l'idratazione senza perdere aroma?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI8",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Cocktail con semi di basilico: quanto tempo di idratazione prima di servirli?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "NI8",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Cocktail con semi di basilico: quanto tempo di idratazione prima di servirli?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "BAR",
+   "guida_dopo": "BAR",
+   "atteso_dopo": "BAR",
+   "ok": true
+  },
+  {
+   "id": "NI9",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno di panificazione",
+   "domanda": "Devo idratare la gelatina in fogli in acqua fredda o calda?",
+   "domini_fenomeni": [
+    "panificazione"
+   ],
+   "guida_prima": "PANE",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
+  },
+  {
+   "id": "NI9",
+   "gruppo": "negativi_idratazione",
+   "scenario": "fenomeno neutro",
+   "domanda": "Devo idratare la gelatina in fogli in acqua fredda o calda?",
+   "domini_fenomeni": [
+    "matter"
+   ],
+   "guida_prima": "",
+   "guida_dopo": "",
+   "atteso_dopo": "",
+   "ok": true
   }
  ],
  "errori": []
