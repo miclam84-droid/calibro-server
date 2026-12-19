@@ -31,12 +31,13 @@ _MAPPA = {
     1: ("farina", "grano", "frumento", "pane", "pasta", "spaghetti", "penne", "orzo", "segale",
         "avena", "farro", "kamut", "semola", "pangrattato", "cous cous", "couscous", "bulgur",
         "seitan", "birra", "malto", "biscott", "pizza", "focaccia", "gnocc", "lasagn", "tagliatell",
-        "brioche", "cracker", "grissini", "pandoro", "panettone", "besciamella", "roux", "crostini"),
+        "brioche", "cracker", "grissini", "pandoro", "panettone", "besciamella", "roux", "crostini",
+        "savoiard", "pan di spagna"),
     # 2 crostacei
     2: ("gamber", "scampi", "aragosta", "astice", "granchio", "mazzancoll", "canocchi", "crostace"),
     # 3 uova
-    3: ("uovo", "uova", "tuorlo", "albume", "maionese", "frittata", "zabaione", "meringa", "pasta all'uovo",
-        "carbonara", "tiramis", "crema pasticcera", "pan di spagna", "savoiardo"),
+    3: ("uovo", "uova", "tuorl", "album", "maionese", "frittata", "zabaione", "meringa", "pasta all'uovo",
+        "carbonara", "tiramis", "crema pasticcera", "pan di spagna", "savoiard"),
     # 4 pesce
     4: ("pesce", "acciug", "alici", "salmone", "tonno", "branzino", "orata", "spigola", "merluzzo",
         "baccal", "sgombro", "sardine", "colatura", "bottarga", "nasello", "cernia", "rombo", "sogliola"),

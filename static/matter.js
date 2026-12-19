@@ -230,7 +230,7 @@ const STRINGS_ES = {
     scegli_disc_mappa:'Elige una disciplina en Descubrir para ver tu recorrido.',
     sup_invia:'Enviar solicitud',
     sup_placeholder:'Ej. No puedo abrir la lección…',
-    sup_sub:'Describe el problema. Te responderemos enseguida.',
+    sup_sub:'Describe el problema. Si has iniciado sesión, te responderemos a la dirección de email de tu cuenta. Si no has iniciado sesión, no tenemos tu dirección de email: puedes escribirla en tu mensaje.',
     sup_titolo:'¿Necesitas ayuda?',
     vai_mappa:'Ir al Mapa →',
     vedi_mappa:'Ver el principio en el Mapa →'
@@ -1818,7 +1818,7 @@ const _strings = {
     chiedi_title:'Chiedi a Matter',
     chiedi_sub:'Un problema reale del tuo lavoro — rispondo con i numeri, non con le opinioni.',
     sup_titolo:'Hai bisogno di aiuto?',
-    sup_sub:'Descrivi il problema. Ti risponderemo entro 24 ore via email.',
+    sup_sub:'Descrivi il problema. Se hai effettuato l\'accesso ti risponderemo all\'indirizzo email del tuo account. Se non hai effettuato l\'accesso non abbiamo un tuo indirizzo email: puoi scriverlo nel messaggio.',
     sup_placeholder:'Es. Non riesco ad aprire la lezione…',
     sup_invia:'Invia richiesta',
     disc_bar:'Bar', disc_bakery:'Panificazione', disc_cucina:'Cucina',
@@ -2025,7 +2025,7 @@ const _strings = {
     disc_vino:'Wine', disc_birra:'Beer', disc_sicurezza:'Food safety',
     chiedi_sub:'A real question from your work — I answer with numbers, not opinions.',
     sup_titolo:'Need help?',
-    sup_sub:'Describe the problem. We\'ll reply within 24 hours by email.',
+    sup_sub:'Describe the problem. If you\'re signed in, we\'ll reply to your account email address. If you\'re not signed in, we don\'t have your email address: you can include it in your message.',
     sup_placeholder:'E.g. I can\'t open the lesson…',
     sup_invia:'Send request',
     disc_bar:'Bar', disc_bakery:'Baking', disc_cucina:'Cooking',
@@ -2378,7 +2378,7 @@ const _strings = {
     scegli_disc_mappa:'Elige una disciplina en Descubrir para ver tu recorrido.',
     sup_invia:'Enviar solicitud',
     sup_placeholder:'Ej. No puedo abrir la lección…',
-    sup_sub:'Describe el problema. Te responderemos enseguida.',
+    sup_sub:'Describe el problema. Si has iniciado sesión, te responderemos a la dirección de email de tu cuenta. Si no has iniciado sesión, no tenemos tu dirección de email: puedes escribirla en tu mensaje.',
     sup_titolo:'¿Necesitas ayuda?',
     vai_mappa:'Ir al Mapa →',
     vedi_mappa:'Ver el principio en el Mapa →',
@@ -4878,7 +4878,7 @@ async function inviaSupporto(){
       fb.style.color='var(--e700)'; fb.style.display='block';
       return;
     }
-    fb.textContent=d.risposta||'Richiesta inviata. Ti risponderemo via email.';
+    fb.textContent=d.risposta||'Richiesta inviata.';
     fb.style.color='var(--teal)'; fb.style.display='block';
     document.getElementById('sup-testo').value='';
     setTimeout(chiudiSupporto,5000);

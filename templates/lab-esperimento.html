@@ -477,8 +477,9 @@
   }
 
   // ABBINAMENTI con EVIDENZA (redesign revisore #73): non più chip anonimi.
-  // Verificati = scienza (Ahn), ognuno col perché (composto-ponte condiviso) e la robustezza.
-  // Esplorativi = stima AI, marcata come "da provare". Fossato dell'onestà applicato al pairing.
+  // Abbinamenti d'uso (chiave "esplorativi") = indicati dall'AI, da provare al banco: vengono prima.
+  // Affinità aromatiche (chiave "verificati") = molecole in comune (rete Ahn et al. 2011 integrata),
+  // ognuna col perché (composto-ponte condiviso) e la banda: non sono abbinamenti provati (Q6).
   // Pagina pubblica: l'apertura (GET) legge SOLO grafo e cache, mai l'AI. Se gli esplorativi
   // non sono ancora in cache, un pulsante li genera con POST, solo al clic dell'utente.
   function caricaAbbinamenti(nome){
@@ -508,26 +509,17 @@
       });
   }
   function renderAbbinamenti(nome, d, slot){
+        // Q6 (revisore 19/12): prima gli abbinamenti d'uso (esplorativi, indicati dall'AI),
+        // poi le affinità aromatiche (verificati = molecole in comune). Chiavi JSON invariate.
         var ver=(d.verificati||[]), esp=(d.esplorativi||[]), gen=!!d.esplorativi_generabili;
         if(!ver.length && !esp.length && !gen) return; // niente sezione vuota
+        var tit='<p class="sub" style="margin-top:16px; font-weight:600; color:var(--ink)">';
         var h='<section class="lab-sec"><h2>'+_L({it:"Con cosa si abbina",en:"What it pairs with",es:"Con qué marida"})+'</h2>';
-        h+='<p class="sub">'+_L({it:"Ingredienti che condividono composti aromatici — con il perché. Tocca per aprire il loro banco.",en:"Ingredients that share aroma compounds — with the why. Tap to open their bench.",es:"Ingredientes que comparten compuestos aromáticos — con el porqué. Toca para abrir su banco."})+'</p>';
-        if(ver.length){
-          h+='<div class="sost-list">';
-          ver.slice(0,8).forEach(function(a){
-            var rb=(a.robustezza||"debole").toLowerCase();
-            var rbLab = rb==="marcato"?_L({it:"abbinamento solido",en:"solid pairing",es:"maridaje sólido"})
-                      : rb==="moderato"?_L({it:"abbinamento moderato",en:"moderate pairing",es:"maridaje moderado"})
-                      : _L({it:"abbinamento debole",en:"weak pairing",es:"maridaje débil"});
-            h+='<a class="sost-card" href="/lab/'+encodeURIComponent(a.ingrediente)+'">';
-            h+='<div class="sost-top"><span class="sost-nome">'+esc(a.ingrediente)+'</span><span class="sost-rb sost-rb--'+rb+'">'+rbLab+'</span></div>';
-            if(a.perche) h+='<div class="sost-ev">'+esc(a.perche)+'</div>';
-            h+='</a>';
-          });
-          h+='</div>';
+        if(esp.length || gen){
+          h+=tit+_L({it:"Abbinamenti d'uso — indicati dall'AI, da provare",en:"Common pairings — suggested by AI, to try",es:"Maridajes de uso — sugeridos por la IA, para probar"})+'</p>';
+          h+='<p class="sub">'+_L({it:"Accostamenti comuni in cucina, al bar e in pasticceria, raccolti dall'AI. Matter non li ha verificati: provali al banco.",en:"Pairings commonly used in kitchens, bars and pastry, collected by AI. Matter hasn't verified them: try them at the bench.",es:"Combinaciones habituales en cocina, bar y pastelería, recopiladas por la IA. Matter no las ha verificado: pruébalas en tu mesa de trabajo."})+'</p>';
         }
         if(esp.length){
-          h+='<p class="sub" style="margin-top:16px; font-weight:600; color:var(--ink)">'+_L({it:"Da provare — stima AI, non verificata",en:"To try — AI estimate, unverified",es:"Para probar — estimación IA, no verificada"})+'</p>';
           h+='<div class="abbina-chips">';
           esp.slice(0,10).forEach(function(e){
             var en=(typeof e==="string")?e:(e&&(e.ingrediente||e.nome)); if(!en) return;
@@ -535,14 +527,29 @@
           });
           h+='</div>';
         } else if(gen){
-          h+='<p class="sub" style="margin-top:16px">'+_L({it:"Vuoi anche abbinamenti da provare? Li stima l'AI: non sono verificati.",en:"Want pairings to try as well? The AI estimates them: they are not verified.",es:"¿Quieres también maridajes para probar? Los estima la IA: no están verificados."})+'</p>';
-          h+='<button type="button" class="tw-go" id="abbina-genera">'+_L({it:"Genera abbinamenti da provare",en:"Generate pairings to try",es:"Generar maridajes para probar"})+'</button>';
+          h+='<button type="button" class="tw-go" id="abbina-genera" style="margin-top:6px">'+_L({it:"Genera gli abbinamenti d'uso",en:"Generate common pairings",es:"Generar maridajes de uso"})+'</button>';
           h+='<p class="sub" id="abbina-genera-msg" style="margin-top:8px" aria-live="polite"></p>';
         }
+        if(ver.length){
+          h+=tit+_L({it:"Affinità aromatiche — molecole in comune",en:"Aroma affinities — shared molecules",es:"Afinidades aromáticas — moléculas en común"})+'</p>';
+          h+='<p class="sub">'+_L({it:"Ingredienti che hanno in comune molecole odorose caratteristiche. È una parentela d'aroma, non la prova che stiano bene insieme nel piatto: uno spunto da esplorare. Tocca per aprire il loro banco.",en:"Ingredients that share characteristic aroma molecules. It's an aromatic kinship, not proof they work together on the plate: a lead to explore. Tap to open their bench.",es:"Ingredientes que tienen en común moléculas aromáticas características. Es un parentesco aromático, no la prueba de que combinen en el plato: una pista para explorar. Toca para abrir su banco."})+'</p>';
+          h+='<div class="sost-list">';
+          ver.slice(0,8).forEach(function(a){
+            var rb=(a.robustezza||"debole").toLowerCase();
+            var rbLab = rb==="marcato"?_L({it:"affinità marcata",en:"strong affinity",es:"afinidad marcada"})
+                      : rb==="moderato"?_L({it:"affinità moderata",en:"moderate affinity",es:"afinidad moderada"})
+                      : _L({it:"affinità debole",en:"weak affinity",es:"afinidad débil"});
+            h+='<a class="sost-card" href="/lab/'+encodeURIComponent(a.ingrediente)+'">';
+            h+='<div class="sost-top"><span class="sost-nome">'+esc(a.ingrediente)+'</span><span class="sost-rb sost-rb--'+rb+'">'+rbLab+'</span></div>';
+            if(a.perche) h+='<div class="sost-ev">'+esc(a.perche)+'</div>';
+            h+='</a>';
+          });
+          h+='</div>';
+        }
         h+='<p class="sub" style="margin-top:14px; font-size:13px">'+_L({
-            it:"Verificati = composti aromatici condivisi reali (scienza, fonte Ahn). Da provare = stima dell'AI, da confermare al banco.",
-            en:"Verified = real shared aroma compounds (science, Ahn source). To try = AI estimate, confirm at the bench.",
-            es:"Verificados = compuestos aromáticos compartidos reales (ciencia, fuente Ahn). Para probar = estimación de la IA, confirmar en la mesa."})+'</p>';
+            it:"Le affinità aromatiche vengono dalla rete dei sapori (Ahn et al. 2011), integrata con altre fonti: misurano molecole in comune, non abbinamenti provati. Gli abbinamenti d'uso sono indicati dall'AI: confermali al banco.",
+            en:"Aroma affinities come from the flavour network (Ahn et al. 2011), integrated with other sources: they measure shared molecules, not tested pairings. Common pairings are suggested by AI: confirm them at the bench.",
+            es:"Las afinidades aromáticas vienen de la red de sabores (Ahn et al. 2011), integrada con otras fuentes: miden moléculas en común, no maridajes probados. Los maridajes de uso los sugiere la IA: confírmalos en tu mesa de trabajo."})+'</p>';
         h+='<p class="sub" style="margin-top:10px"><a class="impara-link" style="margin-top:0" href="/scopri-nuovo/'+encodeURIComponent(nome)+'">'+_L({it:"Esplora la rete dei sapori →",en:"Explore the flavour network →",es:"Explora la red de sabores →"})+'</a></p>';
         h+='</section>';
         slot.innerHTML=h;
@@ -698,8 +705,8 @@
     // aroma: note concrete prima, carattere caldo/fresco come orientamento (decisione #44)
     h+=renderAroma(gusto&&gusto.aroma);
 
-    // "Con cosa si abbina": riempito async da caricaAbbinamenti() — i verificati (scienza,
-    // col perché = il composto-ponte condiviso) separati dagli esplorativi (stima AI, da provare).
+    // "Con cosa si abbina": riempito async da caricaAbbinamenti() — prima gli abbinamenti d'uso
+    // (AI, da provare), poi le affinità aromatiche (molecole in comune, col composto-ponte).
     // Prima erano chip anonimi (solo nomi): ora ogni abbinamento porta la sua evidenza.
     h+='<div id="abbinamenti-slot"></div>';
 

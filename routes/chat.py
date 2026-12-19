@@ -240,7 +240,9 @@ _KNOWLEDGE_MODULES = {
     "panificazione": (
         "GUIDA PANE (usa se pertinente): la maglia glutinica si sviluppa con idratazione+lavoro, "
         "test del velo; la forza della farina (W) decide tempi e idratazione (W180-260 uso comune); "
-        "la temperatura finale impasto conta più dell'orologio (mira 24-26°C); il sale rallenta la "
+        "la temperatura dell'impasto a fine impastamento conta più dell'orologio: 24-26°C negli "
+        "impasti diretti (non è la temperatura da raggiungere dopo il frigo e non vale per sfoglia "
+        "e croissant, che si lavorano freddi); il sale rallenta la "
         "fermentazione e rafforza la maglia (~2% sul peso farina); lievito madre vs biga/poolish "
         "cambia acidità e conservabilità; la crosta è Maillard+vapore in forno."
     ),
@@ -273,7 +275,18 @@ def _dominio_domanda(domanda, contesto):
     # 1) keyword esplicite forti nella domanda (segnale più affidabile)
     if any(k in d for k in ("cocktail", "drink", "negroni", "sour", "gin", "vermouth", "shake", "distillato", "mixology", " bar", "spritz", "americano")):
         return "bar"
-    if any(k in d for k in ("pane", "impasto", "lievit", "farina", "glutin", "pizza", "biga", "poolish", "lievito madre", "focaccia")):
+    # Q2 (revisore 19/12): «mollica di pane» in una ricetta (polpette, ripieni, gratin) è un
+    # ingrediente di cucina, non una domanda sul pane: non conta come parola «pane».
+    import re
+    dp = d.replace("mollica di pane", "mollica")
+    if any(k in dp for k in ("pane", "impasto", "lievit", "farina", "glutin", "pizza", "biga", "poolish", "lievito madre", "focaccia",
+                             # Q2: la guida pane entra solo per parole (vedi punto 2), quindi servono
+                             # anche le parole del pane che non contengono le precedenti.
+                             # «mollica» da sola no: polpette, panature, gratin, ripieni.
+                             "pagnott", "alveol", "ciabatta", "baguette", "appretto")) \
+            or ("idratazion" in dp and re.search(r"\d\s*%", dp)):
+        # «idratazione» da sola no (legumi, colla di pesce, chia, riso, funghi secchi):
+        # conta solo con una percentuale («idratazione al 70%»), la misura del fornaio
         return "panificazione"
     if any(k in d for k in ("cioccolat", "ganache", "meringa", "temperagg", "pasticc", "crema pasticc", "pan di spagna")):
         return "pasticceria"
@@ -281,12 +294,16 @@ def _dominio_domanda(domanda, contesto):
         return "caffetteria"
     if any(k in d for k in ("maionese", "maillard", "brasato", "sous vide", "frittura", "brodo", "cottura carne")):
         return "cucina"
-    # 2) fallback: dal dominio dei fenomeni trovati nel contesto
+    # 2) fallback: dal dominio dei fenomeni trovati nel contesto — mai «panificazione» (Q2):
+    #    i fenomeni «…nell'impasto» hanno settore panificazione ma vengono scelti anche per
+    #    sciroppo, biscotti, riso, patatine, croissant. La GUIDA PANE entra solo per le parole
+    #    della domanda (punto 1). Se il primo settore utile è panificazione, nessuna guida:
+    #    così le altre guide entrano esattamente come prima.
     try:
         for f in contesto.get("fenomeni", []):
             dom = (f.get("domain") or "").lower()
             if dom in _KNOWLEDGE_MODULES:
-                return dom
+                return "" if dom == "panificazione" else dom
     except Exception:
         pass
     return ""
