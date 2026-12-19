@@ -517,7 +517,15 @@ def _schede_export():
 @bp.route("/v1/quality-eval", methods=["POST"])
 def quality_eval():
     """Endpoint di quality evaluation - LLM-as-a-Judge lato server.
-    Riceve domanda + risposta, valuta con Claude e restituisce i voti."""
+    Riceve domanda + risposta, valuta con Claude e restituisce i voti.
+    Strumento INTERNO (lo usa solo static/quality_test.html, pagina /quality-test): era pubblico
+    e faceva una chiamata Sonnet per richiesta senza alcun freno. Ora chiave admin SOLO
+    nell'header X-Admin-Secret (?s= nell'URL non vale qui), controllo PRIMA dell'AI."""
+    atteso = os.environ.get("ADMIN_SECRET") or ""
+    dato = request.headers.get("X-Admin-Secret", "")
+    if not atteso or not hmac.compare_digest(str(dato), str(atteso)):
+        return jsonify({"errore": "non autorizzato",
+                        "messaggio": "Strumento interno: serve la chiave admin."}), 403
     import ai_gateway as GW
     body = request.json or {}
     domanda = body.get("domanda", "")

@@ -74,6 +74,8 @@
     <input type="text" id="email" value="mrovazzi8@gmail.com">
     <label>Password</label>
     <input type="password" id="pwd" value="Matter2026!">
+    <label>Chiave admin (serve per i voti)</label>
+    <input type="password" id="admin-secret" value="" autocomplete="off">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button class="run-btn" id="run-btn" onclick="runAll()">▶ AVVIA TEST COMPLETO</button>
       <button class="run-btn" onclick="runSection('chat')" style="background:#4D2C1A">Chat (50)</button>
@@ -145,10 +147,17 @@ async function chiedi(domanda) {
 }
 
 async function evalChat(domanda, risposta, attesa) {
+  // /v1/quality-eval è uno strumento interno: chiave admin SOLO come header X-Admin-Secret
   const r = await fetch(`${document.getElementById('base-url').value}/v1/quality-eval`, {
-    method:'POST', headers:{'Content-Type':'application/json'},
+    method:'POST', headers:{'Content-Type':'application/json',
+                            'X-Admin-Secret': document.getElementById('admin-secret').value},
     body: JSON.stringify({domanda, risposta, attesa})
   });
+  if (r.status === 403) {
+    const msg = 'Chiave admin mancante o sbagliata: scrivila nel campo «Chiave admin» e riprova.';
+    document.getElementById('status').textContent = msg;
+    return {voto_globale:0, accuratezza:0, utilita:0, numeri:0, tono:0, allucinazioni:0, note: msg};
+  }
   return await r.json();
 }
 
