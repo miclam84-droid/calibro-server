@@ -44,8 +44,9 @@ _MAPPA = {
         "tagliolin", "tajarin", "stellin", "brioche", "croissant", "cracker", "grissin", "pandoro",
         "panettone", "colomba", "besciamella", "roux", "crostini", "savoiard", "pan di spagna",
         "tiramis", "cantucc", "frolla", "bign", "profiterol", "pastiera", "babà", "wafer", "ciald",
-        "pastell", "impanat", "panatura", "tempura", "lievito madre", "salsa di soia", "shoyu",
-        "teriyaki", "worcester"),
+        "pastell", "impanat", "panatura", "tempura", "lievito madre"),
+    # NON qui (revisore 19/12 notte, glutine POSSIBILE, vedi _POSSIBILI): salsa di soia, shoyu,
+    # teriyaki, worcestershire: dipende dalla formulazione.
     # 2 crostacei
     2: ("gamber", "scampi", "scampo", "aragost", "granch", "mazzancoll", "canocchi", "crostace",
         "cicala di mare", "cicale di mare", "krill"),
@@ -60,10 +61,10 @@ _MAPPA = {
     4: ("pesce", "acciug", "salmone", "tonno", "tonnat", "branzino", "spigola", "merluzzo",
         "baccal", "sgombro", "sardin", "sardell", "colatura", "bottarga", "nasello", "cernia",
         "rombo", "sogliola", "trota", "aring", "anguill", "capiton", "dentic", "ricciol", "triglia",
-        "stoccafiss", "cavial", "garum", "dashi", "bonito", "katsuobushi", "pescatric", "surimi",
-        "worcester"),
+        "stoccafiss", "cavial", "garum", "dashi", "bonito", "katsuobushi", "pescatric", "surimi"),
+    # worcestershire: pesce POSSIBILE (acciughe), vedi _POSSIBILI (revisore 19/12 notte).
     # 5 arachidi
-    5: ("arachid", "peanut", "noccioline", "satay"),
+    5: ("arachid", "peanut", "satay"),   # "noccioline" da sola è AMBIGUA: vedi _AMBIGUI
     # 6 soia
     6: ("soia", "tofu", "edamame", "tempeh", "miso", "tamari", "shoyu", "teriyaki", "hoisin",
         "ponzu", "nutella"),
@@ -77,12 +78,14 @@ _MAPPA = {
         "besciamella", "gelato", "crema di latte", "crema pasticcera", "crème caramel",
         "creme caramel", "crema catalana", "crème brûl", "creme brul", "tiramis", "bign",
         "profiterol", "pastiera", "colomba", "panettone", "pandoro", "brioche", "babà",
-        "sfogliatell", "cannol", "frangipan", "frolla", "crostat", "pesto", "baileys",
+        "sfogliatell", "cannol", "frangipan", "frolla", "crostat", "baileys",
         "crema di whisky", "nutella", "cioccolato bianco"),
     # 8 frutta a guscio (Allegato II punto 8; NON pinoli, castagne, cocco, noce moscata)
     8: ("mandorl", "nocciol", "noci", "noce", "anacard", "acagi", "pistacch", "pecan",
-        "macadamia", "pralin", "giandu", "frutta secca", "nutella", "orzata", "frangipan",
-        "torron", "cantucc", "frangelico", "amaretti", "colomba"),
+        "macadamia", "pralin", "giandu", "frutta secca", "nutella", "frangipan",
+        "torron", "cantucc", "frangelico", "colomba"),
+    # NON qui (POSSIBILI, revisore 19/12 notte): orzata/orgeat, amaretti (DM 22/7/2005 art. 5:
+    # armelline e mandorle «singolarmente o in combinazione»: le mandorle possono mancare).
     # 9 sedano
     9: ("sedano", "sedano rapa"),
     # 10 senape
@@ -166,7 +169,20 @@ _RE_FALSE_FRIEND = (
 # chiave → ((id, motivo), ...)
 _POSSIBILI = {
     "tamari": ((1, "alcune tamari contengono frumento"),),
-    "pesto": ((8, "molti pesti pronti contengono anacardi o noci"),),
+    "pesto": ((7, "il pesto classico contiene formaggio, ma esistono pesti senza latte: verificare"),
+              (8, "molti pesti pronti contengono anacardi o noci")),
+    # revisore 19/12 notte: composizione commerciale variabile → POSSIBILE, non certo.
+    "orzata": ((8, "molti sciroppi d'orzata contengono mandorle, altri solo aromi: da confermare "
+                   "sull'etichetta"),),
+    "orgeat": ((8, "molti sciroppi d'orzata contengono mandorle, altri solo aromi: da confermare "
+                   "sull'etichetta"),),
+    "worcester": ((1, "alcune versioni contengono aceto di malto d'orzo: dipende dalla formulazione"),
+                  (4, "la ricetta classica contiene acciughe: verificare l'etichetta")),
+    "salsa di soia": ((1, "la maggior parte contiene frumento, alcune no: verificare l'etichetta"),),
+    "shoyu": ((1, "la maggior parte contiene frumento, alcune no: verificare l'etichetta"),),
+    "teriyaki": ((1, "si fa con salsa di soia, che spesso contiene frumento"),),
+    "amaretti": ((8, "per legge si fanno con mandorle e/o armelline (noccioli di albicocca, che "
+                     "non sono frutta a guscio): le mandorle possono mancare"),),
     "surimi": ((1, "spesso amido di frumento"), (2, "a volte estratto di crostacei"),
                (3, "spesso albume d'uovo"), (6, "a volte proteine di soia")),
     "tempura": ((3, "molte pastelle tempura contengono uovo"),),
@@ -204,78 +220,230 @@ _ETICHETTE = {
     "crema di nocciol": "crema di nocciole", "crema alla nocciol": "crema alla nocciola",
     "giandu": "gianduia", "cioccolat": "cioccolato", "zabaion": "zabaione",
     "crema pasticc": "crema pasticcera", "cornett": "cornetto", "mortadell": "mortadella",
-    "soffritt": "soffritto", "candit": "canditi",
+    "soffritt": "soffritto", "candit": "canditi", "worcester": "salsa Worcestershire",
 }
 
 
-def _testo_normalizzato(ingredienti, nome_piatto=""):
-    testo = " " + (nome_piatto or "").lower()
+# AMBIGUI (revisore 19/12 notte): termini che in italiano possono voler dire allergeni DIVERSI.
+# Nessun allergene viene affermato: tutti vanno tra i possibili, chiedendo di specificare.
+_MOTIVO_NOCCIOLINE = "termine ambiguo: specificare arachidi o frutta a guscio"
+_AMBIGUI = (
+    (r"\bnocciolin[ae]\b(?!\s+americ)", "noccioline",
+     ((5, _MOTIVO_NOCCIOLINE), (8, _MOTIVO_NOCCIOLINE))),
+)
+
+# ALLERGENI IMPLICITI dal nome del piatto (un professionista li dà per scontati, il menu deve dirli)
+_PIATTI_GLUTINE = ("pizza", "margherita", "marinara", "focaccia", "pane", "pasta", "carbonara",
+                   "amatriciana", "gricia", "cacio e pepe", "lasagn", "gnocchi", "tortellin",
+                   "ravioli", "spaghetti", "bucatini", "penne", "risott", "arancin", "brioche",
+                   "cornetto", "crostata", "torta", "biscott", "babà", "sfogliatell", "cannol")
+_PIATTI_UOVA = ("carbonara", "tiramisù", "tiramisu", "zabaion", "maionese", "meringa", "pasta all'uovo",
+                "tagliatell", "fettuccin", "crema pasticc", "pan di spagna")
+_PIATTI_LATTE = ("carbonara", "margherita", "parmigiana", "besciamell", "tiramisù", "tiramisu",
+                 "gelato", "panna", "burro", "formagg", "mozzarell", "ricotta", "amatrician",
+                 "gricia", "cacio e pepe")
+
+# INFORMAZIONE INSUFFICIENTE (revisore 19/12 notte: «non deve essere generato un falso senso di
+# sicurezza quando manca l'etichetta del prodotto»). Un ingrediente senza allergeni trovati è
+# "riconosciuto" solo se il suo nome principale (la PRIMA parola significativa: in italiano viene
+# prima, "pomodori San Marzano", "olio extravergine") è un ingrediente semplice noto, senza
+# allergeni dell'Allegato II. Tutto il resto è "informazione insufficiente", non "nessun allergene".
+_NOTI_SENZA_ALLERGENI = (
+    # ortaggi, erbe, legumi, cereali senza glutine
+    "pomodor", "passata", "pelati", "concentrato di pomodoro", "basilic", "prezzemol", "origano",
+    "rosmarin", "salvia", "timo", "menta", "alloro", "maggiorana", "erba cipollina",
+    "erbe aromatiche", "aneto", "coriandol", "dragoncello", "cipoll", "aglio", "scalogn", "porr",
+    "carot", "patat", "zucchin", "zucca", "melanzan", "peperon", "insalat", "lattug", "rucola",
+    "spinac", "bietol", "cavol", "verza", "broccol", "cime di rapa", "friariell", "carciof",
+    "asparag", "fagiol", "lenticch", "ceci", "pisell", "fave", "funghi", "fungo", "porcin",
+    "champignon", "tartufo", "finocch", "ravanell", "radicch", "cetriol", "olive", "oliva",
+    "capperi", "mais", "polenta", "riso", "quinoa", "amaranto", "miglio", "semi di girasole",
+    "semi di lino", "semi di papavero", "semi di zucca", "semi di chia",
+    "pinol", "castagn", "marron",   # NON frutta a guscio per l'Allegato II, punto 8
+    # frutta
+    "limon", "aranc", "lime", "pompelm", "mandarin", "bergamott", "cedro", "mela", "mele", "pera",
+    "pere", "banan", "fragol", "lampon", "mirtill", "more", "ciliegi", "pesca", "pesche",
+    "albicocc", "prugn", "fico", "fichi", "uva", "kiwi", "ananas", "mango", "papaya",
+    "passion fruit", "maracuj", "frutto della passione", "cocco", "avocado", "melon", "anguria",
+    "cocomer", "frutti di bosco", "frutto", "datter", "litchi", "cachi", "kaki",
+    # carni semplici
+    "carne", "manzo", "vitell", "maiale", "suino", "pollo", "tacchin", "agnell", "coniglio",
+    "anatra", "guancial", "pancett", "lardo", "speck", "bresaol", "prosciutto crudo",
+    # spezie e basi
+    "sale", "pepe", "peperoncin", "cannella", "vaniglia", "chiodi di garofano", "zafferan",
+    "curcuma", "zenzer", "cumino", "paprika", "cardamomo", "anice", "ginepro", "pimento",
+    "zuccher", "zollett", "miele", "acqua", "ghiaccio", "olio", "aceto", "lievito", "bicarbonato",
+    "cremor tartaro", "agar", "gelatina", "amido di mais", "fecola", "tapioca", "cacao", "caff",
+    "espresso", "tè", "the", "tea", "tisana", "camomilla", "sciroppo di zucchero", "sciroppo di glucosio", "acero",
+    "melassa", "glucosio", "destrosio",
+    # bevande semplici e distillati (esenti: Allegato II punto 1 d)
+    "tonica", "soda", "seltz", "cola", "ginger", "succo", "spremuta", "purea", "rum", "gin",
+    "vodka", "tequila", "mezcal", "whisky", "whiskey", "irish whiskey", "rye whiskey", "bourbon", "scotch", "cognac", "brandy",
+    "grappa", "pisco", "cachaca", "cachaça", "calvados", "armagnac", "aguardiente", "assenzio",
+)
+# parole di quantità/unità che non sono il nome dell'ingrediente ("200 g di riso", "foglie di menta")
+_PAROLE_DA_SALTARE = frozenset((
+    "g", "gr", "grammi", "kg", "mg", "ml", "cl", "dl", "l", "lt", "litro", "litri", "oz", "q", "b",
+    "qb", "cucchiaio", "cucchiai", "cucchiaino", "cucchiaini", "pizzico", "pizzichi", "presa",
+    "foglia", "foglie", "spicchio", "spicchi", "rametto", "rametti", "ciuffo", "fetta", "fette",
+    "fettina", "tazza", "tazzina", "bicchiere", "goccio", "goccia", "gocce", "dash", "spruzzo",
+    "scorza", "scorze", "buccia", "pezzo", "pezzi", "mezzo", "mezza", "un", "una", "uno", "di",
+    "del", "della", "dello", "dei", "degli", "delle", "d", "il", "lo", "la", "i", "gli", "le", "e",
+))
+# prodotti COMPOSTI di cui contano gli ingredienti in etichetta (anche se qualcosa si trova)
+_RE_COMPOSTO = re.compile(
+    r"\b(?:preparat[oi]|mix|miscela|base\s+(?:per|pronta)|dad[oi]|granulare|insaporitor\w*|"
+    r"aroma|aromi|topping|pront[oaie]|glassa|ripieno|farci\w*|semilavorat\w*|industrial\w*|"
+    r"confezionat\w*|spezie\s+miste|curry)\b")
+_MOTIVO_SCONOSCIUTO = "ingrediente non riconosciuto: verificare composizione ed etichetta"
+_MOTIVO_COMPOSTO = ("prodotto composto: gli allergeni dipendono dall'etichetta del produttore, "
+                    "da verificare")
+_MOTIVO_SOLO_NOME = ("solo il nome del piatto, senza ingredienti: la ricetta reale può contenere "
+                     "altri allergeni")
+# sostituzioni dei falsi amici che NON bastano a dire "ingrediente riconosciuto"
+_FF_NON_RICONOSCE = frozenset(("nuov",))
+
+
+def _nomi_ingredienti(ingredienti):
+    nomi = []
     for ing in (ingredienti or []):
         nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
-        testo += " " + nome.lower()
-    testo += " "
+        nome = (nome or "").strip()
+        if nome:
+            nomi.append(nome)
+    return nomi
+
+
+def _normalizza(testo_raw):
+    """Testo → (testo normalizzato, ambigui {id: (termine, motivo)}, riconosciuto_da_falso_amico)."""
+    testo = " " + (testo_raw or "").lower() + " "
+    ambigui = {}
+    for pat, termine, voci in _AMBIGUI:
+        if re.search(pat, testo):
+            testo = re.sub(pat, " ", testo)
+            for aid, motivo in voci:
+                ambigui.setdefault(aid, (termine, motivo))
+    sostituito = False
     for _pat, _repl in _RE_FALSE_FRIEND:
-        testo = re.sub(_pat, _repl, testo)
+        testo, n = re.subn(_pat, _repl, testo)
+        sostituito = sostituito or n > 0
     for _ff in sorted(_FALSE_FRIEND, key=len, reverse=True):
-        testo = testo.replace(_ff, _FALSE_FRIEND[_ff])
-    return testo
+        if _ff in testo:
+            testo = testo.replace(_ff, _FALSE_FRIEND[_ff])
+            sostituito = sostituito or _ff not in _FF_NON_RICONOSCE
+    return testo, ambigui, sostituito
 
 
-def deduci_allergeni(ingredienti, nome_piatto=""):
-    """Dato un elenco di ingredienti (stringhe o dict con 'nome') + opzionale il nome del piatto,
-    deduce gli allergeni UE. Ritorna (allergeni_ids, warning). Deterministica e conservativa.
-    IMPORTANTE: deduce anche dal NOME DEL PIATTO (una pizza HA glutine anche se 'farina' non è
-    scritta negli ingredienti). Sicurezza legale: meglio segnalare in più che in meno.
-    È una PROPOSTA: la verifica finale degli allergeni spetta al ristoratore."""
+def _testo_normalizzato(ingredienti, nome_piatto=""):
+    return _normalizza(" ".join([nome_piatto or ""] + _nomi_ingredienti(ingredienti)))[0]
+
+
+def _certi(testo):
     trovati = set()
-    testo = _testo_normalizzato(ingredienti, nome_piatto)
     for aid, chiavi in _MAPPA.items():
         if any(k in testo for k in chiavi):
             trovati.add(aid)
     for aid, pats in _MAPPA_PAROLA.items():
         if any(re.search(p, testo) for p in pats):
             trovati.add(aid)
-    # ALLERGENI IMPLICITI dal nome del piatto (un professionista li dà per scontati, il menu deve dirli)
-    _PIATTI_GLUTINE = ("pizza", "margherita", "marinara", "focaccia", "pane", "pasta", "carbonara",
-                       "amatriciana", "gricia", "cacio e pepe", "lasagn", "gnocchi", "tortellin",
-                       "ravioli", "spaghetti", "bucatini", "penne", "risott", "arancin", "brioche",
-                       "cornetto", "crostata", "torta", "biscott", "babà", "sfogliatell", "cannol")
     if any(p in testo for p in _PIATTI_GLUTINE):
         # controllo: risotto e arancini hanno riso ma spesso anche impanatura/brodo con glutine;
         # per sicurezza legale il glutine va segnalato (il ristoratore conferma).
         if not any(gf in testo for gf in ("senza glutine", "gluten free", "riso soffiato")):
             trovati.add(1)  # glutine
-    _PIATTI_UOVA = ("carbonara", "tiramisù", "tiramisu", "zabaion", "maionese", "meringa", "pasta all'uovo",
-                    "tagliatell", "fettuccin", "crema pasticc", "pan di spagna")
     if any(p in testo for p in _PIATTI_UOVA):
         trovati.add(3)  # uova
-    _PIATTI_LATTE = ("carbonara", "margherita", "parmigiana", "besciamell", "tiramisù", "tiramisu",
-                     "gelato", "panna", "burro", "formagg", "mozzarell", "ricotta", "amatrician",
-                     "gricia", "cacio e pepe")
     if any(p in testo for p in _PIATTI_LATTE):
         trovati.add(7)  # latte
-    warning = None
-    if 12 in trovati and any(k in testo for k in ("vino", "prosecco", "spumante", "champagne", "aperol", "campari", "vermouth", "martini", "bitter")):
-        warning = "Contiene solfiti (allergene #12), tipico di vino, spumanti e aperitivi."
-    # POSSIBILI (composizione che varia per marca/ricetta): non affermati, segnalati nel warning.
-    _nomi = {a["id"]: a["it"] for a in ALLERGENI_UE}
-    possibili = {}
+    return trovati
+
+
+def _possibili(testo):
+    trovati = {}
     for chiave, voci in _POSSIBILI.items():
         if chiave in testo:
             for aid, motivo in voci:
-                if aid not in trovati and aid not in possibili:
-                    possibili[aid] = (chiave, motivo)
+                trovati.setdefault(aid, (_ETICHETTE.get(chiave, chiave), motivo))
+    return trovati
+
+
+def _riconosciuto(nome):
+    testo, ambigui, sostituito = _normalizza(nome)
+    if ambigui or sostituito or _certi(testo) or _possibili(testo):
+        return True
+    parole = re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", nome.lower())
+    while parole and parole[0] in _PAROLE_DA_SALTARE:   # solo quantità/unità IN TESTA
+        parole.pop(0)
+    if not parole:
+        return False
+    resto = " ".join(parole)
+    return any(resto.startswith(r) for r in _NOTI_SENZA_ALLERGENI)
+
+
+def analizza_allergeni(ingredienti, nome_piatto=""):
+    """Deduzione allergeni in TRE categorie (revisore 19/12 notte):
+      - allergeni: presenza CERTA (per definizione o per legge) — è la lista di sempre;
+      - possibili: presenza POSSIBILE (composizione che cambia per marca/ricetta, o termine
+        ambiguo) — [{id, motivo, termine}];
+      - informazione_insufficiente: ingrediente non riconosciuto o prodotto composto di cui
+        serve l'etichetta — [{ingrediente, motivo}].
+    Deterministica (non AI). È una PROPOSTA: la verifica finale spetta al ristoratore."""
+    nomi = _nomi_ingredienti(ingredienti)
+    testo, ambigui, _ = _normalizza(" ".join([nome_piatto or ""] + nomi))
+    certi = _certi(testo)
+    possibili = {}
+    for aid, (termine, motivo) in list(ambigui.items()) + list(_possibili(testo).items()):
+        if aid not in certi and aid not in possibili:
+            possibili[aid] = (termine, motivo)
+    insufficiente, visti = [], set()
+    for nome in nomi:
+        chiave = nome.lower()
+        if chiave in visti:
+            continue
+        visti.add(chiave)
+        if _RE_COMPOSTO.search(" " + chiave + " "):
+            insufficiente.append({"ingrediente": nome, "motivo": _MOTIVO_COMPOSTO})
+        elif not _riconosciuto(nome):
+            insufficiente.append({"ingrediente": nome, "motivo": _MOTIVO_SCONOSCIUTO})
+    if not nomi and (nome_piatto or "").strip():
+        insufficiente.append({"ingrediente": nome_piatto.strip(), "motivo": _MOTIVO_SOLO_NOME})
+
+    warning = None
+    if 12 in certi and any(k in testo for k in ("vino", "prosecco", "spumante", "champagne", "aperol", "campari", "vermouth", "martini", "bitter")):
+        warning = "Contiene solfiti (allergene #12), tipico di vino, spumanti e aperitivi."
+    _nomi = {a["id"]: a["it"] for a in ALLERGENI_UE}
     if possibili:
-        righe = "; ".join(f"{_nomi[aid]} (#{aid}) per «{_ETICHETTE.get(chiave, chiave)}»: {motivo}"
-                          for aid, (chiave, motivo) in sorted(possibili.items()))
+        righe = "; ".join(f"{_nomi[aid]} (#{aid}) per «{termine}»: {motivo}"
+                          for aid, (termine, motivo) in sorted(possibili.items()))
         avviso = ("Possibile, da verificare sull'etichetta o sulla ricetta (varia per marca o "
                   "ricetta): " + righe + ".")
         warning = (warning + " " + avviso) if warning else avviso
-    return sorted(trovati), warning
+    if insufficiente:
+        righe = "; ".join(f"«{v['ingrediente']}» ({v['motivo']})" for v in insufficiente)
+        avviso = "Informazione insufficiente, da verificare: " + righe + "."
+        warning = (warning + " " + avviso) if warning else avviso
+    return {
+        "allergeni": sorted(certi),
+        "possibili": [{"id": aid, "motivo": motivo, "termine": termine}
+                      for aid, (termine, motivo) in sorted(possibili.items())],
+        "informazione_insufficiente": insufficiente,
+        "warning": warning,
+    }
+
+
+def deduci_allergeni(ingredienti, nome_piatto=""):
+    """Dato un elenco di ingredienti (stringhe o dict con 'nome') + opzionale il nome del piatto,
+    deduce gli allergeni UE. Ritorna (allergeni_ids, warning): gli id sono SOLO i CERTI; i
+    possibili e l'informazione insufficiente sono nel testo del warning (dettaglio completo in
+    analizza_allergeni). Firma invariata: la usano menu builder, nutrizionale e deduci_dieta.
+    IMPORTANTE: deduce anche dal NOME DEL PIATTO (una pizza HA glutine anche se 'farina' non è
+    scritta negli ingredienti). È una PROPOSTA: la verifica finale spetta al ristoratore."""
+    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto)
+    return r["allergeni"], r["warning"]
 
 
 # Avvertenza: la deduzione è una PROPOSTA, la verifica finale spetta al ristoratore.
-# Il testo italiano è quello già restituito da /v1/allergeni/deduci.
+# Il testo base italiano è quello già restituito da /v1/allergeni/deduci.
 _DISCLAIMER = {
     "it": "Deduzione automatica dagli ingredienti. Il ristoratore deve verificare e "
           "confermare: la responsabilità legale della dichiarazione allergeni è sua.",
@@ -284,6 +452,53 @@ _DISCLAIMER = {
     "es": "Deducción automática a partir de los ingredientes. El restaurador debe verificar y "
           "confirmar: la responsabilidad legal de la declaración de alérgenos es suya.",
 }
+# Aggiunte (revisore 19/12 notte): un client che legge solo `allergeni` non deve scambiare una
+# lista vuota o parziale per "sicuro".
+_DISCLAIMER_VUOTO = {
+    "it": "Nessun allergene individuato: non vuol dire che il piatto ne sia privo.",
+    "en": "No allergen found: this does not mean the dish is free of allergens.",
+    "es": "No se ha encontrado ningún alérgeno: no significa que el plato no los contenga.",
+}
+_DISCLAIMER_INCOMPLETO = {
+    "it": "Attenzione: «allergeni» elenca solo quelli certi; ci sono allergeni possibili o "
+          "ingredienti da verificare (vedi «warning»). Controllare le etichette prima di dichiarare.",
+    "en": "Warning: «allergeni» lists only the certain ones; there are possible allergens or "
+          "ingredients to check (see «warning»). Check the labels before declaring.",
+    "es": "Atención: «allergeni» solo enumera los seguros; hay alérgenos posibles o ingredientes "
+          "por verificar (ver «warning»). Comprobar las etiquetas antes de declarar.",
+}
+_DISCLAIMER_NON_CALCOLATI = {
+    "it": "Allergeni non calcolati: non vuol dire che non ce ne siano. Il ristoratore deve "
+          "verificare e confermare.",
+    "en": "Allergens not calculated: this does not mean there are none. The restaurateur must "
+          "check and confirm.",
+    "es": "Alérgenos no calculados: no significa que no los haya. El restaurador debe verificar "
+          "y confirmar.",
+}
+
+
+def _disclaimer(lang, r):
+    testo = _DISCLAIMER[lang]
+    if r["possibili"] or r["informazione_insufficiente"]:
+        return testo + " " + _DISCLAIMER_INCOMPLETO[lang]
+    if not r["allergeni"]:
+        return testo + " " + _DISCLAIMER_VUOTO[lang]
+    return testo
+
+
+def _risposta_allergeni(r, lang):
+    """Chiavi di sempre (allergeni = solo certi, dettaglio, warning) + le due nuove."""
+    _map = {a["id"]: a for a in ALLERGENI_UE}
+    return {
+        "allergeni": r["allergeni"],
+        "dettaglio": [{"id": i, "nome": _map[i][lang], "icona": _map[i]["icona"]}
+                      for i in r["allergeni"] if i in _map],
+        "allergeni_possibili": [{"id": p["id"], "nome": _map[p["id"]][lang],
+                                 "icona": _map[p["id"]]["icona"], "motivo": p["motivo"],
+                                 "termine": p["termine"]} for p in r["possibili"]],
+        "informazione_insufficiente": r["informazione_insufficiente"],
+        "warning": r["warning"],
+    }
 
 
 @bp_allergeni.route("/v1/allergeni/lista", methods=["GET"])
@@ -312,15 +527,13 @@ def deduci():
         return jsonify({"errore": "'ingredienti' deve essere una lista"}), 400
     if not ingredienti and not nome_piatto:
         return jsonify({"errore": "ingredienti mancanti"}), 400
-    ids, warning = deduci_allergeni(ingredienti, nome_piatto=nome_piatto)
-    _map = {a["id"]: a for a in ALLERGENI_UE}
-    dettaglio = [{"id": i, "nome": _map[i][lang], "icona": _map[i]["icona"]} for i in ids if i in _map]
-    return jsonify({
-        "allergeni": ids,
-        "dettaglio": dettaglio,
-        "warning": warning,
-        "disclaimer": _DISCLAIMER["it"],
-    })
+    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto)
+    # `allergeni` resta = SOLO i certi (compatibilità: Cifra, frontend, menu). Le chiavi nuove
+    # `allergeni_possibili` e `informazione_insufficiente` si aggiungono; il disclaimer (in
+    # italiano come prima) dice esplicitamente quando la lista non basta.
+    risposta = _risposta_allergeni(r, lang)
+    risposta["disclaimer"] = _disclaimer("it", r)
+    return jsonify(risposta)
 
 
 @bp_allergeni.route("/v1/ricetta/<rid>/allergeni", methods=["GET"])
@@ -335,22 +548,25 @@ def allergeni_ricetta(rid):
     try:
         row = db.execute("SELECT ingredienti FROM ricette WHERE id=?", (rid,)).fetchone()
         if not row:
-            return jsonify({"errore": "ricetta non trovata"}), 404
+            # anche qui l'avvertenza: nessun calcolo non vuol dire nessun allergene
+            return jsonify({"errore": "ricetta non trovata",
+                            "disclaimer": _DISCLAIMER_NON_CALCOLATI[lang]}), 404
         ing_raw = row["ingredienti"] if hasattr(row, "keys") else row[0]
         ings = ing_raw if isinstance(ing_raw, list) else (_j.loads(ing_raw) if ing_raw else [])
-        ids, warning = deduci_allergeni(ings)
-        _map = {a["id"]: a for a in ALLERGENI_UE}
-        dettaglio = [{"id": i, "nome": _map[i][lang], "icona": _map[i]["icona"]} for i in ids if i in _map]
+        r = analizza_allergeni(ings)
         # SEMPRE l'avvertenza (decisione del revisore 19/12): anche con lista vuota.
-        return jsonify({"ricetta_id": rid, "allergeni": ids, "dettaglio": dettaglio, "warning": warning,
-                        "disclaimer": _DISCLAIMER[lang]})
+        risposta = {"ricetta_id": rid}
+        risposta.update(_risposta_allergeni(r, lang))
+        risposta["disclaimer"] = _disclaimer(lang, r)
+        return jsonify(risposta)
     except Exception as e:
         # LEGALE (Reg. UE 1169/2011): un errore NON deve mai sembrare "nessun allergene".
         # Il frontend legge il 200 come lista vuota -> un guasto DB nasconderebbe gli allergeni.
         # Allergene omesso per un errore = responsabilita' legale. Mai 200 senza allergeni dedotti.
         return jsonify({"stato": "error",
                         "errore": "impossibile dedurre gli allergeni (errore interno): riprova",
-                        "dettaglio": str(e)[:120]}), 500
+                        "dettaglio": str(e)[:120],
+                        "disclaimer": _DISCLAIMER_NON_CALCOLATI[lang]}), 500
 
 
 # ── FILTRI DIETETICI (come One2One: vegano/vegetariano/senza glutine/senza lattosio) ──
@@ -388,11 +604,15 @@ def deduci_dieta(ingredienti):
     for ing in (ingredienti or []):
         nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
         testo += " " + nome.lower()
-    ids_all, _ = deduci_allergeni(ingredienti)
+    r = analizza_allergeni(ingredienti)
+    # un allergene POSSIBILE o un ingrediente senza etichetta NON garantisce il "senza"
+    # (revisore 19/12 notte: niente falso senso di sicurezza). Al massimo si perde un badge.
+    non_garantiti = set(r["allergeni"]) | {p["id"] for p in r["possibili"]}
+    incerto = bool(r["informazione_insufficiente"])
     vegano = not any(k in testo for k in _NON_VEGANO)
     vegetariano = not any(k in testo for k in _NON_VEGETARIANO)
-    senza_glutine = 1 not in ids_all
-    senza_lattosio = 7 not in ids_all
+    senza_glutine = 1 not in non_garantiti and not incerto
+    senza_lattosio = 7 not in non_garantiti and not incerto
     return {"vegano": vegano, "vegetariano": vegetariano or vegano,
             "senza_glutine": senza_glutine, "senza_lattosio": senza_lattosio}
 

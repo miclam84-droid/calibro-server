@@ -45,8 +45,10 @@ TABELLA = [
     ("amaretto", set(), {3, 8}),
     ("frangelico", {8}, set()),
     ("nocino", {8}, set()),
-    ("orzata", {8}, set()),
-    ("sciroppo di orzata", {8}, set()),
+    # revisore 19/12 notte: orzata = mandorle POSSIBILI (alcuni sciroppi hanno solo aromi)
+    ("orzata", set(), {8}),
+    ("sciroppo di orzata", set(), {8}),
+    ("orgeat", set(), {8}),
     ("granatina", set(), set()),
     ("grenadine", set(), set()),
     ("sciroppo di melagrana", set(), set()),
@@ -55,8 +57,9 @@ TABELLA = [
     ("acqua tonica", set(), set()),
     ("ginger beer", set(), set()),
     ("angostura", set(), set()),
-    ("worcestershire", {1, 4}, set()),
-    ("salsa worcester", {1, 4}, set()),
+    # revisore 19/12 notte: pesce POSSIBILE (acciughe), glutine secondo la formulazione
+    ("worcestershire", set(), {1, 4}),
+    ("salsa worcester", set(), {1, 4}),
     ("bloody mary", set(), {4, 9}),
     ("tabasco", set(), set()),
     ("lime", set(), set()),
@@ -165,7 +168,7 @@ TABELLA = [
     ("noce di burro", {7}, set()),
     ("arachidi", {5}, set()),
     ("noccioline americane", {5}, set()),
-    ("noccioline", {5, 8}, set()),     # ambiguo: prudente su entrambi
+    ("noccioline", set(), {5, 8}),     # ambiguo: nessuno certo, entrambi possibili (revisore)
     ("burro di arachidi", {5}, set()),
     ("burro di mandorle", {8}, set()),
     ("nutella", {6, 7, 8}, set()),
@@ -174,7 +177,7 @@ TABELLA = [
     ("pralinato", {8}, set()),
     ("torrone", {3, 8}, set()),
     ("frangipane", {1, 3, 7, 8}, set()),
-    ("amaretti", {3, 8}, set()),       # DM 22/7/2005: armelline e mandorle + albume
+    ("amaretti", {3}, {8}),            # DM 22/7/2005 art. 5: armelline e/o mandorle + albume
     ("cantucci", {1, 3, 8}, set()),
     ("savoiardi", {1, 3}, set()),
     ("pan di spagna", {1, 3}, set()),
@@ -261,9 +264,10 @@ TABELLA = [
     ("cozze alla marinara", {14}, set()),
     ("margherita", {1, 7}, set()),
     ("marinara", {1}, set()),
-    ("pesto alla genovese", {7}, {8}),
-    ("pesto alla trapanese", {7, 8}, set()),
-    ("pesto rosso", {7}, {8}),
+    # revisore 19/12 notte: pesto = latte POSSIBILE (esistono pesti senza formaggio)
+    ("pesto alla genovese", set(), {7, 8}),
+    ("pesto alla trapanese", {8}, {7}),
+    ("pesto rosso", set(), {7, 8}),
     ("cacio e pepe", {1, 7}, set()),
     ("amatriciana", {1, 7}, set()),
     ("gricia", {1, 7}, set()),
@@ -332,9 +336,9 @@ TABELLA = [
     ("frutti di mare", {14}, {2}),
     ("tofu", {6}, set()),
     ("edamame", {6}, set()),
-    ("salsa di soia", {1, 6}, set()),
+    ("salsa di soia", {6}, {1}),       # revisore 19/12 notte: glutine POSSIBILE
     ("tamari", {6}, {1}),
-    ("salsa teriyaki", {1, 6}, set()),
+    ("salsa teriyaki", {6}, {1}),      # si fa con salsa di soia: stesso criterio
     ("miso", {6}, set()),
     ("lecitina di soia", {6}, set()),
     ("tahina", {11}, set()),

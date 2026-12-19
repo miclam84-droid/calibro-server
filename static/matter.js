@@ -3546,12 +3546,20 @@ async function _caricaAllergeniRicetta(dati){
     // LEGALE: un errore NON deve diventare "nessun allergene" silenzioso -> box esplicito.
     if(!r.ok || j.stato==='error' || j.errore){ _mostraBoxAllerg(_ALLERG_ERR_BOX); return; }
     var dett=j.dettaglio||[];
-    if(!dett.length && !(j.allergeni||[]).length) return;
-    var chips=dett.map(function(a){
+    // Il box c'è SEMPRE (revisore 19/12 notte): "nessun allergene certo" non è "sicuro".
+    // Certi = chip pieni; possibili = chip tratteggiati "da verificare"; il warning elenca
+    // motivi e ingredienti con informazione insufficiente.
+    var poss=j.allergeni_possibili||[];
+    var insuff=j.informazione_insufficiente||[];
+    function _chip(a, possibile){
       var ico=a.icona||_ALLERGENI_ICONE[(a.id||1)-1]||'glutine';
-      return '<span class="allerg-chip"><img src="/static/allergeni/'+e(ico)+'.svg" alt=""><span>'+e(a.nome||'')+'</span></span>';
-    }).join('');
-    var box='<div class="allerg-box"><div class="allerg-lab">⚠ Allergeni</div><div class="allerg-chips">'+chips+'</div>'
+      return '<span class="allerg-chip"'+(possibile?' style="opacity:.75;outline:1px dashed currentColor" title="'+e(a.motivo||'')+'"':'')+'><img src="/static/allergeni/'+e(ico)+'.svg" alt=""><span>'+e(a.nome||'')+(possibile?' (possibile)':'')+'</span></span>';
+    }
+    var chips=dett.map(function(a){ return _chip(a, false); }).join('');
+    var chipsPoss=poss.map(function(a){ return _chip(a, true); }).join('');
+    var box='<div class="allerg-box"><div class="allerg-lab">⚠ Allergeni</div>'
+      + (chips?'<div class="allerg-chips">'+chips+'</div>':'<div class="allerg-warning">Nessun allergene certo individuato'+((poss.length||insuff.length)?': verificare i possibili e gli ingredienti indicati sotto.':'.')+'</div>')
+      + (chipsPoss?'<div class="allerg-lab">Possibili, da verificare</div><div class="allerg-chips">'+chipsPoss+'</div>':'')
       + (j.warning?'<div class="allerg-warning">'+e(j.warning)+'</div>':'')
       + (j.disclaimer?'<div class="allerg-disc">'+e(j.disclaimer)+'</div>':'')
       + '</div>';
