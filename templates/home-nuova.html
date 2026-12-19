@@ -103,7 +103,7 @@
   .h3p-sec a{font-weight:600; font-size:14px; color:var(--soft); text-decoration:none}
   .h3p-sec a:hover{color:var(--verde-testo)}
   @media(min-width:860px){ .calc4{grid-template-columns:repeat(4,1fr)} }
-  /* sezione Capisci (audit 19/12): tre schede, stessa forma dei calcolatori */
+  /* sezione Impara (audit 19/12; nome scelto dal revisore): tre schede, stessa forma dei calcolatori */
   .calc4.calc3 .c4:last-child{grid-column:1/-1}
   @media(min-width:860px){ .calc4.calc3{grid-template-columns:repeat(3,1fr)} .calc4.calc3 .c4:last-child{grid-column:auto} }
 
@@ -296,8 +296,8 @@
 
   <!-- CAPISCI (audit 19/12): la parte scientifica, prima raggiungibile solo da pagine secondarie.
        Stessa forma delle schede dei calcolatori; etichette gia' nel dizionario (n_impara, n_rete…). -->
-  <section class="porta3" aria-labelledby="p-capisci-h">
-    <h2 class="p3-h" id="p-capisci-h" data-i18n="grp_capisci">Capisci</h2>
+  <section class="porta3" aria-labelledby="p-impara-h">
+    <h2 class="p3-h" id="p-impara-h" data-i18n="grp_impara">Impara</h2>
     <div class="calc4 calc3">
       <a class="c4" href="/impara"><span class="c4-n" data-i18n="n_impara">Impara</span><span class="c4-d" data-i18n="d_impara">approfondisci le discipline</span></a>
       <a class="c4" href="/scienza"><span class="c4-n" data-i18n="n_scienza">Scienza</span><span class="c4-d" data-i18n="d_scienza">i fenomeni del mestiere, col loro principio</span></a>
@@ -385,7 +385,7 @@ window.I18N_DICT = {
   strumenti_hint: {it:"Quando sai già cosa ti serve.", en:"When you already know what you need.", es:"Cuando ya sabes qué necesitas."},
   grp_fai:    {it:"Fai", en:"Do", es:"Haz"},
   grp_ricorda:{it:"Ricorda", en:"Remember", es:"Recuerda"},
-  grp_capisci:{it:"Capisci", en:"Understand", es:"Entiende"},
+  grp_impara:{it:"Impara", en:"Learn", es:"Aprende"},
   chiedi_titolo: {it:"Chiedi", en:"Ask", es:"Pregunta"},
   chiedi_hint: {it:"Quando non sai da dove partire.", en:"When you don't know where to start.", es:"Cuando no sabes por dónde empezar."},
   acct:       {it:"Account", en:"Account", es:"Cuenta"},

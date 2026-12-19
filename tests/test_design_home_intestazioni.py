@@ -42,7 +42,7 @@ def test_home_porta_a_impara_scienza_rete(href, chiave):
 
 def test_home_etichette_nelle_tre_lingue():
     html = _home()
-    for k in ("n_scienza", "d_scienza", "n_impara", "d_impara", "n_rete", "d_rete", "grp_capisci"):
+    for k in ("n_scienza", "d_scienza", "n_impara", "d_impara", "n_rete", "d_rete", "grp_impara"):
         riga = re.search(r"^\s*%s:\s*\{(.*)\},?\s*$" % k, html, re.M)
         assert riga, k
         for lingua in ("it:", "en:", "es:"):
