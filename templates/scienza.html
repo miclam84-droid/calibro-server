@@ -51,6 +51,10 @@
   /* --- dettaglio --- */
   .back{display:inline-block; margin:32px 0 0; font-size:14px; color:var(--soft); text-decoration:none}
   .back:hover{color:var(--ink)}
+  .nf-cerca{display:flex; gap:10px; align-items:center; margin-top:8px}
+  .nf-cerca .cerca{margin:0; flex:1; min-width:0}
+  .nf-link{display:flex; gap:18px; flex-wrap:wrap; margin-top:18px; font-size:15px; font-weight:600}
+  .nf-link a{color:var(--verde-testo); text-decoration:none}
   .d-cat{font-size:14px; color:var(--soft); letter-spacing:0; text-transform:capitalize; font-weight:400}
   .d-nome{font-family:var(--display); font-weight:800; font-size:clamp(34px,7vw,56px); color:var(--ink); line-height:.96; letter-spacing:-.02em; margin:6px 0 0}
   .d-gancio{font-size:19px; color:var(--ink); font-style:italic; font-family:var(--display); font-weight:500; margin:18px 0 0; line-height:1.5; max-width:30em}
@@ -120,6 +124,16 @@ window.I18N_DICT = {
 var _L = window._L || function(o){ return o && o.it; };
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function cap(s){ return s? s.charAt(0).toUpperCase()+s.slice(1) : s; }
+// «Scheda non trovata» (audit 19/12): prima una riga sola; ora titolo, ricerca già riempita e link.
+function schedaNonTrovata(slug){
+  var q=String(slug||'').replace(/^(fen|tec|tecn)-/,'').replace(/[-_]+/g,' ').trim();
+  return '<header class="hero" style="padding-top:12px; border-bottom:0"><div class="d-cat">'+_L({it:'Scienza',en:'Science',es:'Ciencia'})+'</div>'+
+    '<h1 class="d-nome">'+_L({it:'Questa scheda non c\u2019è.',en:'This sheet does not exist.',es:'Esta ficha no existe.'})+'</h1>'+
+    '<p class="regola">'+_L({it:'Forse il nome è cambiato o c\u2019è un refuso. Non invento una scheda che non esiste: cercala fra tutte.',en:'Maybe the name changed or there is a typo. I don\u2019t invent a sheet that doesn\u2019t exist: look for it among all of them.',es:'Quizá el nombre ha cambiado o hay una errata. No invento una ficha que no existe: búscala entre todas.'})+'</p></header>'+
+    '<form class="nf-cerca" action="/scienza" method="get"><input class="cerca" name="q" value="'+esc(q)+'" aria-label="'+_L({it:'Cerca una scheda',en:'Search a sheet',es:'Busca una ficha'})+'" placeholder="'+_L({it:'Cerca un fenomeno o una tecnica…',en:'Search for a phenomenon or a technique…',es:'Busca un fenómeno o una técnica…'})+'">'+
+    '<button type="submit" class="m-btn">'+_L({it:'Cerca',en:'Search',es:'Buscar'})+'</button></form>'+
+    '<p class="nf-link"><a href="/scienza">'+_L({it:'Tutte le schede →',en:'All sheets →',es:'Todas las fichas →'})+'</a><a href="/impara">'+_L({it:'Impara →',en:'Learn →',es:'Aprende →'})+'</a></p>';
+}
 function L(v){ if(v&&typeof v==='object'){ var k=window._lang||'it'; return v[k]||v.it||v.en||v.es||Object.values(v)[0]||''; } return v||''; }
 var $wrap=document.getElementById('wrap');
 
@@ -175,6 +189,9 @@ function caricaLista(){
         document.querySelectorAll('#cat-index a').forEach(function(a){ var bl=document.getElementById('cat-'+a.getAttribute('data-cat')); a.style.display=(bl && bl.style.display!=='none')?'':'none'; });
       }
       document.getElementById('q').addEventListener('input', applica);
+      // arrivo da «Scheda non trovata»: la ricerca parte già riempita
+      var _q0=new URLSearchParams(location.search).get('q');
+      if(_q0){ document.getElementById('q').value=_q0; applica(); }
       $temi.querySelectorAll('.tema-chip').forEach(function(ch){
         ch.addEventListener('click', function(){
           var id=this.getAttribute('data-tema');
@@ -233,7 +250,7 @@ function caricaDettaglio(slug){
     .then(function(r){ return r.ok?r.json():null; })
     .then(function(d){
       var _back='<a class="back" href="/scienza">'+_L({it:'← Tutte le schede',en:'← All sheets',es:'← Todas las fichas'})+'</a>';
-      if(!d || d.errore){ $wrap.innerHTML=_back+'<div class="state">'+_L({it:'Scheda non trovata.',en:'Sheet not found.',es:'Ficha no encontrada.'})+'</div>'; return; }
+      if(!d || d.errore){ $wrap.innerHTML=_back+schedaNonTrovata(slug); return; }
       var html=_back+
         '<header class="hero" style="padding-top:12px; border-bottom:0"><div class="d-cat">'+esc(d.categoria||'')+'</div><h1 class="d-nome">'+esc(d.nome||'')+'</h1>';
       if(d.gancio) html+='<p class="d-gancio">'+esc(d.gancio)+'</p>';
