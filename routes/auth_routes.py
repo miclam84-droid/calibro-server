@@ -10,7 +10,7 @@ from routes.stato import merge_device_su_utente
 from auth import (_hash_pw, _verifica_pw, _genera_token, _utente_da_token,
                   _init_account_tables, _e_hash_legacy)
 from notifiche import _invia_email_resend, _invia_email_resend_esito, _solo_sigla
-from utils import _err, _check_rate_limit
+from utils import _err, _check_rate_limit, ip_client
 from config import DATABASE_URL
 
 bp = Blueprint("auth_routes", __name__)
@@ -36,7 +36,7 @@ def _matter_base_url():
 def registra():
     """AC2 — Registrazione: crea utente attivo=FALSE → email verifica → utente clicca → attivo=TRUE."""
     body = request.json or {}
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    ip = ip_client()   # IP solo dal proxy fidato, mai X-Forwarded-For a sinistra (revisore 19/12)
     if not _check_rate_limit(ip):
         return jsonify({"errore":_err("troppi_tentativi", body.get("lang","it"))}), 429
     email = (body.get("email","")).strip().lower()
@@ -206,7 +206,7 @@ def verifica_email_route():
 def login():
     """AC2 — Login con email + password, restituisce token sessione."""
     body = request.json or {}
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    ip = ip_client()   # IP solo dal proxy fidato, mai X-Forwarded-For a sinistra (revisore 19/12)
     if not _check_rate_limit(ip):
         return jsonify({"errore":_err("troppi_tentativi", body.get("lang","it"))}), 429
     email = (body.get("email","")).strip().lower()
@@ -251,7 +251,7 @@ def reset_richiesta():
     """Passo 1: genera token e manda link via Resend.
     Risponde sempre uguale (non rivela se l'email esiste)."""
     body = request.json or {}
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    ip = ip_client()   # IP solo dal proxy fidato, mai X-Forwarded-For a sinistra (revisore 19/12)
     if not _check_rate_limit(ip):
         return jsonify({"errore":"Troppi tentativi. Aspetta un minuto."}), 429
     email = (body.get("email","")).strip().lower()
