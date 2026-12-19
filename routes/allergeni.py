@@ -787,6 +787,23 @@ _LATTICINI_UOVA = ("uovo", "uova", "tuorlo", "albume", "latte", "burro", "panna"
 _NON_VEGANO = _CARNE + _PESCE + _LATTICINI_UOVA
 _NON_VEGETARIANO = _CARNE + _PESCE
 
+# NOMI GENERICI O DI MARCA (revisore 19/12, corsia veloce): dal solo nome non si conosce la
+# composizione del prodotto usato, quindi NON si afferma «vegano». La Nutella contiene latte;
+# il torrone di solito albume e miele; le creme di nocciole spesso latte; gli amaretti albume.
+# Regole a confini di parola: «torrontés» (vitigno) e «amaretto» (liquore) non sono toccati.
+# Tocca solo il bollino vegano: vegetariano, senza glutine e senza lattosio restano come prima.
+_COMPOSIZIONE_IGNOTA_VEGANO = (
+    (re.compile(r"\bnutella\b"), "nutella"),
+    (re.compile(r"\btorron(?:e|i|cino|cini)\b"), "torrone"),
+    (re.compile(r"\bcrem[ae]\s+(?:di|alla|alle)\s+nocciol[ae]\b"), "crema di nocciole"),
+    (re.compile(r"\bamaretti\b"), "amaretti"),
+)
+
+
+def _nomi_composizione_ignota(testo):
+    """Nomi generici/di marca presenti nel testo (minuscolo) per cui il vegano non è affermabile."""
+    return [nome for rx, nome in _COMPOSIZIONE_IGNOTA_VEGANO if rx.search(testo)]
+
 
 def deduci_dieta(ingredienti):
     """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio."""
@@ -799,7 +816,11 @@ def deduci_dieta(ingredienti):
     # (revisore 19/12 notte: niente falso senso di sicurezza). Al massimo si perde un badge.
     non_garantiti = set(r["allergeni"]) | {p["id"] for p in r["possibili"]}
     incerto = bool(r["informazione_insufficiente"])
-    vegano = not any(k in testo for k in _NON_VEGANO)
+    # Coerenza (corsia veloce 19/12, #806): se il sistema stesso deduce un allergene di origine
+    # animale (2 crostacei, 3 uova, 4 pesce, 7 latte, 14 molluschi), «vegano» non si afferma.
+    vegano = (not any(k in testo for k in _NON_VEGANO)
+              and not _nomi_composizione_ignota(testo)
+              and not (set(r["allergeni"]) & {2, 3, 4, 7, 14}))
     vegetariano = not any(k in testo for k in _NON_VEGETARIANO)
     senza_glutine = 1 not in non_garantiti and not incerto
     senza_lattosio = 7 not in non_garantiti and not incerto

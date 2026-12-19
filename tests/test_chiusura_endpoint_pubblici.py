@@ -510,7 +510,10 @@ def test_async_cap_giornaliero_senza_device_usa_ip_vero(generazioni):
     c = generazioni["client"]
     c.post("/v1/genera-ricetta-async", json={"richiesta": "x"},
            headers=_h(xff_client="6.6.6.6"), environ_base={"REMOTE_ADDR": "10.0.0.1"})
-    assert generazioni["cap"] == ["1.2.3.4"]
+    # dalla PR «limite giornaliero async» il tetto conta anche per IP: la seconda chiave è
+    # l'impronta dell'IP vero ("ip:<sha256 16>"), mai il valore falso scritto dal client
+    import hashlib
+    assert generazioni["cap"] == ["1.2.3.4", "ip:" + hashlib.sha256(b"1.2.3.4").hexdigest()[:16]]
 
 
 @pytest.mark.parametrize("path,corpo", [
