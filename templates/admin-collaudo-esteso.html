@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Collaudo esteso — Matter Bench</title>
+<style>
+  :root{--bg:#f6f5f0;--fg:#1c211e;--soft:#5d655f;--line:#d9d8cf;--verde:#0e5a4f;--rosso:#a3341f;--panel:#fff}
+  @media (prefers-color-scheme:dark){:root{--bg:#141614;--fg:#eceee9;--soft:#a5ada6;--line:#2f3430;--verde:#6fcfb9;--rosso:#ef8a73;--panel:#1c1f1c}}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:22px;margin:0 0 4px} .sub{color:var(--soft);margin:0 0 18px;font-size:13.5px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  label{font-weight:600;font-size:13px} .blocco{display:block;margin-bottom:6px}
+  input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+  select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  button{font:inherit;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid var(--verde);background:var(--verde);color:#fff;cursor:pointer}
+  button.sec{background:transparent;color:var(--verde)} button:disabled{opacity:.45;cursor:default}
+  .stato{font-size:13.5px;color:var(--soft);margin-top:10px;white-space:pre-wrap}
+  .tab{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+  .ok{color:var(--verde);font-weight:600} .ko{color:var(--rosso);font-weight:600}
+  small{color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Collaudo esteso della chat</h1>
+  <p class="sub">Q3+Q4, revisore 19/12/2026 · solo le domande dell'insieme autorizzato (impronta <code>{{ sha[:12] }}</code>) · database in sola lettura, nessun registro su database, nessun effetto sulla chat pubblica · la variante «candidata» è il testo della PR #786.</p>
+  <div class="box">
+    <label class="blocco" for="sec">Chiave admin (resta solo in questa scheda, non viene salvata)</label>
+    <input type="password" id="sec" autocomplete="off" spellcheck="false">
+    <div class="row">
+      <label for="mod">Modello</label>
+      <select id="mod"><option value="haiku">Haiku</option><option value="sonnet">Sonnet</option></select>
+      <label for="var">Istruzioni</label>
+      <select id="var"><option value="candidata">candidata (#786)</option><option value="attuale">attuale</option></select>
+      <label for="rip">Ripetizioni</label>
+      <select id="rip"><option value="1">1</option><option value="2">2</option></select>
+    </div>
+    <div class="row" id="gruppi"></div>
+    <div class="row">
+      <button id="go" type="button">Esegui</button>
+      <button id="stop" type="button" class="sec" disabled>Ferma</button>
+      <button id="scarica" type="button" class="sec" disabled>Scarica i risultati (JSON)</button>
+    </div>
+    <div class="stato" id="stato">Pronto.</div>
+  </div>
+  <div class="box tab"><table><thead><tr><th>id</th><th>domanda</th><th>modello</th><th>esito</th><th>numeri non trovati</th></tr></thead><tbody id="righe"></tbody></table></div>
+</main>
+<script id="dati" type="application/json">{{ dati | tojson }}</script>
+<script>
+(function(){
+  const D = JSON.parse(document.getElementById('dati').textContent);
+  const PASSO = {{ max_per_chiamata | int }};
+  const $ = id => document.getElementById(id);
+  let fermo = false, raccolta = null;
+  Object.keys(D.gruppi).forEach(g => {
+    const n = D.domande.filter(d => d.gruppo === g).length;
+    const l = document.createElement('label');
+    l.innerHTML = '<input type="checkbox" value="' + g + '" checked> ' + g + ' <small>(' + n + ')</small>';
+    l.title = D.gruppi[g]; $('gruppi').appendChild(l);
+  });
+  function cella(tr, v, cls){ const td = document.createElement('td'); td.textContent = v; if (cls) td.className = cls; tr.appendChild(td); }
+  async function esegui(){
+    const chiave = $('sec').value.trim();
+    if (!chiave){ $('stato').textContent = 'Inserisci la chiave admin.'; return; }
+    const scelti = [...document.querySelectorAll('#gruppi input:checked')].map(x => x.value);
+    const lista = D.domande.filter(d => scelti.includes(d.gruppo));
+    const modello = $('mod').value, variante = $('var').value, ripetizioni = Number($('rip').value);
+    fermo = false; $('righe').innerHTML = '';
+    raccolta = {modello, variante, ripetizioni, gruppi: scelti, avvio: new Date().toISOString(), config: [], risultati: []};
+    ['go','scarica'].forEach(b => $(b).disabled = true); $('stop').disabled = false;
+    for (let i = 0; i < lista.length && !fermo; i += PASSO){
+      const blocco = lista.slice(i, i + PASSO);
+      $('stato').textContent = `${modello} · ${variante} · domande ${i + 1}-${i + blocco.length} di ${lista.length}…`;
+      let js;
+      try {
+        const r = await fetch('/admin/collaudo-esteso/esegui', {method:'POST',
+          headers:{'Content-Type':'application/json','X-Admin-Secret':chiave},
+          body: JSON.stringify({ids: blocco.map(d => d.id), modello, variante, ripetizioni})});
+        if (r.status === 403){ $('stato').textContent = 'Chiave non valida (403).'; break; }
+        js = await r.json();
+        if (!r.ok){ $('stato').textContent = 'Errore ' + r.status + ': ' + (js.errore || ''); break; }
+      } catch(e){ $('stato').textContent = 'Errore di rete: ' + e; break; }
+      raccolta.config.push(js.config);
+      js.risultati.forEach(res => {
+        raccolta.risultati.push(res);
+        res.giri.forEach((g, k) => {
+          const tr = document.createElement('tr');
+          const nt = (g.controllo_numeri && g.controllo_numeri.non_trovati) || [];
+          cella(tr, res.id + (res.giri.length > 1 ? ' · giro ' + (k + 1) : ''));
+          cella(tr, g.domanda || '');
+          cella(tr, (g.modelli_effettivi || []).join(', ') || g.modello_richiesto || '');
+          cella(tr, g.esito === 'ok' ? 'ok' : (g.esito + (g.errore ? ': ' + g.errore : '')), g.esito === 'ok' ? 'ok' : 'ko');
+          cella(tr, nt.length ? nt.join(', ') : '—', nt.length ? 'ko' : '');
+          $('righe').appendChild(tr);
+        });
+      });
+    }
+    raccolta.fine = new Date().toISOString();
+    $('stato').textContent += fermo ? '\nFermato.' : '\nFinito. Scarica i risultati e mandali a Claude.';
+    ['go','scarica'].forEach(b => $(b).disabled = false); $('stop').disabled = true;
+  }
+  $('go').onclick = esegui;
+  $('stop').onclick = () => { fermo = true; };
+  $('scarica').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(raccolta, null, 1)], {type:'application/json'}));
+    a.download = `collaudo-esteso-${raccolta.modello}-${raccolta.variante}.json`; a.click();
+  };
+})();
+</script>
+</body>
+</html>
