@@ -10,6 +10,7 @@ import os
 import json
 
 from flask import Blueprint, request, jsonify, Response
+from utils import device_id_valido
 
 bp_protocollo = Blueprint("protocollo", __name__)
 
@@ -23,7 +24,7 @@ def _chiave():
             from stato import _chiave_utente
             return _chiave_utente()
         except Exception:
-            dev = request.headers.get("X-Device-Id", "").strip()
+            dev = device_id_valido(request.headers.get("X-Device-Id"))
             return ("device", dev) if dev else (None, None)
 
 
@@ -105,7 +106,7 @@ def protocollo_pagina(rid):
     # la pagina chiede l'identita' via header non sempre disponibile dal browser;
     # supporta anche ?dev=<device-id> per la stampa diretta
     if not tipo_id:
-        dev = request.args.get("dev", "").strip()
+        dev = device_id_valido(request.args.get("dev"))
         if dev:
             tipo_id, chiave = ("device", dev)
     if not tipo_id:

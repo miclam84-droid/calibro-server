@@ -4,6 +4,7 @@ i fenomeni hanno id TESTUALI (fen-*) nella tabella nodes, non interi.
 Non tocca quiz_cache (il vecchio sistema delle lezioni resta com'è)."""
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
+from utils import device_id_valido
 from config import DATABASE_URL
 import json
 
@@ -118,7 +119,8 @@ def rispondi_quiz():
     quiz_id = body.get("quiz_id")
     risposta = (body.get("risposta") or "").strip()
     indice = body.get("indice")  # opzionale: indice dell'opzione scelta (0,1,2) — lingua-indipendente
-    device_id = (request.headers.get("X-Device-Id", "") or body.get("device_id", "") or "").strip()[:80]
+    device_id = (device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
+                 or device_id_valido(body.get("device_id"), max_len=80))
     if not quiz_id:
         return jsonify({"errore": "quiz_id mancante"}), 400
     conn = _get_conn()
@@ -165,7 +167,8 @@ def progressi_quiz():
     device_id da header X-Device-Id o query param."""
     if not DATABASE_URL:
         return jsonify({"progressi": {}})
-    device_id = (request.headers.get("X-Device-Id", "") or request.args.get("device_id", "") or "").strip()[:80]
+    device_id = (device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
+                 or device_id_valido(request.args.get("device_id"), max_len=80))
     if not device_id:
         return jsonify({"progressi": {}, "nota": "device_id mancante"})
     conn = _get_conn()

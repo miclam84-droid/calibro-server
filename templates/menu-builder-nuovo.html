@@ -112,7 +112,8 @@
       return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c==='x'?r:(r&0x3|0x8);return v.toString(16);}); };
     window._statoHeaders = function(extra){
       var h = extra || {}, d = '';
-      try{ d = localStorage.getItem('matter_device_id') || localStorage.getItem('matter_token') || ''; }catch(e){}
+      // mai il token di sessione come device_id (revisore 19/12): se manca, UUID nuovo
+      try{ d = localStorage.getItem('matter_device_id') || ''; }catch(e){}
       if(!d || !/^[0-9a-fA-F-]{36}$/.test(d)){ d = window._mbUuid(); try{ localStorage.setItem('matter_device_id', d); }catch(e){} }
       h['X-Device-Id'] = d;
       try{ var tk = localStorage.getItem('matter_token'); if(tk) h['X-Token'] = tk; }catch(e){}

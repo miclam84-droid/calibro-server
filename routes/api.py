@@ -166,7 +166,7 @@ _INGREDIENTI_HUB = {
     "maiale stagionato", "carne", "brodo di carne", "carne cotta", "fegato",
 }
 from contenuto import _scheda_lang, _numero_bersaglio
-from utils import _profilo_default, _aggiorna_profilo, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response
+from utils import _profilo_default, _aggiorna_profilo, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response, device_id_valido
 from auth import _utente_da_token
 from config import DATABASE_URL
 import os, json, re
@@ -3640,7 +3640,7 @@ def genera_ricetta_async():
     # CAP GIORNALIERO ANTI-ABUSO: max 30 generazioni al giorno per device (protegge i costi API
     # da script/abuso). Un professionista vero non ne genera 30 al giorno — blocca solo gli abusi.
     # Senza X-Device-Id conta l'IP messo dall'edge (prima remote_addr = indirizzo del proxy).
-    _dev_cap = request.headers.get("X-Device-Id", "") or ip_client() or "?"
+    _dev_cap = device_id_valido(request.headers.get("X-Device-Id")) or ip_client() or "?"
     # Revisore 19/12: X-Device-Id lo sceglie il client e cambiarlo a ogni richiesta azzerava il
     # tetto. Ora conta ANCHE per IP del client (stesso valore, 30): vale il più restrittivo.
     if _dev_cap.startswith("ip:"):
@@ -3765,7 +3765,7 @@ def quaderno_riepilogo():
     Aggrega ultime misure, ricette salvate, diagnosi. Robusto: salta le tabelle che non esistono."""
     from flask import request, jsonify
     from db import connessione
-    device = request.headers.get("X-Device-Id") or request.args.get("device", "")
+    device = device_id_valido(request.headers.get("X-Device-Id")) or device_id_valido(request.args.get("device"))
     out = {"misure": [], "n_misure": 0, "n_ricette": 0, "n_diagnosi": 0, "ultima_attivita": None}
     if not device:
         return jsonify(out)
@@ -5037,7 +5037,8 @@ def assistente_galileo():
     import os, psycopg2, json, urllib.request as ur, datetime
     d = request.get_json(force=True) or {}
     domanda = (d.get("domanda") or "").strip()
-    account = (d.get("account_id") or request.headers.get("X-Device-Id") or "anon").strip()
+    account = (device_id_valido(d.get("account_id")) or device_id_valido(request.headers.get("X-Device-Id"))
+               or "anon")
     if not domanda:
         return jsonify({"errore": "domanda vuota"}), 400
     # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "galileo:"
@@ -5848,7 +5849,7 @@ def diagnosi_interattiva():
                 if fdd.get("causalita"):
                     risultato["causalita_fenomeno"]=fdd.get("causalita")
         # MEMORIA UTENTE (#543): incrocio il fenomeno con lo storico del device
-        device = request.headers.get("X-Device-Id","")
+        device = device_id_valido(request.headers.get("X-Device-Id"))
         if device and fen:
             fen_l = fen.lower().split()[0] if fen.split() else fen.lower()
             # trovo gli esperimenti del device i cui protocolli toccano questo fenomeno
@@ -5976,7 +5977,13 @@ def salva_esperimento():
     from flask import request, jsonify
     import os, psycopg2, json, datetime, uuid
     body = request.get_json(silent=True) or {}
-    device = body.get("device_id") or request.headers.get("X-Device-Id","anon")
+    device = device_id_valido(body.get("device_id")) or device_id_valido(request.headers.get("X-Device-Id"))
+    if not device:
+        if body.get("device_id") or request.headers.get("X-Device-Id"):
+            # dato ma rifiutato (es. il token di sessione): 400, non lo si scrive nel
+            # contenitore comune "anon" che chiunque senza device legge
+            return jsonify({"errore": "device_id non valido"}), 400
+        device = "anon"
     nome = (body.get("nome") or "").strip()
     if not nome: return jsonify({"errore":"manca il nome"}), 400
     from db import _get_conn, _release_conn
@@ -6011,7 +6018,8 @@ def lista_esperimenti():
     """Gli esperimenti dell'utente coi commit (Focaccia 72h #14 [migliorata]...). Memoria 1."""
     from flask import request, jsonify
     import os, psycopg2, json
-    device = request.args.get("device_id") or request.headers.get("X-Device-Id","anon")
+    device = (device_id_valido(request.args.get("device_id")) or device_id_valido(request.headers.get("X-Device-Id"))
+              or "anon")
     try:
         from db import connessione
         with connessione() as conn:
@@ -6034,7 +6042,8 @@ def maneggiare_materia():
     from flask import request, jsonify
     import os, psycopg2, json
     from db import connessione
-    device = request.args.get("device_id") or request.headers.get("X-Device-Id","anon")
+    device = (device_id_valido(request.args.get("device_id")) or device_id_valido(request.headers.get("X-Device-Id"))
+              or "anon")
     try:
         with connessione() as conn:
             cur = conn.cursor()

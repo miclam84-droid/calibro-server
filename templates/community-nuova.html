@@ -162,7 +162,8 @@
     var aut = esc(r.autore||_L({it:"Anonimo",en:"Anonymous",es:"Anónimo"}));
     var post = r.postazione?(' · '+esc(r.postazione)):'';
     var team = r.dal_team?('<span class="ric-team">'+_L({it:"dal team",en:"from the team",es:"del equipo"})+'</span>'):'';
-    var connetti = r.autore_device?('<button class="cbtn" data-conn="'+esc(r.autore_device)+'">'+_L({it:"Connetti",en:"Connect",es:"Conectar"})+'</button>'):'';
+    // «Connetti» passa per id della ricetta: il feed non dà più il device di chi pubblica
+    var connetti = (!r.dal_team && r.id!=null)?('<button class="cbtn" data-conn="'+esc(r.id)+'">'+_L({it:"Connetti",en:"Connect",es:"Conectar"})+'</button>'):'';
     return '<div class="ric" data-id="'+esc(r.id)+'">'
       + '<div class="ric-top"><span class="ric-nome">'+esc(r.nome||'')+'</span>'+team+'</div>'
       + '<div class="ric-aut"><b>'+aut+'</b>'+post+'</div>'
@@ -208,9 +209,9 @@
       .catch(function(){ btn.disabled=false; if(msg) msg.textContent=_L({it:"Rete assente, riprova.",en:"No network, try again.",es:"Sin red, inténtalo de nuevo."}); });
   }
 
-  function connetti(device, btn){
+  function connetti(idPubblica, btn){
     var ric = btn.closest(".ric"); var msg = ric && ric.querySelector(".ric-msg");
-    fetch('/v1/community/profilo?device_id='+encodeURIComponent(device), {headers:{Accept:"application/json"}})
+    fetch('/v1/community/profilo?id_pubblica='+encodeURIComponent(idPubblica), {headers:{Accept:"application/json"}})
       .then(function(r){ return r.ok?r.json():null; })
       .then(function(d){
         if(d&&d.contatto_link){ window.open(d.contatto_link, "_blank", "noopener"); }

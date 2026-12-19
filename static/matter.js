@@ -555,7 +555,8 @@ window._galInvia=function(){
   var risp=document.createElement('div'); risp.className='gal-msg gal-msg-a'; risp.innerHTML='<span class="gal-typing">…</span>';
   f.appendChild(risp); risp.scrollIntoView({behavior:'smooth',block:'end'});
   _galBusy=true;
-  var acc=(localStorage.getItem('matter_device_id')||localStorage.getItem('matter_token')||'anon');
+  // MAI il token di sessione come account/device (revisore 19/12): _deviceId genera un UUID v4
+  var acc=(typeof _deviceId==='function') ? _deviceId() : (localStorage.getItem('matter_device_id')||'anon');
   fetch('/v1/assistente/galileo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domanda:q, account_id:acc})})
     .then(function(r){return r.json();})
     .then(function(j){
@@ -3316,13 +3317,12 @@ function _vetrinaCard(r){
   var teamBadge = r.dal_team ? '<span class="vetr-team">Team Matter Bench</span>' : '';
   var post = r.postazione ? '<span class="vetr-post">'+e(r.postazione)+'</span>' : '';
   var rid = e(String(r.id));
-  var dev = e(String(r.autore_device||''));
   return '<div class="vetr-card">'
     + '<div class="vetr-card-head"><div class="vetr-card-nome">'+e(r.nome||'Ricetta')+'</div>'+teamBadge+'</div>'
     + '<div class="vetr-card-meta">'+e(autore)+(post?' · ':'')+post+(nIng?' · '+nIng+' ingredienti':'')+'</div>'
     + '<div class="vetr-card-actions">'
     +   '<button class="vetr-btn vetr-btn-clona" onclick="_vetrinaClona(\''+rid+'\',this)">Clona nel Quaderno</button>'
-    + (r.dal_team ? '' : '<button class="vetr-btn vetr-btn-connetti" onclick="_vetrinaConnetti(\''+dev+'\')">Connetti</button>')
+    + (r.dal_team ? '' : '<button class="vetr-btn vetr-btn-connetti" onclick="_vetrinaConnetti(\''+rid+'\')">Connetti</button>')
     + '</div></div>';
 }
 async function _vetrinaClona(id, btn){
@@ -3333,10 +3333,11 @@ async function _vetrinaClona(id, btn){
     if(btn){ btn.textContent = (j&&j.ok!==false) ? '✓ Nel tuo Quaderno' : 'Riprova'; btn.classList.add('fatto'); }
   }catch(e){ if(btn){ btn.disabled=false; btn.textContent='Riprova'; } }
 }
-async function _vetrinaConnetti(dev){
-  if(!dev) return;
+async function _vetrinaConnetti(idPubblica){
+  if(!idPubblica) return;
   try{
-    var r=await fetch('/v1/community/profilo?device_id='+encodeURIComponent(dev));
+    // per id della ricetta: il feed non dà più il device di chi pubblica (revisore 19/12)
+    var r=await fetch('/v1/community/profilo?id_pubblica='+encodeURIComponent(idPubblica));
     var j=await r.json();
     if(!j || j.trovato===false || !j.contatto_link){
       _apriVista('Connetti', '<div class="vetr-empty"><b>Contatto non disponibile</b><span>Questo autore non ha ancora impostato un modo per essere contattato.</span></div>');
