@@ -241,6 +241,40 @@ def _menu_preesistente(voci):
     return any(isinstance(v, dict) and "allergeni_fonte" not in v for v in voci or [])
 
 
+# VOCI NON ANALIZZATE (revisore 19/12, quarto giro): una voce senza `allergeni_fonte` (salvata
+# con /salva senza ricalcolo, o da un menu di prima) non è solo «preesistente» per il codice:
+# va resa riconoscibile. Carta e PDF la segnano «allergeni non analizzati» (menu_grafica); al
+# ristoratore lo dicono /salva, /crea e GET con l'elenco delle voci.
+AVVISO_VOCI_NON_ANALIZZATE = {
+    "it": "Queste voci non sono state analizzate (salvate senza ricalcolo degli allergeni): {nomi}. "
+          "Sulla carta e sul PDF compaiono come «allergeni non analizzati», con un avviso ai "
+          "clienti. Per analizzarle, ricrea il menu.",
+    "en": "These items have not been analysed (saved without recalculating allergens): {nomi}. "
+          "On the menu and the PDF they appear as «allergens not analysed», with a notice for "
+          "customers. To analyse them, create the menu again.",
+    "es": "Estos elementos no se han analizado (guardados sin recalcular los alérgenos): {nomi}. "
+          "En la carta y en el PDF aparecen como «alérgenos no analizados», con un aviso para los "
+          "clientes. Para analizarlos, vuelve a crear el menú.",
+}
+
+
+def _voci_non_analizzate(voci):
+    """Nomi delle voci senza `allergeni_fonte` (non passate dall'analisi di questa versione)."""
+    from routes.menu_grafica import voce_non_analizzata
+    return [str(v.get("nome") or "") for v in voci or [] if voce_non_analizzata(v)]
+
+
+def _info_non_analizzate(voci, lingua):
+    """{voci_non_analizzate: [...], avviso_voci_non_analizzate?: testo} per le risposte JSON."""
+    nomi = _voci_non_analizzate(voci)
+    out = {"voci_non_analizzate": nomi}
+    if nomi:
+        lingua = lingua if lingua in ("it", "en", "es") else "it"
+        out["avviso_voci_non_analizzate"] = AVVISO_VOCI_NON_ANALIZZATE[lingua].format(
+            nomi=", ".join(nomi))
+    return out
+
+
 @bp_menu.route("/v1/menu/crea", methods=["POST"])
 def menu_crea():
     """Crea un nuovo menu vuoto o con voci iniziali.
@@ -321,8 +355,10 @@ def menu_crea():
              proprietario)
         )
         c.commit()
-        return jsonify({"id": mid, "titolo": titolo, "voci": len(voci),
-                        "tipo_menu": tipo_menu, "tema_grafico": tema})
+        out = {"id": mid, "titolo": titolo, "voci": len(voci),
+               "tipo_menu": tipo_menu, "tema_grafico": tema}
+        out.update(_info_non_analizzate(voci, _lingua_all))
+        return jsonify(out)
     except Exception as e:
         c.rollback()
         if _colonna_mancante(e):
@@ -356,6 +392,7 @@ def menu_get(mid):
                "tema_grafico": r[8] or "gastro-bistrot"}
         if _menu_preesistente(voci):
             out["avviso_allergeni"] = AVVISO_MENU_PREESISTENTE.get(r[3], AVVISO_MENU_PREESISTENTE["it"])
+        out.update(_info_non_analizzate(voci, r[3]))
         return jsonify(out)
     finally:
         _release(c)
@@ -391,8 +428,17 @@ def menu_salva(mid):
         if getattr(cur, "rowcount", 1) == 0:
             c.rollback()
             return jsonify({"errore": "menu non trovato"}), 404
+        out = {"ok": True, "id": mid}
+        if isinstance(body.get("voci"), list):
+            # voci scritte senza analisi: il ristoratore deve saperlo (revisore 19/12, quarto giro)
+            _lingua_s = body.get("lingua")
+            if _lingua_s not in ("it", "en", "es"):
+                cur.execute("SELECT lingua FROM menu WHERE id=%s", (mid,))
+                _rl = cur.fetchone()
+                _lingua_s = _rl[0] if _rl else "it"
+            out.update(_info_non_analizzate(body["voci"], _lingua_s))
         c.commit()
-        return jsonify({"ok": True, "id": mid})
+        return jsonify(out)
     except Exception as e:
         c.rollback()
         if _colonna_mancante(e):
@@ -759,6 +805,9 @@ def menu_render(mid):
         "da_verificare": _righe_da_verificare(voci, _lingua_carta),   # possibili: sezione separata
         "lingua": _lingua_carta,
         "allergeni_manuali": _allergeni_manuali(voci),
+        # revisore 19/12, quarto giro: avviso al cliente in alto + voci segnate «non analizzate»
+        "avviso_preesistente": _menu_preesistente(voci),
+        "segna_non_analizzate": True,
     }
     html = render_carta(_tema_richiesto, dati)
     from flask import Response
@@ -1059,6 +1108,24 @@ def menu_pdf(mid):
         story.append(Paragraph(esc(locale), st_locale))
     story.append(HRFlowable(width="40%", thickness=1.2, color=LINEA, spaceBefore=4, spaceAfter=8, hAlign="CENTER"))
 
+    # MENU NON (DEL TUTTO) ANALIZZATO (revisore 19/12, quarto giro): avviso al cliente in alto,
+    # prima dei piatti, come sulla carta web; le voci non analizzate sono segnate una per una.
+    from routes.menu_grafica import AVVISO_CARTA_TESTI, voce_non_analizzata
+    _lingua_avv = "it"
+    try:
+        _cl = _conn(); _clc = _cl.cursor()
+        _clc.execute("SELECT lingua FROM menu WHERE id=%s", (mid,))
+        _lr = _clc.fetchone(); _clc.close(); _release(_cl)
+        _lingua_avv = (_lr[0] if _lr and _lr[0] in ("it", "en", "es") else "it")
+    except Exception:
+        _log.debug("menu %s: lingua non determinata, fallback 'it'", mid, exc_info=True)
+    _t_avv = AVVISO_CARTA_TESTI[_lingua_avv]
+    if _menu_preesistente(voci):
+        st_avv = ParagraphStyle("Avv", parent=styles["Normal"], fontName=font_body, fontSize=9,
+                                textColor=INK, leading=12, borderColor=HexColor("#999999"),
+                                borderWidth=0.6, borderPadding=6, spaceBefore=4, spaceAfter=12)
+        story.append(Paragraph(esc(_t_avv["avviso"] + " " + _t_avv["spiega_segno"]), st_avv))
+
     # raggruppo per sezione
     _allergeni_usati = set()  # raccolgo gli allergeni presenti per la legenda finale
     def riga_voce(v):
@@ -1068,6 +1135,8 @@ def menu_pdf(mid):
         if _all:
             _allergeni_usati.update(_all)
             nome = nome + ' <font size="7" color="#888888">(' + ", ".join(str(a) for a in sorted(_all)) + ')</font>'
+        if voce_non_analizzata(v):
+            nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno"]) + ')</i></font>'
         t = Table([[Paragraph(nome, st_nome), Paragraph(prezzo, st_prezzo)]],
                   colWidths=[125*mm, 35*mm])
         t.setStyle(TableStyle([("VALIGN",(0,0),(-1,-1),"TOP"),("LEFTPADDING",(0,0),(-1,-1),0),
