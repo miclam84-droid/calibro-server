@@ -99,7 +99,8 @@ def test_salvataggio_anonimo_user_id_null(supporto):
     d = r.get_json()
     assert d["salvato"] is True
     assert "è stato registrato" in d["risposta"]
-    assert "risponderti via email" in d["risposta"]   # anonimo: nessuna promessa di email
+    assert "non abbiamo un tuo indirizzo email" in d["risposta"]   # anonimo: nessuna promessa di email
+    assert "risponderemo" not in d["risposta"]
     ins = _insert(supporto["conn"])
     assert len(ins) == 1 and ins[0][0] == "supporto" and ins[0][3] is None
     assert supporto["conn"].commit_fatti == 1
@@ -112,7 +113,7 @@ def test_salvataggio_da_loggato(supporto):
                                 headers={"Authorization": "Bearer tok"})
     d = r.get_json()
     assert d["salvato"] is True
-    assert "registrato — ti risponderemo via email" in d["risposta"]
+    assert "registrato. Ti risponderemo all'indirizzo email del tuo account" in d["risposta"]
     ins = _insert(supporto["conn"])
     assert ins[0][3] == "42"
 
