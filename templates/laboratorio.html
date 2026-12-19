@@ -73,13 +73,13 @@
 <header class="topbar">
   <div class="topbar-in">
     <a class="wm" href="/nuovo" aria-label="Matter Bench — home"><span>Matter</span><span class="bench">Bench</span></a>
-    <span class="eyebrow">Analizza</span>
+    <span class="eyebrow" data-i18n="bar">Laboratorio</span>
   </div>
 </header>
 
 <div class="wrap">
   <header class="hero">
-    <div class="kind">Analizza</div>
+    <div class="kind" data-i18n="bar">Laboratorio</div>
     <h1 data-i18n="h1">Il laboratorio sensoriale</h1>
     <p class="regola" data-i18n-html="regola"><b>Ogni affermazione viene dalla rete aromatica reale. Dove non c'è un ponte molecolare, è detto: nessun legame inventato.</b></p>
     <div class="sourceline"><span class="dot"></span><span data-i18n="sourceline">Dati reali dall'archivio di Matter.</span></div>
@@ -141,6 +141,7 @@ window.I18N_TITLE = {
   es:"Laboratorio Sensorial · Matter Bench"
 };
 window.I18N_DICT = {
+  bar:         {it:"Laboratorio", en:"Lab", es:"Laboratorio"},
   h1:          {it:"Il laboratorio sensoriale", en:"The sensory lab", es:"El laboratorio sensorial"},
   regola:      {it:"<b>Ogni affermazione viene dalla rete aromatica reale. Dove non c'è un ponte molecolare, è detto: nessun legame inventato.</b>", en:"<b>Every statement comes from the real aromatic network. Where there is no molecular bridge, it is said so: no bond is invented.</b>", es:"<b>Cada afirmación proviene de la red aromática real. Donde no hay un puente molecular, se dice: ningún enlace inventado.</b>"},
   sourceline:  {it:"Dati reali dall'archivio di Matter.", en:"Real data from Matter's archive.", es:"Datos reales del archivo de Matter."},
@@ -483,5 +484,14 @@ window.onI18nApply = function(){
 };
 })();
 </script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
 </body>
 </html>

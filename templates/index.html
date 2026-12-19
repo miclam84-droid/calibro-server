@@ -739,21 +739,21 @@ if('serviceWorker' in navigator){
 
   <!-- CALCOLATORE 1: Shelf life orientativa -->
   <div class="calc-card">
-    <div class="calc-title" id="ct-sic-shelf">Shelf life orientativa</div>
-    <p class="hint" id="ct-sic-shelf-hint">Stima basata su Aw, pH e temperatura di conservazione.</p>
+    <div class="calc-title" id="ct-sic-shelf">Shelf life — dati da misurare</div>
+    <p class="hint" id="ct-sic-shelf-hint">Annota Aw, pH e temperatura misurati. Matter non ne ricava una durata di conservazione.</p>
     <div class="mini" style="grid-template-columns:1fr 1fr 1fr">
       <div><label id="ct-sic-aw">Aw</label>
-        <input class="c-input" type="number" id="sic-aw" value="0.92" step="0.01" min="0" max="1" oninput="calcShelfLife()">
+        <input class="c-input" type="number" id="sic-aw" placeholder="—" step="0.01" min="0" max="1" oninput="calcShelfLife()">
       </div>
       <div><label id="ct-sic-ph">pH</label>
-        <input class="c-input" type="number" id="sic-ph" value="4.5" step="0.1" min="0" max="14" oninput="calcShelfLife()">
+        <input class="c-input" type="number" id="sic-ph" placeholder="—" step="0.1" min="0" max="14" oninput="calcShelfLife()">
       </div>
       <div><label id="ct-sic-temp">T conserv. °C</label>
-        <input class="c-input" type="number" id="sic-temp" value="4" step="1" oninput="calcShelfLife()">
+        <input class="c-input" type="number" id="sic-temp" placeholder="—" step="1" oninput="calcShelfLife()">
       </div>
     </div>
     <div class="mini-out" id="sic-shelf-out"></div>
-    <p style="font-size:10px;color:var(--ink-muted);margin-top:8px;line-height:1.5" id="ct-sic-shelf-disc">Stima orientativa basata su modelli scientifici — non sostituisce test microbiologici né certificazioni.</p>
+    <p style="font-size:10px;color:var(--ink-muted);margin-top:8px;line-height:1.5" id="ct-sic-shelf-disc">Durata e modalità di conservazione le stabilisce il titolare (OSA) con il proprio piano HACCP, prove o dati del produttore. Nessun valore qui è una garanzia di sicurezza.</p>
   </div>
 
   <!-- CALCOLATORE 2: Pastorizzazione (D-value) -->

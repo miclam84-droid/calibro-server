@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pagina non trovata · Matter Bench</title>
+<meta name="robots" content="noindex">
+<script>
+  /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
+     Automatico per ora (nessun toggle manuale). Prima del CSS, niente sfarfallio. */
+  (function(){try{
+    function _mtTema(){var hh=new Date().getHours();document.documentElement.setAttribute('data-theme',(hh>=19||hh<7)?'dark':'light');}
+    _mtTema();
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)_mtTema();});
+    window.addEventListener('pageshow',_mtTema);
+    window.addEventListener('focus',_mtTema);
+    setInterval(_mtTema,60000);
+  }catch(e){}})();
+</script>
+<link rel="stylesheet" href="/static/matter-v5.css?v=3">
+<style>
+  /* 404 nel design dell'app (audit 19/12): prima un font serif, logo a pillola, niente intestazione. */
+  :root{ --r-pill:999px; --tint:var(--verde-tint); }
+  .topbar-in{display:flex; align-items:center; gap:14px; margin-left:auto}
+  .nf-kind{font-size:14px; color:var(--soft); margin:44px 0 12px}
+  .nf-h1{font-family:var(--display); font-weight:800; font-size:clamp(38px,8vw,64px); line-height:.96; letter-spacing:-.02em; margin:0; color:var(--ink)}
+  .nf-p{font-size:18px; color:var(--soft); line-height:1.5; margin:18px 0 0; max-width:32em}
+  .nf-cerca{display:flex; gap:10px; margin-top:28px; max-width:560px}
+  .nf-cerca input{flex:1; min-width:0; font:inherit; font-size:16px; padding:13px 15px; border:1px solid var(--ink); border-radius:10px; background:var(--panel); color:var(--ink)}
+  .nf-azioni{display:flex; gap:12px 20px; flex-wrap:wrap; align-items:center; margin-top:26px}
+  .nf-azioni a.lnk{font-weight:600; font-size:15px; color:var(--verde-testo); text-decoration:none}
+  .nf-azioni a.lnk:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="m-top">
+  <a class="m-wm" href="/nuovo" aria-label="Matter Bench, home"><span>Matter</span><span class="b">Bench</span></a>
+  <div class="topbar-in"></div>
+</div>
+<main class="m-wrap">
+  <p class="nf-kind" data-i18n="kind">Errore 404</p>
+  <h1 class="nf-h1" data-i18n="h1">Questa pagina non c'è.</h1>
+  <p class="nf-p" data-i18n="p">Forse il link è vecchio o c'è un refuso. Non invento una pagina che non esiste: torniamo al banco.</p>
+  <form class="nf-cerca" role="search" onsubmit="var v=(document.getElementById('nf-q').value||'').trim(); if(v){location.href='/lab/'+encodeURIComponent(v);} return false;">
+    <input type="search" id="nf-q" placeholder="Cerca un ingrediente: pomodoro, gin…" aria-label="Cerca un ingrediente" data-i18n-ph="ph" data-i18n-aria="aria" autocomplete="off">
+    <button type="submit" class="m-btn" data-i18n="cerca">Cerca</button>
+  </form>
+  <div class="nf-azioni">
+    <a class="m-btn" href="/nuovo" data-i18n="home">Torna alla home</a>
+    <a class="lnk" href="/scienza" data-i18n="scienza">Schede scienza →</a>
+    <a class="lnk" href="/impara" data-i18n="impara">Impara →</a>
+  </div>
+</main>
+<script>
+window.I18N_TITLE = {it:"Pagina non trovata · Matter Bench", en:"Page not found · Matter Bench", es:"Página no encontrada · Matter Bench"};
+window.I18N_DICT = {
+  kind:    {it:"Errore 404", en:"Error 404", es:"Error 404"},
+  h1:      {it:"Questa pagina non c'è.", en:"This page doesn't exist.", es:"Esta página no existe."},
+  p:       {it:"Forse il link è vecchio o c'è un refuso. Non invento una pagina che non esiste: torniamo al banco.", en:"Maybe the link is old or there is a typo. I don't invent a page that doesn't exist: let's get back to the bench.", es:"Quizá el enlace es antiguo o hay una errata. No invento una página que no existe: volvamos a la mesa."},
+  ph:      {it:"Cerca un ingrediente: pomodoro, gin…", en:"Search an ingredient: tomato, gin…", es:"Busca un ingrediente: tomate, ginebra…"},
+  aria:    {it:"Cerca un ingrediente", en:"Search an ingredient", es:"Busca un ingrediente"},
+  cerca:   {it:"Cerca", en:"Search", es:"Buscar"},
+  home:    {it:"Torna alla home", en:"Back to home", es:"Volver al inicio"},
+  scienza: {it:"Schede scienza →", en:"Science sheets →", es:"Fichas de ciencia →"},
+  impara:  {it:"Impara →", en:"Learn →", es:"Aprende →"}
+};
+</script>
+<script src="/static/i18n-nuovo.js?v=2"></script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
+</body>
+</html>
