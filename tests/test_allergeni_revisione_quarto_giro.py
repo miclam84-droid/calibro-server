@@ -52,9 +52,11 @@ def _salva(cli, mid, voci, **extra):
 
 
 def _menu_con_voce_salvata(cli, crea, lingua):
-    """Menu creato con /crea (voci analizzate) + una voce aggiunta dopo con /salva (non analizzata)."""
+    """Menu creato con /crea (voci analizzate) + una voce aggiunta dopo SENZA analisi, come la
+    scriveva /salva prima del ricalcolo lato server (PR salva-ricalcola-allergeni): oggi /salva
+    analizza, quindi la voce si mette direttamente nel db finto."""
     mid, voci = crea(lingua)
-    _salva(cli, mid, list(voci) + [dict(VOCE_NUOVA)])
+    voci.append(dict(VOCE_NUOVA))
     return mid
 
 
@@ -82,10 +84,15 @@ def test_carta_menu_preesistente_avvisa_il_cliente_prima_dei_piatti(menu, templa
 @pytest.mark.parametrize("template", TEMPLATE)
 def test_carta_menu_nuovo_senza_avviso(menu, template):
     cli, crea, _ = menu
-    mid, _v = crea("it")
+    # «Spaghetti alle vongole» (solo nome) è «dedotta dal nome» e dal 19/12 notte ha il suo
+    # avviso (test_allergeni_resa_dedotte_dal_nome): qui solo voci analizzate sugli ingredienti
+    mid, _v = crea("it", VOCI[:2])
     html = _carta(cli, mid, template)
     assert 'class="avviso-allergeni"' not in html
     assert AVVISO_CARTA["it"] not in html
+    # menu nuovo con una voce dedotta dal nome: mai la frase dei menu preesistenti
+    mid2, _v2 = crea("it")
+    assert AVVISO_CARTA["it"] not in _carta(cli, mid2, template)
 
 
 @pytest.mark.parametrize("lingua", ["it", "en", "es"])
@@ -166,13 +173,16 @@ def test_carta_menu_nuovo_nessuna_voce_segnata(menu):
     assert 'class="non-analizzata"' not in _carta(cli, mid)
 
 
-def test_carta_salva_dal_builder_tutte_le_voci_segnate(menu):
-    """Il builder a form (static/menu-nuovo.js) risalva le voci SENZA i campi allergeni: dopo il
-    secondo salvataggio nessuna voce è analizzata e la carta deve dirlo voce per voce."""
+def test_carta_salva_dal_builder_nessuna_voce_segnata(menu):
+    """Il builder a form (static/menu-nuovo.js) risalva le voci SENZA i campi allergeni. Prima
+    del ricalcolo lato server nessuna voce restava analizzata (tutte segnate); ora /salva
+    ricalcola e la carta non segna nessuna voce (PR salva-ricalcola-allergeni)."""
     cli, crea, _ = menu
     mid, _v = crea("it")
-    _salva(cli, mid, [{"nome": v["nome"], "prezzo": v.get("prezzo", "")} for v in VOCI])
-    assert _carta(cli, mid).count('class="non-analizzata"') == len(VOCI)
+    _salva(cli, mid, [{"nome": v["nome"], "prezzo": v.get("prezzo", ""),
+                       **({"ingredienti": v["ingredienti"]} if v.get("ingredienti") else {})}
+                      for v in VOCI])
+    assert _carta(cli, mid).count('class="non-analizzata"') == 0
 
 
 def test_carta_voce_manuale_non_segnata_come_salvata(menu):
@@ -198,9 +208,19 @@ def test_pdf_riserva_voce_salvata_segnata_non_analizzata(menu, monkeypatch, ling
 @pytest.mark.parametrize("lingua,frase", [("it", "non sono state analizzate"),
                                           ("en", "have not been analysed"),
                                           ("es", "no se han analizado")])
-def test_salva_e_get_dicono_al_ristoratore_quali_voci_non_sono_analizzate(menu, lingua, frase):
+def test_salva_e_get_dicono_al_ristoratore_quali_voci_non_sono_analizzate(menu, lingua, frase,
+                                                                         monkeypatch):
     cli, crea, _ = menu
     mid, voci = crea(lingua)
+    # oggi /salva analizza: una voce resta «non analizzata» solo se l'analisi fallisce
+    import routes.allergeni as al
+    vera = al.analizza_allergeni
+
+    def rotta_per_il_tiramisu(ingr, nome_piatto="", lang="it"):
+        if nome_piatto == "Tiramisù della nonna":
+            raise RuntimeError("analisi rotta")
+        return vera(ingr, nome_piatto=nome_piatto, lang=lang)
+    monkeypatch.setattr(al, "analizza_allergeni", rotta_per_il_tiramisu)
     b = _salva(cli, mid, list(voci) + [dict(VOCE_NUOVA)])
     assert b["voci_non_analizzate"] == ["Tiramisù della nonna"]
     assert frase in b["avviso_voci_non_analizzate"]

@@ -322,9 +322,14 @@ def test_pdf_menu_preesistente_avvisa_il_ristoratore(menu, monkeypatch, pdfshift
     r = cli.get(f"/v1/menu/{vecchio}/pdf?template=essenziale", headers=DISP_A)
     assert r.status_code == 200
     assert r.headers.get("X-Matter-Avviso-Allergeni") == "menu-preesistente"
-    nuovo, _v = crea()
+    # solo voci analizzate sugli ingredienti: nessun avviso (con «Spaghetti alle vongole», dedotta
+    # dal nome, il valore è «informazioni-insufficienti»: test_allergeni_resa_dedotte_dal_nome)
+    nuovo, _v = crea("it", VOCI[:2])
     r2 = cli.get(f"/v1/menu/{nuovo}/pdf?template=essenziale", headers=DISP_A)
     assert "X-Matter-Avviso-Allergeni" not in r2.headers
+    nuovo2, _v2 = crea()
+    r3 = cli.get(f"/v1/menu/{nuovo2}/pdf?template=essenziale", headers=DISP_A)
+    assert r3.headers.get("X-Matter-Avviso-Allergeni") != "menu-preesistente"
 
 
 @pytest.mark.parametrize("file,funzione", [("static/matter.js", "async function _scaricaPdfMenu"),

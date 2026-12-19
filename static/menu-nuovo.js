@@ -579,11 +579,17 @@
           // voci salvate senza analisi (revisore 19/12, quarto giro): non dire «allergeni dedotti»
           var nonAn = Array.isArray(d.voci_non_analizzate) ? d.voci_non_analizzate : [];
           if (nonAn.length) {
-            h += '<p class="esito-d">' + L({ it: "“%T” è salvata — %N voci. Allergeni non analizzati per: %V. Sulla carta e sul PDF queste voci sono segnate «allergeni non analizzati», con un avviso ai clienti. Per analizzarle, ricrea il menu.", en: "“%T” is saved — %N items. Allergens not analysed for: %V. On the menu and the PDF these items are marked «allergens not analysed», with a notice for customers. To analyse them, create the menu again.", es: "“%T” está guardada — %N elementos. Alérgenos no analizados para: %V. En la carta y en el PDF estos elementos aparecen como «alérgenos no analizados», con un aviso para los clientes. Para analizarlos, vuelve a crear el menú." })
+            h += '<p class="esito-d">' + L({ it: "“%T” è salvata — %N voci. Allergeni non analizzati per: %V. Sulla carta e sul PDF queste voci sono segnate «allergeni non analizzati», con un avviso ai clienti. Per analizzarle, scrivi ingredienti o descrizione e salva di nuovo.", en: "“%T” is saved — %N items. Allergens not analysed for: %V. On the menu and the PDF these items are marked «allergens not analysed», with a notice for customers. To analyse them, add ingredients or a description and save again.", es: "“%T” está guardada — %N elementos. Alérgenos no analizados para: %V. En la carta y en el PDF estos elementos aparecen como «alérgenos no analizados», con un aviso para los clientes. Para analizarlos, escribe ingredientes o una descripción y vuelve a guardar." })
               .replace("%T", esc(titolo)).replace("%N", voci.length).replace("%V", esc(nonAn.join(", "))) + "</p>";
           } else {
             h += '<p class="esito-d">' + L({ it: "“%T” è pronta — %N voci. Allergeni dedotti dal backend (Reg. UE 1169/2011).", en: "“%T” is ready — %N items. Allergens deduced by the backend (EU Reg. 1169/2011).", es: "“%T” está lista — %N elementos. Alérgenos deducidos por el backend (Reg. UE 1169/2011)." })
               .replace("%T", esc(titolo)).replace("%N", voci.length) + "</p>";
+          }
+          // allergeni dedotti dal SOLO nome (revisore 19/12 notte): deduzione limitata, non verifica
+          var dalNome = Array.isArray(d.voci_dedotte_dal_nome) ? d.voci_dedotte_dal_nome : [];
+          if (dalNome.length) {
+            h += '<p class="esito-d">' + L({ it: "Allergeni dedotti dal solo nome per: %V. È una deduzione limitata, non una verifica: la ricetta reale può contenere altri allergeni. Per un'analisi completa, scrivi gli ingredienti e salva di nuovo.", en: "Allergens deduced from the name only for: %V. It is a limited deduction, not a check: the actual recipe may contain other allergens. For a complete analysis, add the ingredients and save again.", es: "Alérgenos deducidos solo del nombre para: %V. Es una deducción limitada, no una verificación: la receta real puede contener otros alérgenos. Para un análisis completo, escribe los ingredientes y vuelve a guardar." })
+              .replace("%V", esc(dalNome.join(", "))) + "</p>";
           }
           h += '<p class="esito-id">' + esc(stato.mid) + "</p>";
           mostraEsito(h, "ok");

@@ -4,7 +4,7 @@ Il "cervello" (proposte dal Flavor Network) è già in routes/api.py (/v1/menu/p
 Qui: salvare un menu creato dall'utente, recuperarlo, generarne il QR.
 V2 (analisi equilibrio del menu-insieme) arriverà come endpoint separato.
 """
-import os, json, io, uuid, time, hmac, logging
+import os, json, io, uuid, time, hmac, hashlib, logging
 from flask import Blueprint, request, jsonify, send_file
 
 bp_menu = Blueprint("menu_builder", __name__)
@@ -242,20 +242,31 @@ def _menu_preesistente(voci):
     return any(isinstance(v, dict) and "allergeni_fonte" not in v for v in voci or [])
 
 
-# VOCI NON ANALIZZATE (revisore 19/12, quarto giro): una voce senza `allergeni_fonte` (salvata
-# con /salva senza ricalcolo, o da un menu di prima) non è solo «preesistente» per il codice:
+def _menu_di_prima(voci):
+    """True se qualche voce viene davvero da un menu salvato prima del 19/12: niente
+    `allergeni_fonte` e niente `allergeni_stato`. Una voce che QUESTA versione ha segnato «non
+    analizzata» (solo nome, dati insufficienti, analisi fallita) ha lo stato: al ristoratore non
+    si dice «menu creato prima dell'aggiornamento» per un menu appena creato (revisore 19/12 notte)."""
+    return any(isinstance(v, dict) and "allergeni_fonte" not in v and "allergeni_stato" not in v
+               for v in voci or [])
+
+
+# VOCI NON ANALIZZATE (revisore 19/12, quarto giro): una voce senza `allergeni_fonte` (da un
+# menu di prima; oggi, dopo il ricalcolo in /salva, una voce senza dati, col solo nome che non
+# permette una deduzione attendibile, con zero allergeni trovati e informazioni insufficienti,
+# o la cui analisi è fallita: `allergeni_stato` = «non_analizzata») non è solo «preesistente»:
 # va resa riconoscibile. Carta e PDF la segnano «allergeni non analizzati» (menu_grafica); al
 # ristoratore lo dicono /salva, /crea e GET con l'elenco delle voci.
 AVVISO_VOCI_NON_ANALIZZATE = {
-    "it": "Queste voci non sono state analizzate (salvate senza ricalcolo degli allergeni): {nomi}. "
-          "Sulla carta e sul PDF compaiono come «allergeni non analizzati», con un avviso ai "
-          "clienti. Per analizzarle, ricrea il menu.",
-    "en": "These items have not been analysed (saved without recalculating allergens): {nomi}. "
-          "On the menu and the PDF they appear as «allergens not analysed», with a notice for "
-          "customers. To analyse them, create the menu again.",
-    "es": "Estos elementos no se han analizado (guardados sin recalcular los alérgenos): {nomi}. "
-          "En la carta y en el PDF aparecen como «alérgenos no analizados», con un aviso para los "
-          "clientes. Para analizarlos, vuelve a crear el menú.",
+    "it": "Queste voci non sono state analizzate: {nomi}. Sulla carta e sul PDF compaiono come "
+          "«allergeni non analizzati», con un avviso ai clienti. Per analizzarle, scrivi "
+          "ingredienti o descrizione e salva di nuovo il menu.",
+    "en": "These items have not been analysed: {nomi}. On the menu and the PDF they appear as "
+          "«allergens not analysed», with a notice for customers. To analyse them, add "
+          "ingredients or a description and save the menu again.",
+    "es": "Estos elementos no se han analizado: {nomi}. En la carta y en el PDF aparecen como "
+          "«alérgenos no analizados», con un aviso para los clientes. Para analizarlos, escribe "
+          "ingredientes o una descripción y vuelve a guardar el menú.",
 }
 
 
@@ -265,15 +276,248 @@ def _voci_non_analizzate(voci):
     return [str(v.get("nome") or "") for v in voci or [] if voce_non_analizzata(v)]
 
 
+# DEDOTTE DAL NOME (revisore 19/12 notte): il nome consente una deduzione circoscritta (es.
+# «Pizza margherita» → glutine, latte), non una certificazione. Il ristoratore deve poterle
+# distinguere dalle voci analizzate sugli ingredienti. Sulla carta e sul PDF sono segnate
+# «allergeni dedotti dal nome», con un avviso ai clienti (menu_grafica, revisore 19/12 notte).
+AVVISO_VOCI_DEDOTTE_DAL_NOME = {
+    "it": "Allergeni dedotti dal solo nome per queste voci: {nomi}. È una deduzione limitata, "
+          "non una verifica: la ricetta reale può contenere altri allergeni. Sulla carta e sul "
+          "PDF compaiono segnate «allergeni dedotti dal nome», con un avviso ai clienti. Per "
+          "un'analisi completa, scrivi gli ingredienti e salva di nuovo il menu.",
+    "en": "Allergens deduced from the name only for these items: {nomi}. It is a limited "
+          "deduction, not a check: the actual recipe may contain other allergens. On the menu "
+          "and the PDF they appear marked «allergens inferred from the name», with a notice "
+          "for customers. For a complete analysis, add the ingredients and save the menu again.",
+    "es": "Alérgenos deducidos solo del nombre para estos elementos: {nomi}. Es una deducción "
+          "limitada, no una verificación: la receta real puede contener otros alérgenos. En la "
+          "carta y en el PDF aparecen marcados «alérgenos deducidos del nombre», con un aviso "
+          "para los clientes. Para un análisis completo, escribe los ingredientes y vuelve a "
+          "guardar el menú.",
+}
+
+
 def _info_non_analizzate(voci, lingua):
-    """{voci_non_analizzate: [...], avviso_voci_non_analizzate?: testo} per le risposte JSON."""
+    """{voci_non_analizzate: [...], avviso_voci_non_analizzate?: testo,
+    voci_dedotte_dal_nome: [...], avviso_voci_dedotte_dal_nome?: testo} per le risposte JSON."""
+    lingua = lingua if lingua in ("it", "en", "es") else "it"
     nomi = _voci_non_analizzate(voci)
     out = {"voci_non_analizzate": nomi}
     if nomi:
-        lingua = lingua if lingua in ("it", "en", "es") else "it"
         out["avviso_voci_non_analizzate"] = AVVISO_VOCI_NON_ANALIZZATE[lingua].format(
             nomi=", ".join(nomi))
+    dal_nome = [str(v.get("nome") or "") for v in voci or []
+                if isinstance(v, dict) and v.get("allergeni_stato") == "dedotta_dal_nome"]
+    out["voci_dedotte_dal_nome"] = dal_nome
+    if dal_nome:
+        out["avviso_voci_dedotte_dal_nome"] = AVVISO_VOCI_DEDOTTE_DAL_NOME[lingua].format(
+            nomi=", ".join(dal_nome))
     return out
+
+
+# ── ANALISI ALLERGENI DELLE VOCI: una sola funzione per /crea e /salva (revisore 19/12) ──
+# Difetto: il builder a form crea con /crea solo la prima volta, poi usa /salva con voci SENZA
+# campi allergeni, e /salva le scriveva così: dal secondo salvataggio il menu perdeva tutti gli
+# allergeni. Decisione del revisore: ricalcolo LATO SERVER, «il server deve essere responsabile
+# della coerenza dei dati salvati». Regole (uguali a /crea e /salva):
+#  1. i campi dell'analisi li scrive solo il server: quelli che arrivano dal client si buttano;
+#  2. allergeni scritti nella richiesta = dichiarati a mano dal ristoratore (come /crea da
+#     sempre), tranne l'eco di un'analisi: fonte «dedotti», o voce di un menu vecchio rimandata
+#     identica (stessa impronta, stessi allergeni, nessuna fonte);
+#  3. voce senza il campo «allergeni» (il builder): se nel menu salvato c'è una dichiarazione a
+#     mano per lo STESSO piatto (stessa impronta) si riporta; se gli ingredienti sono cambiati no:
+#     si ricalcola e si avvisa il ristoratore di riconfermare;
+#  4. tutto il resto si RICALCOLA sempre dagli ingredienti di adesso (nessun risultato vecchio
+#     conservato): la funzione è deterministica e veloce, e così vale la mappa di oggi;
+#  5. voce senza nome, descrizione né ingredienti: «non analizzata», mai «senza allergeni»;
+#  6. se l'analisi fallisce, la voce resta «non analizzata» (nessuna fonte).
+# TRE STATI (revisore 19/12 notte), scritti in `allergeni_stato`:
+#  - «analizzata»: ingredienti o descrizione sufficienti; allergeni certi e/o possibili;
+#  - «dedotta_dal_nome»: SOLO il nome (né ingredienti né descrizione) e il nome fa trovare almeno
+#    un allergene certo o possibile (stessa mappa di sempre: «pizza», «vongole», «tiramisù»...):
+#    deduzione circoscritta, non certificazione;
+#  - «non_analizzata»: nessun dato, oppure ZERO certi e ZERO possibili con informazioni
+#    insufficienti (solo nome che non dice nulla, «Insalata della casa»; ingrediente non
+#    riconosciuto). Niente lista «allergeni», niente fonte: «zero» non deve sembrare «nessuno».
+#    Il sistema segnala l'incertezza, non la riempie con allergeni inventati.
+#  (+ «dichiarata» per gli allergeni scritti a mano dal ristoratore.)
+#  7. DIETA (revisore 19/12 notte, punto 2): la scrive SOLO il server, sempre ricalcolata;
+#     quella del client si butta (come i campi dell'analisi). Voce col solo nome o non analizzata:
+#     nessun bollino (dal nome si deduce cosa c'è, non cosa manca). Un allergene della voce
+#     (anche dichiarato a mano) spegne il bollino che lo contraddice.
+_CAMPI_ANALISI = ("allergeni_nomi", "allergeni_warning", "allergeni_da_verificare",
+                  "allergeni_fonte", "allergeni_impronta", "allergeni_stato", "dieta")
+_DIETA_NESSUNA = {"vegano": False, "vegetariano": False, "senza_glutine": False,
+                  "senza_lattosio": False}
+_ALLERGENI_ANIMALI = {2, 3, 4, 7, 14}     # crostacei, uova, pesce, latte, molluschi
+
+
+def _testo_norm(x):
+    return " ".join(str(x or "").lower().split())
+
+
+def _nomi_ingredienti_voce(v):
+    ingr = v.get("ingredienti")
+    if not isinstance(ingr, list):
+        ingr = [ingr] if ingr else []
+    nomi = []
+    for x in ingr:
+        n = _testo_norm(x.get("nome") if isinstance(x, dict) else x)
+        if n:
+            nomi.append(n)
+    return nomi
+
+
+def _impronta_voce(v):
+    """Impronta di ciò da cui si deducono gli allergeni della voce: nome, descrizione e nomi
+    degli ingredienti (minuscolo, spazi compattati, ingredienti in ordine alfabetico; grammature
+    escluse, non cambiano gli allergeni). «sha256:<hex>», salvata nel JSON della voce."""
+    dati = {"nome": _testo_norm(v.get("nome")), "descrizione": _testo_norm(v.get("descrizione")),
+            "ingredienti": sorted(_nomi_ingredienti_voce(v))}
+    grezzo = json.dumps(dati, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(grezzo.encode("utf-8")).hexdigest()
+
+
+def _ids_allergeni(lista):
+    try:
+        return sorted({int(x) for x in lista or []})
+    except (TypeError, ValueError):
+        return None
+
+
+def _segnali_voce(v):
+    """Testo dato all'analisi, come /crea da sempre: ingredienti + descrizione + nome (tutti i
+    segnali, non solo il primo non vuoto: il nome spesso è il più chiaro, «cozze e vongole»)."""
+    out = []
+    for _src in (v.get("ingredienti"), v.get("descrizione"), v.get("nome")):
+        if isinstance(_src, list):
+            # ingrediente-oggetto del builder ({nome, quantita, unita}): all'analisi va il NOME,
+            # non il testo dell'oggetto, che sembrerebbe «non riconosciuto» (revisore 19/12 notte:
+            # con i tre stati renderebbe «non analizzato» un piatto con ingredienti noti)
+            for x in _src:
+                x = x.get("nome") if isinstance(x, dict) else x
+                if x:
+                    out.append(str(x))
+        elif _src:
+            out.append(str(_src))
+    return out
+
+
+def _analizza_voci_allergeni(voci, lingua, salvate=None):
+    """Analizza IN PLACE le voci (dict) per /crea e /salva. `salvate` = voci già nel menu (solo
+    /salva). Ritorna i nomi delle voci con allergeni dichiarati a mano non riportati perché il
+    piatto è cambiato (da riconfermare)."""
+    manuali, vecchie, nomi_manuali = {}, {}, set()
+    for s in salvate or []:
+        if not isinstance(s, dict):
+            continue
+        imp = _impronta_voce(s)     # ricalcolata, non quella scritta: vale anche per i dati di prima
+        if s.get("allergeni_fonte") == "ristoratore" and s.get("allergeni"):
+            manuali.setdefault(imp, list(s["allergeni"]))
+            nomi_manuali.add(_testo_norm(s.get("nome")))
+        elif "allergeni_fonte" not in s and s.get("allergeni"):
+            vecchie.setdefault(imp, _ids_allergeni(s["allergeni"]))
+    try:
+        from routes.allergeni import analizza_allergeni, deduci_dieta, ALLERGENI_UE
+        _map_all = {a["id"]: a for a in ALLERGENI_UE}
+    except Exception:
+        _log.error("analisi allergeni non disponibile: voci salvate «non analizzate»", exc_info=True)
+        analizza_allergeni = deduci_dieta = None
+        _map_all = {}
+    da_riconfermare = []
+    for v in voci:
+        if not isinstance(v, dict):
+            continue
+        imp = _impronta_voce(v)
+        dichiarati = v.get("allergeni")
+        campo_presente = "allergeni" in v
+        fonte_client = v.get("allergeni_fonte")
+        for k in _CAMPI_ANALISI:                                                  # regola 1
+            v.pop(k, None)
+        segnali = _segnali_voce(v)
+        solo_nome = not _nomi_ingredienti_voce(v) and not _testo_norm(v.get("descrizione"))
+        eco_vecchia = (fonte_client is None and imp in vecchie
+                       and vecchie[imp] == _ids_allergeni(dichiarati))
+        if dichiarati and fonte_client != "dedotti" and not eco_vecchia:         # regola 2
+            v["allergeni_fonte"] = "ristoratore"
+            v["allergeni_impronta"] = imp
+            v["allergeni_stato"] = "dichiarata"
+        elif not campo_presente and imp in manuali:                               # regola 3
+            v["allergeni"] = list(manuali[imp])
+            v["allergeni_fonte"] = "ristoratore"
+            v["allergeni_impronta"] = imp
+            v["allergeni_stato"] = "dichiarata"
+        else:                                                                     # regola 4
+            v.pop("allergeni", None)
+            if not campo_presente and _testo_norm(v.get("nome")) in nomi_manuali:
+                da_riconfermare.append(str(v.get("nome") or ""))
+            v["allergeni_stato"] = "non_analizzata"       # finché l'analisi non dice altro
+            if segnali:                                                           # regola 5
+                try:
+                    if solo_nome:
+                        # il nome come nome del piatto, NON come ingrediente: così l'analisi lo
+                        # tratta per quello che è («solo il nome del piatto, senza ingredienti»)
+                        _r = analizza_allergeni([], nome_piatto=str(v.get("nome") or ""),
+                                                lang=lingua)
+                    else:
+                        _r = analizza_allergeni(segnali, nome_piatto=v.get("nome", ""), lang=lingua)
+                    _ids, _warn = _r["allergeni"], _r["warning"]
+                    _dv = [{"id": p["id"], "nome": _map_all[p["id"]][lingua], "motivo": p["motivo"]}
+                           for p in _r["possibili"] if p["id"] in _map_all]
+                except Exception:                                                 # regola 6
+                    # LEGALE (Reg. UE 1169/2011): il fallimento NON sparisce in silenzio (Sentry
+                    # lo intercetta) e la voce resta «non analizzata»: niente fonte, niente
+                    # dati vecchi. Il salvataggio del menu non si blocca.
+                    _log.error("analisi allergeni fallita per una voce: salvata «non analizzata»",
+                               exc_info=True)
+                else:
+                    if _warn:
+                        v["allergeni_warning"] = _warn
+                    if _ids or _dv or not (solo_nome or _r["informazione_insufficiente"]):
+                        v["allergeni"] = _ids
+                        v["allergeni_nomi"] = [_map_all[i]["it"] for i in _ids if i in _map_all]
+                        # POSSIBILI (revisore 19/12 sera): separati dai certi, mai tra i numeri
+                        # del piatto; carta e PDF li mostrano in una sezione a parte.
+                        if _dv:
+                            v["allergeni_da_verificare"] = _dv
+                        v["allergeni_impronta"] = imp
+                        v["allergeni_stato"] = "dedotta_dal_nome" if solo_nome else "analizzata"
+                        # analizzata da questa versione: si segna per ultimo (_menu_preesistente)
+                        v["allergeni_fonte"] = "dedotti"
+                    # altrimenti NON ANALIZZATA: zero certi e zero possibili con dati
+                    # insufficienti non è «nessun allergene». Niente lista, niente fonte; il
+                    # motivo resta nel warning (revisore 19/12 notte).
+        # DIETA (regola 7): sempre dal server; quella del client è già stata buttata (regola 1)
+        if solo_nome or v.get("allergeni_stato") == "non_analizzata":
+            v["dieta"] = dict(_DIETA_NESSUNA)
+        else:
+            try:
+                d = deduci_dieta(segnali)
+            except Exception:
+                _log.error("deduzione dieta fallita per una voce: nessun bollino", exc_info=True)
+                d = dict(_DIETA_NESSUNA)
+            presenti = set(_ids_allergeni(v.get("allergeni")) or [])
+            if presenti & _ALLERGENI_ANIMALI:
+                d["vegano"] = False
+            if 1 in presenti:
+                d["senza_glutine"] = False
+            if 7 in presenti:
+                d["senza_lattosio"] = False
+            v["dieta"] = d
+    return da_riconfermare
+
+
+AVVISO_MANUALI_DA_RICONFERMARE = {
+    "it": "Gli allergeni dichiarati a mano per queste voci non sono stati riportati, perché "
+          "ingredienti, descrizione o nome sono cambiati: {nomi}. Ora sono dedotti dagli "
+          "ingredienti nuovi; se vuoi, dichiarali di nuovo.",
+    "en": "The allergens entered by hand for these items were not kept, because ingredients, "
+          "description or name changed: {nomi}. They are now deduced from the new ingredients; "
+          "if you wish, enter them again.",
+    "es": "Los alérgenos introducidos a mano para estos elementos no se han mantenido, porque "
+          "cambiaron los ingredientes, la descripción o el nombre: {nomi}. Ahora se deducen de los "
+          "ingredientes nuevos; si quieres, vuelve a introducirlos.",
+}
 
 
 @bp_menu.route("/v1/menu/crea", methods=["POST"])
@@ -300,53 +544,10 @@ def menu_crea():
     tipo_menu = body.get("tipo_menu", "food")   # food | drink | wine | fuso
     filosofia = body.get("filosofia", "")
     tema = body.get("tema_grafico", "gastro-bistrot")  # gastro-bistrot | minimal-blueprint | enoteca-classica
-    # ALLERGENI (obbligo di legge UE 1169/2011): deduco gli allergeni per ogni voce dagli ingredienti.
-    try:
-        from routes.allergeni import analizza_allergeni, deduci_dieta, ALLERGENI_UE
-        _map_all = {a["id"]: a for a in ALLERGENI_UE}
-        for v in voci:
-            if not isinstance(v, dict):
-                continue
-            # SICUREZZA: alimenta il detector con TUTTI i segnali (nome + descrizione +
-            # ingredienti), non solo il primo non-vuoto. Il nome spesso è il segnale più chiaro
-            # ("Branzino", "cozze e vongole"): ignorarlo faceva taggare pesce come vegano.
-            _fonte = []
-            for _src in (v.get("ingredienti"), v.get("descrizione"), v.get("nome")):
-                if isinstance(_src, list):
-                    _fonte += [str(x) for x in _src if x]
-                elif _src:
-                    _fonte.append(str(_src))
-            if not _fonte:
-                _fonte = [""]
-            if v.get("allergeni"):
-                # inseriti a mano: nessuna deduzione, nessun «da verificare» (carta e PDF lo dicono)
-                v["allergeni_fonte"] = "ristoratore"
-            else:
-                _r = analizza_allergeni(_fonte, nome_piatto=v.get("nome", ""), lang=_lingua_all)
-                _ids, _warn = _r["allergeni"], _r["warning"]
-                v["allergeni"] = _ids
-                v["allergeni_nomi"] = [_map_all[i]["it"] for i in _ids if i in _map_all]
-                if _warn:
-                    v["allergeni_warning"] = _warn
-                # POSSIBILI (revisore 19/12 sera): separati dai certi, mai tra i numeri del
-                # piatto; carta e PDF li mostrano in una sezione a parte «da verificare».
-                _dv = [{"id": p["id"], "nome": _map_all[p["id"]][_lingua_all], "motivo": p["motivo"]}
-                       for p in _r["possibili"] if p["id"] in _map_all]
-                if _dv:
-                    v["allergeni_da_verificare"] = _dv
-                # analizzata da questa versione: il «da verificare» è calcolato (vedi
-                # _menu_preesistente). Si segna per ultimo: se l'analisi fallisce, manca.
-                v["allergeni_fonte"] = "dedotti"
-            # regimi dietetici (vegano/vegetariano/senza glutine/lattosio) - come One2One
-            if not v.get("dieta"):
-                v["dieta"] = deduci_dieta(_fonte)
-    except Exception:
-        # LEGALE (Reg. UE 1169/2011): la deduzione allergeni/dieta qui è best-effort (viene
-        # ricalcolata al render), ma il suo fallimento NON deve sparire in silenzio: un menu
-        # salvato senza allergeni dedotti è un difetto di conformità. Si logga l'errore
-        # (Sentry lo intercetta); non si blocca il salvataggio del menu.
-        _log.error("menu_crea: deduzione allergeni/dieta fallita; voci salvate senza "
-                   "allergeni dedotti, verificare", exc_info=True)
+    # ALLERGENI (obbligo di legge UE 1169/2011): deduco gli allergeni per ogni voce dagli
+    # ingredienti. Stessa funzione di /salva (_analizza_voci_allergeni).
+    if isinstance(voci, list):
+        _analizza_voci_allergeni(voci, _lingua_all)
     c = _conn(); cur = c.cursor()
     try:
         # prima istruzione: per un menu d'account, l'account esiste ancora? Se è stato
@@ -399,7 +600,7 @@ def menu_get(mid):
                "voci": voci, "note": r[5],
                "tipo_menu": r[6] or "food", "filosofia": r[7] or "",
                "tema_grafico": r[8] or "gastro-bistrot"}
-        if _menu_preesistente(voci):
+        if _menu_di_prima(voci):     # non per le voci che questa versione ha segnato «non analizzate»
             out["avviso_allergeni"] = AVVISO_MENU_PREESISTENTE.get(r[3], AVVISO_MENU_PREESISTENTE["it"])
         out.update(_info_non_analizzate(voci, r[3]))
         return jsonify(out)
@@ -421,6 +622,18 @@ def menu_salva(mid):
     body = request.get_json(force=True, silent=True) or {}
     c = _conn(); cur = c.cursor()
     try:
+        da_riconfermare = []
+        _lingua_s = body.get("lingua")
+        if isinstance(body.get("voci"), list):
+            # RICALCOLO LATO SERVER (revisore 19/12): stessa analisi di /crea, sugli ingredienti
+            # che arrivano adesso; il menu salvato serve solo per le dichiarazioni a mano.
+            cur.execute("SELECT lingua, voci FROM menu WHERE id=%s", (mid,))
+            _rs = cur.fetchone()
+            _salvate = (_rs[1] if _rs and isinstance(_rs[1], list)
+                        else (json.loads(_rs[1]) if _rs and _rs[1] else []))
+            if _lingua_s not in ("it", "en", "es"):
+                _lingua_s = _rs[0] if _rs and _rs[0] in ("it", "en", "es") else "it"
+            da_riconfermare = _analizza_voci_allergeni(body["voci"], _lingua_s, _salvate)
         campi = []
         valori = []
         if "titolo" in body: campi.append("titolo=%s"); valori.append(body["titolo"])
@@ -439,13 +652,12 @@ def menu_salva(mid):
             return jsonify({"errore": "menu non trovato"}), 404
         out = {"ok": True, "id": mid}
         if isinstance(body.get("voci"), list):
-            # voci scritte senza analisi: il ristoratore deve saperlo (revisore 19/12, quarto giro)
-            _lingua_s = body.get("lingua")
-            if _lingua_s not in ("it", "en", "es"):
-                cur.execute("SELECT lingua FROM menu WHERE id=%s", (mid,))
-                _rl = cur.fetchone()
-                _lingua_s = _rl[0] if _rl else "it"
+            # voci rimaste senza analisi: il ristoratore deve saperlo (revisore 19/12, quarto giro)
             out.update(_info_non_analizzate(body["voci"], _lingua_s))
+            out["voci_manuali_da_riconfermare"] = da_riconfermare
+            if da_riconfermare:
+                out["avviso_voci_manuali_da_riconfermare"] = AVVISO_MANUALI_DA_RICONFERMARE[
+                    _lingua_s].format(nomi=", ".join(da_riconfermare))
         c.commit()
         return jsonify(out)
     except Exception as e:
@@ -803,7 +1015,8 @@ def menu_render(mid):
             legenda = []
 
     # GRAFICA DETERMINISTICA: layout disegnati a mano (routes/menu_grafica), non temi ricolorati.
-    from routes.menu_grafica import render_carta
+    from routes.menu_grafica import casi_avviso_allergeni, render_carta, valore_header_avviso
+    _casi = casi_avviso_allergeni(voci)
     dati = {
         "titolo": titolo, "locale": locale, "note": note,
         "logo": logo_url, "footer": footer_custom,
@@ -814,15 +1027,20 @@ def menu_render(mid):
         "da_verificare": _righe_da_verificare(voci, _lingua_carta),   # possibili: sezione separata
         "lingua": _lingua_carta,
         "allergeni_manuali": _allergeni_manuali(voci),
-        # revisore 19/12, quarto giro: avviso al cliente in alto + voci segnate «non analizzate»
-        "avviso_preesistente": _menu_preesistente(voci),
+        # revisore 19/12, quarto giro: avviso al cliente in alto + voci segnate «non analizzate»;
+        # revisore 19/12 notte: preesistente / informazioni insufficienti / dedotte dal nome
+        "avviso_preesistente": _casi["preesistente"],
+        "avviso_informazioni_insufficienti": _casi["insufficienti"],
+        "avviso_dedotte_dal_nome": _casi["dedotte"],
         "segna_non_analizzate": True,
+        "segna_dedotte_dal_nome": True,
     }
     html = render_carta(_tema_richiesto, dati)
     from flask import Response
     resp = Response(html, mimetype="text/html")
-    if _menu_preesistente(voci):
-        resp.headers[_HEADER_AVVISO] = "menu-preesistente"
+    _valore_avviso = valore_header_avviso(_casi)
+    if _valore_avviso:
+        resp.headers[_HEADER_AVVISO] = _valore_avviso
     return resp
 
 @bp_menu.route("/v1/menu/templates", methods=["GET"])
@@ -1119,7 +1337,9 @@ def menu_pdf(mid):
 
     # MENU NON (DEL TUTTO) ANALIZZATO (revisore 19/12, quarto giro): avviso al cliente in alto,
     # prima dei piatti, come sulla carta web; le voci non analizzate sono segnate una per una.
-    from routes.menu_grafica import AVVISO_CARTA_TESTI, voce_non_analizzata
+    from routes.menu_grafica import (AVVISO_CARTA_TESTI, casi_avviso_allergeni,
+                                     testo_avviso_allergeni, valore_header_avviso,
+                                     voce_dedotta_dal_nome, voce_non_analizzata)
     _lingua_avv = "it"
     try:
         _cl = _conn(); _clc = _cl.cursor()
@@ -1129,11 +1349,13 @@ def menu_pdf(mid):
     except Exception:
         _log.debug("menu %s: lingua non determinata, fallback 'it'", mid, exc_info=True)
     _t_avv = AVVISO_CARTA_TESTI[_lingua_avv]
-    if _menu_preesistente(voci):
+    _casi_avv = casi_avviso_allergeni(voci)       # revisore 19/12 notte: tre casi, come la carta
+    _testo_avv = testo_avviso_allergeni(_casi_avv, _lingua_avv)
+    if _testo_avv:
         st_avv = ParagraphStyle("Avv", parent=styles["Normal"], fontName=font_body, fontSize=9,
                                 textColor=INK, leading=12, borderColor=HexColor("#999999"),
                                 borderWidth=0.6, borderPadding=6, spaceBefore=4, spaceAfter=12)
-        story.append(Paragraph(esc(_t_avv["avviso"] + " " + _t_avv["spiega_segno"]), st_avv))
+        story.append(Paragraph(esc(_testo_avv), st_avv))
 
     # raggruppo per sezione
     _allergeni_usati = set()  # raccolgo gli allergeni presenti per la legenda finale
@@ -1146,6 +1368,8 @@ def menu_pdf(mid):
             nome = nome + ' <font size="7" color="#888888">(' + ", ".join(str(a) for a in sorted(_all)) + ')</font>'
         if voce_non_analizzata(v):
             nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno"]) + ')</i></font>'
+        elif voce_dedotta_dal_nome(v):
+            nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno_dedotta"]) + ')</i></font>'
         t = Table([[Paragraph(nome, st_nome), Paragraph(prezzo, st_prezzo)]],
                   colWidths=[125*mm, 35*mm])
         t.setStyle(TableStyle([("VALIGN",(0,0),(-1,-1),"TOP"),("LEFTPADDING",(0,0),(-1,-1),0),
@@ -1295,6 +1519,7 @@ def menu_pdf(mid):
     from flask import send_file
     _resp_pdf = send_file(buf, mimetype="application/pdf", as_attachment=True,
                           download_name=f"menu-{esc(titolo or mid)[:30].replace(' ','-')}.pdf")
-    if _menu_preesistente(voci):
-        _resp_pdf.headers[_HEADER_AVVISO] = "menu-preesistente"
+    _valore_avviso = valore_header_avviso(_casi_avv)
+    if _valore_avviso:
+        _resp_pdf.headers[_HEADER_AVVISO] = _valore_avviso
     return _resp_pdf
