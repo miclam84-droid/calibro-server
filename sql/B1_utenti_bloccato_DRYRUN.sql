@@ -27,6 +27,10 @@ DECLARE
     c_motivo     boolean;
     v_ok         boolean;
 BEGIN
+    -- 0) se il lucchetto su utenti non arriva entro 5 secondi, si ferma senza cambiare niente
+    --    (revisore 19/12). Vale solo dentro questa transazione.
+    SET LOCAL lock_timeout = '5s';
+
     -- 1) impronta del database
     SELECT count(*) INTO n_nodi FROM nodes;
     SELECT count(*) INTO n_prodotti FROM nodes WHERE type = 'Prodotto';
@@ -40,7 +44,7 @@ BEGIN
         RAISE EXCEPTION 'B1: la tabella utenti non esiste. Nessuna modifica.';
     END IF;
 
-    -- 3) fotografia di tutte le righe PRIMA (nessuna deve cambiare)
+    -- 3) fotografia PRIMA: id, email, piano, attivo, md5(password_h) di tutte le righe
     SELECT md5(coalesce(string_agg(id::text || '|' || email || '|' || coalesce(piano,'') || '|' ||
                                    coalesce(attivo::text,'') || '|' || md5(coalesce(password_h,'')),
                                    ',' ORDER BY id), ''))

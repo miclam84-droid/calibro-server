@@ -505,3 +505,20 @@ def test_blocco_in_corso_durante_la_verifica_nessuna_attivazione(db, client):
     assert r.status_code == 400, r.get_json()
     assert _stato(db, 2) == (False, 0)
     assert client.email_inviate == []
+
+
+def test_b1_lucchetto_occupato_si_ferma_dopo_5_secondi_senza_modifiche(db):
+    """Revisore 19/12: lock_timeout 5 s dentro B1. Una transazione dell'app tiene aperta una
+    lettura su utenti: B1 non aspetta all'infinito, si ferma con errore e non crea niente."""
+    import time as _t
+    a = db.nuova()
+    a.cursor().execute("SELECT count(*) FROM utenti")      # transazione aperta, lucchetto in lettura
+    t0 = _t.monotonic()
+    with pytest.raises(Exception) as e:
+        db.applica_b1()
+    durata = _t.monotonic() - t0
+    a.rollback()
+    assert "lock timeout" in str(e.value).lower() or "lock_timeout" in str(e.value).lower()
+    assert 4 <= durata < 15
+    assert db.uno("SELECT count(*) FROM information_schema.columns WHERE table_name='utenti' "
+                  "AND column_name IN ('bloccato_il','bloccato_motivo')") == 0
