@@ -1399,6 +1399,7 @@ def _pick_lang(v, lang="it"):
 
 
 def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
+    from testo_breve import taglia   # taglio a fine frase/parola, mai a metà parola (audit 19/12)
     cs = dd.get("contenuto_strutturato") or {}
     if isinstance(cs, str):
         import json as _j
@@ -1436,7 +1437,7 @@ def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
         "target_chips": dd.get("target_chips") or [],
         "scheda": p(dd.get("scheda"), cs.get("spiegazione"), cs.get("principio"), dd.get("risposta_cache_it")),
         "principio": pf("principio", cs.get("principio"), dd.get("principio"), dd.get("scheda")),
-        "cosa_sapere": pf("spiegazione", cs.get("spiegazione"), dd.get("scheda"), cs.get("principio"), dd.get("risposta_cache_it"))[:280],
+        "cosa_sapere": taglia(pf("spiegazione", cs.get("spiegazione"), dd.get("scheda"), cs.get("principio"), dd.get("risposta_cache_it")), 280),
         "punto_critico": p(cs.get("punto_critico"), dd.get("punto_critico"), cs.get("errore_critico")),
         "errori_comuni": pf("errori_comuni", dd.get("errori_comuni"), cs.get("errori_comuni")),
         "esecuzione": pf("esecuzione", dd.get("esecuzione"), cs.get("esecuzione")),
@@ -1459,7 +1460,7 @@ def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
             },
             "capisco": {
                 "principio": pf("principio", cs.get("principio"), dd.get("principio")),
-                "perche": pf("spiegazione", cs.get("spiegazione"), dd.get("scheda"))[:300],
+                "perche": taglia(pf("spiegazione", cs.get("spiegazione"), dd.get("scheda")), 300),
                 "errori_comuni": pf("errori_comuni", dd.get("errori_comuni"), cs.get("errori_comuni")),
             },
             "approfondisco": {
@@ -1494,6 +1495,7 @@ def scheda_scienza(slug):
 @bp.route("/v1/schede-scienza", methods=["GET"])
 def schede_scienza_lista():
     """Lista schede scienza = i fenomeni/tecniche reali del grafo."""
+    from testo_breve import taglia   # anteprima a fine frase/parola (audit 19/12)
     from flask import jsonify, request
     import json as _j
     _lang = (request.args.get("lang") or "it").strip().lower()
@@ -1517,7 +1519,7 @@ def schede_scienza_lista():
             schede.append({"slug": _c(r,"id",0), "nome": _c(r,"name",1),
                            "categoria": dd.get("categoria") or dd.get("disciplina") or dd.get("dominio") or "trasversale",
                            "stato_editoriale": dd.get("stato_editoriale") or "",
-                           "principio": (princ[:160] if princ else ""),
+                           "principio": taglia(princ, 160),
                            "livello_accesso": dd.get("livello_accesso") or "",
                            "provabile": dd.get("provabile", False),
                            "is_fenomeno_madre": dd.get("is_fenomeno_madre", False)})
