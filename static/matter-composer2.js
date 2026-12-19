@@ -39,6 +39,8 @@ window._cmpSimula=function(){
 };
 function _cmpRenderTimeline(d){
   var e=_escV, box=document.getElementById('cmp-timeline'); if(!box) return;
+  // 429 (limite di frequenza): il messaggio del server, non «nessun effetto simulato»
+  if(d && d.errore==='troppe_richieste'){ box.innerHTML='<div class="cmp-vuoto">'+e(d.messaggio)+'</div>'; return; }
   var tl=(d.effetti_timeline||[]);
   if(!tl.length){ box.innerHTML='<div class="cmp-vuoto">Nessun effetto simulato per questa variazione.</div>'; return; }
   var html='<div class="cmp-tl-head">'+e(d.variabile||'Variabile')+': <span class="ds-data">'+e(d.da||_co.da)+'</span> → <span class="ds-data" style="color:var(--ds-rame)">'+e(d.a||_co.a)+'</span></div>'

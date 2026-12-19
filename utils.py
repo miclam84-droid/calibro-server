@@ -426,6 +426,21 @@ def entro_limite_ai_pubblico(prefisso=""):
         return False
     return True
 
+
+MSG_TROPPE_RICHIESTE_AI = "Troppe richieste in poco tempo. Aspetta un minuto e riprova."
+
+
+def limite_ai_rotta(rotta, **extra):
+    """Limitatore AI delle pagine pubbliche (lo stesso di abbina/quiz/supporto) con budget
+    SEPARATO per rotta (prefisso '<rotta>:'). None = entro il limite; altrimenti la risposta
+    429 pronta da restituire, PRIMA di qualunque chiamata AI. extra = campi in più nel corpo."""
+    if entro_limite_ai_pubblico(f"{rotta}:"):
+        return None
+    from flask import jsonify as _js
+    corpo = {"errore": "troppe_richieste", "messaggio": MSG_TROPPE_RICHIESTE_AI}
+    corpo.update(extra)
+    return _js(corpo), 429
+
 def _chiave_rate():
     """Chiave per il rate limit: device_id se presente, altrimenti IP. Più equo dell'IP puro
     (dietro NAT più utenti condividono l'IP; il device_id li distingue)."""
