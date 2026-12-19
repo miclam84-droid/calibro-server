@@ -924,6 +924,7 @@ def log_funnel(evento, user_id=None, email=None, meta=None, utm=None):
     Base per i KPI del pannello: conversione, retention, content→paid. Silenzioso se il DB non c'è."""
     if not DATABASE_URL:
         return None
+    conn = None
     try:
         import json as _json
         conn = _get_conn()
@@ -964,9 +965,15 @@ def log_funnel(evento, user_id=None, email=None, meta=None, utm=None):
             (u.get("content") or "")[:120] or None,
         ))
         fid = cur.fetchone()[0]
-        conn.commit(); cur.close(); _release_conn(conn)
+        conn.commit(); cur.close(); _release_conn(conn); conn = None
         return fid
     except Exception:
+        # verifica finale #790: un errore dopo id_per_registro (es. email non testo da
+        # /v1/funnel/track, rotta senza login) lasciava la transazione aperta col lucchetto
+        # sulla riga utenti: la cancellazione di quell'account restava ferma per sempre.
+        if conn is not None:
+            try: conn.rollback(); _release_conn(conn)
+            except Exception: pass
         return None
 
 def log_errore_strutturato(endpoint, errore, contesto=None):

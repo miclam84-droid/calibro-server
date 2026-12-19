@@ -175,6 +175,12 @@ def _merge(app, tok, uid):
     stato.merge_device_su_utente(DEV, uid)
 
 
+def _gate_trial(app, tok):
+    # dopo #804 il gate calcola l'impronta dell'IP dalla richiesta (utils.ip_client): serve un contesto
+    with app.test_request_context("/chiedi", environ_base={"REMOTE_ADDR": "10.9.9.9"}):
+        return chat._gate_trial_chat(tok, None, "10.9.9.9")
+
+
 SCRITTURE = {
     "stato_fenomeni /v1/misura": lambda app, tok, uid: _post(
         app, "/v1/misura", {"fenomeno": "maillard", "valore": 140}, tok),
@@ -205,7 +211,7 @@ SCRITTURE = {
     "funnel_eventi ai.log_funnel": lambda app, tok, uid: ai.log_funnel(
         "checkout", user_id=uid, email={1: "a@example.com", 2: "b@example.com"}[uid], meta={"x": 1}),
     "log_domande supporto": lambda app, tok, uid: misc._salva_richiesta_supporto("aiuto SEGRETO", uid),
-    "trial_chat chat._gate_trial_chat": lambda app, tok, uid: chat._gate_trial_chat(tok, None, "10.9.9.9"),
+    "trial_chat chat._gate_trial_chat": lambda app, tok, uid: _gate_trial(app, tok),
 }
 
 
@@ -345,3 +351,181 @@ def test_blocca_account_id_non_numerico_falso_senza_query():
     assert auth.blocca_account(Cur(), "a@example.com") is False
     assert auth.blocca_account(Cur(), None) is False
     assert auth.id_per_registro(Cur(), None) is None
+
+
+# ── verifica finale 19/12: il lucchetto dura fino al commit anche con una connessione del pool
+#    rimasta in autocommit (chi accende autocommit su una connessione del pool non lo rispegne:
+#    GET /v1/composti/<ingrediente> nel ramo d'errore, routes/api.py). In autocommit il
+#    SELECT … FOR KEY SHARE vale una sola istruzione: la scrittura arriverebbe senza lucchetto,
+#    e anche la cancellazione perderebbe il suo FOR UPDATE e la sua transazione unica.
+
+def test_get_conn_restituisce_connessione_senza_autocommit():
+    class Conn:
+        autocommit = True
+
+    class Pool:
+        def getconn(self):
+            return conn
+
+    conn = Conn()
+    orig = db._get_pool
+    db._get_pool = lambda: Pool()
+    try:
+        assert db._get_conn() is conn
+    finally:
+        db._get_pool = orig
+    assert conn.autocommit is False
+
+
+def test_pg_lucchetto_tenuto_anche_se_la_connessione_del_pool_era_in_autocommit(pg, monkeypatch):
+    from psycopg2 import pool as pgpool, errors as pgerr
+    psycopg2 = pg["psycopg2"]
+    nuova = _db(pg)
+    c0 = nuova()
+    dsn = c0.dsn
+    c0.close()
+    p = pgpool.ThreadedConnectionPool(2, 10, dsn)
+    monkeypatch.setattr(db, "_pg_pool", p)
+    try:
+        c1 = db._get_conn()
+        c1.autocommit = True                     # come /v1/composti nel ramo d'errore
+        db._release_conn(c1)
+        c2 = db._get_conn()
+        assert c2 is c1                          # il pool restituisce proprio quella connessione
+        cur = c2.cursor()
+        assert auth.blocca_account(cur, 1) is True
+        altra = psycopg2.connect(dsn)
+        try:
+            with pytest.raises(pgerr.LockNotAvailable):
+                altra.cursor().execute("SELECT 1 FROM utenti WHERE id = 1 FOR UPDATE NOWAIT")
+        finally:
+            altra.rollback()
+            altra.close()
+        c2.rollback()
+        db._release_conn(c2)
+    finally:
+        p.closeall()
+
+
+# ── verifica finale 19/12: scritture legate all'account che NON passavano dal lucchetto.
+#    sso_tokens (POST /v1/token/generate) e reset_token (POST /v1/auth/reset-richiesta)
+#    leggevano la riga utenti SENZA lucchetto e poi scrivevano l'email: se la cancellazione
+#    era in corso (lucchetto preso, commit non ancora fatto), la lettura passava, la riga con
+#    l'email veniva scritta DOPO la pulizia della cancellazione e restava.
+
+def _cancellazione_in_corso_poi(nuova, scrittura):
+    """Apre la cancellazione di A senza commit, lancia `scrittura` in un thread e controlla che
+    ASPETTI; poi fa commit e restituisce l'esito della scrittura."""
+    from cancellazione_account import cancella_dati_account
+    canc = nuova()
+    cancella_dati_account(canc.cursor(), 1)          # transazione aperta, lucchetto su utenti(1)
+    esito = {}
+    t = threading.Thread(target=lambda: esito.update(r=scrittura()))
+    t.start()
+    t.join(1.5)
+    aspettava = t.is_alive()
+    canc.commit()
+    canc.close()
+    t.join(10)
+    assert not t.is_alive()
+    return aspettava, esito["r"]
+
+
+def test_pg_sso_token_con_cancellazione_in_corso_aspetta_e_non_scrive_l_email(pg, monkeypatch):
+    nuova = _db(pg)
+    app = _collega(monkeypatch, nuova)
+    r_b = app.test_client().post("/v1/token/generate", json={"ricetta_id": 1},
+                                 headers={"Authorization": "Bearer " + TOK_B})
+    assert r_b.status_code == 200, r_b.get_json()         # B (account vivo) funziona come prima
+    aspettava, r = _cancellazione_in_corso_poi(nuova, lambda: app.test_client().post(
+        "/v1/token/generate", json={"ricetta_id": 1}, headers={"Authorization": "Bearer " + TOK_A}))
+    assert aspettava, "la scrittura doveva aspettare la cancellazione in corso"
+    assert r.status_code == 409, r.get_json()
+    assert _righe_di(nuova, 1) == {}
+
+
+def test_pg_reset_password_con_cancellazione_in_corso_aspetta_e_non_scrive_l_email(pg, monkeypatch):
+    nuova = _db(pg)
+    app = _collega(monkeypatch, nuova)
+    monkeypatch.setenv("MATTER_BASE_URL", "https://esempio.test")
+    inviate = []
+    monkeypatch.setattr(ar, "_invia_email_resend_esito",
+                        lambda **k: inviate.append(k["to"]) or {"esito": "inviata"})
+    r_b = app.test_client().post("/v1/auth/reset-richiesta", json={"email": "b@example.com"})
+    assert r_b.status_code == 200 and inviate == ["b@example.com"]     # B come prima
+    aspettava, r = _cancellazione_in_corso_poi(nuova, lambda: app.test_client().post(
+        "/v1/auth/reset-richiesta", json={"email": "a@example.com"}))
+    assert aspettava, "la richiesta di reset doveva aspettare la cancellazione in corso"
+    assert r.status_code == 200                           # risposta sempre uguale (non rivela nulla)
+    assert inviate == ["b@example.com"]                   # nessun link all'account cancellato
+    assert _righe_di(nuova, 1) == {}
+
+
+# ── verifica finale 19/12: se la scrittura fallisce DOPO aver preso il lucchetto, la
+#    transazione va chiusa. Altrimenti la connessione resta aperta col lucchetto e la
+#    cancellazione di quell'account aspetta per sempre (nessun statement_timeout).
+#    ai.log_funnel è raggiungibile senza login (POST /v1/funnel/track, user_id dal corpo).
+
+def _riga_libera(nuova, uid):
+    from psycopg2 import errors as pgerr
+    c = nuova()
+    try:
+        c.cursor().execute("SELECT 1 FROM utenti WHERE id = %s FOR UPDATE NOWAIT", (uid,))
+        return True
+    except pgerr.LockNotAvailable:
+        return False
+    finally:
+        c.rollback()
+        c.close()
+
+
+def _come_il_pool(monkeypatch, mod, nuova):
+    """Come il pool vero, tiene un riferimento a ogni connessione data (pool._used): una
+    connessione mai restituita NON viene chiusa dal garbage collector."""
+    tenute = []
+
+    def prendi():
+        c = nuova()
+        tenute.append(c)
+        return c
+    monkeypatch.setattr(mod, "_get_conn", prendi)
+    return tenute
+
+
+def test_pg_log_funnel_che_fallisce_dopo_il_lucchetto_lo_rilascia(pg, monkeypatch):
+    nuova = _db(pg)
+    _collega(monkeypatch, nuova)
+    tenute = _come_il_pool(monkeypatch, ai, nuova)
+    # email non testo: errore lato Python dopo il lucchetto, la transazione resta aperta
+    assert ai.log_funnel("signup", user_id=1, email=123) is None
+    libera = _riga_libera(nuova, 1)
+    for c in tenute:
+        c.close()
+    assert libera, "lucchetto rimasto preso: la cancellazione di A resterebbe ferma"
+
+
+def test_pg_quaderno_cifra_che_fallisce_dopo_il_lucchetto_lo_rilascia(pg, monkeypatch):
+    nuova = _db(pg)
+    app = _collega(monkeypatch, nuova)
+    tenute = _come_il_pool(monkeypatch, cifra, nuova)
+    # errore lato client (psycopg2 non sa adattare un dizionario): la transazione resta APERTA
+    # col lucchetto. (Un errore lato server invece chiude da solo la transazione e i lucchetti.)
+    r = _post(app, "/v1/quaderno", {"nome": "x", "ph": {"a": 1}}, TOK_A, bearer=True)
+    assert r.status_code == 500, r.get_json()
+    libera = _riga_libera(nuova, 1)
+    for c in tenute:
+        c.close()
+    assert libera, "lucchetto rimasto preso: la cancellazione di A resterebbe ferma"
+
+
+def test_pg_sso_token_che_fallisce_dopo_il_lucchetto_lo_rilascia(pg, monkeypatch):
+    nuova = _db(pg)
+    app = _collega(monkeypatch, nuova)
+    tenute = _come_il_pool(monkeypatch, cifra, nuova)
+    r = app.test_client().post("/v1/token/generate", json={"ricetta_id": {"a": 1}},
+                               headers={"Authorization": "Bearer " + TOK_A})
+    assert r.status_code == 500
+    libera = _riga_libera(nuova, 1)
+    for c in tenute:
+        c.close()
+    assert libera, "lucchetto rimasto preso: la cancellazione di A resterebbe ferma"

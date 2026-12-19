@@ -267,14 +267,17 @@ def reset_richiesta():
         import psycopg2, secrets as _sec
         conn = _get_conn()
         cur = conn.cursor()
-        cur.execute("""CREATE TABLE IF NOT EXISTS reset_token (
-            token TEXT PRIMARY KEY,
-            email TEXT NOT NULL,
-            ts    TIMESTAMPTZ DEFAULT NOW(),
-            scade TIMESTAMPTZ DEFAULT NOW() + INTERVAL '1 hour',
-            usato BOOLEAN DEFAULT FALSE)""")
-        cur.execute("SELECT id FROM utenti WHERE email=%s AND attivo=TRUE", (email,))
+        # Prima istruzione, con lucchetto fino al commit (verifica finale #790): con la
+        # cancellazione dell'account in corso si aspetta e poi la riga non c'è → nessun
+        # reset_token con l'email dell'account cancellato, nessun link inviato.
+        cur.execute("SELECT id FROM utenti WHERE email=%s AND attivo=TRUE FOR KEY SHARE", (email,))
         if cur.fetchone():
+            cur.execute("""CREATE TABLE IF NOT EXISTS reset_token (
+                token TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                ts    TIMESTAMPTZ DEFAULT NOW(),
+                scade TIMESTAMPTZ DEFAULT NOW() + INTERVAL '1 hour',
+                usato BOOLEAN DEFAULT FALSE)""")
             tok = _sec.token_urlsafe(32)
             cur.execute("INSERT INTO reset_token (token,email) VALUES (%s,%s)", (tok, email))
             conn.commit()
