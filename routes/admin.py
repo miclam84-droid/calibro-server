@@ -4209,8 +4209,11 @@ def admin_stato_madri():
 def admin_build_page():
     if not _admin_ok(request):
         return "<h2>Secret non valido</h2>", 403
+    # audit 19/12: la pagina stava in static/ ed era pubblica (/static/build.html, pulsanti
+    # «Migrate DB»…). Ora sta fra i template, che Flask non serve da solo: si apre solo da qui.
     from flask import send_from_directory
-    return send_from_directory("static", "build.html")
+    from config import HERE
+    return send_from_directory(os.path.join(str(HERE), "templates"), "admin-build.html")
 
 @bp.route("/admin/build-archi", methods=["POST"])
 def admin_build_archi():

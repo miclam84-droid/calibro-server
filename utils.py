@@ -448,7 +448,8 @@ def _chiave_rate():
     dev = _rq.headers.get("X-Device-Id","").strip()
     if dev:
         return f"dev:{dev}"
-    return "ip:" + _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
+    # IP solo dal proxy fidato (ip_client), mai il primo elemento di X-Forwarded-For (revisore 19/12)
+    return "ip:" + ip_client()
 
 def _ai_giu_response():
     """Risposta pulita quando l'AI non è disponibile (credito finito / provider giù).

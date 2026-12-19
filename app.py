@@ -321,7 +321,12 @@ def _handle_404(e):
         p = ""
     if p.startswith("/v1/") or p.startswith("/api/") or p in ("/chiedi", "/calcola", "/nodo"):
         return jsonify({"errore": "Risorsa non trovata."}), 404
-    return _PAGINA_404, 404
+    # audit 19/12: la 404 usa il design dell'app (templates/errore-404.html).
+    # _PAGINA_404 resta solo come riserva se il template non si carica.
+    try:
+        return render_template("errore-404.html"), 404
+    except Exception:
+        return _PAGINA_404, 404
 
 
 # ── Correzione ortografica deterministica schede (accenti + apostrofi) ──

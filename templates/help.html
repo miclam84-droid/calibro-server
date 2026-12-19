@@ -26,12 +26,12 @@
    cosi' tutto il foglio si re-skinna senza toccare il layout. */
 :root{
   --bg:#F6F6F1;--surface:#FBFAF5;--ink:#1b1b16;--muted:#5f5d53;
-  --border:#e3ddcd;--e500:#BDA46A;--terra:#BDA46A;--teal:#0E5A4F;
+  --border:#e3ddcd;--e500:#BDA46A;--terra:#BDA46A;--teal:#0E5A4F;--bench:#985417;
   --sans:'Hanken Grotesk',system-ui,sans-serif;--serif:'Schibsted Grotesk',var(--sans);--mono:'Hanken Grotesk',var(--sans);
 }
 :root[data-theme="dark"]{
   --bg:#15130f;--surface:#1b211c;--ink:#ece9e0;--muted:#a7a99f;
-  --border:#2b3135;--e500:#d7b36a;--terra:#d7b36a;--teal:#5bbf8c;
+  --border:#2b3135;--e500:#d7b36a;--terra:#d7b36a;--teal:#5bbf8c;--bench:#E0A878;
 }
 body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.6}
 /* nav */
@@ -39,7 +39,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1
   display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10}
 .nav-logo{font-family:var(--serif);font-size:20px;font-weight:800;color:var(--ink);text-decoration:none;
   display:inline-flex;flex-direction:column;align-items:flex-start;gap:0;line-height:.95;letter-spacing:-.02em}
-.nav-logo .bench{background:none;color:#B5651D;font-family:var(--sans,inherit);font-size:10px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;padding:0;margin-top:4px;border-radius:0}
+.nav-logo .bench{background:none;color:var(--bench);font-family:var(--sans,inherit);font-size:10px;font-weight:600;letter-spacing:.22em;text-transform:uppercase;padding:0;margin-top:4px;border-radius:0}
 .nav-back{font-family:var(--sans);font-weight:600;font-size:13px;color:var(--teal);text-decoration:none;letter-spacing:0}
 /* layout */
 .container{max-width:720px;margin:0 auto;padding:40px 24px 80px}
@@ -101,7 +101,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1
   <a class="nav-logo" href="/nuovo" aria-label="Matter Bench — home"><span>Matter</span><b class="bench">Bench</b></a>
   <span style="display:flex; align-items:center; gap:14px">
     <a class="nav-back" href="/app" data-i18n="nav_back">← Torna all'app</a>
-    <button id="lang-switch" type="button" onclick="cycleLang()" aria-label="Lingua / Language / Idioma" title="Lingua · Language · Idioma" style="font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.08em;color:var(--teal);background:transparent;border:1px solid var(--teal);border-radius:6px;padding:5px 10px;cursor:pointer">IT</button>
+    <button id="lang-switch" type="button" onclick="cycleLang()" aria-label="Lingua / Language / Idioma" title="Lingua · Language · Idioma" style="font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.08em;color:var(--teal);background:transparent;border:1px solid var(--teal);border-radius:999px;padding:5px 10px;cursor:pointer">IT</button>
   </span>
 </nav>
 

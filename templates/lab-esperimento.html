@@ -54,18 +54,22 @@
   .lab-grp.comp{color:var(--faint)}
 
   /* ---- card esperimento (cosa ci fai) ---- */
-  .esp-list{display:grid; gap:10px}
+  .esp-list{display:grid; grid-template-columns:minmax(0,1fr); gap:10px}
   .esp-list[hidden]{display:none}
-  .esp{display:grid; grid-template-columns:1fr auto; gap:4px 14px; width:100%; text-align:left; font:inherit; color:var(--ink);
+  .esp{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 14px; min-width:0; width:100%; text-align:left; font:inherit; color:var(--ink);
     background:var(--panel); border:1px solid var(--rule); border-radius:13px; padding:16px 17px; cursor:pointer; transition:border-color .15s}
   .esp:hover{border-color:var(--verde-testo)}
-  .esp .nome{font-family:var(--display); font-weight:700; font-size:17px; line-height:1.15}
+  .esp .nome{font-family:var(--display); font-weight:700; font-size:17px; line-height:1.15; min-width:0; overflow-wrap:anywhere}
   .esp .ipo{grid-column:1/2; font-size:13px; color:var(--soft); line-height:1.4; margin-top:3px}
-  .esp .bers{grid-row:1/2; grid-column:2/3; align-self:start; text-align:right; white-space:nowrap}
+  /* audit 19/12: il bersaglio lungo («PROPORZIONE … vodka 45 / …») andava fuori schermo su mobile.
+     Ora ha una larghezza massima e va a capo; il valore corto («150-180°C») resta su una riga. */
+  .esp .bers{grid-row:1/2; grid-column:2/3; align-self:start; text-align:right; min-width:0; max-width:min(15em,42vw); overflow-wrap:anywhere}
+  .esp .bers .v{white-space:nowrap}
+  @media (max-width:520px){ .esp .ipo{grid-column:1/3} }  /* su telefono la descrizione usa tutta la card */
   .esp .bers .v{font-family:var(--display); font-weight:800; font-size:16px; color:var(--verde-testo)}
   .esp .bers .vl{display:block; font-size:10px; color:var(--faint); margin-top:1px}
-  .esp .tags{grid-column:1/3; display:flex; flex-wrap:wrap; gap:6px; margin-top:10px}
-  .tag{font-size:11.5px; color:var(--soft); background:var(--paper); border:1px solid var(--rule); border-radius:999px; padding:3px 9px}
+  .esp .tags{grid-column:1/3; display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; min-width:0}
+  .tag{font-size:11.5px; color:var(--soft); background:var(--paper); border:1px solid var(--rule); border-radius:999px; padding:3px 9px; max-width:100%; overflow-wrap:anywhere}
   .abbina-chips{display:flex; flex-wrap:wrap; gap:9px; margin-top:14px}
   .abbina-chip{display:inline-block; font-size:14px; font-weight:600; color:var(--ink); text-decoration:none;
     background:var(--panel); border:1px solid var(--rule); border-radius:999px; padding:7px 14px; text-transform:capitalize; transition:border-color .15s, color .15s}
@@ -255,6 +259,18 @@
   }
   function esc(s){ return String(s==null?"":s).replace(/[&<>]/g,function(c){return c==="&"?"&amp;":c==="<"?"&lt;":"&gt;";}); }
   function el(id){ return document.getElementById(id); }
+  // Accorcia un testo senza tagliarlo a metà parola (audit 19/12): a fine frase se ne resta
+  // almeno metà, altrimenti a fine parola con «…». Stessa regola di testo_breve.taglia (Python).
+  function tagliaParola(s, n){
+    s=String(s==null?"":s).trim(); if(s.length<=n) return s;
+    var fin=s.slice(0,n), re=/[.!?](?=\s)/g, m, fine=-1;
+    while((m=re.exec(fin+" "))) fine=m.index+1;
+    if(fine>=Math.floor(n/2)) return fin.slice(0,fine).replace(/\s+$/,"");
+    var corpo=s.slice(0,n-1), t=corpo;
+    if(!/\s/.test(s.charAt(n-1))){ var sp=corpo.lastIndexOf(" "); if(sp>0) t=corpo.slice(0,sp); }
+    t=t.replace(/[\s,;:\u2013\u2014\-(\u00ab\u0022\u0027]+$/,"");
+    return (t||corpo)+"\u2026";
+  }
   function cap(s){ s=String(s||""); return s.charAt(0).toUpperCase()+s.slice(1); }
   // Genere dell'articolo: femminile se finisce in -a o è un femminile comune in -e/-i;
   // altrimenti maschile. Copre il caso frequente (la cipolla/della cipolla) senza
@@ -888,7 +904,7 @@
     if(sTxt && sTxt.length>1) righe+='<div class="riga-s"><div class="ic">👁</div><div class="tt"><div class="t1">'+_L({it:"Come capisci se funziona",en:"How you tell it's working",es:"Cómo sabes si funciona"})+'</div><div class="t2">'+esc(sTxt)+'</div></div></div>';
     var err=p.errori||p.diagnosi;
     var eTxt=(typeof err==="string")?err:(Array.isArray(err)?err.map(function(x){return x.nome||x.descrizione||x;}).join("; "):"");
-    if(eTxt && eTxt.length>1) righe+='<div class="riga-s"><div class="ic">🛟</div><div class="tt"><div class="t1">'+_L({it:"Se non viene",en:"If it doesn't turn out",es:"Si no sale"})+'</div><div class="t2">'+esc(eTxt.slice(0,220))+'</div></div></div>';
+    if(eTxt && eTxt.length>1) righe+='<div class="riga-s"><div class="ic">🛟</div><div class="tt"><div class="t1">'+_L({it:"Se non viene",en:"If it doesn't turn out",es:"Si no sale"})+'</div><div class="t2">'+esc(tagliaParola(eTxt,220))+'</div></div></div>';
     var attr=attrezzoPerBersaglio(b);
     if(attr) righe+='<div class="riga-s" id="serve-row"><div class="ic">🛠</div><div class="tt"><div class="t1">'+_L({it:"Ti serve",en:"You need",es:"Necesitas"})+'</div><div class="t2" id="serve-txt">'+esc(attr)+'</div></div></div>';
     if(righe) h+='<div class="lcard" id="card-operativa">'+righe+'</div>';
