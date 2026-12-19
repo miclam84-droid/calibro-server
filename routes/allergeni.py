@@ -240,8 +240,11 @@ def deduci_dieta(ingredienti):
         nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
         testo += " " + nome.lower()
     ids_all, _ = deduci_allergeni(ingredienti)
+    # Coerenza (corsia veloce 19/12): se il sistema stesso deduce un allergene di origine
+    # animale (2 crostacei, 3 uova, 4 pesce, 7 latte, 14 molluschi), «vegano» non si afferma.
     vegano = (not any(k in testo for k in _NON_VEGANO)
-              and not _nomi_composizione_ignota(testo))
+              and not _nomi_composizione_ignota(testo)
+              and not (set(ids_all) & {2, 3, 4, 7, 14}))
     vegetariano = not any(k in testo for k in _NON_VEGETARIANO)
     senza_glutine = 1 not in ids_all
     senza_lattosio = 7 not in ids_all
