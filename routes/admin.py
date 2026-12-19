@@ -4644,10 +4644,26 @@ def _account_utente(cur, user_id):
     return (u[0], u[1]) if u else (None, None)
 
 
+def _pannello_assistenza_spento():
+    """Revisore 19/12: il pannello assistenza resta DISATTIVATO finché non sono approvate e
+    applicate le correzioni della promessa di risposta e completate le verifiche di sicurezza.
+    Si riaccende solo con la variabile d'ambiente ASSISTENZA_PANNELLO_ATTIVO=1, che Michele
+    imposta su Railway dopo l'approvazione. Restituisce la risposta 410 se è spento, altrimenti None."""
+    if os.environ.get("ASSISTENZA_PANNELLO_ATTIVO", "") == "1":
+        return None
+    return _strumento_disattivato(
+        "assistenza",
+        "Pannello assistenza disattivato (revisore 19/12): si riattiva solo dopo l'approvazione "
+        "della correzione della promessa di risposta e le verifiche di sicurezza.")
+
+
 @bp.route("/admin/assistenza")
 def admin_assistenza():
     """Pagina del pannello assistenza. Nessun dato e nessuna chiave dentro: i dati arrivano
     dagli endpoint JSON solo con la chiave admin nell'header (inserita nel campo password)."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
     r = Response(render_template("admin-assistenza.html"))
     r.headers["X-Robots-Tag"] = "noindex, nofollow"
     r.headers["Cache-Control"] = "no-store"
@@ -4658,6 +4674,9 @@ def admin_assistenza():
 @bp.route("/admin/assistenza/api/elenco")
 def admin_assistenza_elenco():
     """Richieste di supporto (30 giorni, con email) + chat recenti (7 giorni, SENZA email)."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
     if not _admin_solo_header(request):
         return _assistenza_negato()
     if not DATABASE_URL:
@@ -4709,6 +4728,9 @@ def admin_assistenza_elenco():
 def admin_assistenza_utente(user_id):
     """Scheda utente: account + richieste di supporto. L'email compare solo se l'utente ha
     almeno una richiesta di supporto; le chat dell'utente non sono mostrate qui."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
     if not _admin_solo_header(request):
         return _assistenza_negato()
     if not DATABASE_URL:
@@ -4738,6 +4760,9 @@ def admin_assistenza_genera(user_id):
     """Bozza di risposta (Sonnet) basata SOLO sulle richieste di supporto e sul piano
     (nessuna email e nessuna chat nel prompt). Ritorna solo il testo grezzo: la pagina lo
     mette nella textarea con .value (mai come HTML)."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
     if not _admin_solo_header(request):
         return _assistenza_negato()
     if not DATABASE_URL:
@@ -4774,6 +4799,9 @@ def admin_assistenza_genera(user_id):
 def admin_assistenza_invia(user_id):
     """Invia la risposta via Resend all'email dell'account (letta dal DB, non dal client),
     solo se l'utente ha almeno una richiesta di supporto. Testo escapato nell'HTML."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
     if not _admin_solo_header(request):
         return _assistenza_negato()
     if not DATABASE_URL:

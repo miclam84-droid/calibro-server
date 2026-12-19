@@ -256,3 +256,10 @@ def test_vecchie_rotte_con_chiave_in_url_non_esistono_piu(pannello):
     c = pannello["client"]
     assert c.get("/admin/assistenza/42?s=" + SEGRETO).status_code == 404
     assert c.post("/admin/assistenza/42/invia?s=" + SEGRETO).status_code == 404
+
+
+@pytest.fixture(autouse=True)
+def _pannello_acceso_per_questi_test(monkeypatch):
+    # Revisore 19/12: in produzione il pannello è spento di default. Questi test verificano
+    # il suo comportamento quando verrà riacceso (ASSISTENZA_PANNELLO_ATTIVO=1).
+    monkeypatch.setenv("ASSISTENZA_PANNELLO_ATTIVO", "1")

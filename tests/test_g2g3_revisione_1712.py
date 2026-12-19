@@ -368,3 +368,10 @@ def test_nuovi_endpoint_rifiutano_s_giusta_anche_in_form(pannello, metodo, url, 
     r = getattr(pannello["client"], metodo)(url, data={"s": SEGRETO})
     assert r.status_code == 403
     _nessun_dato(pannello, r.get_data(as_text=True))
+
+
+@pytest.fixture(autouse=True)
+def _pannello_acceso_per_questi_test(monkeypatch):
+    # Revisore 19/12: in produzione il pannello è spento di default. Questi test verificano
+    # il suo comportamento quando verrà riacceso (ASSISTENZA_PANNELLO_ATTIVO=1).
+    monkeypatch.setenv("ASSISTENZA_PANNELLO_ATTIVO", "1")
