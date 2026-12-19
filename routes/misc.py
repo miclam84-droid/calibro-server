@@ -579,7 +579,8 @@ def cerca_universale():
 
 
 def _abbina_verificati(ingrediente):
-    """VERIFICATI: motore IDF base_aromatica sul nodo canonico (scienza, col perche). Nessuna AI."""
+    """VERIFICATI (chiave storica) = affinita' aromatiche: motore IDF base_aromatica sul nodo
+    canonico (molecole in comune, col perche). Non sono abbinamenti provati in cucina. Nessuna AI."""
     try:
         from routes.criteri import _base_aromatica, _risolvi_nodo
         from db import connessione as _conn_idf
@@ -630,16 +631,20 @@ def _abbina_esplorativi(ingrediente, genera):
             _release_conn(conn)
 
 
-_AVVISO_ABBINA = "Verificati: scienza (Ahn). Esplorativi: stima AI, da provare al banco."
+_AVVISO_ABBINA = ("esplorativi = abbinamenti d'uso indicati dall'AI, da provare al banco. "
+                  "verificati = affinità aromatiche (molecole in comune, rete Ahn et al. 2011 "
+                  "integrata), non abbinamenti provati in cucina.")
 
 
 @bp.route("/v1/abbina-esteso/<ingrediente>", methods=["GET"])
 def abbina_esteso(ingrediente):
-    """Abbinamenti VERIFICATI (Ahn) + ESPLORATIVI gia' in cache. Il Flavour esteso.
+    """esplorativi = abbinamenti d'uso indicati dall'AI (gia' in cache), da provare al banco.
+    verificati = affinita' aromatiche (molecole in comune, rete Ahn et al. 2011 integrata),
+    non abbinamenti provati in cucina. Le chiavi JSON restano queste (compatibilita').
     Pagina pubblica: una semplice apertura (GET) NON chiama mai l'AI. Se gli esplorativi
     non sono ancora in cache, esplorativi_generabili=True e il frontend offre un pulsante
     che fa POST sullo stesso percorso (generazione esplicita, con limite di frequenza).
-    I due livelli restano DISTINTI: verificati = scienza, esplorativi = da provare."""
+    I due livelli restano DISTINTI."""
     from flask import jsonify
     risultato = {"ingrediente": ingrediente, "verificati": _abbina_verificati(ingrediente), "esplorativi": []}
     esp, nota = _abbina_esplorativi(ingrediente, genera=False)
