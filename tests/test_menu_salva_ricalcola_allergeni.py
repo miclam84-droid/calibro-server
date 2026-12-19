@@ -318,3 +318,183 @@ def test_builder_non_dice_piu_di_ricreare_il_menu():
     corpo = js[i:js.index("\n  }\n", i)]
     for vecchia in ("ricrea il menu", "create the menu again", "vuelve a crear el menú"):
         assert vecchia not in corpo
+
+
+# ═════════ 8. voce col solo nome: tre stati (revisore 19/12 notte) ═════════
+# «Una voce con il solo nome, senza ingredienti o informazioni sufficienti, deve risultare "non
+# analizzata" se il nome non permette una deduzione attendibile.» Tre stati in `allergeni_stato`:
+# analizzata / dedotta_dal_nome / non_analizzata (+ «dichiarata» per quelli scritti a mano).
+# «Deve segnalare l'incertezza, non riempirla.»
+
+SOLO_NOME_VAGO = {"nome": "Insalata della casa", "prezzo": "8"}
+SOLO_NOME_CHIARO = {"nome": "Pizza margherita", "prezzo": "7"}
+DIETA_NESSUNA = {"vegano": False, "vegetariano": False, "senza_glutine": False,
+                 "senza_lattosio": False}
+
+
+@pytest.mark.parametrize("via", ["crea", "salva"])
+def test_solo_nome_non_deducibile_e_non_analizzata(menu, via):
+    """«Insalata della casa»: il nome non dice nulla di attendibile. Non deve risultare con zero
+    allergeni né sembrare priva di allergeni: «non analizzata», nessuna fonte, nessuna lista."""
+    cli, _c, fdb = menu
+    if via == "crea":
+        r = cli.post("/v1/menu/crea", json={"titolo": "Carta", "lingua": "it",
+                                            "voci": [dict(SOLO_NOME_VAGO)]}, headers=DISP_A)
+        b, mid = r.get_json(), r.get_json()["id"]
+        v = fdb.righe[mid]["voci"][0]
+    else:
+        mid, _v = _crea(cli, fdb, [{"nome": "Crema", "ingredienti": ["latte"]}])
+        b, voci = _salva(cli, fdb, mid, [dict(SOLO_NOME_VAGO)])
+        v = voci[0]
+    assert v["allergeni_stato"] == "non_analizzata"
+    assert "allergeni_fonte" not in v
+    assert "allergeni" not in v                       # niente lista vuota = «zero allergeni»
+    assert b["voci_non_analizzate"] == ["Insalata della casa"]
+    assert b.get("voci_dedotte_dal_nome") == []
+    # sulla carta la voce è segnata come le altre non analizzate di #797
+    html = cli.get(f"/carta/{mid}").get_data(as_text=True)
+    assert html.count('class="non-analizzata"') == 1
+
+
+def test_solo_nome_non_analizzata_nessun_bollino_dieta(menu):
+    """Dal solo nome non si afferma nessuna assenza: niente «vegano», «senza glutine», ecc."""
+    cli, _c, fdb = menu
+    _mid, voci = _crea(cli, fdb, [dict(SOLO_NOME_VAGO)])
+    assert voci[0]["dieta"] == DIETA_NESSUNA
+
+
+@pytest.mark.parametrize("via", ["crea", "salva"])
+def test_solo_nome_deducibile_e_dedotta_dal_nome(menu, via):
+    """«Pizza margherita»: il nome consente una deduzione circoscritta (glutine, latte), non una
+    certificazione. Stato «dedotta_dal_nome», distinto da «analizzata» nelle risposte."""
+    cli, _c, fdb = menu
+    if via == "crea":
+        r = cli.post("/v1/menu/crea", json={"titolo": "Carta", "lingua": "it",
+                                            "voci": [dict(SOLO_NOME_CHIARO)]}, headers=DISP_A)
+        b, mid = r.get_json(), r.get_json()["id"]
+        v = fdb.righe[mid]["voci"][0]
+    else:
+        mid, _v = _crea(cli, fdb, [{"nome": "Crema", "ingredienti": ["latte"]}])
+        b, voci = _salva(cli, fdb, mid, [dict(SOLO_NOME_CHIARO)])
+        v = voci[0]
+    assert v["allergeni_stato"] == "dedotta_dal_nome"
+    assert v["allergeni_fonte"] == "dedotti"
+    assert set(v["allergeni"]) == {1, 7}
+    assert "solo il nome del piatto" in v["allergeni_warning"]
+    assert b["voci_non_analizzate"] == []
+    assert b["voci_dedotte_dal_nome"] == ["Pizza margherita"]
+    assert "Pizza margherita" in b["avviso_voci_dedotte_dal_nome"]
+    # dal nome si deduce cosa C'È, non cosa manca: nessun bollino dieta
+    assert v["dieta"] == DIETA_NESSUNA
+
+
+@pytest.mark.parametrize("lingua,frase", [("it", "dal solo nome"), ("en", "from the name only"),
+                                          ("es", "solo del nombre")])
+def test_avviso_dedotte_dal_nome_nelle_tre_lingue(menu, lingua, frase):
+    cli, _c, fdb = menu
+    r = cli.post("/v1/menu/crea", json={"titolo": "Carta", "lingua": lingua,
+                                        "voci": [dict(SOLO_NOME_CHIARO)]}, headers=DISP_A)
+    assert frase in r.get_json()["avviso_voci_dedotte_dal_nome"]
+
+
+def test_get_distingue_dedotte_dal_nome_e_non_analizzate(menu):
+    cli, _c, fdb = menu
+    mid, _v = _crea(cli, fdb, [dict(SOLO_NOME_VAGO), dict(SOLO_NOME_CHIARO),
+                               {"nome": "Crema", "ingredienti": ["latte"]}])
+    g = cli.get(f"/v1/menu/{mid}", headers=DISP_A).get_json()
+    assert g["voci_non_analizzate"] == ["Insalata della casa"]
+    assert g["voci_dedotte_dal_nome"] == ["Pizza margherita"]
+    # menu appena creato: non è «creato prima dell'aggiornamento del 19/12»
+    assert "avviso_allergeni" not in g
+
+
+def test_con_ingredienti_stato_analizzata(menu):
+    cli, _c, fdb = menu
+    _mid, voci = _crea(cli, fdb, [{"nome": "Crema", "ingredienti": ["latte", "uova"]},
+                                  {"nome": "Semifreddo", "descrizione": "amaretti e panna"}])
+    assert [v["allergeni_stato"] for v in voci] == ["analizzata", "analizzata"]
+
+
+def test_zero_allergeni_con_informazione_insufficiente_non_analizzata(menu):
+    """«Anche zero possibili non deve essere interpretato così quando i dati sono insufficienti»:
+    zero certi, zero possibili e un ingrediente non riconosciuto = «non analizzata»."""
+    cli, _c, fdb = menu
+    _mid, voci = _crea(cli, fdb, [{"nome": "Cocktail della casa",
+                                  "ingredienti": ["sciroppo segreto"]}])
+    assert voci[0]["allergeni_stato"] == "non_analizzata"
+    assert "allergeni_fonte" not in voci[0] and "allergeni" not in voci[0]
+    assert "Informazione insufficiente" in voci[0]["allergeni_warning"]
+
+
+def test_zero_allergeni_con_dati_sufficienti_resta_analizzata(menu):
+    cli, _c, fdb = menu
+    _mid, voci = _crea(cli, fdb, [{"nome": "Insalata di pomodori",
+                                   "ingredienti": ["pomodoro", "basilico", "olio"]}])
+    assert voci[0]["allergeni_stato"] == "analizzata"
+    assert voci[0]["allergeni"] == [] and voci[0]["allergeni_fonte"] == "dedotti"
+
+
+def test_client_non_puo_fingere_lo_stato(menu):
+    cli, _c, fdb = menu
+    mid, _v = _crea(cli, fdb, [{"nome": "Crema", "ingredienti": ["latte"]}])
+    finta = dict(SOLO_NOME_VAGO, allergeni_stato="analizzata", allergeni_fonte="dedotti")
+    _b, dopo = _salva(cli, fdb, mid, [finta])
+    assert dopo[0]["allergeni_stato"] == "non_analizzata"
+    assert "allergeni_fonte" not in dopo[0]
+
+
+def test_dichiarati_a_mano_stato_dichiarata(menu):
+    cli, _c, fdb = menu
+    _mid, voci = _crea(cli, fdb, [dict(MANUALE)])
+    assert voci[0]["allergeni_stato"] == "dichiarata"
+
+
+def test_builder_mostra_le_voci_dedotte_dal_nome():
+    import pathlib
+    js = (pathlib.Path(__file__).resolve().parent.parent / "static" / "menu-nuovo.js").read_text()
+    i = js.index("function salvaMenu()")
+    corpo = js[i:js.index("\n  }\n", i)]
+    assert "voci_dedotte_dal_nome" in corpo
+
+
+# ═════════ 9. dieta: la scrive il server (revisore 19/12 notte, punto 2) ═════════
+# «La dieta inviata dal client che sopravvive al cambio degli ingredienti è un problema
+# distinto.» Corretto: la dieta si ricalcola SEMPRE dal server, quella del client si butta.
+
+def test_dieta_inviata_dal_client_ignorata_a_crea(menu):
+    cli, _c, fdb = menu
+    finta = {"nome": "Crema", "ingredienti": ["latte", "uova"],
+             "dieta": {"vegano": True, "vegetariano": True, "senza_glutine": True,
+                       "senza_lattosio": True}}
+    _mid, voci = _crea(cli, fdb, [finta])
+    assert voci[0]["dieta"]["vegano"] is False
+    assert voci[0]["dieta"]["senza_lattosio"] is False
+
+
+def test_dieta_si_ricalcola_quando_cambiano_gli_ingredienti(menu):
+    """Il client rimanda la voce letta (con la dieta vecchia «vegano») ma aggiunge la mozzarella:
+    la dieta salvata deve seguire gli ingredienti nuovi, non quella vecchia."""
+    cli, _c, fdb = menu
+    mid, prima = _crea(cli, fdb, [{"nome": "Bruschetta", "ingredienti": ["pomodoro", "basilico"]}])
+    assert prima[0]["dieta"]["vegano"] is True
+    eco = dict(prima[0], ingredienti=["pomodoro", "basilico", "mozzarella"])
+    _b, dopo = _salva(cli, fdb, mid, [eco])
+    assert dopo[0]["dieta"]["vegano"] is False
+    assert dopo[0]["dieta"]["senza_lattosio"] is False
+
+
+def test_dieta_stabile_al_secondo_salvataggio_del_builder(menu):
+    cli, _c, fdb = menu
+    mid, dopo_crea = _crea(cli, fdb, _copia(VOCI_BUILDER))
+    _b, dopo = _salva(cli, fdb, mid, _copia(VOCI_BUILDER))
+    assert [v["dieta"] for v in dopo] == [v["dieta"] for v in dopo_crea]
+
+
+def test_dieta_coerente_con_allergeni_dichiarati_a_mano(menu):
+    """Allergene «latte» dichiarato a mano: il bollino «senza lattosio» non può restare."""
+    cli, _c, fdb = menu
+    _mid, voci = _crea(cli, fdb, [{"nome": "Vellutata", "ingredienti": ["zucca", "cipolla"],
+                                   "allergeni": [7]}])
+    assert voci[0]["allergeni_fonte"] == "ristoratore"
+    assert voci[0]["dieta"]["senza_lattosio"] is False
+    assert voci[0]["dieta"]["vegano"] is False
