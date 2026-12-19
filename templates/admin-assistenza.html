@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Matter · Assistenza</title>
+<style>
+  :root{--bg:#f5ede3;--fg:#2a1f14;--soft:#8a7a6a;--line:#e0d4c8;--panel:#fff;--scuro:#3d2b1f;--chiaro:#f0e0cc;--accento:#c4622d;--verde:#2C6E63;--rosso:#a3341f}
+  @media (prefers-color-scheme:dark){:root{--bg:#171310;--fg:#efe6dc;--soft:#b3a594;--line:#3a3029;--panel:#221c17;--scuro:#0f0c0a;--chiaro:#f0e0cc;--accento:#e0875a;--verde:#6fcfb9;--rosso:#ef8a73}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .top{background:var(--scuro);color:var(--chiaro);padding:14px 16px}
+  .top h1{font-size:16px;margin:0}
+  main{max-width:900px;margin:0 auto;padding:20px 16px 60px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  label{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
+  input[type=password],textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+  textarea{min-height:110px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  button{font:inherit;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid var(--scuro);background:var(--scuro);color:var(--chiaro);cursor:pointer}
+  button.sec{background:transparent;color:var(--fg);border-color:var(--line)}
+  button:disabled{opacity:.45;cursor:default}
+  h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);margin:20px 0 10px}
+  .sup-row{background:var(--panel);border:1.5px solid var(--accento);border-radius:10px;padding:14px;margin-bottom:10px}
+  .chat-row{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px}
+  .chat-row.fall{border-color:#c4a040}
+  .badge{background:var(--accento);color:#fff;font-size:10px;padding:2px 8px;border-radius:20px;margin-right:6px}
+  .ts{font-size:11px;color:var(--soft);margin-right:8px}
+  .em{font-size:12px;font-weight:600}
+  .esito{font-size:10px;border:1px solid var(--line);border-radius:10px;padding:1px 6px}
+  .dom,.testo{font-size:13px;margin:6px 0 8px;white-space:pre-wrap;word-break:break-word}
+  .nota,.niente{font-size:12.5px;color:var(--soft)}
+  .msg{border-radius:8px;padding:9px 12px;margin-bottom:7px;font-size:13px;border-left:3px solid var(--accento);background:var(--bg)}
+  .tipo{font-size:10px;border:1px solid var(--line);border-radius:10px;padding:1px 6px}
+  .meta{font-size:13px;line-height:1.8}
+  .stato{font-size:13px;color:var(--soft);margin-top:10px;white-space:pre-wrap}
+  .err{color:var(--rosso);font-weight:600}
+  .ok{color:var(--verde);font-weight:600}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="top"><h1>Matter · Assistenza</h1></div>
+<main>
+  <div class="box">
+    <label for="sec">Chiave admin (resta solo in questa scheda, non viene salvata né messa negli indirizzi)</label>
+    <input type="password" id="sec" autocomplete="off" spellcheck="false">
+    <div class="row">
+      <button id="carica" type="button">Carica richieste</button>
+    </div>
+    <div class="stato" id="stato">Inserisci la chiave e premi «Carica richieste».</div>
+  </div>
+
+  <section id="vista-elenco" hidden>
+    <h2>⚠ Richieste di supporto — ultimi 30 giorni</h2>
+    <div id="supporti"></div>
+    <h2>Chat recenti — ultimi 7 giorni (senza email)</h2>
+    <div id="chat"></div>
+  </section>
+
+  <section id="vista-scheda" hidden>
+    <div class="row" style="margin:0 0 12px"><button id="torna" type="button" class="sec">← Torna all'elenco</button></div>
+    <div class="box"><h2 style="margin-top:0">Account</h2><div id="account"></div>
+      <div class="row"><button id="genera" type="button">Genera bozza di risposta (Sonnet)</button></div>
+    </div>
+    <div class="box" id="box-risposta" hidden>
+      <label for="risposta">Risposta da inviare (modificabile)</label>
+      <textarea id="risposta"></textarea>
+      <div class="row"><button id="invia" type="button">✉ Invia via email</button></div>
+    </div>
+    <div class="box"><h2 style="margin-top:0">Richieste di supporto</h2><div id="richieste"></div></div>
+  </section>
+</main>
+<script>
+(function(){
+  "use strict";
+  // Se qualcuno arriva con una chiave nell'indirizzo (vecchi link), la togliamo dalla barra:
+  // la chiave non viene MAI letta dall'URL.
+  try{ if(location.search){ history.replaceState(null, "", location.pathname); } }catch(e){}
+
+  var API = "/admin/assistenza/api";
+  var $ = function(id){ return document.getElementById(id); };
+  var uidCorrente = null;
+
+  function stato(msg, cls){ var s=$("stato"); s.textContent=msg; s.className="stato"+(cls?" "+cls:""); }
+  function chiave(){ return $("sec").value || ""; }
+
+  function chiama(percorso, metodo, corpo){
+    var opz = {method: metodo || "GET", cache: "no-store", credentials: "same-origin",
+               headers: {"X-Admin-Secret": chiave()}};
+    if(corpo !== undefined){ opz.headers["Content-Type"]="application/json"; opz.body=JSON.stringify(corpo); }
+    return fetch(API + percorso, opz).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){
+        if(r.status === 403) throw new Error("Chiave non valida.");
+        if(!r.ok) throw new Error(d.errore || ("Errore " + r.status));
+        return d;
+      });
+    });
+  }
+
+  // XSS (revisore 17/12): le API mandano solo DATI. Qui li mettiamo nel DOM SOLO con
+  // textContent / .value: nessuna API che interpreta HTML (vedi tests/test_g2g3_revisione_1712.py).
+  function el(tag, cls, testo){
+    var n = document.createElement(tag);
+    if(cls) n.className = cls;
+    if(testo !== undefined && testo !== null) n.textContent = String(testo);
+    return n;
+  }
+  function svuota(n){ while(n.firstChild) n.removeChild(n.firstChild); }
+  function niente(contenitore, testo){ contenitore.appendChild(el("p", "niente", testo)); }
+
+  function rigaSupporto(r){
+    var riga = el("div", "sup-row");
+    var top = el("div", "sup-top");
+    top.appendChild(el("span", "badge", "⚠ Supporto"));
+    top.appendChild(el("span", "ts", r.ts));
+    top.appendChild(el("span", "em", r.user_id ? ((r.email || "—") + " · " + (r.piano || "free"))
+                                                : "anonimo (non loggato)"));
+    riga.appendChild(top);
+    riga.appendChild(el("div", "dom", r.domanda));
+    if(r.user_id){
+      var b = el("button", "btn-a", "Apri scheda →");
+      b.type = "button";
+      b.addEventListener("click", function(){ apriScheda(r.user_id); });
+      riga.appendChild(b);
+    } else {
+      riga.appendChild(el("span", "nota", "Utente anonimo: nessun contatto disponibile."));
+    }
+    return riga;
+  }
+
+  function rigaChat(r){
+    var riga = el("div", "chat-row" + (r.esito === "nessun_nodo" ? " fall" : ""));
+    riga.appendChild(el("span", "ts", r.ts));
+    riga.appendChild(el("span", "esito", r.esito));
+    riga.appendChild(el("div", "dom", r.domanda));
+    return riga;
+  }
+
+  function caricaElenco(){
+    if(!chiave()){ stato("Inserisci la chiave admin.", "err"); return; }
+    stato("Carico…");
+    chiama("/elenco").then(function(d){
+      var sup = $("supporti"), chat = $("chat");
+      svuota(sup); svuota(chat);
+      (d.supporti || []).forEach(function(r){ sup.appendChild(rigaSupporto(r)); });
+      (d.chat || []).forEach(function(r){ chat.appendChild(rigaChat(r)); });
+      if(!sup.firstChild) niente(sup, "Nessuna richiesta di supporto negli ultimi 30 giorni.");
+      if(!chat.firstChild) niente(chat, "Nessuna chat negli ultimi 7 giorni.");
+      $("vista-scheda").hidden = true; $("vista-elenco").hidden = false;
+      stato(d.n_supporti + " richieste di supporto, " + d.n_chat + " chat.", "ok");
+    }).catch(function(e){ stato(e.message, "err"); });
+  }
+
+  function apriScheda(uid){
+    uidCorrente = uid;
+    stato("Apro la scheda…");
+    chiama("/utente/" + encodeURIComponent(uid)).then(function(d){
+      var acc = $("account"), ric = $("richieste");
+      svuota(acc); svuota(ric);
+      var meta = el("div", "meta");
+      meta.appendChild(document.createTextNode("Utente: "));
+      meta.appendChild(el("strong", null, d.user_id));
+      meta.appendChild(el("br"));
+      meta.appendChild(document.createTextNode("Email: "));
+      meta.appendChild(el("strong", null, d.ha_richieste ? (d.email || "—")
+                                                         : "nascosta (nessuna richiesta di supporto)"));
+      meta.appendChild(document.createTextNode(" · Piano: "));
+      meta.appendChild(el("strong", null, d.piano || "free"));
+      acc.appendChild(meta);
+      (d.richieste || []).forEach(function(q){
+        var m = el("div", "msg sup");
+        m.appendChild(el("span", "ts", q.ts));
+        m.appendChild(el("span", "tipo", q.esito));
+        m.appendChild(el("div", "testo", q.testo));
+        ric.appendChild(m);
+      });
+      if(!ric.firstChild) niente(ric, "Nessuna richiesta di supporto da questo utente.");
+      $("genera").disabled = !d.ha_richieste;
+      $("box-risposta").hidden = true; $("risposta").value = "";
+      $("vista-elenco").hidden = true; $("vista-scheda").hidden = false;
+      stato("Scheda aperta.", "ok");
+    }).catch(function(e){ stato(e.message, "err"); });
+  }
+
+  function genera(){
+    if(!uidCorrente) return;
+    $("genera").disabled = true; stato("Genero la bozza…");
+    chiama("/utente/" + encodeURIComponent(uidCorrente) + "/genera", "POST", {}).then(function(d){
+      $("risposta").value = d.risposta_ai || "";   // .value: testo, mai HTML
+      $("box-risposta").hidden = false;
+      stato("Bozza pronta: rileggila prima di inviarla.", "ok");
+    }).catch(function(e){ stato(e.message, "err"); }).then(function(){ $("genera").disabled = false; });
+  }
+
+  function invia(){
+    var testo = ($("risposta").value || "").trim();
+    if(!uidCorrente || !testo){ stato("Scrivi la risposta prima di inviarla.", "err"); return; }
+    $("invia").disabled = true; stato("Invio…");
+    chiama("/utente/" + encodeURIComponent(uidCorrente) + "/invia", "POST", {testo: testo}).then(function(){
+      stato("✓ Email inviata.", "ok");
+    }).catch(function(e){ stato("✗ " + e.message, "err"); }).then(function(){ $("invia").disabled = false; });
+  }
+
+  $("carica").addEventListener("click", caricaElenco);
+  $("sec").addEventListener("keydown", function(ev){ if(ev.key === "Enter") caricaElenco(); });
+  $("torna").addEventListener("click", caricaElenco);
+  $("genera").addEventListener("click", genera);
+  $("invia").addEventListener("click", invia);
+})();
+</script>
+</body>
+</html>

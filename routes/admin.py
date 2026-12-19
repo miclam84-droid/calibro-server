@@ -11,9 +11,11 @@
 #   rischio regressioni sui percorsi di import Flask. Prima il lancio, poi il refactoring.
 # ============================================================
 import os, json, traceback, time, hmac
-from flask import Blueprint, request, jsonify, render_template
+import html as _html
+from flask import Blueprint, request, jsonify, render_template, Response
 
 from db import carica_grafo, _dati, _get_conn, _release_conn
+from config import DATABASE_URL
 from auth import _admin_autenticato, _init_account_tables
 from contenuto import (_scheda_lang, _numero_bersaglio, _pulisci_traduzione, _corregge_it)
 from notifiche import _invia_email_resend
@@ -577,7 +579,7 @@ def admin_init():
     return _strumento_disattivato("admin-init")
     _init_account_tables()
     # crea anche la tabella esperimenti
-    if DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
+    if DATABASE_URL:
         conn = None
         try:
             import psycopg2
@@ -4290,7 +4292,7 @@ def admin_build_cron():
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-cron")
-    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
+    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):
         return jsonify({"ok":False,"errore":"config mancante"}), 503
     try:
         import psycopg2, importlib
@@ -4354,7 +4356,7 @@ def admin_build_continuo():
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-continuo")
-    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
+    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):
         return jsonify({"errore":"DATABASE_URL o OPENAI_API_KEY mancante"}), 503
 
     import threading, importlib
@@ -4439,7 +4441,7 @@ def admin_build_batch():
     body = request.json or {}
     n = int(body.get("n", 20))
     discipline = body.get("discipline", None)
-    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
+    if not DATABASE_URL or not os.environ.get("OPENAI_API_KEY"):
         return jsonify({"errore":"DATABASE_URL o OPENAI_API_KEY mancante"}), 503
     try:
         import importlib, build_ingredient_graph as BIG
@@ -4546,7 +4548,7 @@ def admin_build_status():
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-status")
-    if not DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
+    if not DATABASE_URL:
         return jsonify({"errore":"no db"}), 503
     conn = None
     try:
@@ -4575,19 +4577,112 @@ def admin_build_status():
         if conn is not None:
             _release_conn(conn)
 
-@bp.route("/admin/assistenza")
-def admin_assistenza():
-    """Pannello supporto admin: richieste esplicite (30g) + chat recenti (7g)."""
-    if not _admin_autenticato():
-        return "<p>Non autorizzato.</p>", 403
-    if not DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
-        return "<p>DB non disponibile.</p>", 503
-    s = request.args.get("s","")
+# ── PANNELLO ASSISTENZA — G2+G3 (controllo 16/12, approvato dal revisore 17/12) ──────────
+# - La pagina /admin/assistenza NON contiene dati e NON mette mai la chiave admin negli URL:
+#   la chiave si scrive in un campo password (id "sec") e viaggia SOLO nell'header
+#   X-Admin-Secret delle chiamate JSON /admin/assistenza/api/..., che NON accettano ?s=.
+# - XSS (revisore 17/12): gli endpoint JSON mandano DATI, non HTML. La pagina li mette nel DOM
+#   solo con textContent / .value (mai innerHTML). Nelle email il testo passa da html.escape.
+# - Privacy (proposta del revisore, decisione di Michele PENDENTE): l'email compare solo
+#   accanto alle richieste di supporto, mai accanto alle chat. Le chat recenti sono mostrate
+#   senza email e senza collegamento alla scheda utente; la scheda mostra solo le richieste di
+#   supporto. Conservazione dei dati (90 giorni proposti): NON implementata, da decidere.
+# - log_domande.user_id: la colonna la aggiunge sql/G2_log_domande_user_id.sql (eseguito da
+#   Michele prima del merge). Il codice non fa DDL.
+
+def _admin_solo_header(req):
+    """Auth admin per gli endpoint JSON dell'assistenza: SOLO header X-Admin-Secret (mai ?s=)."""
+    _secret = os.environ.get("ADMIN_SECRET") or ""
+    _dato = req.headers.get("X-Admin-Secret", "")
+    if not _secret or not _dato:
+        return False
+    return hmac.compare_digest(str(_dato), str(_secret))
+
+
+def _esc(v):
+    """html.escape di qualunque valore (None -> stringa vuota)."""
+    return _html.escape("" if v is None else str(v), quote=True)
+
+
+def _json_no_store(payload, status=200):
+    r = jsonify(payload)
+    r.status_code = status
+    r.headers["Cache-Control"] = "no-store"
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    return r
+
+
+def _assistenza_negato():
+    return _json_no_store({"errore": "non autorizzato"}, 403)
+
+
+def _assistenza_query(fn):
+    """Apre una connessione, esegue fn(cur), la rilascia sempre. Ritorna (risultato, errore)."""
     conn = None
     try:
-        import psycopg2
         conn = _get_conn()
         cur = conn.cursor()
+        out = fn(cur)
+        cur.close()
+        return out, None
+    except Exception as e:
+        return None, f"{type(e).__name__}: {str(e)[:200]}"
+    finally:
+        if conn is not None:
+            _release_conn(conn)
+
+
+def _richieste_supporto_utente(cur, user_id):
+    cur.execute("SELECT domanda, ts, esito FROM log_domande WHERE tipo='supporto' AND user_id=%s "
+                "ORDER BY ts DESC LIMIT 20", (str(user_id),))
+    return cur.fetchall()
+
+
+def _account_utente(cur, user_id):
+    cur.execute("SELECT email, piano FROM utenti WHERE id::text=%s", (str(user_id),))
+    u = cur.fetchone()
+    return (u[0], u[1]) if u else (None, None)
+
+
+def _pannello_assistenza_spento():
+    """Revisore 19/12: il pannello assistenza resta DISATTIVATO finché non sono approvate e
+    applicate le correzioni della promessa di risposta e completate le verifiche di sicurezza.
+    Si riaccende solo con la variabile d'ambiente ASSISTENZA_PANNELLO_ATTIVO=1, che Michele
+    imposta su Railway dopo l'approvazione. Restituisce la risposta 410 se è spento, altrimenti None."""
+    if os.environ.get("ASSISTENZA_PANNELLO_ATTIVO", "") == "1":
+        return None
+    return _strumento_disattivato(
+        "assistenza",
+        "Pannello assistenza disattivato (revisore 19/12): si riattiva solo dopo l'approvazione "
+        "della correzione della promessa di risposta e le verifiche di sicurezza.")
+
+
+@bp.route("/admin/assistenza")
+def admin_assistenza():
+    """Pagina del pannello assistenza. Nessun dato e nessuna chiave dentro: i dati arrivano
+    dagli endpoint JSON solo con la chiave admin nell'header (inserita nel campo password)."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
+    r = Response(render_template("admin-assistenza.html"))
+    r.headers["X-Robots-Tag"] = "noindex, nofollow"
+    r.headers["Cache-Control"] = "no-store"
+    r.headers["Referrer-Policy"] = "no-referrer"
+    return r
+
+
+@bp.route("/admin/assistenza/api/elenco")
+def admin_assistenza_elenco():
+    """Richieste di supporto (30 giorni, con email) + chat recenti (7 giorni, SENZA email)."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
+    if not _admin_solo_header(request):
+        return _assistenza_negato()
+    if not DATABASE_URL:
+        return _json_no_store({"errore": "DB non disponibile"}, 503)
+
+    def _leggi(cur):
         cur.execute("""
             SELECT l.user_id, l.domanda, l.ts,
                    COALESCE(u.email,'—') as email,
@@ -4598,196 +4693,144 @@ def admin_assistenza():
             ORDER BY l.ts DESC LIMIT 30
         """)
         supporti = cur.fetchall()
+        # Chat: nessuna email e nessun user_id (privacy: l'email solo accanto al supporto).
         cur.execute("""
-            SELECT l.user_id, l.domanda, l.ts, l.esito,
-                   COALESCE(u.email,'—') as email
+            SELECT l.domanda, l.ts, l.esito
             FROM log_domande l
-            LEFT JOIN utenti u ON u.id::text = l.user_id
             WHERE l.tipo IN ('risposta','fallback')
             AND l.ts > NOW() - INTERVAL '7 days'
             ORDER BY l.ts DESC LIMIT 50
         """)
-        chat = cur.fetchall()
-        cur.close(); _release_conn(conn)
-    except Exception as e:
-        return f"<p>Errore: {e}</p>", 503
-    finally:
-        if conn is not None:
-            _release_conn(conn)
+        return supporti, cur.fetchall()
 
-    html_sup = ""
+    dati, err = _assistenza_query(_leggi)
+    if err:
+        return _json_no_store({"errore": "lettura fallita", "dettaglio": err}, 503)
+    supporti, chat = dati
+
+    # Solo dati (stringhe grezze): la pagina li inserisce con textContent, mai come HTML.
+    lista_sup = []
     for r in supporti:
-        uid = r[0] or ""; em = r[3]; pi = r[4]; ts = str(r[2])[:16]; dom = (r[1] or "")[:120]
-        link = f"/admin/assistenza/{uid}?s={s}" if uid else "#"
-        html_sup += (f'<div class="sup-row"><div class="sup-top"><span class="badge">⚠ Supporto</span>'
-                     f'<span class="ts">{ts}</span><span class="em">{em} · {pi}</span></div>'
-                     f'<div class="dom">{dom}</div>'
-                     f'<a href="{link}" class="btn-a">Rispondi →</a></div>')
-    if not html_sup:
-        html_sup = '<p class="niente">Nessuna richiesta di supporto negli ultimi 30 giorni.</p>'
+        uid = r[0] or None
+        voce = {"user_id": str(uid) if uid else None, "ts": str(r[2])[:16],
+                "domanda": (r[1] or "")[:300]}
+        if uid:   # email e piano solo per chi ha un account (anonimi: nessun contatto)
+            voce["email"] = r[3]
+            voce["piano"] = r[4]
+        lista_sup.append(voce)
+    lista_chat = [{"ts": str(r[1])[:16], "domanda": (r[0] or "")[:200], "esito": r[2] or ""}
+                  for r in chat]
+    return _json_no_store({"supporti": lista_sup, "chat": lista_chat,
+                           "n_supporti": len(lista_sup), "n_chat": len(lista_chat)})
 
-    html_chat = ""
-    for r in chat:
-        uid = r[0] or ""; ts = str(r[2])[:16]; dom = (r[1] or "")[:100]; em = r[4]; esito = r[3] or ""
-        link = f"/admin/assistenza/{uid}?s={s}" if uid else "#"
-        cls = " fall" if esito=="nessun_nodo" else ""
-        html_chat += (f'<div class="chat-row{cls}"><span class="ts">{ts}</span>'
-                      f'<span class="em">{em}</span>'
-                      f'<div class="dom">{dom}</div>'
-                      f'<a href="{link}" class="btn-b">Apri →</a></div>')
-    if not html_chat:
-        html_chat = '<p class="niente">Nessuna chat negli ultimi 7 giorni.</p>'
 
-    return f"""<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Matter · Assistenza</title>
-<style>*{{box-sizing:border-box;margin:0;padding:0}}
-body{{font-family:system-ui,sans-serif;background:#f5ede3;color:#2a1f14}}
-.top{{background:#3d2b1f;color:#f0e0cc;padding:14px 24px;display:flex;align-items:center;gap:16px}}
-.top h1{{font-size:16px;font-weight:700}}.top a{{color:#c4a882;font-size:12px;text-decoration:none}}
-.wrap{{max-width:900px;margin:0 auto;padding:20px 16px}}
-h2{{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8a7a6a;margin:20px 0 10px}}
-.sup-row{{background:#fff;border:1.5px solid #c4622d;border-radius:10px;padding:14px;margin-bottom:10px}}
-.chat-row{{background:#fff;border:0.5px solid #e0d4c8;border-radius:10px;padding:12px;margin-bottom:8px}}
-.chat-row.fall{{border-color:#c4a040}}
-.sup-top{{margin-bottom:6px}}
-.badge{{background:#c4622d;color:#fff;font-size:10px;padding:2px 8px;border-radius:20px;margin-right:6px}}
-.ts{{font-size:11px;color:#8a7a6a;margin-right:8px}}.em{{font-size:12px;font-weight:600}}
-.dom{{font-size:13px;color:#5a4a3a;margin:6px 0 8px}}
-.btn-a{{background:#3d2b1f;color:#f0e0cc;border:none;border-radius:7px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;text-decoration:none}}
-.btn-b{{background:none;border:1px solid #e0d4c8;color:#8a7a6a;border-radius:7px;padding:5px 12px;font-size:12px;cursor:pointer;text-decoration:none}}
-.niente{{font-size:13px;color:#8a7a6a;padding:10px 0}}</style></head><body>
-<div class="top"><h1>Matter · Assistenza</h1><a href="/admin?s={s}">← Admin</a></div>
-<div class="wrap">
-<h2>⚠ Richieste supporto — ultimi 30 giorni</h2>{html_sup}
-<h2>Chat recenti — ultimi 7 giorni</h2>{html_chat}
-</div></body></html>""", 200, {"Content-Type": "text/html; charset=utf-8"}
+@bp.route("/admin/assistenza/api/utente/<user_id>")
+def admin_assistenza_utente(user_id):
+    """Scheda utente: account + richieste di supporto. L'email compare solo se l'utente ha
+    almeno una richiesta di supporto; le chat dell'utente non sono mostrate qui."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
+    if not _admin_solo_header(request):
+        return _assistenza_negato()
+    if not DATABASE_URL:
+        return _json_no_store({"errore": "DB non disponibile"}, 503)
 
-@bp.route("/admin/assistenza/<user_id>/invia", methods=["POST"])
-def admin_invia_risposta(user_id):
-    """Invia risposta supporto via Resend all'utente, dalla scheda admin."""
-    if not _admin_autenticato():
-        return "<p>Non autorizzato.</p>", 403
-    s = request.args.get("s","")
-    email_dest = request.form.get("email","").strip()
-    testo = request.form.get("testo_risposta","").strip()
-    if not email_dest or not testo:
-        return f"<p>Dati mancanti.</p><a href='/admin/assistenza/{user_id}?s={s}'>← Torna</a>"
+    def _leggi(cur):
+        return _account_utente(cur, user_id), _richieste_supporto_utente(cur, user_id)
+
+    dati, err = _assistenza_query(_leggi)
+    if err:
+        return _json_no_store({"errore": "lettura fallita", "dettaglio": err}, 503)
+    (email, piano), richieste = dati
+    ha_richieste = bool(richieste)
+    # Solo dati: la pagina li inserisce con textContent. Email solo se ci sono richieste di supporto.
+    return _json_no_store({
+        "user_id": str(user_id),
+        "ha_richieste": ha_richieste,
+        "email": (email or None) if ha_richieste else None,
+        "piano": piano or "free",
+        "richieste": [{"ts": str(d[1])[:16], "esito": d[2] or "", "testo": (d[0] or "")[:1000]}
+                      for d in richieste],
+    })
+
+
+@bp.route("/admin/assistenza/api/utente/<user_id>/genera", methods=["POST"])
+def admin_assistenza_genera(user_id):
+    """Bozza di risposta (Sonnet) basata SOLO sulle richieste di supporto e sul piano
+    (nessuna email e nessuna chat nel prompt). Ritorna solo il testo grezzo: la pagina lo
+    mette nella textarea con .value (mai come HTML)."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
+    if not _admin_solo_header(request):
+        return _assistenza_negato()
+    if not DATABASE_URL:
+        return _json_no_store({"errore": "DB non disponibile"}, 503)
+
+    def _leggi(cur):
+        return _account_utente(cur, user_id), _richieste_supporto_utente(cur, user_id)
+
+    dati, err = _assistenza_query(_leggi)
+    if err:
+        return _json_no_store({"errore": "lettura fallita", "dettaglio": err}, 503)
+    (_email, piano), richieste = dati
+    if not richieste:
+        return _json_no_store({"errore": "nessuna richiesta di supporto da questo utente"}, 409)
+    sup_list = [(d[0] or "")[:500] for d in richieste][:3]
+    prompt_admin = (
+        f"Piano dell'utente: {piano or 'free'}\n"
+        f"Richieste di supporto (dalla più recente): {'; '.join(sup_list)}\n\n"
+        "Scrivi una risposta di supporto breve (max 4 frasi), diretta e calda."
+    )
+    try:
+        import anthropic as _ac
+        client = _ac.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY", ""))
+        msg = client.messages.create(model="claude-sonnet-4-6", max_tokens=300,
+                                     messages=[{"role": "user", "content": prompt_admin}])
+        risposta_ai = msg.content[0].text if msg.content else ""
+    except Exception as e:
+        return _json_no_store({"errore": "generazione non riuscita",
+                               "dettaglio": f"{type(e).__name__}"}, 502)
+    return _json_no_store({"risposta_ai": risposta_ai})   # testo grezzo: la pagina usa .value
+
+
+@bp.route("/admin/assistenza/api/utente/<user_id>/invia", methods=["POST"])
+def admin_assistenza_invia(user_id):
+    """Invia la risposta via Resend all'email dell'account (letta dal DB, non dal client),
+    solo se l'utente ha almeno una richiesta di supporto. Testo escapato nell'HTML."""
+    _spento = _pannello_assistenza_spento()
+    if _spento is not None:
+        return _spento
+    if not _admin_solo_header(request):
+        return _assistenza_negato()
+    if not DATABASE_URL:
+        return _json_no_store({"errore": "DB non disponibile"}, 503)
+    testo = ((request.get_json(silent=True) or {}).get("testo") or "").strip()
+    if not testo:
+        return _json_no_store({"errore": "testo vuoto"}, 400)
+
+    def _leggi(cur):
+        return _account_utente(cur, user_id), _richieste_supporto_utente(cur, user_id)
+
+    dati, err = _assistenza_query(_leggi)
+    if err:
+        return _json_no_store({"errore": "lettura fallita", "dettaglio": err}, 503)
+    (email, _piano), richieste = dati
+    if not richieste:
+        return _json_no_store({"errore": "nessuna richiesta di supporto da questo utente"}, 409)
+    if not email:
+        return _json_no_store({"errore": "email dell'utente non trovata"}, 404)
     ok = _invia_email_resend(
-        to=email_dest,
+        to=email,
         subject="Risposta dal supporto Matter",
-        body_html=(f"<p>Ciao,</p><p>{testo.replace(chr(10),'<br>')}</p>"
+        body_html=(f"<p>Ciao,</p><p>{_esc(testo).replace(chr(10), '<br>')}</p>"
                    f"<p>— Il team Matter</p>"),
         body_text=testo
     )
-    esito = "✓ Email inviata." if ok else "✗ Invio fallito — controlla RESEND_API_KEY."
-    return (f"<p style='font-family:system-ui;padding:20px'>{esito}<br>"
-            f"<a href='/admin/assistenza/{user_id}?s={s}'>← Torna alla scheda</a></p>")
-
-@bp.route("/admin/assistenza/<user_id>")
-def admin_assistenza_utente(user_id):
-    """Scheda utente: contesto account + ultime interazioni + risposta Sonnet + mailto."""
-    if not _admin_autenticato():
-        return "<p>Non autorizzato.</p>", 403
-    if not DATABASE_URL:  # noqa: F821 — guasto noto (controllo 16/12), correzione da decidere col revisore
-        return "<p>DB non disponibile.</p>", 503
-    s = request.args.get("s","")
-    conn = None
-    try:
-        import psycopg2
-        conn = _get_conn()
-        cur = conn.cursor()
-        cur.execute("SELECT email, piano FROM utenti WHERE id=%s", (user_id,))
-        u = cur.fetchone(); email = u[0] if u else "—"; piano = u[1] if u else "free"
-        cur.execute("SELECT tipo, domanda, ts, esito FROM log_domande WHERE user_id=%s ORDER BY ts DESC LIMIT 20", (user_id,))
-        domande = cur.fetchall()
-        cur.execute("SELECT COUNT(*) FROM log_domande WHERE user_id=%s AND esito='ok'", (user_id,))
-        n_ok = cur.fetchone()[0]
-        cur.execute("SELECT fenomeni_trovati FROM log_domande WHERE user_id=%s AND fenomeni_trovati IS NOT NULL ORDER BY ts DESC LIMIT 1", (user_id,))
-        r = cur.fetchone(); ultima_disc = r[0] if r else "—"
-        cur.close(); _release_conn(conn)
-    except Exception as e:
-        return f"<p>Errore: {e}</p>", 503
-    finally:
-        if conn is not None:
-            _release_conn(conn)
-
-    # Genera risposta Sonnet solo se richiesto (?genera=1)
-    risposta_ai = ""
-    if request.args.get("genera") == "1" and domande:
-        ultime = [d[1] for d in domande if d[0]!="supporto"][:3]
-        sup_list = [d[1] for d in domande if d[0]=="supporto"][:2]
-        ctx_str = f"Utente: {email} | piano: {piano} | risposte ok: {n_ok} | ultima disciplina: {ultima_disc}"
-        prompt_admin = (
-            f"Contesto: {ctx_str}\n"
-            f"Ultime domande: {'; '.join(ultime)}\n"
-            f"Richieste supporto: {'; '.join(sup_list) if sup_list else 'nessuna'}\n\n"
-            "Scrivi una risposta di supporto breve (max 4 frasi), diretta e calda."
-        )
-        try:
-            import anthropic as _ac
-            client = _ac.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY",""))
-            msg = client.messages.create(model="claude-sonnet-4-6", max_tokens=300,
-                messages=[{"role":"user","content":prompt_admin}])
-            risposta_ai = msg.content[0].text if msg.content else ""
-        except Exception:
-            risposta_ai = ""
-
-    righe = ""
-    for d in domande:
-        tp = d[0] or "chat"; dom = (d[1] or "")[:200]; ts = str(d[2])[:16]; es = d[3] or ""
-        cls = "sup" if tp=="supporto" else ("err" if es=="nessun_nodo" else "ok")
-        righe += (f'<div class="msg {cls}"><span class="ts">{ts}</span>'
-                  f'<span class="tipo">{tp}</span><div class="testo">{dom}</div></div>')
-
-    ai_html = ""
-    if risposta_ai:
-        ai_html = (f'<div class="ai-box"><div class="ai-lbl">Risposta Sonnet</div>'
-                   f'<div class="ai-testo">{risposta_ai}</div>'
-                   f'<form method="POST" action="/admin/assistenza/{user_id}/invia?s={s}" style="margin-top:12px">'
-                   f'<input type="hidden" name="email" value="{email}">'
-                   f'<textarea name="testo_risposta" style="width:100%;min-height:80px;border:1px solid #b2d8cc;'
-                   f'border-radius:8px;padding:10px;font-size:14px;font-family:system-ui;margin-bottom:10px">'
-                   f'{risposta_ai}</textarea>'
-                   f'<button type="submit" class="btn-mail">✉ Invia via email</button>'
-                   f'</form></div>')
-
-    return f"""<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Matter · {email}</title>
-<style>*{{box-sizing:border-box;margin:0;padding:0}}
-body{{font-family:system-ui,sans-serif;background:#f5ede3;color:#2a1f14}}
-.top{{background:#3d2b1f;color:#f0e0cc;padding:14px 24px;display:flex;align-items:center;gap:16px}}
-.top h1{{font-size:16px;font-weight:700}}.top a{{color:#c4a882;font-size:12px;text-decoration:none}}
-.wrap{{max-width:800px;margin:0 auto;padding:20px 16px}}
-.card{{background:#fff;border:0.5px solid #e0d4c8;border-radius:12px;padding:18px;margin-bottom:14px}}
-h2{{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8a7a6a;margin-bottom:10px}}
-.meta{{font-size:13px;line-height:1.8}}
-.btn-gen{{background:#3d2b1f;color:#f0e0cc;border:none;border-radius:8px;padding:9px 18px;
-  font-size:13px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;margin-top:10px}}
-.msg{{border-radius:8px;padding:9px 12px;margin-bottom:7px;font-size:13px}}
-.msg.sup{{background:#fdf0ec;border-left:3px solid #c4622d}}
-.msg.err{{background:#fdf8ec;border-left:3px solid #c4a040}}
-.msg.ok{{background:#f5f5f5;border-left:3px solid #e0d4c8}}
-.ts{{font-size:10px;color:#8a7a6a;margin-right:6px}}
-.tipo{{font-size:10px;background:#e0d4c8;border-radius:10px;padding:1px 6px;margin-right:6px}}
-.testo{{margin-top:4px}}
-.ai-box{{background:#f0f7f4;border:1px solid #b2d8cc;border-radius:10px;padding:16px;margin-top:12px}}
-.ai-lbl{{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#2C6E63;margin-bottom:8px}}
-.ai-testo{{font-size:14px;line-height:1.6;color:#1a2f28;margin-bottom:12px}}
-.btn-mail{{background:#2C6E63;color:#fff;border:none;border-radius:8px;padding:9px 18px;
-  font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}}</style></head><body>
-<div class="top"><h1>Matter · Utente</h1>
-<a href="/admin/assistenza?s={s}">← Assistenza</a>
-<a href="/admin?s={s}">← Admin</a></div>
-<div class="wrap">
-<div class="card"><h2>Account</h2>
-<div class="meta">Email: <strong>{email}</strong> · Piano: <strong>{piano}</strong><br>
-Risposte ok: <strong>{n_ok}</strong> · Ultima disciplina: <strong>{ultima_disc}</strong></div>
-<a href="/admin/assistenza/{user_id}?s={s}&genera=1" class="btn-gen">Genera risposta Sonnet</a>
-{ai_html}</div>
-<div class="card"><h2>Ultime 20 interazioni</h2>{righe}</div>
-</div></body></html>""", 200, {"Content-Type": "text/html; charset=utf-8"}
+    if not ok:
+        return _json_no_store({"ok": False, "errore": "invio fallito (controlla RESEND_API_KEY)"}, 502)
+    return _json_no_store({"ok": True})
 
 
 @bp.route("/admin/verifica-errori", methods=["GET"])
