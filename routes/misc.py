@@ -573,27 +573,29 @@ def cerca_universale():
     return jsonify({"query": q, "risultati": risultati, "totale": len(risultati)})
 
 
-@bp.route("/v1/abbina-esteso/<ingrediente>", methods=["GET"])
-def abbina_esteso(ingrediente):
-    """Abbinamenti VERIFICATI (Ahn) + ESPLORATIVI (AI, marcati). Il Flavour esteso.
-    I due livelli restano DISTINTI: verificati = scienza, esplorativi = da provare."""
-    from flask import jsonify
-    import os
-    risultato = {"ingrediente": ingrediente, "verificati": [], "esplorativi": []}
-    # 1. VERIFICATI: motore IDF base_aromatica sul nodo canonico (scienza, col perche)
+def _abbina_verificati(ingrediente):
+    """VERIFICATI: motore IDF base_aromatica sul nodo canonico (scienza, col perche). Nessuna AI."""
     try:
         from routes.criteri import _base_aromatica, _risolvi_nodo
         from db import connessione as _conn_idf
         with _conn_idf() as _cx:
             _cu = _cx.cursor()
             _canon = _risolvi_nodo(_cu, ingrediente)
+            out = []
             if _canon:
                 _ab = _base_aromatica(_cu, _canon[0], _canon[1], limit=12)
-                risultato["verificati"] = [{"ingrediente": a["ingrediente"], "robustezza": a.get("robustezza"), "perche": a.get("perche")} for a in _ab]
+                out = [{"ingrediente": a["ingrediente"], "robustezza": a.get("robustezza"), "perche": a.get("perche")} for a in _ab]
             _cu.close()
+            return out
     except Exception:
-        pass
-    # 2. ESPLORATIVI: prima cerco in tabella cache abbinamenti_ai, poi genero se manca
+        return []
+
+
+def _abbina_esplorativi(ingrediente, genera):
+    """ESPLORATIVI (stima AI). Legge SEMPRE prima la cache abbinamenti_ai.
+    genera=False (GET): solo cache, MAI una chiamata AI.
+    genera=True (POST esplicito): se la cache e' vuota genera, salva e restituisce.
+    Ritorna (lista, nota_errore_o_None)."""
     from db import _get_conn, _release_conn
     conn = None
     try:
@@ -601,28 +603,69 @@ def abbina_esteso(ingrediente):
         cur.execute("CREATE TABLE IF NOT EXISTS abbinamenti_ai (ingrediente TEXT, abbinato TEXT, forza TEXT, PRIMARY KEY(ingrediente,abbinato))")
         cur.execute("SELECT abbinato, forza FROM abbinamenti_ai WHERE ingrediente=%s", (ingrediente.lower(),))
         cached = cur.fetchall()
-        if cached:
-            risultato["esplorativi"] = [{"ingrediente": r[0], "forza": r[1]} for r in cached]
-        else:
-            from arricchisci_abbinamenti import genera_abbinamenti_ai
-            gen = genera_abbinamenti_ai(ingrediente)
-            for g in gen:
-                try:
-                    cur.execute("INSERT INTO abbinamenti_ai (ingrediente,abbinato,forza) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
-                                (ingrediente.lower(), g["ingrediente"], g["forza"]))
-                except Exception:
-                    pass
-            conn.commit()
-            risultato["esplorativi"] = [{"ingrediente": g["ingrediente"], "forza": g["forza"]} for g in gen]
-        cur.close()
+        if cached or not genera:
+            conn.commit(); cur.close()
+            return [{"ingrediente": r[0], "forza": r[1]} for r in cached], None
+        from arricchisci_abbinamenti import genera_abbinamenti_ai
+        gen = genera_abbinamenti_ai(ingrediente)
+        for g in gen:
+            try:
+                cur.execute("INSERT INTO abbinamenti_ai (ingrediente,abbinato,forza) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+                            (ingrediente.lower(), g["ingrediente"], g["forza"]))
+            except Exception:
+                pass
+        conn.commit(); cur.close()
+        return [{"ingrediente": g["ingrediente"], "forza": g["forza"]} for g in gen], None
     except Exception as e:
-        risultato["_nota_esplorativi"] = str(e)[:80]
+        return [], str(e)[:80]
     finally:
         if conn is not None:
             try: conn.rollback()
             except Exception: pass
             _release_conn(conn)
-    risultato["_avviso"] = "Verificati: scienza (Ahn). Esplorativi: stima AI, da provare al banco."
+
+
+_AVVISO_ABBINA = "Verificati: scienza (Ahn). Esplorativi: stima AI, da provare al banco."
+
+
+@bp.route("/v1/abbina-esteso/<ingrediente>", methods=["GET"])
+def abbina_esteso(ingrediente):
+    """Abbinamenti VERIFICATI (Ahn) + ESPLORATIVI gia' in cache. Il Flavour esteso.
+    Pagina pubblica: una semplice apertura (GET) NON chiama mai l'AI. Se gli esplorativi
+    non sono ancora in cache, esplorativi_generabili=True e il frontend offre un pulsante
+    che fa POST sullo stesso percorso (generazione esplicita, con limite di frequenza).
+    I due livelli restano DISTINTI: verificati = scienza, esplorativi = da provare."""
+    from flask import jsonify
+    risultato = {"ingrediente": ingrediente, "verificati": _abbina_verificati(ingrediente), "esplorativi": []}
+    esp, nota = _abbina_esplorativi(ingrediente, genera=False)
+    risultato["esplorativi"] = esp
+    risultato["esplorativi_generabili"] = (not esp) and nota is None
+    if nota:
+        risultato["_nota_esplorativi"] = nota
+    risultato["_avviso"] = _AVVISO_ABBINA
+    return jsonify(risultato)
+
+
+@bp.route("/v1/abbina-esteso/<ingrediente>", methods=["POST"])
+def abbina_esteso_genera(ingrediente):
+    """Generazione ESPLICITA degli esplorativi (clic dell'utente). Limite di frequenza per IP
+    e per X-Device-Id (stesso budget di /chiedi). Se la cache c'e' gia', nessuna chiamata AI.
+    Correzioni 17/12: IP letto solo dal proxy fidato (utils.ip_client, mai la parte di
+    X-Forwarded-For scritta dal client) e limite AI per processo (10 // processi gunicorn)."""
+    from flask import jsonify
+    from utils import _check_rate_limit, entro_limite_ai_pubblico, ip_client
+    if not _check_rate_limit(ip_client()):
+        return jsonify({"errore": "rate_limit", "messaggio": "Troppe richieste. Attendi un minuto e riprova."}), 429
+    # IP (vale) e, in piu', X-Device-Id: cambiare device a ogni richiesta non aggira il conto per IP
+    if not entro_limite_ai_pubblico(""):
+        return jsonify({"errore": "rate_limit", "messaggio": "Troppe generazioni in poco tempo. Attendi un minuto."}), 429
+    risultato = {"ingrediente": ingrediente, "verificati": _abbina_verificati(ingrediente), "esplorativi": []}
+    esp, nota = _abbina_esplorativi(ingrediente, genera=True)
+    risultato["esplorativi"] = esp
+    risultato["esplorativi_generabili"] = False
+    if nota:
+        risultato["_nota_esplorativi"] = nota
+    risultato["_avviso"] = _AVVISO_ABBINA
     return jsonify(risultato)
 
 
