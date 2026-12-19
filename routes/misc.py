@@ -314,6 +314,13 @@ def _salva_richiesta_supporto(testo, user_id):
     try:
         conn = _get_conn()
         cur = conn.cursor()
+        # prima istruzione: se l'account è stato cancellato dopo la verifica del token, il
+        # testo (libero, personale) non si salva (revisore 19/12 sera).
+        if user_id:
+            from auth import id_per_registro
+            if id_per_registro(cur, user_id) is None:
+                conn.rollback(); cur.close()
+                return False
         cur.execute(
             "INSERT INTO log_domande (tipo, domanda, esito, user_id) VALUES (%s,%s,%s,%s)",
             ("supporto", testo[:1000], "ricevuto", str(user_id) if user_id else None))

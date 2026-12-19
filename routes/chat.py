@@ -357,13 +357,18 @@ def _gate_trial_chat(token_sess, device_id, ip):
     try:
         conn_t = _get_conn()
         cur_t = conn_t.cursor()
+        user_id_t = _utente_da_token(token_sess) if token_sess else None
+        # prima istruzione della transazione (prima di CREATE/ALTER): account cancellato dopo
+        # la verifica del token → come anonimo, nessuna riga col suo id (revisore 19/12 sera)
+        if user_id_t:
+            from auth import id_per_registro
+            user_id_t = id_per_registro(cur_t, user_id_t)
         cur_t.execute("""CREATE TABLE IF NOT EXISTS trial_chat (
             id SERIAL PRIMARY KEY, ip TEXT, user_id INTEGER, ts TIMESTAMPTZ DEFAULT NOW())""")
         try:
             cur_t.execute("ALTER TABLE trial_chat ADD COLUMN IF NOT EXISTS device_id TEXT")
         except Exception:
             pass
-        user_id_t = _utente_da_token(token_sess) if token_sess else None
         piano_t = "free"
         if user_id_t:
             cur_t.execute("SELECT piano FROM utenti WHERE id=%s", (user_id_t,))

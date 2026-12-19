@@ -82,6 +82,10 @@ ELENCO_DECISIONI = {
 VINCOLI_GESTITI = {"sessioni"}
 
 # Testi mostrati all'utente (risposta della rotta). Dicono cosa viene cancellato e cosa NO.
+# Revisore 19/12 sera: la cancellazione dell'app NON è una cancellazione universale. Il testo
+# nomina le copie di sicurezza (cifrate: 90 giorni, artifact di copia-db.yml; sul volume: gli
+# ultimi BACKUP_KEEP dump, quindi senza una data fissa) e i servizi esterni (Stripe, Cifra,
+# Resend, Railway), senza inventare durate che non conosciamo.
 MESSAGGI = {
     "it": {
         "ok": ("Account cancellato. Abbiamo cancellato: email e password, le sessioni aperte, il quaderno, "
@@ -90,8 +94,14 @@ MESSAGGI = {
                "tuoi testi. NON abbiamo cancellato: 1) l'abbonamento a pagamento, se ne hai uno: va disdetto "
                "a parte su Stripe, altrimenti l'addebito continua; 2) i dati salvati senza account da un "
                "dispositivo (per esempio misure, ricette o profilo pubblicati senza accedere): restano. Per "
-               "l'uno e l'altro scrivi a privacy@matterlab.app. Le copie di sicurezza cifrate si cancellano "
-               "da sole entro 90 giorni."),
+               "l'uno e l'altro scrivi a privacy@matterlab.app. Questa cancellazione riguarda il database di "
+               "Matter e non arriva dappertutto: 3) le copie di sicurezza: quelle cifrate si cancellano da sole "
+               "entro 90 giorni, le altre copie sul server restano finché non vengono sostituite da copie più "
+               "nuove (non c'è una data fissa); 4) quello che conservano altri servizi: Stripe (pagamenti), "
+               "Cifra (se ci sei entrato con questo account), Resend (le email inviate, comprese le richieste di "
+               "supporto arrivate alla nostra casella), Railway (registri del server). Lì i dati restano per i "
+               "tempi di quei servizi e degli obblighi di legge: per chiederne la cancellazione scrivi a "
+               "privacy@matterlab.app."),
         "errore": ("Non è stato possibile cancellare l'account: nessun dato è stato cancellato. "
                    "Riprova tra poco o scrivi a privacy@matterlab.app."),
         "autenticazione": "autenticazione richiesta",
@@ -106,7 +116,13 @@ MESSAGGI = {
                "deleted: 1) your paid subscription, if you have one: cancel it separately on Stripe, otherwise "
                "you will keep being charged; 2) data saved from a device without an account (for example "
                "measurements, recipes or a profile published without signing in): it remains. For either, "
-               "write to privacy@matterlab.app. Encrypted backups are deleted automatically within 90 days."),
+               "write to privacy@matterlab.app. This deletion covers the Matter database and does not reach "
+               "everywhere: 3) backups: encrypted backups are deleted automatically within 90 days, other backups "
+               "on the server remain until they are replaced by newer ones (there is no fixed date); 4) what other "
+               "services keep: Stripe (payments), Cifra (if you signed in to it with this account), Resend (emails "
+               "sent, including support requests that reached our inbox), Railway (server logs). There the data "
+               "remains for those services' own periods and for legal obligations: to ask for its deletion, write "
+               "to privacy@matterlab.app."),
         "errore": ("The account could not be deleted: no data has been deleted. "
                    "Try again shortly or write to privacy@matterlab.app."),
         "autenticazione": "authentication required",
@@ -121,8 +137,14 @@ MESSAGGI = {
                "nombre, tu email ni tus textos. NO hemos eliminado: 1) la suscripción de pago, si tienes una: "
                "hay que cancelarla aparte en Stripe, si no el cobro continúa; 2) los datos guardados sin cuenta "
                "desde un dispositivo (por ejemplo mediciones, recetas o perfil publicados sin iniciar sesión): "
-               "se mantienen. Para ambas cosas escribe a privacy@matterlab.app. Las copias de seguridad "
-               "cifradas se borran solas en un plazo de 90 días."),
+               "se mantienen. Para ambas cosas escribe a privacy@matterlab.app. Esta eliminación afecta a la "
+               "base de datos de Matter y no llega a todas partes: 3) las copias de seguridad: las cifradas se "
+               "borran solas en un plazo de 90 días, las demás copias en el servidor se mantienen hasta que se "
+               "sustituyen por copias más nuevas (no hay una fecha fija); 4) lo que conservan otros servicios: "
+               "Stripe (pagos), Cifra (si entraste con esta cuenta), Resend (los emails enviados, incluidas las "
+               "solicitudes de soporte que llegaron a nuestro buzón), Railway (registros del servidor). Allí los "
+               "datos se mantienen durante los plazos de esos servicios y de las obligaciones legales: para pedir "
+               "su eliminación escribe a privacy@matterlab.app."),
         "errore": ("No se ha podido eliminar la cuenta: no se ha eliminado ningún dato. "
                    "Inténtalo de nuevo en un momento o escribe a privacy@matterlab.app."),
         "autenticazione": "autenticación requerida",

@@ -56,7 +56,8 @@ class CursoreFinto:
 class ConnFinta:
     def __init__(self, errore_insert=False, risposte=None):
         self.errore_insert = errore_insert
-        self.risposte = risposte or []
+        # auth.blocca_account (revisore 19/12 sera): l'account di prova esiste
+        self.risposte = (risposte or []) + [("FOR KEY SHARE", [(1,)])]
         self.eseguite = []
         self.commit_fatti = 0
         self.rollback_fatti = 0

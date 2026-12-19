@@ -249,6 +249,14 @@ def menu_crea():
                    "allergeni dedotti, verificare", exc_info=True)
     c = _conn(); cur = c.cursor()
     try:
+        # prima istruzione: per un menu d'account, l'account esiste ancora? Se è stato
+        # cancellato dopo la verifica del token, nessun menu (corsa con la cancellazione,
+        # revisore 19/12 sera).
+        if proprietario and proprietario.startswith("u:"):
+            from auth import blocca_account
+            if not blocca_account(cur, proprietario[2:]):
+                c.rollback()
+                return jsonify(_SESSIONE_SCADUTA), 401
         cur.execute(
             "INSERT INTO menu (id, titolo, locale, lingua, voci, tipo_menu, filosofia, tema_grafico, proprietario) "
             "VALUES (%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s)",

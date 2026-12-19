@@ -83,6 +83,21 @@ def _conn():
     return psycopg2.connect(os.environ["DATABASE_URL"]), False
 
 
+def _blocca_identita(cur, tipo_id, chiave):
+    """PRIMA istruzione della transazione di una scrittura nel Quaderno (e nelle viste che lo
+    riusano: listino, misura sensoriale). None = si può scrivere (per 'user' l'account resta
+    bloccato contro la cancellazione fino al commit); altrimenti la risposta 401 da dare,
+    senza scrivere nulla: l'account è stato cancellato dopo la verifica del token.
+    Vedi routes/stato.puo_scrivere e auth.blocca_account (revisore 19/12 sera)."""
+    try:
+        from routes.stato import puo_scrivere, ACCOUNT_NON_ATTIVO
+    except Exception:
+        from stato import puo_scrivere, ACCOUNT_NON_ATTIVO
+    if puo_scrivere(cur, tipo_id, chiave):
+        return None
+    return jsonify(ACCOUNT_NON_ATTIVO), 401
+
+
 def _chiudi(conn, pooled):
     try:
         if pooled and _release_conn:
@@ -108,6 +123,10 @@ def salva():
     try:
         conn, pooled = _conn()
         cur = conn.cursor()
+        esito = _blocca_identita(cur, tipo_id, chiave)
+        if esito:
+            conn.rollback()
+            return esito
         _init(cur)
         cur.execute("""INSERT INTO quaderno_record
             (id, chiave_tipo, chiave, porta, funzione, tipo, titolo, lingua, parent_id,

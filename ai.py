@@ -928,6 +928,11 @@ def log_funnel(evento, user_id=None, email=None, meta=None, utm=None):
         import json as _json
         conn = _get_conn()
         cur = conn.cursor()
+        # prima istruzione: account cancellato → evento senza id, email e dettagli (revisore 19/12 sera)
+        if user_id:
+            from auth import id_per_registro
+            if id_per_registro(cur, user_id) is None:
+                user_id, email, meta = None, None, None
         cur.execute("""
             CREATE TABLE IF NOT EXISTS funnel_eventi (
                 id SERIAL PRIMARY KEY,

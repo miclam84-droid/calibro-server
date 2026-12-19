@@ -7,9 +7,23 @@
 from flask import Blueprint, request, jsonify
 import os, json, re
 from db import _get_conn, _release_conn
-from auth import _utente_da_token
+from auth import _utente_da_token, blocca_account
 
 bp = Blueprint("stato", __name__)
+
+# Risposta quando l'account è stato cancellato (o disattivato) DOPO la verifica del token e
+# prima della scrittura: nessuna riga viene scritta (revisore 19/12 sera, corsa con la
+# cancellazione dell'account).
+ACCOUNT_NON_ATTIVO = {"errore": "sessione non più valida: rifai l'accesso", "codice": "account_non_attivo"}
+
+
+def puo_scrivere(cur, tipo, chiave):
+    """PRIMA istruzione della transazione di una scrittura legata a (tipo, chiave).
+    tipo 'user': True solo se l'account esiste ancora, e lo tiene bloccato contro la
+    cancellazione fino al commit (auth.blocca_account). tipo 'device': True."""
+    if tipo != "user":
+        return True
+    return blocca_account(cur, chiave)
 
 def _chiave_utente():
     """Identità: user_id se loggato (X-Token valido), altrimenti device_id (X-Device-Id).
@@ -66,6 +80,9 @@ def misura():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
         _init_tabella(cur)
         # upsert: se esiste già uno stato per (chiave, fenomeno), aggiorna a 'misurato'
         cur.execute("""
@@ -120,6 +137,9 @@ def segna_studiato(fenomeno_id):
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return None
         _init_tabella(cur)
         cur.execute("""
             INSERT INTO stato_fenomeni (chiave_tipo, chiave, fenomeno, stato, quando)
@@ -144,6 +164,9 @@ def merge_device_su_utente(device_id, user_id):
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, "user", user_id):
+            conn.rollback()
+            return
         _init_tabella(cur)
         # per ogni fenomeno del device, sposta su user se non esiste o se è più recente
         cur.execute("""
@@ -211,6 +234,9 @@ def banco_salva():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
         _init_banco(cur)
         _init_tabella(cur)
         # 1) append allo storico

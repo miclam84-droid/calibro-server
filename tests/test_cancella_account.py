@@ -189,6 +189,30 @@ def test_messaggio_dice_cosa_si_cancella_e_cosa_no(finto, lang, attesa):
     assert "tutti i tuoi dati" not in msg.lower() and "dati sono stati rimossi" not in msg.lower()
 
 
+DATI_ESTERNI = {
+    "it": ("non arriva dappertutto", "copie di sicurezza", "90 giorni", "non c'è una data fissa",
+           "Stripe", "Cifra", "Resend", "Railway", "obblighi di legge"),
+    "en": ("does not reach everywhere", "backups", "90 days", "no fixed date",
+           "Stripe", "Cifra", "Resend", "Railway", "legal obligations"),
+    "es": ("no llega a todas partes", "copias de seguridad", "90 días", "no hay una fecha fija",
+           "Stripe", "Cifra", "Resend", "Railway", "obligaciones legales"),
+}
+
+
+@pytest.mark.parametrize("lang", ["it", "en", "es"])
+def test_messaggio_dice_cosa_resta_presso_terzi_e_nei_backup(finto, lang):
+    """Revisore 19/12 sera: la cancellazione dell'app non è universale. Il testo nomina le
+    copie di sicurezza (90 giorni solo per quelle cifrate, le altre senza data fissa) e i
+    servizi esterni, senza promettere che lì i dati spariscono."""
+    r = finto["client"].delete("/v1/auth/cancella-account", json={"password": PW, "lang": lang},
+                               headers={"Authorization": "Bearer tok-sette"})
+    msg = r.get_json()["messaggio"]
+    for pezzo in DATI_ESTERNI[lang]:
+        assert pezzo in msg, (lang, pezzo)
+    # prima diceva che TUTTE le copie si cancellano entro 90 giorni: non è vero per i dump sul volume
+    assert "Le copie di sicurezza cifrate si cancellano da sole entro 90 giorni." not in msg
+
+
 def test_errore_in_inglese_se_richiesto(finto):
     finto["conn"].esplodi_su = "DELETE FROM quaderno_record"
     r = finto["client"].delete("/v1/auth/cancella-account", json={"password": PW, "lang": "en"},

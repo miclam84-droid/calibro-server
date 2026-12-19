@@ -55,6 +55,12 @@ def quaderno_salva():
         import psycopg2
         conn = _get_conn()
         cur = conn.cursor()
+        # prima istruzione: l'account esiste ancora? (corsa con la cancellazione, revisore 19/12 sera)
+        from auth import blocca_account
+        if not blocca_account(cur, user_id):
+            conn.rollback(); cur.close(); _release_conn(conn)
+            return jsonify({"errore": "sessione non più valida: rifai l'accesso",
+                            "codice": "account_non_attivo"}), 401
         cur.execute("""
             INSERT INTO esperimenti
             (nome, disciplina, note, ph, brix, abv, ey_perc, tds_perc,
