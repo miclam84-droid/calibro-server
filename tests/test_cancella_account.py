@@ -534,3 +534,234 @@ def test_pg_email_di_nuovo_libera_dopo_la_cancellazione(pg, monkeypatch):
     assert cur.fetchone()[0] != 1                     # SERIAL: l'id di A non viene riusato
     conn.rollback()
     conn.close()
+
+
+# ═════════════════════ 3. Webhook Stripe arrivato DOPO la cancellazione ═════════════════════
+# Revisore 19/12 notte, secondo giro: «un webhook tardivo potrebbe riscrivere user_id».
+# Regola: il webhook riconosce l'utente SOLO dall'id di una riga `utenti` che esiste ADESSO
+# (stessa transazione, con il lucchetto della riga). Se la riga non c'è (account cancellato,
+# id inventato, id non numerico): l'evento si registra con user_id NULL (così non si elabora
+# due volte), nessun piano cambia, nessun utente nasce, niente funnel con id/email, e nel log
+# del server una riga senza dati personali. Gli id SERIAL non si riusano, quindi un id
+# cancellato non può mai indicare un altro utente.
+
+import json
+import sys
+import threading
+import types
+
+import oss
+import routes.misc as misc
+
+EVENTI_TARDIVI = {
+    # checkout completato con i metadati che il nostro checkout mette (user_id) + email/utm
+    "checkout": {"id": "evt_tardivo_checkout", "type": "checkout.session.completed",
+                 "data": {"object": {"customer": "cus_A", "customer_email": "a@example.com",
+                                     "client_reference_id": "1",
+                                     "metadata": {"user_id": "1", "email": "a@example.com",
+                                                  "utm_campaign": "lancio"}}}},
+    "abbonamento_creato": {"id": "evt_tardivo_sub", "type": "customer.subscription.created",
+                           "data": {"object": {"customer": "cus_A", "metadata": {"user_id": "1"}}}},
+    "rinnovo": {"id": "evt_tardivo_rinnovo", "type": "invoice.paid",
+                "data": {"object": {"customer": "cus_A", "customer_email": "a@example.com",
+                                    "subscription_details": {"metadata": {"user_id": "1"}},
+                                    "metadata": {"user_id": "1"}}}},
+    "disdetta": {"id": "evt_tardivo_disdetta", "type": "customer.subscription.deleted",
+                 "data": {"object": {"customer": "cus_A", "metadata": {"user_id": "1"}}}},
+}
+
+
+def _stripe_finto(monkeypatch):
+    """Modulo `stripe` finto: la firma vale solo se è 'firma-valida' (nessuna rete, nessuna chiave)."""
+    mod = types.ModuleType("stripe")
+
+    class Webhook:
+        @staticmethod
+        def construct_event(payload, sig, secret):
+            if sig != "firma-valida":
+                raise ValueError("firma non valida")
+            return json.loads(payload)
+
+    mod.Webhook = Webhook
+    monkeypatch.setitem(sys.modules, "stripe", mod)
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_finta")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_finto")
+
+
+def _webhook_su(monkeypatch, pg, nome_db):
+    """Client del blueprint misc collegato al database di prova `nome_db`: ogni richiesta apre
+    la SUA connessione (come il pool in produzione). Anche oss.funnel_write scrive lì."""
+    psycopg2 = pg["psycopg2"]
+    base = {k: pg[k] for k in ("host", "port", "user")}
+
+    def nuova():
+        return psycopg2.connect(dbname=nome_db, **base)
+
+    def chiudi(c):
+        try:
+            c.close()
+        except Exception:
+            pass
+
+    _stripe_finto(monkeypatch)
+    monkeypatch.setattr(misc, "DATABASE_URL", "postgres://test-locale")
+    monkeypatch.setattr(misc, "_get_conn", nuova)
+    monkeypatch.setattr(misc, "_release_conn", chiudi)
+    monkeypatch.setattr(oss, "_get_conn", nuova)
+    monkeypatch.setattr(oss, "_release_conn", chiudi)
+    app = flask.Flask(__name__)
+    app.register_blueprint(misc.bp)
+    return app.test_client()
+
+
+def _manda(client, evento):
+    return client.post("/v1/stripe/webhook", data=json.dumps(evento),
+                       headers={"Stripe-Signature": "firma-valida", "Content-Type": "application/json"})
+
+
+def _db_con_a_cancellato(pg, monkeypatch):
+    conn = _nuovo_db(pg, SCHEMA)
+    nome = f"t{pg['n']}"
+    assert _cancella_a(_client_su(monkeypatch, conn)).status_code == 200
+    return conn, nome
+
+
+def _nessuna_associazione_ad_a(conn):
+    cur = conn.cursor()
+    cur.execute("SELECT count(*) FROM utenti WHERE id = 1 OR lower(email) = 'a@example.com'")
+    assert cur.fetchone()[0] == 0, "utente A ricreato"
+    cur.execute("SELECT count(*) FROM stripe_events WHERE user_id = '1'")
+    assert cur.fetchone()[0] == 0, "stripe_events di nuovo associato ad A"
+    cur.execute("SELECT count(*) FROM funnel_eventi WHERE user_id = '1' OR lower(email) = 'a@example.com'")
+    assert cur.fetchone()[0] == 0, "funnel di nuovo associato ad A"
+    conn.rollback()
+    for segno in SEGNI_DI_A:
+        assert _righe_con(_fotografia(conn), segno) == {}, segno
+
+
+def test_pg_webhook_checkout_dopo_cancellazione_non_riassocia(pg, monkeypatch, capsys):
+    """Checkout completato e abbonamento creato arrivano DOPO la cancellazione di A."""
+    conn, nome = _db_con_a_cancellato(pg, monkeypatch)
+    client = _webhook_su(monkeypatch, pg, nome)
+    cur = conn.cursor()
+    cur.execute("SELECT id, piano FROM utenti ORDER BY id")
+    utenti_prima = cur.fetchall()
+    conn.rollback()
+    for chiave in ("checkout", "abbonamento_creato"):
+        r = _manda(client, EVENTI_TARDIVI[chiave])
+        assert r.status_code == 200, (chiave, r.get_json())   # 200: Stripe non riprova all'infinito
+        corpo = r.get_data(as_text=True)
+        assert "attivato_pro" not in corpo and "a@example.com" not in corpo, corpo
+    _nessuna_associazione_ad_a(conn)
+    cur = conn.cursor()
+    # l'evento resta registrato (idempotenza), ma senza nessun utente
+    cur.execute("SELECT event_id, user_id FROM stripe_events WHERE event_id LIKE 'evt_tardivo%%' ORDER BY 1")
+    assert cur.fetchall() == [("evt_tardivo_checkout", None), ("evt_tardivo_sub", None)]
+    cur.execute("SELECT id, piano FROM utenti ORDER BY id")
+    assert cur.fetchall() == utenti_prima                    # B identico, nessuna riga nuova
+    conn.rollback()
+    # log del server: si vede che è successo, senza dati personali
+    log = capsys.readouterr().out
+    assert "evento per account inesistente" in log
+    assert "a@example.com" not in log and "cus_A" not in log and "user_id" not in log
+    conn.close()
+
+
+def test_pg_webhook_rinnovo_e_disdetta_dopo_cancellazione_non_toccano_nulla(pg, monkeypatch):
+    """Rinnovo e disdetta tardivi: il webhook non li elabora (tipi ignorati) → database identico."""
+    conn, nome = _db_con_a_cancellato(pg, monkeypatch)
+    client = _webhook_su(monkeypatch, pg, nome)
+    prima = _fotografia(conn)
+    for chiave in ("rinnovo", "disdetta"):
+        r = _manda(client, EVENTI_TARDIVI[chiave])
+        assert r.status_code == 200, (chiave, r.get_json())
+    assert _fotografia(conn) == prima
+    _nessuna_associazione_ad_a(conn)
+    conn.close()
+
+
+def test_pg_webhook_ripetuto_di_un_evento_gia_elaborato_resta_anonimo(pg, monkeypatch):
+    """Stripe rimanda evt1 (elaborato quando A esisteva, poi anonimizzato): resta senza utente."""
+    conn, nome = _db_con_a_cancellato(pg, monkeypatch)
+    client = _webhook_su(monkeypatch, pg, nome)
+    evento = dict(EVENTI_TARDIVI["checkout"], id="evt1")
+    r = _manda(client, evento)
+    assert r.status_code == 200 and r.get_json().get("gia_processato") == "evt1"
+    cur = conn.cursor()
+    cur.execute("SELECT user_id FROM stripe_events WHERE event_id = 'evt1'")
+    assert cur.fetchall() == [(None,)]
+    conn.rollback()
+    _nessuna_associazione_ad_a(conn)
+    conn.close()
+
+
+def test_pg_webhook_con_id_non_numerico_non_crea_nulla(pg, monkeypatch):
+    """metadata.user_id non numerico: prima era un 500 (Stripe riprova per giorni); ora
+    si tratta come account inesistente."""
+    conn, nome = _db_con_a_cancellato(pg, monkeypatch)
+    client = _webhook_su(monkeypatch, pg, nome)
+    evento = dict(EVENTI_TARDIVI["checkout"], id="evt_tardivo_strano")
+    evento["data"] = {"object": {"metadata": {"user_id": "a@example.com"}}}
+    r = _manda(client, evento)
+    assert r.status_code == 200, r.get_json()
+    cur = conn.cursor()
+    cur.execute("SELECT user_id FROM stripe_events WHERE event_id = 'evt_tardivo_strano'")
+    assert cur.fetchall() == [(None,)]
+    conn.rollback()
+    _nessuna_associazione_ad_a(conn)
+    conn.close()
+
+
+def test_pg_webhook_durante_la_cancellazione_aspetta_e_non_riassocia(pg, monkeypatch):
+    """Corsa: la cancellazione ha già preso il lucchetto della riga di A (SELECT ... FOR UPDATE)
+    e non ha ancora fatto commit quando arriva il checkout. Il webhook aspetta; dopo il commit
+    la riga non c'è più → nessuna associazione."""
+    from cancellazione_account import cancella_dati_account
+    conn = _nuovo_db(pg, SCHEMA)
+    nome = f"t{pg['n']}"
+    client = _webhook_su(monkeypatch, pg, nome)
+    cur = conn.cursor()
+    cancella_dati_account(cur, 1)                  # transazione aperta, lucchetto su utenti(1)
+    esito = {}
+    t = threading.Thread(target=lambda: esito.update(r=_manda(client, EVENTI_TARDIVI["checkout"])))
+    t.start()
+    t.join(1.0)
+    assert t.is_alive(), "il webhook doveva aspettare il lucchetto della cancellazione"
+    conn.commit()
+    t.join(10)
+    assert not t.is_alive()
+    assert esito["r"].status_code == 200, esito["r"].get_json()
+    cur = conn.cursor()
+    cur.execute("SELECT user_id FROM stripe_events WHERE event_id = 'evt_tardivo_checkout'")
+    assert cur.fetchall() == [(None,)]
+    conn.rollback()
+    _nessuna_associazione_ad_a(conn)
+    conn.close()
+
+
+def test_pg_webhook_per_utente_esistente_funziona_ancora(pg, monkeypatch):
+    """Controllo di non regressione: per B (esiste) il checkout attiva Pro come prima."""
+    conn, nome = _db_con_a_cancellato(pg, monkeypatch)
+    client = _webhook_su(monkeypatch, pg, nome)
+    evento = {"id": "evt_b_checkout", "type": "checkout.session.completed",
+              "data": {"object": {"metadata": {"user_id": "2"}}}}
+    r = _manda(client, evento)
+    assert r.status_code == 200 and r.get_json().get("attivato_pro") in ("2", 2), r.get_json()
+    cur = conn.cursor()
+    cur.execute("SELECT piano FROM utenti WHERE id = 2")
+    assert cur.fetchone()[0] == "pro"
+    cur.execute("SELECT user_id FROM stripe_events WHERE event_id = 'evt_b_checkout'")
+    assert cur.fetchall() == [("2",)]
+    cur.execute("SELECT count(*) FROM funnel_eventi WHERE evento = 'paid' AND user_id = '2'")
+    assert cur.fetchone()[0] == 1
+    conn.rollback()
+    conn.close()
+
+
+def test_webhook_firma_non_valida_rifiutata(monkeypatch):
+    _stripe_finto(monkeypatch)
+    app = flask.Flask(__name__)
+    app.register_blueprint(misc.bp)
+    r = app.test_client().post("/v1/stripe/webhook", data=json.dumps(EVENTI_TARDIVI["checkout"]),
+                               headers={"Stripe-Signature": "falsa"})
+    assert r.status_code == 400
