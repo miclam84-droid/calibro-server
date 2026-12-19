@@ -161,6 +161,11 @@ def _get_conn():
                 conn = p.getconn()
                 if conn is None:
                     raise RuntimeError("Pool esaurito")
+                # Verifica finale #790 (19/12): chi accende autocommit su una connessione del pool non
+                # lo rispegne (es. /v1/composti nel ramo d'errore) e il pool non lo azzera. In autocommit
+                # i lucchetti (auth.blocca_account, FOR UPDATE della cancellazione) durano UNA istruzione.
+                if getattr(conn, "autocommit", False):
+                    conn.autocommit = False
                 return conn
             except RuntimeError:
                 raise

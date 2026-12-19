@@ -30,6 +30,9 @@ class _FintoCursore:
         if s.startswith("SELECT piano FROM utenti"):
             self._ris = ("free",)
             return
+        if s.startswith("SELECT 1 FROM utenti WHERE id = %s AND attivo = TRUE FOR KEY SHARE"):
+            self._ris = (1,)    # #790: auth.blocca_account, l'account esiste
+            return
         if s.startswith("SELECT COUNT(*) FROM trial_chat"):
             righe = self.db["righe"]
             if "WHERE user_id=%s" in s:

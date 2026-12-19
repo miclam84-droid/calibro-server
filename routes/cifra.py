@@ -51,10 +51,17 @@ def quaderno_salva():
         return jsonify({"errore":"nome esperimento obbligatorio"}), 400
     if not DATABASE_URL:
         return jsonify({"errore":"database non disponibile"}), 503
+    conn = None
     try:
         import psycopg2
         conn = _get_conn()
         cur = conn.cursor()
+        # prima istruzione: l'account esiste ancora? (corsa con la cancellazione, revisore 19/12 sera)
+        from auth import blocca_account
+        if not blocca_account(cur, user_id):
+            conn.rollback(); cur.close(); _release_conn(conn)
+            return jsonify({"errore": "sessione non più valida: rifai l'accesso",
+                            "codice": "account_non_attivo"}), 401
         cur.execute("""
             INSERT INTO esperimenti
             (nome, disciplina, note, ph, brix, abv, ey_perc, tds_perc,
@@ -76,9 +83,14 @@ def quaderno_salva():
             str(user_id)
         ))
         exp_id = cur.fetchone()[0]
-        conn.commit(); cur.close(); _release_conn(conn)
+        conn.commit(); cur.close(); _release_conn(conn); conn = None
         return jsonify({"id":exp_id,"ok":True})
     except Exception as e:
+        # verifica finale #790: chiudere la transazione, altrimenti il lucchetto di
+        # blocca_account resta preso e la cancellazione dell'account aspetta per sempre
+        if conn is not None:
+            try: conn.rollback(); _release_conn(conn)
+            except Exception: pass
         return jsonify({"errore":str(e)}), 500
 
 @bp.route("/v1/prezzi/<ingrediente>")
@@ -480,13 +492,16 @@ def token_generate():
 
     token = str(uuid.uuid4())
 
+    conn = None
     try:
         import datetime
         conn = _get_conn()
         cur = conn.cursor()
         # email dall'utente AUTENTICATO, mai dal body: prima chiunque poteva generare
         # un link identità Cifra per l'email di un altro (spoofing SSO).
-        cur.execute("SELECT email FROM utenti WHERE id=%s", (user_id,))
+        # Prima istruzione, con lucchetto fino al commit (verifica finale #790): con la
+        # cancellazione in corso si aspetta e poi la riga non c'è → nessuna email in sso_tokens.
+        cur.execute("SELECT email FROM utenti WHERE id=%s FOR KEY SHARE", (user_id,))
         _row_em = cur.fetchone()
         email = (_row_em[0] if _row_em and _row_em[0] else "").strip().lower()
         if not email:
@@ -510,13 +525,16 @@ def token_generate():
         )
         conn.commit()
         cur.close()
-        _release_conn(conn)
+        _release_conn(conn); conn = None
         return jsonify({
             "token": token,
             "expires_at": expires_at.isoformat() + "Z",
             "deep_link": f"https://cruscotto-production.up.railway.app/import?matter_token={token}&matter_email={email}" + (f"&ricetta_id={ricetta_id}" if ricetta_id else "")
         })
     except Exception as e:
+        if conn is not None:            # niente lucchetto lasciato preso (verifica finale #790)
+            try: conn.rollback(); _release_conn(conn)
+            except Exception: pass
         return jsonify({"errore": str(e)}), 500
 
 @bp.route("/v1/token/verify")

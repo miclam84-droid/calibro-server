@@ -108,6 +108,14 @@ def stripe_webhook():
     user_id = obj.get("metadata", {}).get("user_id")
     if not user_id or not DATABASE_URL:
         return jsonify({"ok": True, "nota": "nessun user_id o db"})
+    # Account cancellati (revisore 19/12 notte, secondo giro): l'utente si riconosce SOLO
+    # dall'id di una riga `utenti` che esiste ADESSO, mai dall'email, mai creandone una.
+    # La cancellazione toglie la riga e gli id SERIAL non si riusano: un evento tardivo per
+    # un account cancellato non trova nessuno. Un id non numerico conta come inesistente.
+    try:
+        uid = int(str(user_id).strip())
+    except (TypeError, ValueError):
+        uid = None
 
     # 2. Idempotenza + 3. gestione errori corretta.
     # Se il DB fallisce, restituiamo 500: Stripe riprova (non perdiamo il pagamento).
@@ -130,13 +138,25 @@ def stripe_webhook():
             if cur.fetchone():
                 cur.close(); _release_conn(conn)
                 return jsonify({"ok": True, "gia_processato": event_id})
-        # attiva Pro + registra l'evento nella stessa transazione (atomico)
-        cur.execute("UPDATE utenti SET piano='pro' WHERE id=%s", (user_id,))
+        # attiva Pro + registra l'evento nella stessa transazione (atomico).
+        # RETURNING dice se la riga esiste; l'UPDATE prende il lucchetto della riga, quindi se
+        # una cancellazione è in corso aspetta il suo commit e poi non trova più nessuno.
+        esiste = False
+        if uid is not None:
+            cur.execute("UPDATE utenti SET piano='pro' WHERE id=%s RETURNING id", (uid,))
+            esiste = cur.fetchone() is not None
         if event_id:
+            # account inesistente: l'evento si registra lo stesso (non si elabora due volte),
+            # ma con user_id NULL → nessuna associazione personale ricreata.
             cur.execute(
                 "INSERT INTO stripe_events (event_id, event_type, user_id) VALUES (%s,%s,%s) ON CONFLICT (event_id) DO NOTHING",
-                (event_id, event_type, str(user_id)))
+                (event_id, event_type, str(uid) if esiste else None))
         conn.commit(); cur.close(); _release_conn(conn)
+        if not esiste:
+            # Nel log solo il tipo di evento: niente id, email, cliente Stripe.
+            print(f"[stripe webhook] evento per account inesistente ({event_type[:60]}): "
+                  "registrato senza utente, nessun piano cambiato")
+            return jsonify({"ok": True, "account_inesistente": True})
         # evento funnel: paid (pagamento confermato). Difensivo, fuori dalla transazione critica.
         try:
             import oss
@@ -294,6 +314,13 @@ def _salva_richiesta_supporto(testo, user_id):
     try:
         conn = _get_conn()
         cur = conn.cursor()
+        # prima istruzione: se l'account è stato cancellato dopo la verifica del token, il
+        # testo (libero, personale) non si salva (revisore 19/12 sera).
+        if user_id:
+            from auth import id_per_registro
+            if id_per_registro(cur, user_id) is None:
+                conn.rollback(); cur.close()
+                return False
         cur.execute(
             "INSERT INTO log_domande (tipo, domanda, esito, user_id) VALUES (%s,%s,%s,%s)",
             ("supporto", testo[:1000], "ricevuto", str(user_id) if user_id else None))

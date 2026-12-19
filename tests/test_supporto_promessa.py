@@ -30,6 +30,10 @@ class _Cur:
     def execute(self, *a, **k):
         pass
 
+    def fetchone(self):
+        # auth.blocca_account (revisore 19/12 sera): l'account di prova esiste
+        return (1,)
+
     def close(self):
         pass
 

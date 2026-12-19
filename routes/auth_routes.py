@@ -32,6 +32,34 @@ def _matter_base_url():
     return base.rstrip("/")
 
 
+def _unisci_dispositivo_dopo_commit(dev, user_id, dove):
+    """Unione dei dati del device anonimo con l'account (merge_device_su_utente), da chiamare
+    SOLO dopo conn.commit() della verifica email o del login, con la connessione già restituita.
+
+    Perché dopo (revisore 19/12 notte): l'unione usa una connessione sua e come prima istruzione
+    controlla che l'account sia attivo leggendo i dati COMMITTATI (auth.blocca_account). Prima
+    del commit della verifica l'account risulta ancora attivo=FALSE e l'unione non faceva niente.
+    Ora quel controllo è anche la verifica che l'attivazione sia davvero committata: se non lo
+    vede, l'esito è "account_non_attivo" (es. cancellazione arrivata nel frattempo) e si logga.
+    Un errore dell'unione resta separato: si logga e si va avanti, la risposta della verifica
+    (o del login) non cambia. I dati non uniti restano sul device, nulla si perde."""
+    if not dev:
+        return None
+    try:
+        esito = merge_device_su_utente(dev, user_id)
+    except Exception:
+        _log.exception("%s: unione device→account non riuscita (errore inatteso), utente %s; "
+                       "verifica/login già completati, dati rimasti sul device.", dove, user_id)
+        return "errore"
+    if esito == "errore":
+        _log.error("%s: unione device→account annullata per errore del database, utente %s; "
+                   "verifica/login già completati, dati rimasti sul device.", dove, user_id)
+    elif esito == "account_non_attivo":
+        _log.warning("%s: unione device→account saltata, account %s non attivo dopo il commit "
+                     "(cancellato o bloccato nel frattempo).", dove, user_id)
+    return esito
+
+
 @bp.route("/v1/auth/registra", methods=["POST"])
 def registra():
     """AC2 — Registrazione: crea utente attivo=FALSE → email verifica → utente clicca → attivo=TRUE."""
@@ -190,10 +218,10 @@ def verifica_email_route():
         token_sess = _genera_token()
         cur.execute("INSERT INTO sessioni (token, user_id) VALUES (%s,%s)", (token_sess, user_id))
         _dev = request.headers.get("X-Device-Id","").strip()
-        if _dev:
-            try: merge_device_su_utente(_dev, user_id)
-            except Exception: pass
         conn.commit(); cur.close(); _release_conn(conn)
+        # Attivazione, link usato e sessione sono committati: solo ora l'unione col device
+        # (revisore 19/12 notte). Un suo errore non tocca la verifica già completata.
+        _unisci_dispositivo_dopo_commit(_dev, user_id, "verifica-email")
         # Invia email di benvenuto
         lang_w = request.args.get("lang","it")
         base_w = _matter_base_url()  # accessoria: se manca, loggato e saltata (vedi sotto)
@@ -277,12 +305,10 @@ def login():
                 pass
         token = _genera_token()
         cur.execute("INSERT INTO sessioni (token, user_id) VALUES (%s,%s)", (token, user_id))
-        # merge stato-fenomeno dal device anonimo all'account
         _dev = request.headers.get("X-Device-Id","").strip()
-        if _dev:
-            try: merge_device_su_utente(_dev, user_id)
-            except Exception: pass
         conn.commit(); cur.close(); _release_conn(conn)
+        # merge stato-fenomeno dal device anonimo all'account, DOPO il commit della sessione
+        _unisci_dispositivo_dopo_commit(_dev, user_id, "login")
         return jsonify({"token":token,"piano":piano})
     except Exception as e:
         return jsonify({"errore":str(e)}), 500
@@ -308,14 +334,17 @@ def reset_richiesta():
         import psycopg2, secrets as _sec
         conn = _get_conn()
         cur = conn.cursor()
-        cur.execute("""CREATE TABLE IF NOT EXISTS reset_token (
-            token TEXT PRIMARY KEY,
-            email TEXT NOT NULL,
-            ts    TIMESTAMPTZ DEFAULT NOW(),
-            scade TIMESTAMPTZ DEFAULT NOW() + INTERVAL '1 hour',
-            usato BOOLEAN DEFAULT FALSE)""")
-        cur.execute("SELECT id FROM utenti WHERE email=%s AND attivo=TRUE", (email,))
+        # Prima istruzione, con lucchetto fino al commit (verifica finale #790): con la
+        # cancellazione dell'account in corso si aspetta e poi la riga non c'è → nessun
+        # reset_token con l'email dell'account cancellato, nessun link inviato.
+        cur.execute("SELECT id FROM utenti WHERE email=%s AND attivo=TRUE FOR KEY SHARE", (email,))
         if cur.fetchone():
+            cur.execute("""CREATE TABLE IF NOT EXISTS reset_token (
+                token TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                ts    TIMESTAMPTZ DEFAULT NOW(),
+                scade TIMESTAMPTZ DEFAULT NOW() + INTERVAL '1 hour',
+                usato BOOLEAN DEFAULT FALSE)""")
             tok = _sec.token_urlsafe(32)
             cur.execute("INSERT INTO reset_token (token,email) VALUES (%s,%s)", (tok, email))
             conn.commit()
@@ -394,32 +423,45 @@ def reset_conferma():
 
 @bp.route("/v1/auth/cancella-account", methods=["DELETE"])
 def cancella_account():
-    """Self-service GDPR: anonimizza email e hash, invalida sessioni.
-    Richiede token attivo + conferma password."""
+    """Self-service GDPR: cancella o anonimizza le righe legate all'account
+    (cancellazione_account.cancella_dati_account), in una sola transazione; la riga in utenti
+    si cancella. Richiede token attivo + conferma password. L'utente è solo quello del token:
+    id, email o device_id nel corpo della richiesta vengono ignorati. `lang` (it|en|es) sceglie
+    la lingua dei testi. Specifica: docs/sprint5/SPEC-CANCELLAZIONE-ACCOUNT.md."""
+    from cancellazione_account import cancella_dati_account, testo
+    body = request.get_json(silent=True) or {}
+    lang = body.get("lang")
     token = request.headers.get("Authorization","").replace("Bearer ","")
     user_id = _utente_da_token(token)
     if not user_id:
-        return jsonify({"errore":"autenticazione richiesta"}), 401
-    body = request.json or {}
+        return jsonify({"errore": testo("autenticazione", lang)}), 401
     password = body.get("password","")
     if not password:
-        return jsonify({"errore":"inserisci la password per confermare"}), 400
+        return jsonify({"errore": testo("password_mancante", lang)}), 400
     if not DATABASE_URL:
-        return jsonify({"errore":"database non disponibile"}), 503
+        return jsonify({"errore": testo("db", lang)}), 503
+    conn = None
     try:
-        import psycopg2, secrets as _sec
         conn = _get_conn()
+        conn.rollback()   # transazione pulita: tutto quello che segue si conferma o si annulla insieme
         cur = conn.cursor()
         cur.execute("SELECT password_h FROM utenti WHERE id=%s AND attivo=TRUE", (user_id,))
         row = cur.fetchone()
         if not row or not _verifica_pw(password, row[0]):
-            cur.close(); _release_conn(conn)
-            return jsonify({"errore":"password non corretta"}), 401
-        anon = f"deleted_{_sec.token_hex(8)}@matter.deleted"
-        cur.execute("UPDATE utenti SET email=%s, password_h='DELETED', attivo=FALSE WHERE id=%s",
-                    (anon, user_id))
-        cur.execute("DELETE FROM sessioni WHERE user_id=%s", (user_id,))
-        conn.commit(); cur.close(); _release_conn(conn)
-        return jsonify({"ok":True,"messaggio":"Account cancellato. I tuoi dati sono stati rimossi."})
-    except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+            conn.rollback(); cur.close()
+            return jsonify({"errore": testo("password_errata", lang)}), 401
+        conti = cancella_dati_account(cur, user_id)
+        conn.commit(); cur.close()
+        _log.info("cancella-account: righe toccate per tabella %s", conti)
+        return jsonify({"ok": True, "messaggio": testo("ok", lang)})
+    except Exception:
+        _log.exception("cancella-account: errore, annullo tutto")
+        try:
+            if conn is not None:
+                conn.rollback()
+        except Exception:
+            pass
+        return jsonify({"errore": testo("errore", lang)}), 500
+    finally:
+        if conn is not None:
+            _release_conn(conn)

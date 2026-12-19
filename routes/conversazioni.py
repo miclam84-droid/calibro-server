@@ -7,7 +7,7 @@ import uuid
 from flask import Blueprint, request, jsonify
 
 from db import _get_conn, _release_conn
-from auth import _utente_da_token
+from auth import _utente_da_token, blocca_account
 
 bp_conv = Blueprint("conversazioni", __name__)
 
@@ -60,6 +60,11 @@ def salva():
     try:
         conn = _get_conn()
         cur = conn.cursor()
+        # prima istruzione: l'account esiste ancora? Se è stato cancellato dopo la verifica
+        # del token, non si scrive nulla (corsa con la cancellazione, revisore 19/12 sera).
+        if not blocca_account(cur, uid):
+            conn.rollback()
+            return jsonify({"saltato": True, "motivo": "account non attivo"}), 200
         cur.execute(_DDL)
         if cid:
             # append solo se la conversazione è dell'utente (sicurezza: niente scrittura altrui)

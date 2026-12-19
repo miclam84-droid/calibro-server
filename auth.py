@@ -99,3 +99,36 @@ def _utente_da_token(token):
         return row[0] if row else None
     except Exception:
         return None
+
+
+def blocca_account(cur, user_id):
+    """True se l'account `user_id` esiste ed è attivo ADESSO, dentro la transazione di `cur`.
+
+    Corsa con la cancellazione dell'account (revisore 19/12 sera): una richiesta valida il
+    token, poi scrive in un'altra transazione; se nel frattempo la cancellazione ha fatto
+    commit, la riga scritta resterebbe con l'id di un account che non esiste più.
+    Rimedio: chi scrive chiama questa funzione come PRIMA istruzione della transazione della
+    scrittura (prima anche di CREATE ... IF NOT EXISTS) e scrive solo se restituisce True.
+    Prende un lucchetto condiviso (FOR KEY SHARE) sulla riga utenti, tenuto fino al commit:
+     - cancellazione già in corso (cancellazione_account prende la riga FOR UPDATE): si aspetta
+       il suo commit, poi la riga non c'è più → False → nessuna scrittura;
+     - scrittura arrivata prima: la cancellazione aspetta il commit della scrittura e poi
+       cancella anche la riga appena scritta.
+    FOR KEY SHARE non blocca le altre scritture sulla riga utenti (piano, profilo, …): blocca
+    solo la cancellazione. Un id non numerico conta come inesistente."""
+    try:
+        uid = int(str(user_id).strip())
+    except (TypeError, ValueError):
+        return False
+    cur.execute("SELECT 1 FROM utenti WHERE id = %s AND attivo = TRUE FOR KEY SHARE", (uid,))
+    return cur.fetchone() is not None
+
+
+def id_per_registro(cur, user_id):
+    """Per i registri (app_logs, funnel, contatori di prova): l'id utente da scrivere, oppure
+    None se l'account non esiste più. Come blocca_account va chiamata come PRIMA istruzione
+    della transazione della scrittura: la riga si scrive lo stesso, ma senza l'id di un
+    account cancellato (stessa regola della cancellazione: si tengono i numeri, non chi)."""
+    if user_id is None or str(user_id).strip() == "":
+        return None
+    return user_id if blocca_account(cur, user_id) else None

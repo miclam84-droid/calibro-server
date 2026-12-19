@@ -8,9 +8,23 @@ from flask import Blueprint, request, jsonify
 import os, json, re
 from utils import device_id_valido
 from db import _get_conn, _release_conn
-from auth import _utente_da_token
+from auth import _utente_da_token, blocca_account
 
 bp = Blueprint("stato", __name__)
+
+# Risposta quando l'account è stato cancellato (o disattivato) DOPO la verifica del token e
+# prima della scrittura: nessuna riga viene scritta (revisore 19/12 sera, corsa con la
+# cancellazione dell'account).
+ACCOUNT_NON_ATTIVO = {"errore": "sessione non più valida: rifai l'accesso", "codice": "account_non_attivo"}
+
+
+def puo_scrivere(cur, tipo, chiave):
+    """PRIMA istruzione della transazione di una scrittura legata a (tipo, chiave).
+    tipo 'user': True solo se l'account esiste ancora, e lo tiene bloccato contro la
+    cancellazione fino al commit (auth.blocca_account). tipo 'device': True."""
+    if tipo != "user":
+        return True
+    return blocca_account(cur, chiave)
 
 def _chiave_utente():
     """Identità: user_id se loggato (X-Token valido), altrimenti device_id (X-Device-Id).
@@ -67,6 +81,9 @@ def misura():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
         _init_tabella(cur)
         # upsert: se esiste già uno stato per (chiave, fenomeno), aggiorna a 'misurato'
         cur.execute("""
@@ -121,6 +138,9 @@ def segna_studiato(fenomeno_id):
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return None
         _init_tabella(cur)
         cur.execute("""
             INSERT INTO stato_fenomeni (chiave_tipo, chiave, fenomeno, stato, quando)
@@ -139,12 +159,25 @@ def segna_studiato(fenomeno_id):
         _release_conn(conn)
 
 def merge_device_su_utente(device_id, user_id):
-    """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince."""
+    """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince.
+
+    Usa una connessione SUA: va chiamata DOPO il commit della transazione che ha attivato
+    l'account o creato la sessione (verifica email, login), altrimenti il primo controllo
+    (puo_scrivere: account attivo ADESSO, dati committati) non vede l'attivazione.
+    Restituisce l'esito (revisore 19/12 notte), senza mai sollevare eccezioni:
+      None                 niente da fare (manca il device o l'utente)
+      "fatto"              dati del device spostati sull'account (commit fatto)
+      "account_non_attivo" account non attivo o non più esistente: nulla scritto
+      "errore"             errore del database: tutto annullato, i dati restano sul device"""
+    # #810: il token di sessione non è mai un device_id; qui serve un UUID valido.
     if not device_id_valido(device_id, uuid=True) or not user_id:
-        return
+        return None
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, "user", user_id):
+            conn.rollback()
+            return "account_non_attivo"
         _init_tabella(cur)
         # per ogni fenomeno del device, sposta su user se non esiste o se è più recente
         cur.execute("""
@@ -162,8 +195,13 @@ def merge_device_su_utente(device_id, user_id):
         # rimuovo le righe del device (ora fuse nell'account)
         cur.execute("DELETE FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s", (device_id,))
         conn.commit()
+        return "fatto"
     except Exception:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return "errore"
     finally:
         _release_conn(conn)
 
@@ -212,6 +250,9 @@ def banco_salva():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
         _init_banco(cur)
         _init_tabella(cur)
         # 1) append allo storico

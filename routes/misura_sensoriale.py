@@ -21,7 +21,7 @@ import uuid
 
 from flask import Blueprint, request, jsonify
 
-from routes.quaderno_unico import _chiave, _conn, _chiudi, _init
+from routes.quaderno_unico import _chiave, _conn, _chiudi, _init, _blocca_identita
 
 bp_misura = Blueprint("misura_sensoriale", __name__)
 
@@ -207,7 +207,12 @@ def misura_salva():
     conn = None; pooled = False
     try:
         conn, pooled = _conn()
-        cur = conn.cursor(); _init(cur)
+        cur = conn.cursor()
+        esito = _blocca_identita(cur, tipo_id, chiave)
+        if esito:
+            conn.rollback()
+            return esito
+        _init(cur)
         cur.execute("""INSERT INTO quaderno_record
             (id, chiave_tipo, chiave, porta, funzione, tipo, titolo, lingua,
              stato_input, stato_output, provenienza)
