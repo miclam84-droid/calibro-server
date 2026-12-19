@@ -22,6 +22,7 @@
 #    database c'è un altro vincolo verso utenti, si annulla tutto PRIMA di toccare le righe
 #    (meglio un 500 chiaro nel log che un riferimento appeso o una cascata non prevista).
 # ============================================================
+import re
 
 # Tabelle i cui dati appartengono a un "dispositivo" (device_id). Non si possono collegare
 # all'account dal token, TRANNE quando il frontend ha usato il token di sessione come
@@ -34,8 +35,17 @@ TABELLE_DISPOSITIVO = (
 )
 
 # Tabelle con chiave (chiave_tipo, chiave): per un utente loggato chiave_tipo='user' e
-# chiave = id utente come testo (routes/stato.py, _chiave_utente).
+# chiave = id utente come testo (routes/stato.py, _chiave_utente). Si cancellano anche le
+# righe con chiave_tipo='device' e chiave = un token dell'utente: /admin/migra-quaderno
+# (routes/admin_migra_quaderno.py) copia misure/ricette/chat salvate in quaderno_record con
+# chiave = device_id così com'è, quindi anche il token usato come device_id.
 TABELLE_CHIAVE_UTENTE = ("quaderno_record", "stato_fenomeni", "misure_banco", "verifiche_proprieta")
+
+# Copie intere di quaderno_record fatte da /admin/migra-quaderno prima di scrivere
+# (nome "_backup_mig_quaderno_record_AAAAMMGG_HHMMSS", uno per ogni esecuzione): contengono
+# le stesse righe dell'utente, quindi si puliscono con la stessa regola. Il nome viene dal
+# catalogo e passa solo se corrisponde esattamente a questo schema.
+_RE_COPIA_QUADERNO = re.compile(r"_backup_mig_quaderno_record_\d{8}_\d{6}")
 
 # Contatori giornalieri con colonna `account` (valore mandato dal client: device_id o,
 # in mancanza, il token di sessione). Si cancellano le righe il cui account è un token
@@ -48,8 +58,11 @@ ELENCO_DECISIONI = {
                    "(user_id, feedback_nota, domanda tranne nodo/calcolo = NULL)",
     "conversazioni": "CANCELLA",
     "esperimenti": "CANCELLA",
-    "quaderno_record": "CANCELLA", "stato_fenomeni": "CANCELLA",
-    "misure_banco": "CANCELLA", "verifiche_proprieta": "CANCELLA",
+    "quaderno_record": "CANCELLA (chiave_tipo 'user' = id; 'device' = token dell'utente)",
+    "stato_fenomeni": "CANCELLA (come quaderno_record)",
+    "misure_banco": "CANCELLA (come quaderno_record)",
+    "verifiche_proprieta": "CANCELLA (come quaderno_record)",
+    "_backup_mig_quaderno_record_<data>_<ora>": "CANCELLA (copie di quaderno_record, stessa regola)",
     "menu": "CANCELLA i menu con proprietario 'u:<id>'",
     "trial_chat": "CANCELLA (user_id dell'account o device_id = token dell'utente)",
     "trial_uso": "CANCELLA",
@@ -150,6 +163,19 @@ def _colonne_presenti(cur, tabelle):
     return presenti
 
 
+def _copie_quaderno(cur):
+    """Nomi delle copie di quaderno_record (vedi _RE_COPIA_QUADERNO) con chiave_tipo e chiave,
+    nello schema corrente. Sola lettura del catalogo."""
+    cur.execute(
+        "SELECT table_name FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND table_name LIKE %s "
+        "AND column_name IN ('chiave_tipo', 'chiave') "
+        "GROUP BY table_name HAVING count(DISTINCT column_name) = 2",
+        (r"\_backup\_mig\_quaderno\_record\_%",))
+    return sorted({r[0] for r in (cur.fetchall() or [])
+                   if r and isinstance(r[0], str) and _RE_COPIA_QUADERNO.fullmatch(r[0])})
+
+
 def cancella_dati_account(cur, user_id):
     """Cancella o anonimizza tutte le righe legate all'account `user_id`.
 
@@ -206,9 +232,18 @@ def cancella_dati_account(cur, user_id):
         esegui("conversazioni", "DELETE FROM conversazioni WHERE user_id::text = %s", (uid,))
     if ha("esperimenti", "user_id"):
         esegui("esperimenti", "DELETE FROM esperimenti WHERE user_id::text = %s", (uid,))
+    def per_chiave(passo, tabella_sql):
+        if token:
+            esegui(passo, f"DELETE FROM {tabella_sql} WHERE (chiave_tipo = 'user' AND chiave = %s) "
+                          "OR (chiave_tipo = 'device' AND chiave = ANY(%s))", (uid, token))
+        else:
+            esegui(passo, f"DELETE FROM {tabella_sql} WHERE chiave_tipo = 'user' AND chiave = %s", (uid,))
+
     for t in TABELLE_CHIAVE_UTENTE:
         if ha(t, "chiave_tipo", "chiave"):
-            esegui(t, f"DELETE FROM {t} WHERE chiave_tipo = 'user' AND chiave = %s", (uid,))
+            per_chiave(t, t)
+    for t in _copie_quaderno(cur):
+        per_chiave(t, f'"{t}"')
     if ha("menu", "proprietario"):
         esegui("menu", "DELETE FROM menu WHERE proprietario = %s", ("u:" + uid,))
 

@@ -536,6 +536,47 @@ def test_pg_email_di_nuovo_libera_dopo_la_cancellazione(pg, monkeypatch):
     conn.close()
 
 
+COPIA_QUADERNO = "_backup_mig_quaderno_record_20261201_120000"
+
+
+def test_pg_quaderno_migrato_per_token_e_copie_del_quaderno(pg, monkeypatch):
+    """Confronto con i vincoli reali (19/12). /admin/migra-quaderno copia misure_salvate,
+    ricette_salvate e chat_salvate in quaderno_record con chiave_tipo='device' e chiave =
+    device_id COSÌ COM'È: se quel device_id era il token di sessione (ripiego
+    `matter_device_id || matter_token`), la copia nel quaderno resta dopo la cancellazione
+    anche se l'originale viene cancellato. La stessa migrazione salva una copia intera di
+    quaderno_record in _backup_mig_quaderno_record_<data>_<ora>: anche lì restano le righe
+    di A. Dopo la correzione: nessuna riga di A in nessuna delle due, B e il dispositivo
+    anonimo intatti."""
+    conn = _nuovo_db(pg, SCHEMA)
+    cur = conn.cursor()
+    righe = []
+    for uid, segno, tok in ((1, "SEGRETO-A", TOK_A), (2, "DATO-B", TOK_B)):
+        righe.append((f"qr-mig-mis-{uid}", "device", tok, f"misura migrata {segno}", f"nota {segno}"))
+    righe.append(("qr-mig-mis-anon", "device", DEV_ANONIMO, "misura anonima", "anonimo"))
+    cur.executemany("INSERT INTO quaderno_record (id, chiave_tipo, chiave, titolo, note_lab) "
+                    "VALUES (%s, %s, %s, %s, %s)", righe)
+    cur.execute(f'CREATE TABLE "{COPIA_QUADERNO}" AS SELECT * FROM quaderno_record')
+    conn.commit()
+    cur.execute(f'SELECT count(*) FROM "{COPIA_QUADERNO}"')
+    assert cur.fetchone()[0] == 5          # q1 (user A), q2 (user B), 3 migrate (A, B, anonimo)
+    conn.rollback()
+    prima = _fotografia(conn)
+
+    r = _cancella_a(_client_su(monkeypatch, conn))
+    assert r.status_code == 200, r.get_json()
+    dopo = _fotografia(conn)
+    for segno in SEGNI_DI_A:
+        assert _righe_con(dopo, segno) == {}, segno
+    for t in ("quaderno_record", COPIA_QUADERNO):
+        cur.execute(f"""SELECT id FROM "{t}" ORDER BY id""")
+        assert [x[0] for x in cur.fetchall()] == ["q2", "qr-mig-mis-2", "qr-mig-mis-anon"], t
+    conn.rollback()
+    for segno in ("DATO-B", TOK_B, "anonimo"):
+        assert _righe_con(dopo, segno) == _righe_con(prima, segno), segno
+    conn.close()
+
+
 # ═════════════════════ 3. Webhook Stripe arrivato DOPO la cancellazione ═════════════════════
 # Revisore 19/12 notte, secondo giro: «un webhook tardivo potrebbe riscrivere user_id».
 # Regola: il webhook riconosce l'utente SOLO dall'id di una riga `utenti` che esiste ADESSO
@@ -765,3 +806,24 @@ def test_webhook_firma_non_valida_rifiutata(monkeypatch):
     r = app.test_client().post("/v1/stripe/webhook", data=json.dumps(EVENTI_TARDIVI["checkout"]),
                                headers={"Stripe-Signature": "falsa"})
     assert r.status_code == 400
+
+
+def test_pg_webhook_tardivo_quando_stripe_events_non_esiste(pg, monkeypatch):
+    """Come in produzione al 19/12: la tabella stripe_events NON esiste (nessuna colonna
+    stripe_events.user_id nel catalogo; il webhook la crea solo al primo evento con Stripe
+    attivo). La cancellazione la salta senza errori; un checkout tardivo per A crea la
+    tabella e registra l'evento con user_id NULL: nessun utente, nessun piano, nessun funnel."""
+    schema = dict(SCHEMA)
+    schema.pop("stripe_events")
+    conn = _nuovo_db(pg, schema)
+    nome = f"t{pg['n']}"
+    assert _cancella_a(_client_su(monkeypatch, conn)).status_code == 200
+    client = _webhook_su(monkeypatch, pg, nome)
+    r = _manda(client, EVENTI_TARDIVI["checkout"])
+    assert r.status_code == 200 and r.get_json().get("account_inesistente") is True, r.get_json()
+    cur = conn.cursor()
+    cur.execute("SELECT event_id, user_id FROM stripe_events")
+    assert cur.fetchall() == [("evt_tardivo_checkout", None)]
+    conn.rollback()
+    _nessuna_associazione_ad_a(conn)
+    conn.close()
