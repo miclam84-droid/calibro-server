@@ -940,6 +940,7 @@
     var disc = strumDisc();
     strumPost("/v1/menu/naming", { ingredienti: ings, disciplina: disc }).then(function (j) {
       if (btn) btn.disabled = false;
+      if (j && j.errore === "troppe_richieste") { out.textContent = L({ it: "Troppe richieste in poco tempo. Aspetta un minuto e riprova.", en: "Too many requests in a short time. Wait a minute and try again.", es: "Demasiadas solicitudes en poco tiempo. Espera un minuto y vuelve a intentarlo." }); return; }
       var nome = (j && j.nome || "").trim();
       if (!nome) { out.textContent = L({ it: "Nessun nome convincente — scrivilo tu.", en: "No convincing name — write it yourself.", es: "Ningún nombre convincente — escríbelo tú." }); return; }
       $("vl-nome").value = nome;
@@ -958,6 +959,7 @@
     fetch("/v1/menu/riconosci-ingredienti", { method: "POST", headers: { "X-Device-Id": devId() }, body: fd })
       .then(function (r) { return r.json().catch(function () { return {}; }); })
       .then(function (j) {
+        if (j && j.errore === "troppe_richieste") { out.textContent = L({ it: "Troppe richieste in poco tempo. Aspetta un minuto e riprova.", en: "Too many requests in a short time. Wait a minute and try again.", es: "Demasiadas solicitudes en poco tiempo. Espera un minuto y vuelve a intentarlo." }); return; }
         var ings = (j && j.ingredienti) || [];
         if (!ings.length) { out.textContent = L({ it: "Nessun ingrediente riconosciuto. Riprova con una foto più chiara.", en: "No ingredient recognised. Try a clearer photo.", es: "Ningún ingrediente reconocido. Prueba con una foto más clara." }); return; }
         var nomi = ings.map(function (x) { return x.nome; });

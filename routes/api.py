@@ -520,6 +520,21 @@ def _estrai_nome_bevanda(testo):
     return ""
 
 
+# Salvataggio nella tabella `ricette` (genera-ricetta e twist con salva=true): serve un utente
+# autenticato. Il controllo sta PRIMA della generazione AI (niente generazione sprecata).
+# Token come nel resto dell'app: header X-Token, campo "token" del corpo o Authorization: Bearer.
+_SALVA_SERVE_ACCESSO = {
+    "errore": "autenticazione_richiesta",
+    "messaggio": "Per salvare la ricetta devi accedere al tuo account. "
+                 "Senza salvare puoi generarla lo stesso."}
+
+
+def _utente_per_salvare(body):
+    tok = (request.headers.get("X-Token", "") or (body or {}).get("token", "")
+           or request.headers.get("Authorization", "").replace("Bearer ", "")).strip()
+    return _utente_da_token(tok) if tok else None
+
+
 @bp.route("/v1/genera-ricetta", methods=["POST"])
 def genera_ricetta_endpoint():
     """Recipe Builder AI: genera una ricetta strutturata dai dati reali del grafo.
@@ -530,8 +545,12 @@ def genera_ricetta_endpoint():
     le allucinazioni (Tiramisù Gratinato) classificando la famiglia e vietando le tecniche
     incompatibili, senza spegnere la funzione."""
     from db import carica_grafo
-    # rate limit stretto: genera-ricetta chiama l'AI, va protetto dal loop che brucia credito
-    if not _check_rate_limit_ai(_chiave_rate()):
+    # rate limit stretto: genera-ricetta chiama l'AI, va protetto dal loop che brucia credito.
+    # Revisore 19/12 notte: conta per utils.ip_client() (IP messo dall'edge, X-Real-IP), mai per
+    # X-Forwarded-For a sinistra o per il solo X-Device-Id (li scrive il client). Budget
+    # "ricetta:" condiviso con /v1/genera-ricetta-async.
+    from utils import entro_limite_ai_pubblico
+    if not entro_limite_ai_pubblico("ricetta:"):
         return jsonify({"errore":"rate_limit","messaggio":"Troppe generazioni. Attendi un minuto."}), 429
     body = request.json or {}
     richiesta = body.get("richiesta", "").strip()
@@ -540,6 +559,8 @@ def genera_ricetta_endpoint():
     salva = bool(body.get("salva", False))
     if not richiesta:
         return jsonify({"errore": "richiesta mancante (es. 'un dolce al cioccolato')"}), 400
+    if salva and not _utente_per_salvare(body):
+        return jsonify(_SALVA_SERVE_ACCESSO), 401
     try:
         from builder import genera_ricetta
         db = carica_grafo()
@@ -1424,6 +1445,13 @@ def ricetta_twist(rid):
     salva = bool(body.get("salva", False))
     if not modifica:
         return jsonify({"errore":"modifica mancante (es. 'rendi vegano', 'versione bar')"}), 400
+    if salva and not _utente_per_salvare(body):
+        return jsonify(_SALVA_SERVE_ACCESSO), 401
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "twist:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("twist")
+    if _bloccata is not None:
+        return _bloccata
     db = carica_grafo()
     # carico la ricetta madre
     try:
@@ -1863,7 +1891,8 @@ def menu_naming():
     Riceve {ingredienti:[...], disciplina, tecnica?}. Restituisce un nome breve e
     suggestivo. L'utente resta padrone: è solo una proposta pre-compilata."""
     from flask import request as _rq, jsonify as _js
-    _ip = _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
+    from utils import ip_client
+    _ip = ip_client()   # IP messo dall'edge, mai X-Forwarded-For a sinistra (revisore 19/12 notte)
     if not _check_rate_limit(_ip):
         return _js({"errore": "Troppe richieste. Attendi un momento."}), 429
     body = request.json or {}
@@ -1872,6 +1901,11 @@ def menu_naming():
     tecnica = (body.get("tecnica") or "").strip()
     if not ingredienti:
         return jsonify({"nome": ""})
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "naming:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("naming")
+    if _bloccata is not None:
+        return _bloccata
     ing_str = ", ".join(str(i) for i in ingredienti[:6])
     tipo = {"bar":"cocktail/drink", "bakery":"lievitato/pizza", "cucina":"piatto"}.get(disciplina, "piatto o drink")
     tec_str = f" La tecnica usata è: {tecnica}." if tecnica else ""
@@ -2126,7 +2160,8 @@ def riconosci_ingredienti():
     Freemium: il RICONOSCIMENTO è gratis (effetto WOW). La generazione del menù sarà Pro.
     Costo contenuto: 1 chiamata Vision per foto (max 6)."""
     from flask import request as _rq, jsonify as _js
-    _ip = _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
+    from utils import ip_client
+    _ip = ip_client()   # IP messo dall'edge, mai X-Forwarded-For a sinistra (revisore 19/12 notte)
     if not _check_rate_limit(_ip):
         return _js({"errore": "Troppe richieste. Attendi un momento."}), 429
     import base64, json as _json
@@ -2156,6 +2191,11 @@ def riconosci_ingredienti():
     imgs = imgs[:6]
     if not imgs:
         return jsonify({"errore": "nessuna immagine — invia 'immagini' (multipart) o 'immagini_b64' (lista base64)"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "riconosci:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("riconosci")
+    if _bloccata is not None:
+        return _bloccata
 
     # prompt JSON Mode rigido: solo materie prime alimentari, no stoviglie/sfondo
     prompt = (
@@ -3568,11 +3608,14 @@ def _cap_generazioni_ok(device_id, limite=30):
 def genera_ricetta_async():
     """Avvia la generazione in background. Risponde SUBITO con job_id (202).
     Il frontend poi fa polling su /v1/genera-ricetta-stato/<job_id>. Evita il timeout Railway."""
-    if not _check_rate_limit_ai(_chiave_rate()):
+    # Stesso limitatore e stesso budget "ricetta:" di /v1/genera-ricetta (IP da utils.ip_client()).
+    from utils import entro_limite_ai_pubblico, ip_client
+    if not entro_limite_ai_pubblico("ricetta:"):
         return jsonify({"errore": "rate_limit", "messaggio": "Troppe generazioni. Attendi un minuto."}), 429
     # CAP GIORNALIERO ANTI-ABUSO: max 30 generazioni al giorno per device (protegge i costi API
     # da script/abuso). Un professionista vero non ne genera 30 al giorno — blocca solo gli abusi.
-    _dev_cap = request.headers.get("X-Device-Id", "") or request.remote_addr or "?"
+    # Senza X-Device-Id conta l'IP messo dall'edge (prima remote_addr = indirizzo del proxy).
+    _dev_cap = request.headers.get("X-Device-Id", "") or ip_client() or "?"
     if not _cap_generazioni_ok(_dev_cap):
         return jsonify({"errore": "cap_giornaliero",
                         "messaggio": "Laboratorio saturo: hai raggiunto il limite di generazioni per oggi. Riprova domani."}), 429
@@ -4962,6 +5005,11 @@ def assistente_galileo():
     account = (d.get("account_id") or request.headers.get("X-Device-Id") or "anon").strip()
     if not domanda:
         return jsonify({"errore": "domanda vuota"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "galileo:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("galileo")
+    if _bloccata is not None:
+        return _bloccata
     # CONTINUITA' CONVERSAZIONALE: lo storico arriva dal frontend. Cap a 6 messaggi e 1500 char
     # ciascuno per tenere il filo senza far esplodere il costo (il costo cresce e viene loggato).
     _storico = d.get("storico") or d.get("history") or []
@@ -5597,6 +5645,11 @@ def diagnosi_interattiva():
         except Exception as _ctx_err:
             print(f"[API diagnosi] contesto protocollo non caricato: {_ctx_err}", flush=True)
     if not sintomo: return jsonify({"errore":"manca il sintomo"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "diagnosi:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("diagnosi")
+    if _bloccata is not None:
+        return _bloccata
     # DEDUCO la disciplina dal sintomo se non fornita (fix routing: "cornicione" e panificazione, non vino)
     if not disciplina:
         _sl = sintomo.lower()
@@ -5820,6 +5873,11 @@ def composer_simula():
     da_valore = body.get("da_valore","")
     a_valore = body.get("a_valore","")
     if not variabile: return jsonify({"errore":"manca la variabile da cambiare"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "composer:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("composer")
+    if _bloccata is not None:
+        return _bloccata
     key = os.environ.get("OPENAI_API_KEY","")
     from db import _get_conn, _release_conn
     conn = None

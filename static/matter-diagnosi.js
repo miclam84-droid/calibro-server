@@ -29,6 +29,8 @@ function _diagCerca(sintomo){
 
 function _diagRender(d, sintomo){
   var e=_escV, box=document.getElementById('diag-esito'); if(!box) return;
+  // 429 (limite di frequenza): il messaggio del server, non «non ho trovato una causa»
+  if(d && d.errore==='troppe_richieste'){ box.innerHTML='<div class="diag-vuoto">'+e(d.messaggio)+'</div>'; return; }
   var cause=(d.cause||[]);
   if(!cause.length){ box.innerHTML='<div class="diag-vuoto">Non ho trovato una causa per "'+e(sintomo)+'". Prova a descrivere il sintomo in modo diverso, o chiedi a Matter.</div>'; return; }
 

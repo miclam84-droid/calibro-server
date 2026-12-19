@@ -155,6 +155,11 @@ def menu_filosofia():
     fascia = (body.get("fascia_prezzo") or "").strip()
     if not (vibe or territorio or filo):
         return jsonify({"errore": "servono almeno vibe, territorio o filo conduttore"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "filosofia:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("filosofia")
+    if _bloccata is not None:
+        return _bloccata
     # per le carte vini, la logica di classificazione cambia (vitigno/acidità, non portate)
     _extra = ("Questo è un menu di tipo VINO: organizza per vitigno o per assi di "
               "acidità/struttura, non per portate.") if tipo_menu == "wine" else ""

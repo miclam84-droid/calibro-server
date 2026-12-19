@@ -556,6 +556,8 @@ window._galInvia=function(){
     .then(function(r){return r.json();})
     .then(function(j){
       _galBusy=false;
+      // 429 (limite di frequenza): messaggio chiaro, il campo resta attivo per riprovare
+      if(j.errore==='troppe_richieste'){ risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio)+'</div>'; return; }
       if(j.autorizzato===false || j.energia==='esaurita'){
         risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio||'Autonomia esaurita per oggi. Torna domani.')+'</div>';
         _galAutonomia('esaurita');
@@ -6236,6 +6238,8 @@ async function _generaFilosofia(){
       body:JSON.stringify({vibe:vibe.trim(), territorio:terr.trim(), filo_conduttore:filo.trim(), tipo_menu:'wine', stagione:'', fascia_prezzo:'media'})});
     var j=await r.json();
     var e=_escV;
+    // 429 (limite di frequenza): mostro il messaggio del server, non una scheda vuota
+    if(!r.ok){ if(out) out.innerHTML='<div class="calc-err">'+e(j.messaggio||'Errore. Riprova.')+'</div>'; return; }
     _cartaFilosofia = {filosofia_riassunto:j.filosofia_riassunto||'', regola_di_coerenza:j.regola_di_coerenza||'', tema_grafico:tema, macro:j.macro_ingredienti_target||[]};
     var macro=(j.macro_ingredienti_target||[]).map(function(m){ return '<span class="cf-macro">'+e(m)+'</span>'; }).join('');
     if(out) out.innerHTML=

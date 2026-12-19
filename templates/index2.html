@@ -1173,6 +1173,8 @@ function cercaCausa(pre){
 function _dev(){ try{return localStorage.getItem('matter_device')||'anon';}catch(e){return 'anon';} }
 function renderCausa(d, sint){
   var box=document.getElementById('ca-esito'); if(!box)return;
+  // 429 (limite di frequenza): il messaggio del server, non «non ho ancora una causa»
+  if(d && d.errore==='troppe_richieste'){ box.innerHTML='<div class="vt-wip">'+esc(d.messaggio)+'</div>'; return; }
   var cause=(d.cause||[]);
   if(!cause.length){ box.innerHTML='<div class="vt-wip">Non ho ancora una causa per "'+esc(sint)+'". Prova a descriverlo diverso.</div>'; return; }
   var h='';
