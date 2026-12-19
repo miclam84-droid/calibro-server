@@ -3581,11 +3581,22 @@ def _genera_in_background(job_id, richiesta, disciplina, salva, token):
     except Exception as e:
         _job_set(job_id, "errore", {"errore": str(e)[:150]})
 
+# Tetti giornalieri di /v1/genera-ricetta-async (costanti: si cambiano qui, nessuna variabile
+# d'ambiente). Per IP vale per TUTTA la rete: colleghi sullo stesso wifi (o clienti dello stesso
+# operatore mobile dietro un IP condiviso) si sommano. Scelta da confermare dal revisore (PR #804).
+_TETTO_GEN_GIORNO = 30      # generazioni al giorno per device (X-Device-Id, o IP se manca)
+_TETTO_GEN_GIORNO_IP = 30   # generazioni al giorno per IP del client (utils.ip_client)
+
+_MSG_CAP_NON_VERIFICABILE = "Servizio momentaneamente non disponibile, riprova tra poco."
+
+
 def _cap_generazioni_ok(device_id, limite=30):
-    """Anti-abuso: max <limite> generazioni AI al giorno per device. Conta su tabella leggera.
-    Ritorna True se sotto il limite (può generare), False se l'ha superato."""
+    """Anti-abuso: max <limite> generazioni AI al giorno per chiave. Conta su tabella leggera.
+    Ritorna True se sotto il limite (può generare), False se l'ha superato, None se il
+    conteggio NON è riuscito (DB giù): chi chiama deve RIFIUTARE (fail-closed, revisore 19/12)."""
     if not device_id:
         return True
+    conn = None
     try:
         conn = _get_conn()
         cur = conn.cursor()
@@ -3598,10 +3609,15 @@ def _cap_generazioni_ok(device_id, limite=30):
         n = cur.fetchone()[0]
         conn.commit(); cur.close(); _release_conn(conn)
         return n <= limite
-    except Exception:
-        try: _release_conn(conn)
-        except Exception: pass
-        return True  # in caso di errore non blocco l'utente (fail-open)
+    except Exception as e:
+        # solo il tipo di errore: il messaggio del driver può contenere i parametri (device, IP)
+        print(f"[GEN-CAP] conteggio non riuscito ({type(e).__name__}): generazione rifiutata", flush=True)
+        try:
+            if conn is not None:
+                _release_conn(conn)
+        except Exception:
+            pass
+        return None  # fail-closed: senza conteggio non si spende AI
 
 
 def _chiave_cap_ip():
@@ -3629,9 +3645,14 @@ def genera_ricetta_async():
     # tetto. Ora conta ANCHE per IP del client (stesso valore, 30): vale il più restrittivo.
     if _dev_cap.startswith("ip:"):
         _dev_cap = "dev:" + _dev_cap   # un device non può usare la chiave del conto di un IP
-    if not _cap_generazioni_ok(_dev_cap) or not _cap_generazioni_ok(_chiave_cap_ip()):
-        return jsonify({"errore": "cap_giornaliero",
-                        "messaggio": "Laboratorio saturo: hai raggiunto il limite di generazioni per oggi. Riprova domani."}), 429
+    # Revisore 19/12 sera: fail-CLOSED. Se il conteggio non riesce (None) si rifiuta con 503.
+    for _chiave, _tetto in ((_dev_cap, _TETTO_GEN_GIORNO), (_chiave_cap_ip(), _TETTO_GEN_GIORNO_IP)):
+        _esito = _cap_generazioni_ok(_chiave, _tetto)
+        if _esito is None:
+            return jsonify({"errore": "cap_non_verificabile", "messaggio": _MSG_CAP_NON_VERIFICABILE}), 503
+        if not _esito:
+            return jsonify({"errore": "cap_giornaliero",
+                            "messaggio": "Laboratorio saturo: hai raggiunto il limite di generazioni per oggi. Riprova domani."}), 429
     body = request.json or {}
     richiesta = (body.get("richiesta") or "").strip()
     disciplina = body.get("disciplina", "cucina")

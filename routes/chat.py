@@ -346,11 +346,31 @@ def _contesto_manifest(domanda):
     return "\n\n" + _APP_MANIFEST if _serve_manifest(domanda) else ""
 
 
+# Trial chat: domande gratis al giorno. Costanti: si cambiano qui, nessuna variabile d'ambiente.
+_TRIAL_LIMITE = 3        # per device (X-Device-Id), per utente registrato, o per IP se manca il device
+# Tetto per RETE degli anonimi (revisore 19/12 sera): X-Device-Id lo sceglie il client e
+# cambiarlo a ogni domanda azzerava il conto. Vale per tutta la rete (stesso IP): colleghi
+# sullo stesso wifi si sommano, e così i clienti di un operatore mobile dietro un IP condiviso.
+# 10 = tre colleghi con le loro 3 domande, più un margine. Scelta da confermare (PR #804).
+_TRIAL_LIMITE_IP = 10
+
+
+def _impronta_ip_trial():
+    """IP del client per il trial: solo dal proxy fidato (utils.ip_client, IPv6 per rete /64),
+    salvato come impronta SHA-256 ('h:' + 16 caratteri), MAI in chiaro. Dato pseudonimo."""
+    import hashlib as _hl
+    from utils import ip_client, _chiave_ip
+    return "h:" + _hl.sha256(_chiave_ip(ip_client()).encode()).hexdigest()[:16]
+
+
 def _gate_trial_chat(token_sess, device_id, ip):
     """Gate trial/paywall condiviso tra /chiedi e /chiedi/stream (prima lo stream non
     aveva gate: Sonnet gratis illimitato agli anonimi). Ritorna (blocco, status, trial_info):
     blocco = dict da restituire al client se bloccato, altrimenti None. Fail-CLOSED: se non
-    si puo' verificare, blocca (503) invece di servire AI gratis. 5 assaggi per device/utente."""
+    si puo' verificare, blocca (503) invece di servire AI gratis. _TRIAL_LIMITE domande al
+    giorno per device/utente; anonimi anche _TRIAL_LIMITE_IP per rete.
+    ip: NON più usato per contare né salvare (resta nella firma per i chiamanti): il gate
+    calcola da sé l'impronta dell'IP vero con utils.ip_client()."""
     if not DATABASE_URL:
         return None, 200, {}
     conn_t = None; cur_t = None
@@ -374,33 +394,58 @@ def _gate_trial_chat(token_sess, device_id, ip):
             return None, 200, {"piano": "pro"}
         # conteggio SOLO di oggi (giorno di calendario, ora di Roma): 3 domande/giorno, reset a mezzanotte
         _oggi = "ts >= date_trunc('day', now() AT TIME ZONE 'Europe/Rome') AT TIME ZONE 'Europe/Rome'"
+        _ip_h = _impronta_ip_trial()
+
+        def _conta(sql, valore):
+            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE {sql} AND {_oggi}", (valore,))
+            rt = cur_t.fetchone()
+            return int(rt[0]) if rt and rt[0] else 0
+
+        motivo = None
         if user_id_t:
-            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE user_id=%s AND {_oggi}", (user_id_t,))
+            n_chat = _conta("user_id=%s", user_id_t)
+            if n_chat >= _TRIAL_LIMITE:
+                motivo = "utente"
         elif device_id:
-            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE device_id=%s AND {_oggi}", (device_id,))
+            n_chat = _conta("device_id=%s", device_id)
+            if n_chat >= _TRIAL_LIMITE:
+                motivo = "device"
+            else:
+                # anche per rete: cambiare X-Device-Id non basta più (solo righe anonime)
+                n_rete = _conta("ip=%s AND user_id IS NULL", _ip_h)
+                if n_rete >= _TRIAL_LIMITE_IP:
+                    motivo = "rete"
         else:
-            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE ip=%s AND {_oggi}", (ip,))
-        rt = cur_t.fetchone()
-        n_chat = int(rt[0]) if rt and rt[0] else 0
-        if n_chat >= 3:
+            n_chat = _conta("ip=%s AND user_id IS NULL", _ip_h)
+            if n_chat >= _TRIAL_LIMITE:
+                motivo = "ip"
+        if motivo:
             cur_t.close(); _release_conn(conn_t)
             try:
                 import oss; oss.funnel_write("paywall_hit", user_id=user_id_t, email=None)
             except Exception:
                 pass
-            return ({"errore": "trial_esaurito", "n_chat": n_chat, "limite": 3, "periodo": "giorno",
-                "messaggio": "Hai usato le 3 domande di oggi.",
+            if motivo == "rete":
+                _tit = "Da questa rete sono già state usate le domande gratuite di oggi."
+                _sot = ("Il piano gratuito ha un limite giornaliero anche per rete (stesso wifi). "
+                        "Torna domani — oppure passa a Matter Pro e lavora senza limiti:")
+            else:
+                _tit = "Hai usato le 3 domande di oggi."
+                _sot = "Il piano gratuito dà 3 domande al giorno. Torna domani — oppure passa a Matter Pro e lavora senza limiti:"
+            return ({"errore": "trial_esaurito", "n_chat": n_chat, "limite": _TRIAL_LIMITE, "periodo": "giorno",
+                "motivo": motivo,
+                "messaggio": _tit,
                 "paywall": {
-                    "titolo": "Hai usato le 3 domande di oggi.",
-                    "sottotitolo": "Il piano gratuito dà 3 domande al giorno. Torna domani — oppure passa a Matter Pro e lavora senza limiti:",
+                    "titolo": _tit,
+                    "sottotitolo": _sot,
                     "vantaggi": ["Domande illimitate al banco", "Analisi delle tue preparazioni", "Foto di impasti e ingredienti", "Risposte a voce, mani libere", "Ragionamento sui tuoi valori"],
                     "prezzo": "€19,99 / mese", "cta": "Passa a Matter Pro →",
                     "nota": "L'Atlante, il Mirino e i Calcolatori restano sempre gratuiti."},
                 "trial_esaurito": True}, 402, {})
         if user_id_t:
-            cur_t.execute("INSERT INTO trial_chat (user_id,ip,device_id) VALUES (%s,%s,%s) RETURNING id", (user_id_t, ip, device_id or None))
+            cur_t.execute("INSERT INTO trial_chat (user_id,ip,device_id) VALUES (%s,%s,%s) RETURNING id", (user_id_t, _ip_h, device_id or None))
         else:
-            cur_t.execute("INSERT INTO trial_chat (ip,device_id) VALUES (%s,%s) RETURNING id", (ip, device_id or None))
+            cur_t.execute("INSERT INTO trial_chat (ip,device_id) VALUES (%s,%s) RETURNING id", (_ip_h, device_id or None))
         _rid = cur_t.fetchone()
         _trial_row_id = _rid[0] if _rid else None
         conn_t.commit()

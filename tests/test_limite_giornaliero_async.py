@@ -132,3 +132,80 @@ def test_un_device_non_puo_spacciarsi_per_la_chiave_di_un_ip(ctx):
 def test_l_ip_non_e_salvato_in_chiaro(ctx):
     _genera(ctx["c"], dev="dev-a", ip="93.40.7.7")
     assert not any("93.40.7.7" in k for k in ctx["righe"])
+
+
+# ── Revisione 19/12 sera: fail-closed ──────────────────────────────────────────────────────
+# Prima: se il conteggio su Postgres falliva, _cap_generazioni_ok rispondeva True (fail-open)
+# e la generazione AI partiva comunque, senza tetto. Dopo: la generazione è RIFIUTATA (503)
+# con un messaggio chiaro, e nel log non finiscono né il device né l'IP.
+
+class _ConnRotta:
+    def cursor(self):
+        return self
+
+    def execute(self, sql, params=None):
+        raise RuntimeError("server closed the connection unexpectedly")
+
+    def close(self):
+        pass
+
+    def commit(self):
+        pass
+
+
+def _db_rotto(monkeypatch, modo):
+    if modo == "query":
+        monkeypatch.setattr(api, "_get_conn", lambda: _ConnRotta())
+    else:
+        def _nessuna_conn():
+            raise RuntimeError("connection pool exhausted")
+        monkeypatch.setattr(api, "_get_conn", _nessuna_conn)
+
+
+@pytest.mark.parametrize("modo", ["query", "connessione"])
+def test_db_giu_la_generazione_e_rifiutata(ctx, monkeypatch, modo):
+    _db_rotto(monkeypatch, modo)
+    r = _genera(ctx["c"], dev="dev-a")
+    assert r.status_code == 503
+    assert r.get_json() == {"errore": "cap_non_verificabile",
+                            "messaggio": "Servizio momentaneamente non disponibile, riprova tra poco."}
+    assert avviati == []                     # nessuna generazione AI partita
+
+
+def test_db_giu_nel_log_niente_dati_personali(ctx, monkeypatch, capsys):
+    _db_rotto(monkeypatch, "query")
+    _genera(ctx["c"], dev="dev-segreto-123", ip="93.40.8.8")
+    out = capsys.readouterr()
+    log = out.out + out.err
+    assert "GEN-CAP" in log                  # l'errore è registrato...
+    assert "dev-segreto-123" not in log      # ...ma senza device
+    assert "93.40.8.8" not in log            # ...e senza IP
+
+
+def test_db_giu_al_secondo_conteggio_rifiuta(ctx, monkeypatch):
+    # il conto per device riesce, quello per IP no (errore a metà): si rifiuta lo stesso
+    righe = ctx["righe"]
+
+    class _CurMezzo(_FintoCursore):
+        def execute(self, sql, params=None):
+            if "INSERT INTO gen_cap" in sql and params[0].startswith("ip:"):
+                raise RuntimeError("statement timeout")
+            return super().execute(sql, params)
+
+    class _ConnMezza(_FintaConn):
+        def cursor(self):
+            return _CurMezzo(self.righe)
+
+    monkeypatch.setattr(api, "_get_conn", lambda: _ConnMezza(righe))
+    r = _genera(ctx["c"], dev="dev-a")
+    assert r.status_code == 503
+    assert righe == {"dev-a": 1}             # il conto per device è avvenuto
+    assert avviati == []
+
+
+def test_soglie_sono_costanti_modificabili(ctx, monkeypatch):
+    # punto D: la soglia per IP è una costante del modulo (nessuna variabile d'ambiente)
+    monkeypatch.setattr(api, "_TETTO_GEN_GIORNO_IP", 2)
+    assert _genera(ctx["c"], dev="d1").status_code == 202
+    assert _genera(ctx["c"], dev="d2").status_code == 202
+    assert _genera(ctx["c"], dev="d3").status_code == 429
