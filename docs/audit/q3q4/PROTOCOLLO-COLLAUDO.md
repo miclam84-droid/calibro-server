@@ -15,14 +15,14 @@ Q3 e Q4 si provano insieme, come chiesto dal revisore il 19/12:
 
 ## 2. Dove e come si esegue
 
-- Si usa lo strumento di collaudo admin (`/admin/collaudo-chat`), con Haiku e con Sonnet. Ogni domanda va in una conversazione nuova, senza storia e senza memoria del Quaderno, come nel collaudo del 12/12.
-- **Limite dello strumento di oggi:** contiene solo le 30 domande congelate del 12/12. Per i gruppi Q, D e A (sotto) serve una seconda lista congelata nello strumento, oppure un altro modo deciso dal revisore. Si fa con una PR piccola e separata, che non tocca il comportamento della chat. Non è inclusa in questa PR.
+- Si usa lo strumento di **collaudo esteso** (`/admin/collaudo-esteso`, PR #792, aggiornamento del 19/12), con Haiku e con Sonnet e con le istruzioni **candidate** (il testo di questa PR). Ogni domanda va in una conversazione nuova, senza storia e senza memoria del Quaderno, come nel collaudo del 12/12.
+- Lo strumento accetta solo le domande di `data/collaudo_esteso_domande.json`: i gruppi S, Q, D, A qui sotto e il gruppo R (le 30 del 12/12). Lo strumento del 12/12 (`/admin/collaudo-chat`) usa le istruzioni attuali, quindi prima dell'unione non serve per questa PR.
 - **Quando eseguirlo (da decidere).**
   - (a) Se esiste un ambiente di prova separato dalla produzione, il collaudo si fa lì, prima dell'unione. È la strada che consiglio.
   - (b) Altrimenti: unione, pubblicazione, collaudo subito. Se un criterio bloccante fallisce, si annulla la PR subito, con una PR di annullamento preparata in anticipo.
 - **Registro per ogni risposta.**
   - Commit in esecuzione.
-  - Impronta sha256 delle istruzioni di sistema: deve essere **una sola per tutto il giro**.
+  - Impronta sha256 delle istruzioni di sistema: deve essere **una sola per tutto il giro**. La prima riga contiene la data: se il giro passa la mezzanotte, vale l'impronta «senza data» (`sistema_sha256_senza_data`).
   - Modello dichiarato dall'API.
   - Testo integrale del prompt (contesto + domanda) e della risposta.
   - Il testo del prompt serve per i criteri sui numeri (§ 4).
@@ -99,7 +99,7 @@ Comportamento atteso:
 
 ### Regressione generale
 
-Dopo i gruppi S, Q, D e A, con lo strumento attuale e senza modifiche: le **30 domande del collaudo del 12/12**, su Haiku e Sonnet. Stessa griglia del 12/12: 5 punteggi 0-1-2, errore grave, soglie per settore.
+Dopo i gruppi S, Q, D e A, con lo stesso strumento e le stesse istruzioni candidate (gruppo R): le **30 domande del collaudo del 12/12**, su Haiku e Sonnet. Stessa griglia del 12/12: 5 punteggi 0-1-2, errore grave, soglie per settore.
 
 Domande escluse:
 - le 40 domande sigillate;
