@@ -1,0 +1,494 @@
+[
+ {
+  "id": "P01",
+  "gruppo": "pane_nuove",
+  "domanda": "La mia focaccia in teglia resta pallida sotto e si attacca al fondo: cosa cambio?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P02",
+  "gruppo": "pane_nuove",
+  "domanda": "Pizza tonda nel forno di casa a 250 gradi: quanto sottile la stendo e quanto la cuocio?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P03",
+  "gruppo": "pane_nuove",
+  "domanda": "Il mio impasto si strappa appena provo ad allargarlo, perché?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P04",
+  "gruppo": "pane_nuove",
+  "domanda": "Con 5 grammi di lievito di birra per chilo, quanto deve durare la lievitazione a temperatura ambiente?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P05",
+  "gruppo": "pane_nuove",
+  "domanda": "Che idratazione uso per una ciabatta con farina W260?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P06",
+  "gruppo": "pane_nuove",
+  "domanda": "La biga la lascio 16 o 24 ore? Che differenza fa sul risultato?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P07",
+  "gruppo": "pane_nuove",
+  "domanda": "Il mio poolish sa di acido dopo una notte, è normale?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P08",
+  "gruppo": "pane_nuove",
+  "domanda": "Come rinfresco il lievito madre il giorno prima di usarlo?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P09",
+  "gruppo": "pane_nuove",
+  "domanda": "Il glutine non si sviluppa e il test del velo non riesce mai: cosa cambio?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P10",
+  "gruppo": "pane_nuove",
+  "domanda": "Quanto sale metto su un chilo di semola rimacinata per un pane di grano duro?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P11",
+  "gruppo": "pane_nuove",
+  "domanda": "Le mie pagnotte si allargano invece di crescere in altezza, perché?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P12",
+  "gruppo": "pane_nuove",
+  "domanda": "La mollica mi viene compatta e senza alveoli, cosa sbaglio?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P13",
+  "gruppo": "pane_nuove",
+  "domanda": "La ciabatta mi viene piatta: devo fare più pieghe?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P14",
+  "gruppo": "pane_nuove",
+  "domanda": "La baguette appena fredda ha la crosta morbida, perché?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P15",
+  "gruppo": "pane_nuove",
+  "domanda": "Dopo l'appretto in cella le mie forme collassano quando le inforno, perché?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "P16",
+  "gruppo": "pane_nuove",
+  "domanda": "Idratazione al 70% o all'80%: cosa cambia nella struttura interna?",
+  "fonte": "inventata per Q2 (19/12), non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "S01",
+  "gruppo": "sfoglia_nuove",
+  "domanda": "Quando lamino la sfoglia il burro si spezza a scaglie, perché?",
+  "fonte": "inventata per Q2 (19/12): sfoglia senza parole del pane, fenomeno di settore panificazione (es. grassi nell'impasto)",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "S02",
+  "gruppo": "sfoglia_nuove",
+  "domanda": "Il mio impasto da croissant esce dal frigo troppo duro per laminarlo, cosa faccio?",
+  "fonte": "inventata per Q2 (19/12): croissant con la parola «impasto»; la guida entra per parole e il testo A dice che il 24-26 °C non vale per sfoglia e croissant",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "NM1",
+  "gruppo": "negativi_mollica",
+  "domanda": "Per le polpette ammollo la mollica nel latte: quanto la strizzo perché non vengano molli?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM2",
+  "gruppo": "negativi_mollica",
+  "domanda": "Polpette al sugo con mollica di pane raffermo ammollata nel latte: perché in cottura si sfaldano?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM3",
+  "gruppo": "negativi_mollica",
+  "domanda": "Gratin di cozze: la crosta di mollica e pecorino resta chiara, devo alzare il grill?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM4",
+  "gruppo": "negativi_mollica",
+  "domanda": "Peperoni ripieni con mollica, capperi e olive: il ripieno mi viene asciutto, perché?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM5",
+  "gruppo": "negativi_mollica",
+  "domanda": "Cotoletta: se uso la mollica fresca al posto del pangrattato la panatura si stacca, cosa cambio?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NM6",
+  "gruppo": "negativi_mollica",
+  "domanda": "Mollica di pane tostata in padella con le alici per condire la pasta: come la tengo croccante?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI1",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Ceci secchi: quante ore di idratazione in acqua fredda prima della cottura?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI2",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Fagioli borlotti secchi: l'idratazione in frigo o a temperatura ambiente cambia qualcosa?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI3",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Colla di pesce: quanto tempo di idratazione in acqua fredda e quanta acqua per foglio?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI4",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Semi di chia: quanto li lascio in idratazione nel latte di mandorla per un pudding?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI5",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Pasta fresca all'uovo: l'idratazione giusta la regolo con i tuorli o aggiungendo acqua?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI6",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Riso per sushi: quanti minuti di idratazione dopo il lavaggio prima di cuocerlo?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI7",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Funghi porcini secchi: come faccio l'idratazione senza perdere aroma?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "NI8",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Cocktail con semi di basilico: quanto tempo di idratazione prima di servirli?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "NI9",
+  "gruppo": "negativi_idratazione",
+  "domanda": "Devo idratare la gelatina in fogli in acqua fredda o calda?",
+  "fonte": "inventata per Q2 (19/12), test negativo chiesto dal revisore; non presa dalle 40 domande sigillate",
+  "scenari": {
+   "fenomeno di panificazione": [
+    "panificazione"
+   ],
+   "fenomeno neutro": [
+    "matter"
+   ]
+  },
+  "atteso_guida_dopo": ""
+ }
+]
