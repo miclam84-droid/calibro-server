@@ -177,9 +177,13 @@ const STRINGS_ES = {
     ct_sic_past_t:'Temperatura °C',
     ct_sic_past_time:'Tiempo (min)',
     ct_sic_ph:'pH',
-    ct_sic_shelf:'Vida útil orientativa',
-    ct_sic_shelf_disc:'Estimación orientativa — no sustituye pruebas microbiológicas.',
-    ct_sic_shelf_hint:'Estimación basada en Aw, pH y temperatura de conservación.',
+    ct_sic_shelf:'Vida útil — datos a medir',
+    ct_sic_shelf_disc:'La vida útil y las condiciones de conservación las establece el operador (OEA) con su propio plan HACCP, pruebas o datos del fabricante. Ningún valor aquí es una garantía de seguridad.',
+    ct_sic_shelf_hint:'Anota Aw, pH y temperatura medidos. Matter no calcula a partir de ellos una vida útil.',
+    ct_sic_shelf_nv:'No evaluable',
+    ct_sic_shelf_mancano:'Faltan datos: se necesitan mediciones y una evaluación HACCP.',
+    ct_sic_shelf_motivo:'Matter no calcula la seguridad ni la vida útil: no existe una base documental para estimarlas a partir de pH, Aw o temperatura.',
+    ct_sic_shelf_zona:'La temperatura indicada está en el rango 4–60 °C.',
     ct_sic_temp:'T conserv. °C',
     ct_sour:'Sour',
     ct_succo:'zumo ml',
@@ -1932,12 +1936,16 @@ const _strings = {
     ct_sic_disc_uk:'This tool provides indicative estimates based on scientific models. It does not replace official food safety management procedures, HACCP plans, or the advice of a qualified food safety professional.',
     // sicurezza calcolatori
     ct_tab_sic:'Sicurezza',
-    ct_sic_shelf:'Shelf life orientativa',
-    ct_sic_shelf_hint:'Stima basata su Aw, pH e temperatura di conservazione.',
+    ct_sic_shelf:'Shelf life — dati da misurare',
+    ct_sic_shelf_hint:'Annota Aw, pH e temperatura misurati. Matter non ne ricava una durata di conservazione.',
+    ct_sic_shelf_nv:'Non valutabile',
+    ct_sic_shelf_mancano:'Mancano dati: servono misure e una valutazione HACCP.',
+    ct_sic_shelf_motivo:'Matter non calcola la sicurezza né la durata di conservazione: non esiste una base documentale per stimarle da pH, Aw o temperatura.',
+    ct_sic_shelf_zona:'La temperatura indicata è nella fascia 4–60 °C.',
     ct_sic_aw:'Aw',
     ct_sic_ph:'pH',
     ct_sic_temp:'T conserv. °C',
-    ct_sic_shelf_disc:'Stima orientativa — non sostituisce test microbiologici né certificazioni.',
+    ct_sic_shelf_disc:'Durata e modalità di conservazione le stabilisce il titolare (OSA) con il proprio piano HACCP, prove o dati del produttore. Nessun valore qui è una garanzia di sicurezza.',
     ct_sic_past:'Pastorizzazione — riduzione logaritmica',
     ct_sic_past_hint:'Tempo necessario per ridurre la carica batterica a una data temperatura.',
     ct_sic_past_t:'Temperatura °C',
@@ -2138,12 +2146,16 @@ const _strings = {
     ct_sic_disc_uk:'This tool provides indicative estimates based on scientific models. It does not replace official food safety management procedures, HACCP plans, or the advice of a qualified food safety professional.',
     // sicurezza calcolatori
     ct_tab_sic:'Safety',
-    ct_sic_shelf:'Indicative shelf life',
-    ct_sic_shelf_hint:'Estimate based on Aw, pH and storage temperature.',
+    ct_sic_shelf:'Shelf life — data to measure',
+    ct_sic_shelf_hint:'Record measured Aw, pH and temperature. Matter does not derive a storage life from them.',
+    ct_sic_shelf_nv:'Not assessable',
+    ct_sic_shelf_mancano:'Missing data: measurements and a HACCP assessment are needed.',
+    ct_sic_shelf_motivo:'Matter does not calculate safety or storage life: there is no documented basis for estimating them from pH, Aw or temperature.',
+    ct_sic_shelf_zona:'The temperature entered is in the 4–60 °C range.',
     ct_sic_aw:'Aw',
     ct_sic_ph:'pH',
     ct_sic_temp:'Storage T °C',
-    ct_sic_shelf_disc:'Indicative estimate — does not replace microbiological testing or certifications.',
+    ct_sic_shelf_disc:'Storage life and storage conditions are set by the food business operator with their own HACCP plan, tests or manufacturer data. No value here is a guarantee of safety.',
     ct_sic_past:'Pasteurisation — log reduction',
     ct_sic_past_hint:'Time needed to reduce bacterial load at a given temperature.',
     ct_sic_past_t:'Temperature °C',
@@ -2327,9 +2339,13 @@ const _strings = {
     ct_sic_past_t:'Temperatura °C',
     ct_sic_past_time:'Tiempo (min)',
     ct_sic_ph:'pH',
-    ct_sic_shelf:'Vida útil orientativa',
-    ct_sic_shelf_disc:'Estimación orientativa — no sustituye pruebas microbiológicas.',
-    ct_sic_shelf_hint:'Estimación basada en Aw, pH y temperatura de conservación.',
+    ct_sic_shelf:'Vida útil — datos a medir',
+    ct_sic_shelf_disc:'La vida útil y las condiciones de conservación las establece el operador (OEA) con su propio plan HACCP, pruebas o datos del fabricante. Ningún valor aquí es una garantía de seguridad.',
+    ct_sic_shelf_hint:'Anota Aw, pH y temperatura medidos. Matter no calcula a partir de ellos una vida útil.',
+    ct_sic_shelf_nv:'No evaluable',
+    ct_sic_shelf_mancano:'Faltan datos: se necesitan mediciones y una evaluación HACCP.',
+    ct_sic_shelf_motivo:'Matter no calcula la seguridad ni la vida útil: no existe una base documental para estimarlas a partir de pH, Aw o temperatura.',
+    ct_sic_shelf_zona:'La temperatura indicada está en el rango 4–60 °C.',
     ct_sic_temp:'T conserv. °C',
     ct_sour:'Sour',
     ct_succo:'zumo ml',
@@ -2561,7 +2577,7 @@ function applicaStringheUI(){
   st('ct-sic-ph',_t('ct_sic_ph'));
   st('ct-sic-temp',_t('ct_sic_temp'));
   const shelfDisc=document.getElementById('ct-sic-shelf-disc');
-  if(shelfDisc) shelfDisc.textContent = _lang==='en' ? _t('ct_sic_disc_uk') : _t('ct_sic_shelf_disc');
+  if(shelfDisc) shelfDisc.textContent = _t('ct_sic_shelf_disc') + (_lang==='en' ? ' ' + _t('ct_sic_disc_uk') : '');
   st('ct-sic-past',_t('ct_sic_past'));
   st('ct-sic-past-hint',_t('ct_sic_past_hint'));
   st('ct-sic-past-t',_t('ct_sic_past_t'));
@@ -2585,45 +2601,35 @@ function applicaStringheUI(){
 /* ── CALCOLATORI SICUREZZA ALIMENTARE ─────────────────── */
 
 function calcShelfLife(){
-  const aw = parseFloat(document.getElementById('sic-aw').value)||0;
-  const ph = parseFloat(document.getElementById('sic-ph').value)||0;
-  const t  = parseFloat(document.getElementById('sic-temp').value)||4;
+  // CONTENIMENTO (revisore 19/12, stessa regola della PR #794 lato server):
+  // Matter NON stima la durata di conservazione da Aw, pH e temperatura (non c'e' una base
+  // documentale). Niente giorni, niente colore positivo: il riquadro dice sempre «non valutabile».
+  // Un campo vuoto resta vuoto (non vale 0) e 0 °C resta 0 °C (non diventa 4).
   const out = document.getElementById('sic-shelf-out');
-
-  // Modello semplificato Hurdle Technology
-  // ogni barriera riduce la crescita — combinazione moltiplicativa
-  let score = 0;
-  let flag = '';
-
-  // fattore Aw
-  if(aw < 0.60) score += 4;
-  else if(aw < 0.85) score += 3;
-  else if(aw < 0.93) score += 2;
-  else if(aw < 0.97) score += 1;
-  else score += 0;
-
-  // fattore pH
-  if(ph < 3.5) score += 4;
-  else if(ph < 4.0) score += 3;
-  else if(ph < 4.6) score += 2;
-  else if(ph < 5.5) score += 1;
-  else score += 0;
-
-  // fattore temperatura
-  if(t <= 2) score += 3;
-  else if(t <= 4) score += 2;
-  else if(t <= 8) score += 1;
-  else if(t > 60) score += 2; // caldo stabile
-  else { score += 0; flag = '⚠️ zona pericolo'; }
-
-  // stima giorni
-  const giorni = [1, 2, 4, 7, 14, 30, 90, 180][Math.min(score, 7)];
-  const livello = score >= 6 ? 'stabile' : score >= 4 ? 'buono' : score >= 2 ? 'limitato' : 'critico';
-  const col = score >= 4 ? 'var(--s700)' : score >= 2 ? 'var(--e700)' : '#c0392b';
-
-  out.innerHTML = `<span style="font-family:var(--mono);font-size:18px;font-weight:600;color:${col}">
-    ~${giorni} giorn${giorni===1?'o':'i'}</span>
-    <span style="font-size:12px;color:var(--ink-muted);margin-left:8px">${livello}${flag?' · '+flag:''}</span>`;
+  if(!out) return;
+  const leggi = id => {
+    const el = document.getElementById(id);
+    const v = el ? String(el.value == null ? '' : el.value).trim().replace(',', '.') : '';
+    if(v === '') return null;
+    const n = parseFloat(v);
+    return isFinite(n) ? n : null;
+  };
+  const aw = leggi('sic-aw'), ph = leggi('sic-ph'), t = leggi('sic-temp');
+  const mancano = aw === null || ph === null || t === null;
+  const num = n => n === null ? '—' : (_lang === 'en' ? String(n) : String(n).replace('.', ','));
+  const esc = x => String(x).replace(/[&<>\u0022]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\u0022':'&quot;'}[c]));
+  let html = '<div style="border:1px dashed var(--border);border-radius:8px;padding:10px 12px;color:var(--ink-muted)">'
+    + '<div style="font-family:var(--mono);font-size:14px;font-weight:600;color:var(--ink)">'
+    + esc(_t('ct_sic_shelf_nv')) + '</div>'
+    + '<div style="font-size:12px;line-height:1.5;margin-top:4px">'
+    + esc(mancano ? _t('ct_sic_shelf_mancano') : _t('ct_sic_shelf_motivo')) + '</div>'
+    + '<div style="font-family:var(--mono);font-size:11px;margin-top:6px">'
+    + 'Aw ' + esc(num(aw)) + ' · pH ' + esc(num(ph)) + ' · T ' + esc(num(t)) + (t === null ? '' : ' °C') + '</div>';
+  // solo confronto della temperatura inserita con la fascia 4–60 °C, come zona_pericolo in #794
+  if(t !== null && t > 4 && t < 60){
+    html += '<div style="font-size:12px;margin-top:4px;color:#c0392b">' + esc(_t('ct_sic_shelf_zona')) + '</div>';
+  }
+  out.innerHTML = html + '</div>';
 }
 
 function calcPastorizzazione(){
