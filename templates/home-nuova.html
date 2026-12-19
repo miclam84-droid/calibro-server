@@ -103,6 +103,9 @@
   .h3p-sec a{font-weight:600; font-size:14px; color:var(--soft); text-decoration:none}
   .h3p-sec a:hover{color:var(--verde-testo)}
   @media(min-width:860px){ .calc4{grid-template-columns:repeat(4,1fr)} }
+  /* sezione Capisci (audit 19/12): tre schede, stessa forma dei calcolatori */
+  .calc4.calc3 .c4:last-child{grid-column:1/-1}
+  @media(min-width:860px){ .calc4.calc3{grid-template-columns:repeat(3,1fr)} .calc4.calc3 .c4:last-child{grid-column:auto} }
 
   /* autocomplete */
   .ac-drop{position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:40; background:var(--panel);
@@ -291,6 +294,17 @@
     <a class="p3-link" href="/foto-nuovo" data-i18n="p_foto">Fotografa gli ingredienti →</a>
   </section>
 
+  <!-- CAPISCI (audit 19/12): la parte scientifica, prima raggiungibile solo da pagine secondarie.
+       Stessa forma delle schede dei calcolatori; etichette gia' nel dizionario (n_impara, n_rete…). -->
+  <section class="porta3" aria-labelledby="p-capisci-h">
+    <h2 class="p3-h" id="p-capisci-h" data-i18n="grp_capisci">Capisci</h2>
+    <div class="calc4 calc3">
+      <a class="c4" href="/impara"><span class="c4-n" data-i18n="n_impara">Impara</span><span class="c4-d" data-i18n="d_impara">approfondisci le discipline</span></a>
+      <a class="c4" href="/scienza"><span class="c4-n" data-i18n="n_scienza">Scienza</span><span class="c4-d" data-i18n="d_scienza">i fenomeni del mestiere, col loro principio</span></a>
+      <a class="c4" href="/scopri-nuovo"><span class="c4-n" data-i18n="n_rete">Rete dei sapori</span><span class="c4-d" data-i18n="d_rete">relazioni aromatiche tra ingredienti</span></a>
+    </div>
+  </section>
+
   <!-- INSTALLA PWA (bar dismissibile; si auto-nasconde se gia' installata) -->
   <div class="pwa-bar" id="pwa-bar" hidden style="margin-top:20px">
     <span class="pwa-txt" data-i18n="pwa_txt">Installa Matter Bench sul telefono</span>
@@ -403,6 +417,8 @@ window.I18N_DICT = {
   n_atlante: {it:"Atlante", en:"Atlas", es:"Atlas"},
   d_atlante: {it:"la biodiversità, territorio per territorio", en:"biodiversity, region by region", es:"la biodiversidad, territorio por territorio"},
   d_impara: {it:"approfondisci le discipline", en:"deepen the disciplines", es:"profundiza en las disciplinas"},
+  n_scienza: {it:"Scienza", en:"Science", es:"Ciencia"},
+  d_scienza: {it:"i fenomeni del mestiere, col loro principio", en:"the phenomena of the craft, with their principle", es:"los fenómenos del oficio, con su principio"},
   foto_entrata: {it:"Fotografa gli ingredienti sul banco", en:"Photograph the ingredients on your bench", es:"Fotografía los ingredientes en la mesa"},
   problema_entrata: {it:"Parti da un difetto da correggere", en:"Start from a defect to correct", es:"Empieza por un defecto a corregir"},
   chiedi_btn: {it:"Chiedi a Matter", en:"Ask Matter", es:"Pregunta a Matter"},
