@@ -498,3 +498,19 @@ def test_dieta_coerente_con_allergeni_dichiarati_a_mano(menu):
     assert voci[0]["allergeni_fonte"] == "ristoratore"
     assert voci[0]["dieta"]["senza_lattosio"] is False
     assert voci[0]["dieta"]["vegano"] is False
+
+
+def test_builder_ingredienti_oggetto_senza_allergeni_resta_analizzata(menu):
+    """Il builder manda gli ingredienti come oggetti {nome, quantita, unita}. Se all'analisi
+    arriva il testo dell'oggetto («{'nome': 'pomodoro', ...}») l'ingrediente sembra «non
+    riconosciuto» e, con la regola dei tre stati, un piatto senza allergeni con ingredienti noti
+    diventerebbe «non analizzato». All'analisi va il NOME dell'ingrediente."""
+    cli, _c, fdb = menu
+    voce = {"nome": "Pomodori al basilico",
+            "ingredienti": [{"nome": "pomodoro", "quantita": "80", "unita": "g"},
+                            {"nome": "basilico", "quantita": "2", "unita": "g"}]}
+    mid, voci = _crea(cli, fdb, [dict(voce)])
+    assert voci[0]["allergeni_stato"] == "analizzata"
+    assert voci[0]["allergeni"] == [] and "allergeni_warning" not in voci[0]
+    _b, dopo = _salva(cli, fdb, mid, [dict(voce)])
+    assert dopo[0]["allergeni_stato"] == "analizzata"

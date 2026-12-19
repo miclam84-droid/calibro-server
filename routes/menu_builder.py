@@ -389,7 +389,13 @@ def _segnali_voce(v):
     out = []
     for _src in (v.get("ingredienti"), v.get("descrizione"), v.get("nome")):
         if isinstance(_src, list):
-            out += [str(x) for x in _src if x]
+            # ingrediente-oggetto del builder ({nome, quantita, unita}): all'analisi va il NOME,
+            # non il testo dell'oggetto, che sembrerebbe «non riconosciuto» (revisore 19/12 notte:
+            # con i tre stati renderebbe «non analizzato» un piatto con ingredienti noti)
+            for x in _src:
+                x = x.get("nome") if isinstance(x, dict) else x
+                if x:
+                    out.append(str(x))
         elif _src:
             out.append(str(_src))
     return out
