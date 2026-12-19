@@ -3559,9 +3559,12 @@ async function _caricaAllergeniRicetta(dati){
       return '<span class="allerg-chip"><img src="/static/allergeni/'+e(ico)+'.svg" alt=""><span>'+e(a.nome||'')+'</span></span>';
     }
     var chips=dett.map(function(a){ return _chip(a); }).join('');
-    var daVerificare=poss.length?'<div class="allerg-da-verificare" style="margin-top:8px;padding-top:6px;border-top:1px dashed currentColor"><div class="allerg-lab">Da verificare (possibili, non confermati)</div><ul style="margin:4px 0 0 16px;padding:0">'+poss.map(function(a){ return '<li>'+e(a.nome||'')+': '+e(a.motivo||'')+'</li>'; }).join('')+'</ul></div>':'';
-    var box='<div class="allerg-box"><div class="allerg-lab">⚠ Allergeni presenti (certi)</div>'
-      + (chips?'<div class="allerg-chips">'+chips+'</div>':'<div class="allerg-warning">Nessun allergene certo individuato'+((poss.length||insuff.length)?': verificare i possibili e gli ingredienti indicati sotto.':'.')+'</div>')
+    // Revisore 19/12, terzo giro: etichette in it/en/es (i motivi arrivano gia' nella lingua
+    // richiesta da /v1/allergeni/deduci); "Da verificare" in un riquadro tratteggiato e in
+    // corsivo, diverso dai chip dei presenti.
+    var daVerificare=poss.length?'<div class="allerg-da-verificare" style="margin-top:8px;padding:6px 8px;border:1px dashed currentColor;border-radius:6px;font-style:italic"><div class="allerg-lab" style="font-style:normal">? '+_L({it:'Da verificare — possibile presenza, non accertata',en:'To be checked — possible presence, not confirmed',es:'Por verificar — posible presencia, no confirmada'})+'</div><div>'+_L({it:"Controllare sull'etichetta o sulla ricetta effettiva.",en:'Check the label or the actual recipe.',es:'Comprobar en la etiqueta o en la receta efectiva.'})+'</div><ul style="margin:4px 0 0 16px;padding:0">'+poss.map(function(a){ return '<li>'+e(a.nome||'')+': '+e(a.motivo||'')+'</li>'; }).join('')+'</ul></div>':'';
+    var box='<div class="allerg-box"><div class="allerg-lab">⚠ '+_L({it:'Allergeni presenti (certi)',en:'Allergens present (certain)',es:'Alérgenos presentes (seguros)'})+'</div>'
+      + (chips?'<div class="allerg-chips">'+chips+'</div>':'<div class="allerg-warning">'+_L({it:'Nessun allergene certo individuato',en:'No certain allergen found',es:'Ningún alérgeno seguro encontrado'})+((poss.length||insuff.length)?_L({it:': verificare i possibili e gli ingredienti indicati sotto.',en:': check the possible ones and the ingredients listed below.',es:': comprobar los posibles y los ingredientes indicados abajo.'}):'.')+'</div>')
       + daVerificare
       + (j.warning?'<div class="allerg-warning">'+e(j.warning)+'</div>':'')
       + (j.disclaimer?'<div class="allerg-disc">'+e(j.disclaimer)+'</div>':'')
@@ -4563,6 +4566,12 @@ async function _scaricaPdfMenu(url){
     var b=await r.blob(), u=URL.createObjectURL(b), a=document.createElement('a');
     a.href=u; a.download='menu.pdf'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function(){ URL.revokeObjectURL(u); }, 10000);
+    // revisore 19/12, terzo giro: menu creato prima dell'aggiornamento -> lo si dice al ristoratore
+    if(r.headers.get('X-Matter-Avviso-Allergeni')==='menu-preesistente'){
+      alert(_L({it:"Questo menu è stato creato prima dell'aggiornamento allergeni del 19/12: la sezione «Da verificare» non è stata calcolata per tutti i piatti e non compare nel PDF. Per averla, ricrea il menu.",
+                en:"This menu was created before the 19/12 allergen update: the «To be checked» section was not calculated for all dishes and does not appear in the PDF. To get it, create the menu again.",
+                es:"Este menú se creó antes de la actualización de alérgenos del 19/12: la sección «Por verificar» no se calculó para todos los platos y no aparece en el PDF. Para tenerla, vuelve a crear el menú."}));
+    }
   }catch(e){ alert('PDF non scaricato ('+(e&&e.message||'rete')+'). Riprova.'); }
 }
 function _mostraMenuPronto(id, accent){

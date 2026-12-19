@@ -13,6 +13,8 @@
 #   "sezioni": [ (nome_sezione, [voce, ...]), ... ],
 #   "legenda": [ (id_allergene, nome), ... ],    # già filtrata sugli allergeni usati
 #   "da_verificare": [ (nome_piatto, [nome_allergene, ...]), ... ],  # possibili, sezione separata
+#   "lingua": "it"|"en"|"es",       # lingua del menu per legenda e «da verificare» (default it)
+#   "allergeni_manuali": bool,      # qualche piatto ha allergeni inseriti a mano dal ristoratore
 # }
 # voce = { "nome","prezzo","descrizione","allergeni":[int], "dieta":{vegano,vegetariano,senza_glutine,senza_lattosio} }
 import html as _h
@@ -49,39 +51,91 @@ def _valid_hex(c):
     return ""
 
 
-# Allergeni POSSIBILI (revisore 19/12 sera): mai accanto al piatto come se fossero presenti;
-# si mostrano in una sezione separata, marcata «da verificare». Usato anche dal PDF di riserva.
-DA_VERIFICARE_TESTI = {
-    "it": ("DA VERIFICARE", "Allergeni possibili, non confermati: non sono indicati come presenti "
-                            "perché dipendono dalla marca o dalla ricetta. Verificare l'etichetta "
-                            "del prodotto usato."),
-    "en": ("TO BE CHECKED", "Possible allergens, not confirmed: they are not listed as present "
-                            "because they depend on the brand or the recipe. Check the label of "
-                            "the product used."),
-    "es": ("POR VERIFICAR", "Alérgenos posibles, no confirmados: no se indican como presentes "
-                            "porque dependen de la marca o de la receta. Comprobar la etiqueta del "
-                            "producto utilizado."),
+# Revisore 19/12, terzo giro: i «possibili» restano visibili sulla carta pubblica, ma la
+# distinzione grafica e semantica deve essere inequivocabile:
+#   «Allergeni presenti» = informazione certa dagli ingredienti (numeri accanto al piatto);
+#   «Da verificare»      = possibile presenza, da controllare su etichetta o ricetta effettiva.
+# Non due elenchi equivalenti: la legenda resta il «foot» del template; «Da verificare» è un
+# riquadro tratteggiato, in corsivo, senza grassetti, con la spiegazione PRIMA dei piatti.
+# Testi usati anche dal PDF di riserva (menu_builder.menu_pdf), nella lingua del menu.
+LEGENDA_TESTI = {
+    "it": ("Allergeni presenti",
+           "Informazione certa, in base agli ingredienti dichiarati dal ristoratore: i numeri "
+           "accanto a ogni piatto indicano gli allergeni presenti (Reg. UE 1169/2011)."),
+    "en": ("Allergens present",
+           "Certain information, based on the ingredients declared by the restaurant: the numbers "
+           "next to each dish indicate the allergens present (EU Reg. 1169/2011)."),
+    "es": ("Alérgenos presentes",
+           "Información cierta, según los ingredientes declarados por el restaurante: los números "
+           "junto a cada plato indican los alérgenos presentes (Reg. UE 1169/2011)."),
 }
+DA_VERIFICARE_TESTI = {
+    "it": {"titolo": "Da verificare", "sottotitolo": "Possibile presenza, non accertata",
+           "spiegazione": "Questi non sono allergeni presenti: sono possibili presenze, che "
+                          "dipendono dalla marca o dalla ricetta effettiva e vanno controllate "
+                          "sull'etichetta o sulla ricetta. Un allergene che non compare tra gli "
+                          "«Allergeni presenti» non è una garanzia di assenza: chiedere al personale.",
+           "possibile": "possibile",
+           "non_completa": "Questa sezione non è una verifica completa del piatto: gli allergeni "
+                           "sono dichiarati dal ristoratore.",
+           "manuali": "I piatti con allergeni inseriti a mano dal ristoratore non sono stati "
+                      "analizzati e non compaiono in questa sezione."},
+    "en": {"titolo": "To be checked", "sottotitolo": "Possible presence, not confirmed",
+           "spiegazione": "These are not allergens present: they are possible presences that "
+                          "depend on the brand or the actual recipe and must be checked on the "
+                          "label or the recipe. An allergen not listed under «Allergens present» "
+                          "is not a guarantee of absence: ask the staff.",
+           "possibile": "possible",
+           "non_completa": "This section is not a complete check of the dish: the allergens are "
+                           "declared by the restaurant.",
+           "manuali": "Dishes whose allergens were entered by hand by the restaurant have not "
+                      "been analysed and do not appear in this section."},
+    "es": {"titolo": "Por verificar", "sottotitolo": "Posible presencia, no confirmada",
+           "spiegazione": "Estos no son alérgenos presentes: son posibles presencias que dependen "
+                          "de la marca o de la receta efectiva y deben comprobarse en la etiqueta o "
+                          "en la receta. Un alérgeno que no aparece entre los «Alérgenos "
+                          "presentes» no es una garantía de ausencia: preguntar al personal.",
+           "possibile": "posible",
+           "non_completa": "Esta sección no es una verificación completa del plato: los alérgenos "
+                           "los declara el restaurante.",
+           "manuali": "Los platos con alérgenos introducidos a mano por el restaurante no se han "
+                      "analizado y no aparecen en esta sección."},
+}
+
+
+def _lingua_carta(d):
+    lingua = (d.get("lingua") or "it")
+    return lingua if lingua in ("it", "en", "es") else "it"
 
 
 def _da_verificare_html(d):
     righe = d.get("da_verificare") or []
     if not righe:
         return ""
-    titolo, nota = DA_VERIFICARE_TESTI["it"]
-    voci = " · ".join(f'<b>{_esc(nome)}</b>: {_esc(", ".join(allerg))}' for nome, allerg in righe)
-    return (f'<div class="foot foot-verifica" style="border-top:1px dashed currentColor">'
-            f'<span class="foot-lab">{titolo.capitalize()}</span>{voci}'
-            f'<div class="foot-note">{_esc(nota)}</div></div>')
+    t = DA_VERIFICARE_TESTI[_lingua_carta(d)]
+    voci = "".join(f'<li>{_esc(nome)} — {t["possibile"]}: {_esc(", ".join(allerg))}</li>'
+                   for nome, allerg in righe)
+    coda = t["non_completa"] + (" " + t["manuali"] if d.get("allergeni_manuali") else "")
+    return (f'<div class="foot-verifica" role="note" style="margin-top:22px;padding:12px 14px;'
+            f'border:1.5px dashed currentColor;border-radius:8px;font-size:11px;line-height:1.55;'
+            f'font-style:italic;opacity:.9;text-transform:none;letter-spacing:0;text-align:left">'
+            f'<div style="font-style:normal;font-size:11.5px;letter-spacing:.04em">'
+            f'<span aria-hidden="true" style="display:inline-block;width:1.5em;height:1.5em;'
+            f'line-height:1.5em;text-align:center;border:1px dashed currentColor;border-radius:50%;'
+            f'margin-right:7px">?</span>{_esc(t["titolo"])} — {_esc(t["sottotitolo"])}</div>'
+            f'<div style="margin-top:6px">{_esc(t["spiegazione"])}</div>'
+            f'<ul style="margin:6px 0 0 18px;padding:0">{voci}</ul>'
+            f'<div style="margin-top:6px">{_esc(coda)}</div>'
+            f'</div><!--/verifica-->')
 
 
 def _legenda_html(d):
     leg = " · ".join(f'<b>{i}</b> {_esc(t)}' for i, t in d.get("legenda", []))
     if not leg:
         return _da_verificare_html(d)
-    return (f'<div class="foot"><span class="foot-lab">Allergeni</span>{leg}'
-            f'<div class="foot-note">I numeri accanto a ogni piatto indicano gli allergeni '
-            f'(Reg. UE 1169/2011).</div></div>') + _da_verificare_html(d)
+    etichetta, nota = LEGENDA_TESTI[_lingua_carta(d)]
+    return (f'<div class="foot"><span class="foot-lab">{_esc(etichetta)}</span>{leg}'
+            f'<div class="foot-note">{_esc(nota)}</div></div>') + _da_verificare_html(d)
 
 
 # ============================================================

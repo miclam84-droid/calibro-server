@@ -133,10 +133,10 @@ def test_carta_html_possibili_non_accanto_al_piatto_ma_in_sezione_da_verificare(
     i = html.index('class="foot"')
     legenda = html[i:html.index("</div></div>", i)]
     assert "Frutta a guscio" not in legenda and "Soia" not in legenda
-    # sezione separata, marcata «da verificare»
-    assert 'class="foot foot-verifica"' in html
-    j = html.index('class="foot foot-verifica"')
-    sez = html[j:html.index("</div></div>", j)]
+    # sezione separata, marcata «da verificare» (dal terzo giro: riquadro proprio, non «foot»)
+    assert 'class="foot-verifica"' in html
+    j = html.index('class="foot-verifica"')
+    sez = html[j:html.index("<!--/verifica-->", j)]
     assert "Da verificare" in sez
     assert "Crêpe alla Nutella" in sez and "Frutta a guscio" in sez and "Soia" in sez
     assert "Semifreddo agli amaretti" in sez

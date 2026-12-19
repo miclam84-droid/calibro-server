@@ -323,6 +323,169 @@ _MOTIVO_SOLO_NOME = ("solo il nome del piatto, senza ingredienti: la ricetta rea
 _FF_NON_RICONOSCE = frozenset(("nuov",))
 
 
+# ── MOTIVI E AVVERTENZE IN INGLESE E SPAGNOLO (revisore 19/12, terzo giro) ──
+# «Il disclaimer generale tradotto non basta se il motivo specifico rimane in italiano.»
+# I dati restano in italiano (sopra); qui la traduzione di ogni motivo. Un test controlla che
+# ogni motivo di _POSSIBILI/_AMBIGUI/_MOTIVO_* abbia la sua traduzione: aggiungendo un motivo
+# va aggiunta anche qui. Le parole citate tra «» (il termine dell'ingrediente) restano come
+# le ha scritte il ristoratore.
+_MOTIVO_MARCA_TR = {
+    "en": "varies by brand/recipe: check the label of the product used",
+    "es": "varía según el fabricante o la elaboración: comprobar la etiqueta del producto "
+          "utilizado",
+}
+_MOTIVI_TR = {
+    "alcune tamari contengono frumento":
+        ("some tamari contain wheat", "algunas salsas tamari contienen trigo"),
+    "il pesto classico contiene formaggio, ma esistono pesti senza latte: verificare":
+        ("classic pesto contains cheese, but there are dairy-free pestos: check",
+         "el pesto clásico lleva queso, pero existen pestos sin leche: comprobar"),
+    "molti pesti pronti contengono anacardi o noci":
+        ("many ready-made pestos contain cashews or walnuts",
+         "muchos pestos preparados contienen anacardos o nueces"),
+    "molti sciroppi d'orzata contengono mandorle, altri solo aromi: da confermare sull'etichetta":
+        ("many orgeat syrups contain almonds, others only flavourings: confirm on the label",
+         "muchos siropes de orgeat contienen almendras, otros solo aromas: confirmar en la "
+         "etiqueta del producto"),
+    "alcune versioni contengono aceto di malto d'orzo: dipende dalla formulazione":
+        ("some versions contain barley malt vinegar: it depends on the formulation",
+         "algunas versiones llevan vinagre de malta de cebada: depende de la formulación"),
+    "la ricetta classica contiene acciughe: verificare l'etichetta":
+        ("the classic recipe contains anchovies: check the label",
+         "la receta clásica lleva anchoas: comprobar la etiqueta del producto"),
+    "la maggior parte contiene frumento, alcune no: verificare l'etichetta":
+        ("most contain wheat, some do not: check the label",
+         "la mayoría lleva trigo, algunas no: comprobar la etiqueta del producto"),
+    "si fa con salsa di soia, che spesso contiene frumento":
+        ("made with soy sauce, which often contains wheat",
+         "se hace con salsa de soja, que a menudo lleva trigo"),
+    "composizione variabile: gli amaretti si fanno con mandorle, con armelline (noccioli di "
+    "albicocca, che non sono frutta a guscio) o con entrambe, quindi le mandorle possono "
+    "mancare: verificare l'etichetta":
+        ("variable composition: amaretti are made with almonds, with apricot kernels (which are "
+         "not tree nuts) or with both, so almonds may be absent: check the label",
+         "composición variable: los amaretti se hacen con almendras, con huesos de albaricoque "
+         "(que no son frutos de cáscara) o con ambos, así que las almendras pueden faltar: "
+         "comprobar la etiqueta del producto"),
+    "spesso amido di frumento": ("often wheat starch", "a menudo almidón de trigo"),
+    "a volte estratto di crostacei": ("sometimes crustacean extract", "a veces extracto de crustáceos"),
+    "spesso albume d'uovo": ("often egg white", "a menudo clara de huevo"),
+    "a volte proteine di soia": ("sometimes soy protein", "a veces proteína de soja"),
+    "molte pastelle tempura contengono uovo":
+        ("many tempura batters contain egg", "muchos rebozados de tempura llevan huevo"),
+    "molte creme alla nocciola contengono latte":
+        ("many hazelnut spreads contain milk", "muchas cremas de avellana llevan leche"),
+    "spesso lecitina di soia": ("often soy lecithin", "a menudo lecitina de soja"),
+    "il gianduia al latte contiene latte":
+        ("milk gianduja contains milk", "el gianduja con leche lleva leche"),
+    "il cioccolato contiene spesso latte o tracce di latte":
+        ("chocolate often contains milk or traces of milk",
+         "el chocolate a menudo lleva leche o trazas de leche"),
+    "il liquore varia per marca; il biscotto ha composizione variabile (mandorle, armelline o "
+    "entrambe): verificare l'etichetta":
+        ("the liqueur varies by brand; the biscuit has a variable composition (almonds, apricot "
+         "kernels or both): check the label",
+         "el licor cambia según el fabricante; la galleta tiene composición variable (almendras, "
+         "huesos de albaricoque o ambos): comprobar la etiqueta del producto"),
+    "il biscotto contiene albume": ("the biscuit contains egg white", "la galleta lleva clara de huevo"),
+    "molte maionesi contengono senape":
+        ("many mayonnaises contain mustard", "muchas mayonesas llevan mostaza"),
+    "a base di maionese, spesso con senape":
+        ("mayonnaise-based, often with mustard", "a base de mayonesa, a menudo con mostaza"),
+    "molte versioni sono a base di maionese":
+        ("many versions are mayonnaise-based", "muchas versiones son a base de mayonesa"),
+    "contiene vino Marsala": ("contains Marsala wine", "lleva vino de Marsala"),
+    "di solito si fa con vino Marsala":
+        ("usually made with Marsala wine", "normalmente se hace con vino de Marsala"),
+    "si addensa con farina o con amido: dipende dalla ricetta":
+        ("thickened with flour or with starch: it depends on the recipe",
+         "se espesa con harina o con almidón: depende de la elaboración"),
+    "all'italiana contiene crema pasticcera":
+        ("the Italian version contains pastry cream", "a la italiana lleva crema pastelera"),
+    "con burro (latte) o con margarina: dipende dalla ricetta":
+        ("made with butter (milk) or with margarine: it depends on the recipe",
+         "con mantequilla (leche) o con margarina: depende de la elaboración"),
+    "di solito contiene uova": ("usually contains eggs", "normalmente lleva huevo"),
+    "di solito contiene burro o latte":
+        ("usually contains butter or milk", "normalmente lleva mantequilla o leche"),
+    "alcune mortadelle contengono pistacchi":
+        ("some mortadellas contain pistachios", "algunas mortadelas llevan pistachos"),
+    "il soffritto classico contiene sedano":
+        ("classic soffritto contains celery", "el sofrito clásico lleva apio"),
+    "la salsa Worcestershire contiene acciughe":
+        ("Worcestershire sauce contains anchovies", "la salsa Worcestershire lleva anchoas"),
+    "spesso sale al sedano o gambo di sedano":
+        ("often celery salt or a celery stick", "a menudo sal de apio o tallo de apio"),
+    "il misto può contenere crostacei":
+        ("the mix may contain crustaceans", "la mezcla puede llevar crustáceos"),
+    "la frutta candita è spesso trattata con solfiti":
+        ("candied fruit is often treated with sulphites",
+         "la fruta confitada a menudo se trata con sulfitos"),
+    # prefissi dei motivi «… : " + _MOTIVO_MARCA» (Frangelico, torrone, Nutella)
+    "liquore alla nocciola": ("hazelnut liqueur", "licor de avellana"),
+    "di solito mandorle, nocciole o pistacchi":
+        ("usually almonds, hazelnuts or pistachios", "normalmente almendras, avellanas o pistachos"),
+    "di solito contiene albume, ma non tutti i torroni":
+        ("usually contains egg white, but not all nougats do",
+         "normalmente lleva clara de huevo, pero no todos los turrones"),
+    "esistono torroni di arachidi": ("peanut nougats exist", "existen turrones de cacahuete"),
+    "crema alla nocciola": ("hazelnut spread", "crema de avellana"),
+    "di solito contiene latte, ma esistono versioni senza":
+        ("usually contains milk, but there are milk-free versions",
+         "normalmente lleva leche, pero existen versiones sin ella"),
+    _MOTIVO_NOCCIOLINE:
+        ("ambiguous term: specify peanuts or tree nuts",
+         "término ambiguo: especificar cacahuetes o frutos de cáscara"),
+    _MOTIVO_SCONOSCIUTO:
+        ("ingredient not recognised: check composition and label",
+         "ingrediente no reconocido: comprobar composición y etiqueta"),
+    _MOTIVO_COMPOSTO:
+        ("compound product: the allergens depend on the manufacturer's label, to be checked",
+         "producto compuesto: los alérgenos dependen de la etiqueta del fabricante, por comprobar"),
+    _MOTIVO_SOLO_NOME:
+        ("dish name only, without ingredients: the actual recipe may contain other allergens",
+         "solo el nombre del plato, sin ingredientes: la elaboración real puede llevar otros "
+         "alérgenos"),
+}
+# testi fissi del warning, per lingua
+_WARNING_TR = {
+    "solfiti": {"it": "Contiene solfiti (allergene #12), tipico di vino, spumanti e aperitivi.",
+                "en": "Contains sulphites (allergen #12), typical of wine, sparkling wines and "
+                      "aperitifs.",
+                "es": "Contiene sulfitos (alérgeno #12), típico del vino, los espumosos y los "
+                      "aperitivos."},
+    "possibile": {"it": "Possibile, da verificare sull'etichetta o sulla ricetta (varia per marca o "
+                        "ricetta): ",
+                  "en": "Possible, to be checked on the label or the recipe (varies by brand or "
+                        "recipe): ",
+                  "es": "Posible, por verificar en la etiqueta o en la elaboración (cambia según "
+                        "el fabricante o la elaboración): "},
+    "per": {"it": "per", "en": "for", "es": "por"},
+    "insufficiente": {"it": "Informazione insufficiente, da verificare: ",
+                      "en": "Insufficient information, to be checked: ",
+                      "es": "Información insuficiente, por verificar: "},
+}
+
+
+def _lingua(lang):
+    return lang if lang in ("it", "en", "es") else "it"
+
+
+def _traduci_motivo(motivo, lang):
+    """Motivo italiano → stessa frase in en/es. Senza traduzione resta l'italiano (il test
+    `test_ogni_motivo_ha_la_traduzione` impedisce che succeda per i motivi della mappa)."""
+    lang = _lingua(lang)
+    if lang == "it" or not motivo:
+        return motivo
+    k = 0 if lang == "en" else 1
+    if motivo in _MOTIVI_TR:
+        return _MOTIVI_TR[motivo][k]
+    coda = ": " + _MOTIVO_MARCA
+    if motivo.endswith(coda) and motivo[:-len(coda)] in _MOTIVI_TR:
+        return _MOTIVI_TR[motivo[:-len(coda)]][k] + ": " + _MOTIVO_MARCA_TR[lang]
+    return motivo
+
+
 def _nomi_ingredienti(ingredienti):
     nomi = []
     for ing in (ingredienti or []):
@@ -399,14 +562,16 @@ def _riconosciuto(nome):
     return any(resto.startswith(r) for r in _NOTI_SENZA_ALLERGENI)
 
 
-def analizza_allergeni(ingredienti, nome_piatto=""):
+def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
     """Deduzione allergeni in TRE categorie (revisore 19/12 notte):
       - allergeni: presenza CERTA (per definizione o per legge) — è la lista di sempre;
       - possibili: presenza POSSIBILE (composizione che cambia per marca/ricetta, o termine
         ambiguo) — [{id, motivo, termine}];
       - informazione_insufficiente: ingrediente non riconosciuto o prodotto composto di cui
         serve l'etichetta — [{ingrediente, motivo}].
+    `lang` (it|en|es, default it): lingua dei motivi e del warning (revisore 19/12, terzo giro).
     Deterministica (non AI). È una PROPOSTA: la verifica finale spetta al ristoratore."""
+    lang = _lingua(lang)
     nomi = _nomi_ingredienti(ingredienti)
     testo, ambigui, _ = _normalizza(" ".join([nome_piatto or ""] + nomi))
     certi = _certi(testo)
@@ -421,25 +586,29 @@ def analizza_allergeni(ingredienti, nome_piatto=""):
             continue
         visti.add(chiave)
         if _RE_COMPOSTO.search(" " + chiave + " "):
-            insufficiente.append({"ingrediente": nome, "motivo": _MOTIVO_COMPOSTO})
+            insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_COMPOSTO, lang)})
         elif not _riconosciuto(nome):
-            insufficiente.append({"ingrediente": nome, "motivo": _MOTIVO_SCONOSCIUTO})
+            insufficiente.append({"ingrediente": nome,
+                                  "motivo": _traduci_motivo(_MOTIVO_SCONOSCIUTO, lang)})
     if not nomi and (nome_piatto or "").strip():
-        insufficiente.append({"ingrediente": nome_piatto.strip(), "motivo": _MOTIVO_SOLO_NOME})
+        insufficiente.append({"ingrediente": nome_piatto.strip(),
+                              "motivo": _traduci_motivo(_MOTIVO_SOLO_NOME, lang)})
+    possibili = {aid: (termine, _traduci_motivo(motivo, lang))
+                 for aid, (termine, motivo) in possibili.items()}
 
     warning = None
     if 12 in certi and any(k in testo for k in ("vino", "prosecco", "spumante", "champagne", "aperol", "campari", "vermouth", "martini", "bitter")):
-        warning = "Contiene solfiti (allergene #12), tipico di vino, spumanti e aperitivi."
-    _nomi = {a["id"]: a["it"] for a in ALLERGENI_UE}
+        warning = _WARNING_TR["solfiti"][lang]
+    _nomi = {a["id"]: a[lang] for a in ALLERGENI_UE}
     if possibili:
-        righe = "; ".join(f"{_nomi[aid]} (#{aid}) per «{termine}»: {motivo}"
+        per = _WARNING_TR["per"][lang]
+        righe = "; ".join(f"{_nomi[aid]} (#{aid}) {per} «{termine}»: {motivo}"
                           for aid, (termine, motivo) in sorted(possibili.items()))
-        avviso = ("Possibile, da verificare sull'etichetta o sulla ricetta (varia per marca o "
-                  "ricetta): " + righe + ".")
+        avviso = _WARNING_TR["possibile"][lang] + righe + "."
         warning = (warning + " " + avviso) if warning else avviso
     if insufficiente:
         righe = "; ".join(f"«{v['ingrediente']}» ({v['motivo']})" for v in insufficiente)
-        avviso = "Informazione insufficiente, da verificare: " + righe + "."
+        avviso = _WARNING_TR["insufficiente"][lang] + righe + "."
         warning = (warning + " " + avviso) if warning else avviso
     return {
         "allergeni": sorted(certi),
@@ -548,7 +717,7 @@ def deduci():
         return jsonify({"errore": "'ingredienti' deve essere una lista"}), 400
     if not ingredienti and not nome_piatto:
         return jsonify({"errore": "ingredienti mancanti"}), 400
-    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto)
+    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto, lang=lang)
     # `allergeni` resta = SOLO i certi (compatibilità: Cifra, frontend, menu). Le chiavi nuove
     # `allergeni_possibili` e `informazione_insufficiente` si aggiungono; il disclaimer dice
     # esplicitamente quando la lista non basta, nella lingua richiesta (revisore 19/12 sera).
@@ -574,7 +743,7 @@ def allergeni_ricetta(rid):
                             "disclaimer": _DISCLAIMER_NON_CALCOLATI[lang]}), 404
         ing_raw = row["ingredienti"] if hasattr(row, "keys") else row[0]
         ings = ing_raw if isinstance(ing_raw, list) else (_j.loads(ing_raw) if ing_raw else [])
-        r = analizza_allergeni(ings)
+        r = analizza_allergeni(ings, lang=lang)
         # SEMPRE l'avvertenza (decisione del revisore 19/12): anche con lista vuota.
         risposta = {"ricetta_id": rid}
         risposta.update(_risposta_allergeni(r, lang))
