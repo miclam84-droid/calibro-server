@@ -225,7 +225,9 @@ def supporto():
         "SEZIONI: Scopri (fenomeni), Lezione (percorso guidato), Mappa (atlante), Chiedi (assistente AI). "
         "Piano Pro a 19,99€/mese, con prova gratuita. "
         "Aiuta l'utente a usare l'app. NON inventare funzioni inesistenti. Se non sai o è un problema "
-        "tecnico, di' che il team risponde via email entro 24 ore. Massimo 4 frasi, tono diretto e caldo."
+        "tecnico, dillo con semplicità: cosa succede al messaggio lo scrive il sistema sotto la tua "
+        "risposta. Non promettere tempi di risposta e non promettere risposte via email. "
+        "Massimo 4 frasi, tono diretto e caldo."
     )
     # costruisci il contesto multi-turno
     conversazione = ""
@@ -243,11 +245,14 @@ def supporto():
         pass
     if salvato:
         if user_id:
-            conferma = "Il tuo messaggio è stato registrato — ti risponderemo via email entro 24 ore."
+            # revisore 19/12: nessuna promessa di tempi (l'account ha sempre un'email)
+            conferma = ("Il tuo messaggio è stato registrato. Ti risponderemo all'indirizzo email "
+                        "del tuo account appena possibile.")
         else:
-            # anonimo: nessuna email a cui rispondere, non lo promettiamo
+            # anonimo: nessuna email a cui rispondere, non promettiamo risposte
             conferma = ("Il tuo messaggio è stato registrato. Non hai effettuato l'accesso, "
-                        "quindi non possiamo risponderti via email.")
+                        "quindi non abbiamo un tuo indirizzo email: puoi scriverlo in un nuovo "
+                        "messaggio oppure accedere al tuo account e scriverci da lì.")
         if not risposta:
             risposta = "Non riesco a rispondere in questo momento. " + conferma
         else:
