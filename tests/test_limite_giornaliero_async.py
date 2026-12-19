@@ -64,7 +64,11 @@ def ctx(monkeypatch):
     monkeypatch.delenv("IP_FONTE", raising=False)
     monkeypatch.setattr(api, "_get_conn", lambda: _FintaConn(righe))
     monkeypatch.setattr(api, "_release_conn", lambda c: None)
-    monkeypatch.setattr(api, "_check_rate_limit_ai", lambda *a, **k: True)  # limite al minuto: altro test
+    # limite al minuto: altro test. Due nomi perché la PR #791 passa questa rotta da
+    # _check_rate_limit_ai a utils.entro_limite_ai_pubblico (così il test regge in entrambi i casi)
+    monkeypatch.setattr(api, "_check_rate_limit_ai", lambda *a, **k: True)
+    import utils
+    monkeypatch.setattr(utils, "entro_limite_ai_pubblico", lambda *a, **k: True)
     monkeypatch.setattr(api, "_ensure_jobs_table", lambda: None)
     monkeypatch.setattr(api, "_pulisci_job_vecchi", lambda: None)
     monkeypatch.setattr(api, "_job_set", lambda *a, **k: None)
