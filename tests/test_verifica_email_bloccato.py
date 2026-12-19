@@ -430,7 +430,7 @@ def test_colonna_mancante_503_senza_attivare(monkeypatch):
             self.ultimo = sql
 
         def fetchone(self):
-            return ("nuovo@example.com",) if "FROM verifica_email" in (self.ultimo or "") else None
+            return ("nuovo@example.com",) if "verifica_email" in (self.ultimo or "") else None
 
         def close(self):
             pass
@@ -455,3 +455,53 @@ def test_colonna_mancante_503_senza_attivare(monkeypatch):
     assert "token" not in r.get_json()
     assert not any("INSERT INTO sessioni" in s for s in eseguite)
     assert rollback and len(rilasciate) == 1
+
+
+# ═════════════════ 4. Concorrenza (revisore 19/12: consumo atomico del link) ═════════════════
+
+def _verifica_in_thread(client, tok):
+    import threading
+    esito = {}
+    t = threading.Thread(target=lambda: esito.update(r=_verifica(client, tok)))
+    t.start()
+    return t, esito
+
+
+def test_link_consumato_in_modo_atomico_nessun_doppio_uso(db, client):
+    """Due richieste con lo stesso link: la seconda non deve creare un'altra sessione.
+    Qui la «prima» è una transazione aperta che ha già consumato il link e non ha ancora fatto
+    commit. Su 25e3471 (SELECT e poi UPDATE separati) la richiesta legge il link come ancora
+    valido, attiva l'account e crea una sessione: 200. Ora il link si consuma con un solo
+    UPDATE ... WHERE usato=FALSE RETURNING: la richiesta aspetta, vede il link usato, 400."""
+    import time as _t
+    db.applica_b1()
+    a = db.nuova()
+    a.cursor().execute("UPDATE verifica_email SET usato=TRUE WHERE token='VER-NUOVO'")
+    t, esito = _verifica_in_thread(client, "VER-NUOVO")
+    _t.sleep(1.0)
+    a.commit()
+    t.join(15)
+    assert not t.is_alive()
+    r = esito["r"]
+    assert r.status_code == 400, r.get_json()
+    assert r.get_json()["errore"] == MSG_LINK_NON_VALIDO
+    assert _stato(db, 2) == (False, 0)
+
+
+def test_blocco_in_corso_durante_la_verifica_nessuna_attivazione(db, client):
+    """Blocco e verifica nello stesso momento: il blocco tiene la riga utenti (come il passo 3),
+    la verifica aspetta e poi ricontrolla bloccato_il IS NULL sulla riga aggiornata: niente
+    attivazione, niente sessione."""
+    import time as _t
+    db.applica_b1()
+    a = db.nuova()
+    a.cursor().execute("UPDATE utenti SET attivo=FALSE, bloccato_il=NOW(), bloccato_motivo='prova' WHERE id=2")
+    t, esito = _verifica_in_thread(client, "VER-NUOVO")
+    _t.sleep(1.0)
+    a.commit()
+    t.join(15)
+    assert not t.is_alive()
+    r = esito["r"]
+    assert r.status_code == 400, r.get_json()
+    assert _stato(db, 2) == (False, 0)
+    assert client.email_inviate == []

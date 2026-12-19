@@ -149,8 +149,13 @@ def verifica_email_route():
         import psycopg2
         conn = _get_conn()
         cur = conn.cursor()
+        # Consumo ATOMICO del link (revisore 19/12): un solo UPDATE ... WHERE usato=FALSE RETURNING.
+        # Due richieste con lo stesso link: la seconda aspetta il lucchetto sulla riga, la ritrova
+        # usata e riceve 400. Nella stessa transazione dell'attivazione: se poi si annulla (503),
+        # il link torna valido.
         cur.execute(
-            "SELECT email FROM verifica_email WHERE token=%s AND scade>NOW() AND usato=FALSE", (tok,)
+            "UPDATE verifica_email SET usato=TRUE WHERE token=%s AND scade>NOW() AND usato=FALSE "
+            "RETURNING email", (tok,)
         )
         row = cur.fetchone()
         if not row:
@@ -175,7 +180,6 @@ def verifica_email_route():
             return jsonify({"errore": _MSG_VERIFICA_NON_DISPONIBILE.get(
                 _lang_503, _MSG_VERIFICA_NON_DISPONIBILE["it"])}), 503
         attivato = cur.fetchone()
-        cur.execute("UPDATE verifica_email SET usato=TRUE WHERE token=%s", (tok,))
         if not attivato:
             # account bloccato o non più esistente: link consumato, nessuna sessione, stesso
             # messaggio di un link non valido (non si rivela che l'account è bloccato).
