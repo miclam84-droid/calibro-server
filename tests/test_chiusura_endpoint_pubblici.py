@@ -4,10 +4,13 @@ spesa, docs/sprint3/SPEC-TETTO-SPESA-AI-30-EURO.md, «fuori perimetro»).
 1) /nodo con un id che non esiste nel grafo: 404 e NESSUNA chiamata AI.
 2) genera-ricetta e twist con salva=true: serve un utente autenticato (401 altrimenti), e il
    controllo è PRIMA della generazione AI. Senza salva la generazione resta com'è.
-3) /v1/quality-eval: strumento interno, chiave admin SOLO nell'header X-Admin-Secret.
+3) /v1/quality-eval e /quality-test: 410 (revisore 19/12 notte), nessuna AI; file statico tolto.
 4) Rotte pubbliche AI senza limitatore: stesso limitatore di abbina/quiz/supporto
    (utils.entro_limite_ai_pubblico → _check_rate_limit_ai con utils.ip_client()), budget
    separato per rotta, 429 con messaggio, nessuna chiamata AI oltre il limite.
+5) IP del client (revisore 19/12 notte): genera-ricetta, genera-ricetta-async, naming e
+   riconosci-ingredienti contano per utils.ip_client() (X-Real-IP dell'edge Railway), mai per
+   la parte di X-Forwarded-For scritta dal client.
 
 Nessun Postgres, nessuna rete, nessuna AI vera: tutto finto (mock)."""
 import base64
@@ -257,7 +260,10 @@ def test_senza_salva_generazione_invariata(ricette, path, corpo):
     assert ricette["conn"].scritture_ricette() == []
 
 
-# ───────────────────────── 3) quality-eval ─────────────────────────
+# ───────────────────────── 3) quality-eval e /quality-test: 410 ─────────────────────────
+# Revisore 19/12 notte: «preferisco 410 se non serve più al flusso operativo». Lo strumento non
+# serve più (sostituito da /admin/collaudo-chat, dal metodo Q1 e dal collaudo esteso #792):
+# 410 per TUTTI (anche con la chiave giusta), nessuna chiamata AI, pagina e file statico tolti.
 @pytest.fixture
 def qeval(monkeypatch):
     stato = {"ai": 0}
@@ -277,36 +283,35 @@ def qeval(monkeypatch):
 QE = {"domanda": "d", "risposta": "r", "attesa": "a"}
 
 
-def test_quality_eval_senza_chiave_403_senza_ai(qeval):
-    r = qeval["client"].post("/v1/quality-eval", json=QE, headers=_h())
-    assert r.status_code == 403
+@pytest.mark.parametrize("extra", [{}, {"X-Admin-Secret": "no"}, {"X-Admin-Secret": SEGRETO}],
+                         ids=["senza-chiave", "chiave-sbagliata", "chiave-giusta"])
+def test_quality_eval_410_per_tutti_senza_ai(qeval, extra):
+    r = qeval["client"].post("/v1/quality-eval", json=QE, headers=_h(**extra))
+    assert r.status_code == 410
+    d = r.get_json()
+    assert d["disattivato"] is True and d["strumento"] == "quality-eval"
+    assert "collaudo" in d["motivo"]
     assert qeval["ai"] == 0
 
 
-def test_quality_eval_chiave_nell_url_non_vale(qeval):
+def test_quality_eval_chiave_nell_url_410_senza_ai(qeval):
     r = qeval["client"].post("/v1/quality-eval?s=" + SEGRETO, json=QE, headers=_h())
-    assert r.status_code == 403
+    assert r.status_code == 410
     assert qeval["ai"] == 0
 
 
-def test_quality_eval_chiave_sbagliata_403(qeval):
-    r = qeval["client"].post("/v1/quality-eval", json=QE, headers=_h(**{"X-Admin-Secret": "no"}))
-    assert r.status_code == 403
-    assert qeval["ai"] == 0
+def test_pagina_quality_test_410(qeval):
+    r = qeval["client"].get("/quality-test", headers=_h())
+    assert r.status_code == 410
+    assert r.get_json()["strumento"] == "quality-test"
 
 
-def test_quality_eval_senza_admin_secret_configurato_403(qeval, monkeypatch):
-    monkeypatch.delenv("ADMIN_SECRET", raising=False)
-    r = qeval["client"].post("/v1/quality-eval", json=QE, headers=_h(**{"X-Admin-Secret": ""}))
-    assert r.status_code == 403
-    assert qeval["ai"] == 0
-
-
-def test_quality_eval_chiave_nell_header_funziona(qeval):
-    r = qeval["client"].post("/v1/quality-eval", json=QE, headers=_h(**{"X-Admin-Secret": SEGRETO}))
-    assert r.status_code == 200
-    assert r.get_json()["voto_globale"] == 8
-    assert qeval["ai"] == 1
+def test_file_statico_quality_test_tolto():
+    # Flask serve da solo tutto quello che sta in static/: senza togliere il file la vecchia
+    # pagina resterebbe raggiungibile a /static/quality_test.html anche con la rotta a 410.
+    import pathlib
+    radice = pathlib.Path(__file__).resolve().parent.parent
+    assert not (radice / "static" / "quality_test.html").exists()
 
 
 # ───────────────────────── 4) limitatore sulle rotte pubbliche AI ─────────────────────────
@@ -409,3 +414,111 @@ def test_riconosci_multipart_conta_anche_lui(pubbliche):
                content_type="multipart/form-data")
     assert r.status_code == 429
     assert r.get_json()["messaggio"]   # foto-nuovo.html e matter.js mostrano «messaggio»
+
+
+# ───────────────────────── 5) IP del client: mai X-Forwarded-For a sinistra ─────────────────
+# Revisore 19/12 notte: «non considero risolto il rate limit finché non viene verificata la
+# sorgente dell'IP. Non basta leggere un header controllabile dal client.»
+@pytest.fixture
+def generazioni(monkeypatch):
+    stato = {"ai": 0, "thread": 0, "cap": []}
+
+    def genera(*a, **k):
+        stato["ai"] += 1
+        return {"nome": "Torta di prova", "ingredienti": [], "procedimento": []}
+
+    class ThreadFinto:
+        def __init__(self, *a, **k):
+            pass
+
+        def start(self):
+            stato["thread"] += 1          # qui partirebbe la generazione AI in background
+
+    def cap(dev, limite=30):
+        stato["cap"].append(dev)
+        return True
+
+    monkeypatch.setattr(builder, "genera_ricetta", genera)
+    monkeypatch.setattr(verificatore_ricette, "verifica_ricetta", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(db, "carica_grafo", lambda: RicetteFinte())
+    monkeypatch.setattr(api, "_ensure_jobs_table", lambda: None)
+    monkeypatch.setattr(api, "_pulisci_job_vecchi", lambda: None)
+    monkeypatch.setattr(api, "_job_set", lambda *a, **k: None)
+    monkeypatch.setattr(api, "_cap_generazioni_ok", cap)
+    monkeypatch.setattr(api._threading, "Thread", ThreadFinto)
+    app = flask.Flask(__name__)
+    app.register_blueprint(api.bp)
+    stato["client"] = app.test_client()
+    stato["partite"] = lambda: stato["ai"] + stato["thread"]
+    return stato
+
+
+ROTTE_RICETTA = [("sync", "/v1/genera-ricetta"), ("async", "/v1/genera-ricetta-async")]
+
+
+@pytest.mark.parametrize("nome,path", ROTTE_RICETTA, ids=[r[0] for r in ROTTE_RICETTA])
+def test_genera_ricetta_xff_falsificato_non_aggira(generazioni, nome, path):
+    c = generazioni["client"]
+    corpo = {"richiesta": "un dolce al cioccolato"}
+    codici = [c.post(path, json=corpo, headers=_h(xff_client=f"6.6.6.{i}")).status_code
+              for i in range(12)]
+    # stesso IP vero (X-Real-IP 1.2.3.4): dopo LIMITE richieste scatta il 429
+    assert codici[0] in (200, 202) and codici[:LIMITE] == [codici[0]] * LIMITE
+    assert set(codici[LIMITE:]) == {429}
+    assert generazioni["partite"]() == LIMITE
+
+
+@pytest.mark.parametrize("nome,path", ROTTE_RICETTA, ids=[r[0] for r in ROTTE_RICETTA])
+def test_genera_ricetta_device_id_nuovo_non_aggira(generazioni, nome, path):
+    c = generazioni["client"]
+    corpo = {"richiesta": "un dolce al cioccolato"}
+    for i in range(LIMITE):
+        c.post(path, json=corpo, headers=_h(dev=f"d{i}"))
+    r = c.post(path, json=corpo, headers=_h(dev="nuovo", xff_client="6.6.6.6"))
+    assert r.status_code == 429
+    d = r.get_json()
+    assert d["errore"] == "rate_limit" and "Attendi" in d["messaggio"]   # testo invariato
+
+
+def test_genera_ricetta_chiave_dal_proxy_non_dall_header_del_client(generazioni):
+    c = generazioni["client"]
+    for xff in ("6.6.6.1", "9.9.9.9", "1.1.1.1"):
+        c.post("/v1/genera-ricetta", json={"richiesta": "x"}, headers=_h(xff_client=xff))
+    chiavi = [k for k in utils._rate_store_ai if k.startswith("ricetta:ip:")]
+    assert chiavi == ["ricetta:ip:1.2.3.4"]
+    assert not any("6.6.6" in k or "9.9.9.9" in k for k in utils._rate_store_ai)
+
+
+def test_genera_ricetta_sync_e_async_stesso_budget(generazioni):
+    c = generazioni["client"]
+    for _ in range(LIMITE):
+        c.post("/v1/genera-ricetta", json={"richiesta": "x"}, headers=_h())
+    assert c.post("/v1/genera-ricetta-async", json={"richiesta": "x"}, headers=_h()).status_code == 429
+
+
+def test_genera_ricetta_ip_diversi_budget_diversi(generazioni):
+    c = generazioni["client"]
+    for _ in range(LIMITE):
+        c.post("/v1/genera-ricetta", json={"richiesta": "x"}, headers=_h(ip="1.2.3.4"))
+    assert c.post("/v1/genera-ricetta", json={"richiesta": "x"}, headers=_h(ip="1.2.3.4")).status_code == 429
+    assert c.post("/v1/genera-ricetta", json={"richiesta": "x"}, headers=_h(ip="5.6.7.8")).status_code == 200
+
+
+def test_async_cap_giornaliero_senza_device_usa_ip_vero(generazioni):
+    # prima: senza X-Device-Id il conto giornaliero usava remote_addr, che dietro l'edge è
+    # l'indirizzo del proxy (tutti gli utenti senza device nello stesso conto)
+    c = generazioni["client"]
+    c.post("/v1/genera-ricetta-async", json={"richiesta": "x"},
+           headers=_h(xff_client="6.6.6.6"), environ_base={"REMOTE_ADDR": "10.0.0.1"})
+    assert generazioni["cap"] == ["1.2.3.4"]
+
+
+@pytest.mark.parametrize("path,corpo", [
+    ("/v1/menu/naming", {"ingredienti": ["fragola", "basilico"]}),
+    ("/v1/menu/riconosci-ingredienti", {"immagini_b64": [_IMG]}),
+], ids=["naming", "riconosci"])
+def test_limite_generale_conta_ip_del_proxy(pubbliche, monkeypatch, path, corpo):
+    visti = []
+    monkeypatch.setattr(api, "_check_rate_limit", lambda ip: visti.append(ip) or True)
+    pubbliche["client"].post(path, json=corpo, headers=_h(xff_client="6.6.6.6"))
+    assert visti == ["1.2.3.4"]

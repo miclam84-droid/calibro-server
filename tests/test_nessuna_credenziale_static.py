@@ -22,5 +22,9 @@ def test_nessun_campo_password_precompilato():
 
 
 def test_quality_test_senza_email_precompilata():
-    t = (RADICE / "static" / "quality_test.html").read_text(encoding="utf-8")
+    # PR #791 (revisore 19/12 notte) toglie del tutto la pagina: se il file non c'è, va bene così.
+    f = RADICE / "static" / "quality_test.html"
+    if not f.exists():
+        return
+    t = f.read_text(encoding="utf-8")
     assert not re.search(r'id="email" value="[^"]+@', t)

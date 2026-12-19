@@ -545,8 +545,12 @@ def genera_ricetta_endpoint():
     le allucinazioni (Tiramisù Gratinato) classificando la famiglia e vietando le tecniche
     incompatibili, senza spegnere la funzione."""
     from db import carica_grafo
-    # rate limit stretto: genera-ricetta chiama l'AI, va protetto dal loop che brucia credito
-    if not _check_rate_limit_ai(_chiave_rate()):
+    # rate limit stretto: genera-ricetta chiama l'AI, va protetto dal loop che brucia credito.
+    # Revisore 19/12 notte: conta per utils.ip_client() (IP messo dall'edge, X-Real-IP), mai per
+    # X-Forwarded-For a sinistra o per il solo X-Device-Id (li scrive il client). Budget
+    # "ricetta:" condiviso con /v1/genera-ricetta-async.
+    from utils import entro_limite_ai_pubblico
+    if not entro_limite_ai_pubblico("ricetta:"):
         return jsonify({"errore":"rate_limit","messaggio":"Troppe generazioni. Attendi un minuto."}), 429
     body = request.json or {}
     richiesta = body.get("richiesta", "").strip()
@@ -1887,7 +1891,8 @@ def menu_naming():
     Riceve {ingredienti:[...], disciplina, tecnica?}. Restituisce un nome breve e
     suggestivo. L'utente resta padrone: è solo una proposta pre-compilata."""
     from flask import request as _rq, jsonify as _js
-    _ip = _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
+    from utils import ip_client
+    _ip = ip_client()   # IP messo dall'edge, mai X-Forwarded-For a sinistra (revisore 19/12 notte)
     if not _check_rate_limit(_ip):
         return _js({"errore": "Troppe richieste. Attendi un momento."}), 429
     body = request.json or {}
@@ -2155,7 +2160,8 @@ def riconosci_ingredienti():
     Freemium: il RICONOSCIMENTO è gratis (effetto WOW). La generazione del menù sarà Pro.
     Costo contenuto: 1 chiamata Vision per foto (max 6)."""
     from flask import request as _rq, jsonify as _js
-    _ip = _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
+    from utils import ip_client
+    _ip = ip_client()   # IP messo dall'edge, mai X-Forwarded-For a sinistra (revisore 19/12 notte)
     if not _check_rate_limit(_ip):
         return _js({"errore": "Troppe richieste. Attendi un momento."}), 429
     import base64, json as _json
@@ -3602,11 +3608,14 @@ def _cap_generazioni_ok(device_id, limite=30):
 def genera_ricetta_async():
     """Avvia la generazione in background. Risponde SUBITO con job_id (202).
     Il frontend poi fa polling su /v1/genera-ricetta-stato/<job_id>. Evita il timeout Railway."""
-    if not _check_rate_limit_ai(_chiave_rate()):
+    # Stesso limitatore e stesso budget "ricetta:" di /v1/genera-ricetta (IP da utils.ip_client()).
+    from utils import entro_limite_ai_pubblico, ip_client
+    if not entro_limite_ai_pubblico("ricetta:"):
         return jsonify({"errore": "rate_limit", "messaggio": "Troppe generazioni. Attendi un minuto."}), 429
     # CAP GIORNALIERO ANTI-ABUSO: max 30 generazioni al giorno per device (protegge i costi API
     # da script/abuso). Un professionista vero non ne genera 30 al giorno — blocca solo gli abusi.
-    _dev_cap = request.headers.get("X-Device-Id", "") or request.remote_addr or "?"
+    # Senza X-Device-Id conta l'IP messo dall'edge (prima remote_addr = indirizzo del proxy).
+    _dev_cap = request.headers.get("X-Device-Id", "") or ip_client() or "?"
     if not _cap_generazioni_ok(_dev_cap):
         return jsonify({"errore": "cap_giornaliero",
                         "messaggio": "Laboratorio saturo: hai raggiunto il limite di generazioni per oggi. Riprova domani."}), 429

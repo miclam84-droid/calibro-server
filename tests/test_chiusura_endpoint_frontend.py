@@ -188,23 +188,3 @@ def test_nodo_404_mostra_la_nota():
     """
     e = esegui(prep + f, corpo, {"status": 404, "corpo": {}})
     assert e["note"] == ["Questo elemento non è nel grafo di Matter."]
-
-
-def test_quality_test_manda_la_chiave_nell_header_e_spiega_il_403():
-    f = estrai_funzione(leggi("static/quality_test.html"), "async function evalChat(")
-    prep = """
-    var _opz = null;
-    fetch = async function(url, opz){ _opz = {url: url, opz: opz};
-      return {ok: false, status: 403, json: async function(){ return {errore: 'non autorizzato'}; }}; };
-    """
-    corpo = """
-    document.getElementById('admin-secret').value = 'chiave';
-    const v = await evalChat('d', 'r', 'a');
-    esito({url: _opz.url, header: _opz.opz.headers['X-Admin-Secret'], voto: v.voto_globale,
-           stato: document.getElementById('status').textContent});
-    """
-    e = esegui(prep + f, corpo, {"status": 403, "corpo": {}})
-    assert e["header"] == "chiave"
-    assert "?s=" not in e["url"]
-    assert e["voto"] == 0
-    assert "Chiave admin" in e["stato"]
