@@ -15,8 +15,11 @@
 #   "da_verificare": [ (nome_piatto, [nome_allergene, ...]), ... ],  # possibili, sezione separata
 #   "lingua": "it"|"en"|"es",       # lingua del menu per legenda e «da verificare» (default it)
 #   "allergeni_manuali": bool,      # qualche piatto ha allergeni inseriti a mano dal ristoratore
-#   "avviso_preesistente": bool,    # menu non (del tutto) analizzato: avviso al cliente in alto
+#   "avviso_preesistente": bool,    # voci salvate prima del 19/12: avviso al cliente in alto (#797)
+#   "avviso_informazioni_insufficienti": bool,  # voci «non analizzate» da questa versione
+#   "avviso_dedotte_dal_nome": bool,            # voci con allergeni dedotti dal solo nome
 #   "segna_non_analizzate": bool,   # segna le voci senza `allergeni_fonte` («allergeni non analizzati»)
+#   "segna_dedotte_dal_nome": bool, # segna le voci `dedotta_dal_nome` («allergeni dedotti dal nome»)
 # }
 # voce = { "nome","prezzo","descrizione","allergeni":[int], "dieta":{vegano,vegetariano,senza_glutine,senza_lattosio} }
 import html as _h
@@ -149,17 +152,38 @@ AVVISO_CARTA_TESTI = {
                      "aggiornate. Per informazioni complete, chiedi al personale prima di ordinare.",
            "segno": "allergeni non analizzati",
            "spiega_segno": "I piatti segnati «allergeni non analizzati» non sono passati "
-                           "dall'analisi degli ingredienti."},
+                           "dall'analisi degli ingredienti.",
+           "segno_dedotta": "allergeni dedotti dal nome",
+           "insufficienti": "Per i piatti segnati «allergeni non analizzati» le informazioni "
+                            "disponibili non bastano per indicare gli allergeni.",
+           "dedotte": "Per i piatti segnati «allergeni dedotti dal nome» gli allergeni sono "
+                      "ricavati solo dal nome del piatto: questa deduzione può essere incompleta. "
+                      "Per una valutazione più attendibile servono gli ingredienti effettivi.",
+           "chiusura": "Per informazioni complete, chiedi al personale prima di ordinare."},
     "en": {"avviso": "The allergen information on this menu may not be up to date. "
                      "For complete information, ask the staff before ordering.",
            "segno": "allergens not analysed",
            "spiega_segno": "Dishes marked «allergens not analysed» have not gone through the "
-                           "ingredient analysis."},
+                           "ingredient analysis.",
+           "segno_dedotta": "allergens inferred from the name",
+           "insufficienti": "For dishes marked «allergens not analysed», the available "
+                            "information is not enough to identify the allergens.",
+           "dedotte": "For dishes marked «allergens inferred from the name», the allergens are "
+                      "inferred only from the name of the dish: this inference may be incomplete. "
+                      "A more reliable assessment requires the actual ingredients.",
+           "chiusura": "For complete information, ask the staff before ordering."},
     "es": {"avviso": "La información sobre alérgenos de esta carta podría no estar actualizada. "
                      "Para información completa, pregunta al personal antes de pedir.",
            "segno": "alérgenos no analizados",
            "spiega_segno": "Los platos marcados «alérgenos no analizados» no han pasado por el "
-                           "análisis de ingredientes."},
+                           "análisis de ingredientes.",
+           "segno_dedotta": "alérgenos deducidos del nombre",
+           "insufficienti": "Para los platos marcados «alérgenos no analizados», la información "
+                            "disponible no basta para indicar los alérgenos.",
+           "dedotte": "Para los platos marcados «alérgenos deducidos del nombre», los alérgenos "
+                      "se deducen solo del nombre del plato: esta deducción puede ser incompleta. "
+                      "Para una valoración más fiable hacen falta los ingredientes efectivos.",
+           "chiusura": "Para información completa, pregunta al personal antes de pedir."},
 }
 
 
@@ -169,24 +193,81 @@ def voce_non_analizzata(v):
     return isinstance(v, dict) and "allergeni_fonte" not in v
 
 
+# Revisore 19/12 notte: la resa distingue tre casi, perché non sono lo stesso problema.
+#  - menu PREESISTENTE (voce salvata prima del 19/12: né fonte né stato): frase di #797
+#    «potrebbero non essere aggiornate» (è davvero un problema di aggiornamento);
+#  - INFORMAZIONI INSUFFICIENTI (voce che questa versione ha segnato «non_analizzata»): non è un
+#    problema di aggiornamento, mai la frase di #797;
+#  - DEDOTTA DAL NOME: segno accanto alla voce + frase che dice che la deduzione può essere
+#    incompleta e che servono gli ingredienti effettivi.
+# Caso misto: le frasi pertinenti una dopo l'altra, la chiusura «chiedi al personale» una volta.
+def voce_di_prima(v):
+    """Voce salvata prima del 19/12: niente `allergeni_fonte` e niente `allergeni_stato`."""
+    return isinstance(v, dict) and "allergeni_fonte" not in v and "allergeni_stato" not in v
+
+
+def voce_dedotta_dal_nome(v):
+    return isinstance(v, dict) and v.get("allergeni_stato") == "dedotta_dal_nome"
+
+
+def casi_avviso_allergeni(voci):
+    voci = [v for v in voci or [] if isinstance(v, dict)]
+    return {"preesistente": any(voce_di_prima(v) for v in voci),
+            "insufficienti": any(voce_non_analizzata(v) and not voce_di_prima(v) for v in voci),
+            "dedotte": any(voce_dedotta_dal_nome(v) for v in voci)}
+
+
+def valore_header_avviso(casi):
+    """X-Matter-Avviso-Allergeni: un solo valore. «menu-preesistente» (come #797, lo leggono
+    matter.js e chat-nuovo.html) ha la precedenza; «informazioni-insufficienti» per voci non
+    analizzate o dedotte dal nome di un menu di questa versione; None se non serve avviso."""
+    if casi.get("preesistente"):
+        return "menu-preesistente"
+    if casi.get("insufficienti") or casi.get("dedotte"):
+        return "informazioni-insufficienti"
+    return None
+
+
+def testo_avviso_allergeni(casi, lingua, spiega_segno=True):
+    t = AVVISO_CARTA_TESTI[lingua if lingua in AVVISO_CARTA_TESTI else "it"]
+    parti = []
+    if casi.get("preesistente"):
+        parti.append(t["avviso"])                 # frase di #797, già con la chiusura
+        if spiega_segno:
+            parti.append(t["spiega_segno"])
+    elif casi.get("insufficienti"):
+        parti.append(t["insufficienti"])
+    if casi.get("dedotte"):
+        parti.append(t["dedotte"])
+    if parti and not casi.get("preesistente"):
+        parti.append(t["chiusura"])
+    return " ".join(parti)
+
+
 def _avviso_carta_html(d):
-    if not d.get("avviso_preesistente"):
+    casi = {"preesistente": d.get("avviso_preesistente"),
+            "insufficienti": d.get("avviso_informazioni_insufficienti"),
+            "dedotte": d.get("avviso_dedotte_dal_nome")}
+    testo = testo_avviso_allergeni(casi, _lingua_carta(d), bool(d.get("segna_non_analizzate")))
+    if not testo:
         return ""
-    t = AVVISO_CARTA_TESTI[_lingua_carta(d)]
-    spiega = (f' {_esc(t["spiega_segno"])}' if d.get("segna_non_analizzate") else "")
     return (f'<div class="avviso-allergeni" role="note" style="margin:0 0 28px;padding:10px 14px;'
             f'border:1px solid currentColor;border-radius:8px;font-size:12.5px;line-height:1.5;'
             f'font-style:normal;font-weight:400;text-transform:none;letter-spacing:0;'
-            f'text-align:left;opacity:.85">{_esc(t["avviso"])}{spiega}</div>')
+            f'text-align:left;opacity:.85">{_esc(testo)}</div>')
 
 
-def _segno_non_analizzata(v, d):
-    if not (d.get("segna_non_analizzate") and voce_non_analizzata(v)):
-        return ""
+def _segno_voce(v, d):
     t = AVVISO_CARTA_TESTI[_lingua_carta(d)]
-    return (f' <span class="non-analizzata" style="font-family:inherit;font-size:11px;'
+    if d.get("segna_non_analizzate") and voce_non_analizzata(v):
+        classe, segno = "non-analizzata", t["segno"]
+    elif d.get("segna_dedotte_dal_nome") and voce_dedotta_dal_nome(v):
+        classe, segno = "dedotta-dal-nome", t["segno_dedotta"]
+    else:
+        return ""
+    return (f' <span class="{classe}" style="font-family:inherit;font-size:11px;'
             f'font-weight:400;font-style:italic;text-transform:none;letter-spacing:0;'
-            f'white-space:nowrap;opacity:.8">({_esc(t["segno"])})</span>')
+            f'white-space:nowrap;opacity:.8">({_esc(segno)})</span>')
 
 
 # ============================================================
@@ -242,7 +323,7 @@ def _essenziale(d):
             righe += f'''
             <div class="v">
               <div class="v-top">
-                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</span>
+                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_voce(v, d)}</span>
                 {f'<span class="v-prezzo">{pz}</span>' if pz else ''}
               </div>
               {f'<div class="v-desc">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
@@ -318,7 +399,7 @@ def _osteria(d):
             righe += f'''
             <div class="v">
               <div class="v-top">
-                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</span>
+                <span class="v-nome">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_voce(v, d)}</span>
                 <span class="v-dot"></span>
                 {f'<span class="v-prezzo">{pz}</span>' if pz else ''}
               </div>
@@ -431,7 +512,7 @@ def _rivista(d):
             righe += f'''
             <div class="it">
               <div class="it-l">
-                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</div>
+                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_voce(v, d)}</div>
                 {f'<div class="ds">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
                 {f'<div class="dt">{_esc(diet)}</div>' if diet else ''}
               </div>
@@ -515,7 +596,7 @@ def _griglia(d):
             ds_html = f'<div class="ds">{desc}{dt}</div>' if (desc or dt) else ""
             righe += f'''
               <div class="it">
-                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</div>
+                <div class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_voce(v, d)}</div>
                 {f'<div class="pr">{pz}</div>' if pz else '<div class="pr"></div>'}
                 {ds_html}
               </div>'''
@@ -598,7 +679,7 @@ def _scena(d):
             pz = _esc(v.get("prezzo", ""))
             righe += f'''
             <div class="it">
-              <div class="it-top"><span class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_non_analizzata(v, d)}</span><span class="lead"></span>{f'<span class="pr">{pz}</span>' if pz else ''}</div>
+              <div class="it-top"><span class="nm">{_esc(v.get("nome",""))}{_allnum(v.get("allergeni"))}{_segno_voce(v, d)}</span><span class="lead"></span>{f'<span class="pr">{pz}</span>' if pz else ''}</div>
               {f'<div class="ds">{_esc(v.get("descrizione",""))}</div>' if v.get("descrizione") else ''}
               {f'<div class="dt">{_esc(diet)}</div>' if diet else ''}
             </div>'''

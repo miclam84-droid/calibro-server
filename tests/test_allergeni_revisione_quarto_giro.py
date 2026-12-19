@@ -84,10 +84,15 @@ def test_carta_menu_preesistente_avvisa_il_cliente_prima_dei_piatti(menu, templa
 @pytest.mark.parametrize("template", TEMPLATE)
 def test_carta_menu_nuovo_senza_avviso(menu, template):
     cli, crea, _ = menu
-    mid, _v = crea("it")
+    # «Spaghetti alle vongole» (solo nome) è «dedotta dal nome» e dal 19/12 notte ha il suo
+    # avviso (test_allergeni_resa_dedotte_dal_nome): qui solo voci analizzate sugli ingredienti
+    mid, _v = crea("it", VOCI[:2])
     html = _carta(cli, mid, template)
     assert 'class="avviso-allergeni"' not in html
     assert AVVISO_CARTA["it"] not in html
+    # menu nuovo con una voce dedotta dal nome: mai la frase dei menu preesistenti
+    mid2, _v2 = crea("it")
+    assert AVVISO_CARTA["it"] not in _carta(cli, mid2, template)
 
 
 @pytest.mark.parametrize("lingua", ["it", "en", "es"])

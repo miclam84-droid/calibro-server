@@ -277,21 +277,22 @@ def _voci_non_analizzate(voci):
 
 # DEDOTTE DAL NOME (revisore 19/12 notte): il nome consente una deduzione circoscritta (es.
 # «Pizza margherita» → glutine, latte), non una certificazione. Il ristoratore deve poterle
-# distinguere dalle voci analizzate sugli ingredienti. Sulla carta e sul PDF oggi NON hanno un
-# segno a parte (il render non è toccato da questa PR): l'avviso lo dice apertamente.
+# distinguere dalle voci analizzate sugli ingredienti. Sulla carta e sul PDF sono segnate
+# «allergeni dedotti dal nome», con un avviso ai clienti (menu_grafica, revisore 19/12 notte).
 AVVISO_VOCI_DEDOTTE_DAL_NOME = {
     "it": "Allergeni dedotti dal solo nome per queste voci: {nomi}. È una deduzione limitata, "
           "non una verifica: la ricetta reale può contenere altri allergeni. Sulla carta e sul "
-          "PDF compaiono con gli allergeni trovati nel nome, senza un segno a parte. Per "
+          "PDF compaiono segnate «allergeni dedotti dal nome», con un avviso ai clienti. Per "
           "un'analisi completa, scrivi gli ingredienti e salva di nuovo il menu.",
     "en": "Allergens deduced from the name only for these items: {nomi}. It is a limited "
           "deduction, not a check: the actual recipe may contain other allergens. On the menu "
-          "and the PDF they appear with the allergens found in the name, without a separate "
-          "mark. For a complete analysis, add the ingredients and save the menu again.",
+          "and the PDF they appear marked «allergens inferred from the name», with a notice "
+          "for customers. For a complete analysis, add the ingredients and save the menu again.",
     "es": "Alérgenos deducidos solo del nombre para estos elementos: {nomi}. Es una deducción "
           "limitada, no una verificación: la receta real puede contener otros alérgenos. En la "
-          "carta y en el PDF aparecen con los alérgenos encontrados en el nombre, sin una marca "
-          "aparte. Para un análisis completo, escribe los ingredientes y vuelve a guardar el menú.",
+          "carta y en el PDF aparecen marcados «alérgenos deducidos del nombre», con un aviso "
+          "para los clientes. Para un análisis completo, escribe los ingredientes y vuelve a "
+          "guardar el menú.",
 }
 
 
@@ -1005,7 +1006,8 @@ def menu_render(mid):
             legenda = []
 
     # GRAFICA DETERMINISTICA: layout disegnati a mano (routes/menu_grafica), non temi ricolorati.
-    from routes.menu_grafica import render_carta
+    from routes.menu_grafica import casi_avviso_allergeni, render_carta, valore_header_avviso
+    _casi = casi_avviso_allergeni(voci)
     dati = {
         "titolo": titolo, "locale": locale, "note": note,
         "logo": logo_url, "footer": footer_custom,
@@ -1016,15 +1018,20 @@ def menu_render(mid):
         "da_verificare": _righe_da_verificare(voci, _lingua_carta),   # possibili: sezione separata
         "lingua": _lingua_carta,
         "allergeni_manuali": _allergeni_manuali(voci),
-        # revisore 19/12, quarto giro: avviso al cliente in alto + voci segnate «non analizzate»
-        "avviso_preesistente": _menu_preesistente(voci),
+        # revisore 19/12, quarto giro: avviso al cliente in alto + voci segnate «non analizzate»;
+        # revisore 19/12 notte: preesistente / informazioni insufficienti / dedotte dal nome
+        "avviso_preesistente": _casi["preesistente"],
+        "avviso_informazioni_insufficienti": _casi["insufficienti"],
+        "avviso_dedotte_dal_nome": _casi["dedotte"],
         "segna_non_analizzate": True,
+        "segna_dedotte_dal_nome": True,
     }
     html = render_carta(_tema_richiesto, dati)
     from flask import Response
     resp = Response(html, mimetype="text/html")
-    if _menu_preesistente(voci):
-        resp.headers[_HEADER_AVVISO] = "menu-preesistente"
+    _valore_avviso = valore_header_avviso(_casi)
+    if _valore_avviso:
+        resp.headers[_HEADER_AVVISO] = _valore_avviso
     return resp
 
 @bp_menu.route("/v1/menu/templates", methods=["GET"])
@@ -1321,7 +1328,9 @@ def menu_pdf(mid):
 
     # MENU NON (DEL TUTTO) ANALIZZATO (revisore 19/12, quarto giro): avviso al cliente in alto,
     # prima dei piatti, come sulla carta web; le voci non analizzate sono segnate una per una.
-    from routes.menu_grafica import AVVISO_CARTA_TESTI, voce_non_analizzata
+    from routes.menu_grafica import (AVVISO_CARTA_TESTI, casi_avviso_allergeni,
+                                     testo_avviso_allergeni, valore_header_avviso,
+                                     voce_dedotta_dal_nome, voce_non_analizzata)
     _lingua_avv = "it"
     try:
         _cl = _conn(); _clc = _cl.cursor()
@@ -1331,11 +1340,13 @@ def menu_pdf(mid):
     except Exception:
         _log.debug("menu %s: lingua non determinata, fallback 'it'", mid, exc_info=True)
     _t_avv = AVVISO_CARTA_TESTI[_lingua_avv]
-    if _menu_preesistente(voci):
+    _casi_avv = casi_avviso_allergeni(voci)       # revisore 19/12 notte: tre casi, come la carta
+    _testo_avv = testo_avviso_allergeni(_casi_avv, _lingua_avv)
+    if _testo_avv:
         st_avv = ParagraphStyle("Avv", parent=styles["Normal"], fontName=font_body, fontSize=9,
                                 textColor=INK, leading=12, borderColor=HexColor("#999999"),
                                 borderWidth=0.6, borderPadding=6, spaceBefore=4, spaceAfter=12)
-        story.append(Paragraph(esc(_t_avv["avviso"] + " " + _t_avv["spiega_segno"]), st_avv))
+        story.append(Paragraph(esc(_testo_avv), st_avv))
 
     # raggruppo per sezione
     _allergeni_usati = set()  # raccolgo gli allergeni presenti per la legenda finale
@@ -1348,6 +1359,8 @@ def menu_pdf(mid):
             nome = nome + ' <font size="7" color="#888888">(' + ", ".join(str(a) for a in sorted(_all)) + ')</font>'
         if voce_non_analizzata(v):
             nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno"]) + ')</i></font>'
+        elif voce_dedotta_dal_nome(v):
+            nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno_dedotta"]) + ')</i></font>'
         t = Table([[Paragraph(nome, st_nome), Paragraph(prezzo, st_prezzo)]],
                   colWidths=[125*mm, 35*mm])
         t.setStyle(TableStyle([("VALIGN",(0,0),(-1,-1),"TOP"),("LEFTPADDING",(0,0),(-1,-1),0),
@@ -1497,6 +1510,7 @@ def menu_pdf(mid):
     from flask import send_file
     _resp_pdf = send_file(buf, mimetype="application/pdf", as_attachment=True,
                           download_name=f"menu-{esc(titolo or mid)[:30].replace(' ','-')}.pdf")
-    if _menu_preesistente(voci):
-        _resp_pdf.headers[_HEADER_AVVISO] = "menu-preesistente"
+    _valore_avviso = valore_header_avviso(_casi_avv)
+    if _valore_avviso:
+        _resp_pdf.headers[_HEADER_AVVISO] = _valore_avviso
     return _resp_pdf
