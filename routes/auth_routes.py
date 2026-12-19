@@ -9,7 +9,7 @@ from db import _get_conn, _release_conn
 from routes.stato import merge_device_su_utente
 from auth import (_hash_pw, _verifica_pw, _genera_token, _utente_da_token,
                   _init_account_tables, _e_hash_legacy)
-from notifiche import _invia_email_resend
+from notifiche import _invia_email_resend, _invia_email_resend_esito, _solo_sigla
 from utils import _err, _check_rate_limit
 from config import DATABASE_URL
 
@@ -279,7 +279,7 @@ def reset_richiesta():
             cur.execute("INSERT INTO reset_token (token,email) VALUES (%s,%s)", (tok, email))
             conn.commit()
             link = f"{base}/account?reset={tok}"  # /account (FE nuovo) sa gestire ?reset= ; /app (FE vecchio) no
-            _invia_email_resend(
+            esito = _invia_email_resend_esito(
                 to=email,
                 subject="Reimposta la tua password — Matter",
                 body_html=(f"<p>Hai richiesto il reset della password di Matter.</p>"
@@ -287,10 +287,39 @@ def reset_richiesta():
                            f"<p>Il link scade tra 1 ora.</p>"),
                 body_text=f"Reset password Matter:\n{link}\n\nIl link scade tra 1 ora."
             )
+        else:
+            esito = {"esito": "nessun_utente"}  # email non registrata o account non attivo
         cur.close(); _release_conn(conn)
-    except Exception:
-        pass
+    except Exception as e:
+        # solo il TIPO d'errore: il messaggio potrebbe contenere l'email (es. errori del DB)
+        esito = {"esito": "errore_interno", "categoria": type(e).__name__}
+    _registra_esito_reset(esito)
     return jsonify({"ok":True,"messaggio":"Se l'email è registrata riceverai un link."})
+
+
+def _registra_esito_reset(esito):
+    """Una riga di log per ogni richiesta di reset: in app_logs (/admin/logs) e nel log
+    del processo. Solo campi tecnici scelti qui (mai email, token, link, testo del
+    provider, id utente) + un identificativo casuale per collegare le due righe.
+    inviata / nessun_utente = INFO; tutto il resto = ERROR (finisce tra gli errori
+    del pannello: una mail di reset che non parte va vista)."""
+    rid = secrets.token_hex(6)
+    parti = ["reset_richiesta"]
+    for campo in ("esito", "provider", "codice", "categoria", "errore_provider"):
+        if esito.get(campo) not in (None, ""):
+            parti.append(f"{campo}={_solo_sigla(esito[campo])}")
+    parti.append(f"rid={rid}")
+    msg = " ".join(parti)
+    livello = "INFO" if esito.get("esito") in ("inviata", "nessun_utente") else "ERROR"
+    if livello == "INFO":
+        _log.info(msg)
+    else:
+        _log.error(msg)
+    try:
+        import oss
+        oss.log_write(livello, "/v1/auth/reset-richiesta", None, msg, None, None)
+    except Exception:
+        _log.error("reset_richiesta log_write non riuscito rid=%s", rid)
 
 @bp.route("/v1/auth/reset-conferma", methods=["POST"])
 def reset_conferma():
