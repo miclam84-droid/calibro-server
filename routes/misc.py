@@ -7,6 +7,7 @@ from auth import _utente_da_token, _admin_autenticato
 from utils import entro_limite_ai_pubblico
 from notifiche import _invia_email_resend
 from config import DATABASE_URL
+from ricette_quarantena import sql_escludi  # quarantena (revisore 20/12, A1)
 from ai import _haiku_raw
 import os, json, traceback
 import html as _html
@@ -485,7 +486,7 @@ def cerca_universale():
         # che da solo porterebbe a una scheda vuota. Preferisco i tier verificati (iba/cls/gen).
         _nomi_prep = set()
         try:
-            _rp = db.execute(f"SELECT id, nome FROM ricette WHERE LOWER(nome) IN ({_ph})", tuple(n.lower() for n in _exact_names)).fetchall()
+            _rp = db.execute(f"SELECT id, nome FROM ricette WHERE LOWER(nome) IN ({_ph}) AND {sql_escludi('id')}", tuple(n.lower() for n in _exact_names)).fetchall()
             def _tier_prep(rid):
                 rid = rid or ""
                 for _i,_t in enumerate(("ric-iba","ric-cls","ric-gen")):
@@ -545,14 +546,14 @@ def cerca_universale():
             _dd2 = _c(r,"data",2); _dd2 = _dd2 if isinstance(_dd2,dict) else (__import__("json").loads(_dd2) if _dd2 else {})
             risultati.append({"tipo":"ingrediente","id":_c(r,"id",0),"nome":nm,"caratteristica":(_dd2.get("caratteristica","") or "")[:70]})
         # RICETTE che contengono la frase intera
-        rows = db.execute("SELECT id, nome, disciplina FROM ricette WHERE nome ILIKE ? LIMIT 8", (pat,)).fetchall()
+        rows = db.execute("SELECT id, nome, disciplina FROM ricette WHERE nome ILIKE ? AND " + sql_escludi("id") + " LIMIT 8", (pat,)).fetchall()
         for r in rows:
             risultati.append({"tipo":"ricetta","id":_c(r,"id",0),"nome":_c(r,"nome",1),"disciplina":_c(r,"disciplina",2)})
         # se la frase intera ha gia dato abbastanza, salto le parole singole (evita "san"->croissant)
         _frase_basta = len(risultati) >= 4
         # RICETTE - parole singole SOLO se la frase intera non bastava
         if not _frase_basta:
-            rows = db.execute(f"SELECT id, nome, disciplina FROM ricette WHERE {_cond('nome')} LIMIT 8", _params()).fetchall()
+            rows = db.execute(f"SELECT id, nome, disciplina FROM ricette WHERE ({_cond('nome')}) AND {sql_escludi('id')} LIMIT 8", _params()).fetchall()
             for r in rows:
                 risultati.append({"tipo": "ricetta", "id": _c(r,"id",0), "nome": _c(r,"nome",1), "disciplina": _c(r,"disciplina",2)})
         rows = db.execute(f"SELECT id, name FROM nodes WHERE type='Fenomeno' AND {_cond('name')} LIMIT 6", _params()).fetchall()
@@ -1239,7 +1240,8 @@ def nodo_completo(nodo_id):
             except Exception: pass
         ricette = []
         try:
-            ric = db.execute("""SELECT DISTINCT nome FROM ricette WHERE LOWER(ingredienti) LIKE LOWER(?) LIMIT 5""", (f"%{nome}%",)).fetchall()
+            ric = db.execute("""SELECT DISTINCT nome FROM ricette WHERE LOWER(ingredienti) LIKE LOWER(?) AND """
+                             + sql_escludi("id") + " LIMIT 5", (f"%{nome}%",)).fetchall()
             ricette = [_c(x,"nome",0) for x in ric]
         except Exception: pass
         # VARIETA: altri nodi con lo stesso tipo_base (San Marzano, Piennolo... per il pomodoro)

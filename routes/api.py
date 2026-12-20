@@ -171,6 +171,7 @@ from auth import _utente_da_token
 from config import DATABASE_URL
 import os, json, re
 import ai_gateway as GW
+from ricette_quarantena import sql_escludi, ricetta_visibile  # quarantena (revisore 20/12, A1)
 bp = Blueprint("api", __name__)
 
 
@@ -603,7 +604,7 @@ def genera_ricetta_endpoint():
                 _rows = _db2.execute(
                     "SELECT nome, disciplina, descrizione, ingredienti, fenomeni, tecniche, numeri, "
                     "punto_critico, procedimento, esperimento, difficolta, porzioni, tempo_prep, "
-                    "tempo_cottura FROM ricette WHERE lower(nome) LIKE %s "
+                    "tempo_cottura FROM ricette WHERE lower(nome) LIKE %s AND " + sql_escludi("id") + " "
                     "ORDER BY (CASE WHEN lower(nome) LIKE %s THEN 0 ELSE 1 END), length(nome) LIMIT 1",
                     ("%" + _base[:20] + "%", _base[:15] + "%")).fetchall()
                 if _rows:
@@ -1296,12 +1297,12 @@ def preparazione_per_nome(nome):
     try:
         varianti = [v.lower() for v in _varianti_nome(nome)]
         _ph = ",".join("%s" for _ in varianti)
-        rows = db.execute(SEL + " WHERE LOWER(nome) IN (" + _ph + ")", tuple(varianti))
+        rows = db.execute(SEL + " WHERE LOWER(nome) IN (" + _ph + ") AND " + sql_escludi("id"), tuple(varianti))
         cand = [ (dict(r) if hasattr(r,"keys") else dict(zip(COLS,r))) for r in rows ]
         _match = "esatto"
         if not cand:
             _match = "parziale"
-            rows = db.execute(SEL + " WHERE LOWER(nome) LIKE %s LIMIT 10", ("%"+nome.lower()+"%",))
+            rows = db.execute(SEL + " WHERE LOWER(nome) LIKE %s AND " + sql_escludi("id") + " LIMIT 10", ("%"+nome.lower()+"%",))
             cand = [ (dict(r) if hasattr(r,"keys") else dict(zip(COLS,r))) for r in rows ]
         if not cand:
             return jsonify({"trovato": False, "nome": nome}), 404
@@ -1341,7 +1342,9 @@ def api_ricette_list():
         from flask import request as _rq
         solo_pubb = _rq.args.get("solo_pubbliche") == "1"
         _wp = " AND pubblica=TRUE" if solo_pubb else ""
-        _wp_solo = " WHERE pubblica=TRUE" if solo_pubb else ""
+        # quarantena (A1): sempre esclusa, con o senza solo_pubbliche
+        _wp += " AND " + sql_escludi("id")
+        _wp_solo = " WHERE " + sql_escludi("id") + (" AND pubblica=TRUE" if solo_pubb else "")
         if disc:
             rows = db.execute(SEL + " WHERE disciplina=%s" + _wp + " ORDER BY nome", (disc,))
         else:
@@ -1452,6 +1455,9 @@ def ricetta_twist(rid):
     _bloccata = limite_ai_rotta("twist")
     if _bloccata is not None:
         return _bloccata
+    # quarantena (A1): niente varianti di una ricetta segnalata
+    if not ricetta_visibile(rid):
+        return jsonify({"errore":"ricetta madre non trovata"}), 404
     db = carica_grafo()
     # carico la ricetta madre
     try:
@@ -1571,7 +1577,7 @@ def api_tecnica_dettaglio(tec_id):
         ricette = []
         try:
             rows = db.execute(
-                "SELECT id, nome, disciplina FROM ricette WHERE tecniche @> %s::jsonb ORDER BY nome",
+                "SELECT id, nome, disciplina FROM ricette WHERE tecniche @> %s::jsonb AND " + sql_escludi("id") + " ORDER BY nome",
                 (_j.dumps([tec_id]),)
             ).fetchall()
             for rr in rows:
@@ -3199,7 +3205,8 @@ def menu_costruisci():
             nome = p["nome"]; disc = p.get("disc") or "cucina"
             rid = f"ric-gen-{_slug(nome)}"
             cur.execute("""SELECT nome, ingredienti, tecniche, fenomeni, punto_critico, descrizione
-                           FROM ricette WHERE id=%s OR lower(nome)=lower(%s) LIMIT 1""", (rid, nome))
+                           FROM ricette WHERE (id=%s OR lower(nome)=lower(%s)) AND """ + sql_escludi("id")
+                        + " LIMIT 1", (rid, nome))
             row = cur.fetchone()
             if row:
                 import json as _j
@@ -3373,6 +3380,9 @@ def ricetta_food_cost(rid):
     """Calcola il FOOD COST di una ricetta: grammature reali × prezzi ISMEA.
     ?prezzo_vendita=12 per avere anche il food cost %. Fonte prezzi: ISMEA 2024-2025 (orientativi)."""
     from db import carica_grafo
+    # quarantena (A1): una ricetta segnalata risponde come una ricetta che non esiste
+    if not ricetta_visibile(rid):
+        return jsonify({"errore": "ricetta non trovata"}), 404
     db = carica_grafo()
     import json as _j
     rows = db.execute("SELECT nome, ingredienti, porzioni FROM ricette WHERE id=%s", (rid,)).fetchall()
@@ -4525,6 +4535,7 @@ def planner_genera():
         for portata in set(slot):
             _cur.execute("""SELECT id, nome, ingredienti, porzioni FROM ricette WHERE portata = %s
                             AND (ingredienti IS NOT NULL AND ingredienti::text NOT IN ('[]','null',''))
+                            AND """ + sql_escludi("id") + """
                             ORDER BY random() LIMIT 200""", (portata,))
             lista = []
             for r in _cur.fetchall():
@@ -4644,6 +4655,9 @@ def ricetta_sicurezza(ricetta_id):
     no AI. Stima pH, aw, shelf life, zona pericolo dal tipo di preparazione e ingredienti."""
     from flask import jsonify
     import psycopg2 as _pg, json as _j
+    # quarantena (A1): nessun profilo di sicurezza calcolato su una ricetta segnalata
+    if not ricetta_visibile(ricetta_id):
+        return jsonify({"errore": "ricetta non trovata"}), 404
     try:
         _c = _pg.connect(DATABASE_URL); _cur = _c.cursor()
         _cur.execute("SELECT nome, disciplina, ingredienti, portata FROM ricette WHERE id=%s", (ricetta_id,))
@@ -5203,7 +5217,8 @@ def planner_lista_ordini():
         aggregato = {}  # nome_ing -> {qty_base, unita, ricette:set}
         ricette_trovate = []
         for rid in ricette_ids:
-            _cur.execute("SELECT nome, ingredienti, porzioni FROM ricette WHERE id=%s OR LOWER(nome)=LOWER(%s) LIMIT 1", (str(rid), str(rid)))
+            _cur.execute("SELECT nome, ingredienti, porzioni FROM ricette WHERE (id=%s OR LOWER(nome)=LOWER(%s)) AND "
+                         + sql_escludi("id") + " LIMIT 1", (str(rid), str(rid)))
             r = _cur.fetchone()
             if not r: continue
             nome_ric, ingr, porz = r

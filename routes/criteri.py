@@ -2990,7 +2990,9 @@ def preparazione_card(nid):
             fenomeni = prep.get("fenomeni") or _PREP_FENOMENI.get(rid) or []
 
             ricetta = {}
-            if rid:
+            # quarantena (revisore 20/12, A1): la card non mostra una ricetta d'origine segnalata
+            from ricette_quarantena import ricetta_visibile
+            if rid and ricetta_visibile(rid):
                 cur.execute("SELECT nome, descrizione, ingredienti, fenomeni, punto_critico, porzioni "
                             "FROM ricette WHERE id=%s", (rid,))
                 rr = cur.fetchone()

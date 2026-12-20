@@ -26,6 +26,11 @@ try:
 except Exception:
     pass  # Sentry non deve mai impedire l'avvio dell'app
 
+# ── Quarantena ricette (revisore 20/12, A1): FAIL-CLOSED ──
+# Import senza try/except, voluto: se data/ricette_quarantena.json manca o è rotto,
+# l'app non parte, invece di mostrare le ricette segnalate.
+import ricette_quarantena  # noqa: F401
+
 # ── Fondazione ──────────────────────────────────────────
 from config import HERE, GRAFO, DATABASE_URL
 from db import (_PgRow, _PgCompat, _PgCursorResult, _get_pool, _get_conn,

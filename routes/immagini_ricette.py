@@ -4,6 +4,7 @@ Ogni ricetta ha SEMPRE un'immagine: nessun vuoto, zero costi, zero foto AI grott
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn, carica_grafo
 from config import DATABASE_URL
+from ricette_quarantena import ricetta_visibile  # quarantena (revisore 20/12, A1)
 import json
 
 bp_img = Blueprint("immagini_ricette", __name__)
@@ -89,6 +90,9 @@ def immagine_ricetta(rid):
     """Restituisce l'immagine da mostrare per una ricetta:
     - se ha una foto vera (campo immagine) → {tipo:'foto', url, autore, fonte}
     - altrimenti → {tipo:'blueprint', famiglia} (il frontend disegna l'SVG di quella famiglia)."""
+    # quarantena (A1): una ricetta segnalata risponde come una ricetta che non esiste
+    if not ricetta_visibile(rid):
+        return jsonify({"errore": "ricetta non trovata"}), 404
     if not DATABASE_URL:
         return jsonify({"tipo": "blueprint", "famiglia": _FAMIGLIA_DEFAULT})
     conn = _get_conn()

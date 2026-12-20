@@ -8,6 +8,7 @@ import json
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from utils import device_id_valido
+from ricette_quarantena import ricetta_visibile, nome_in_quarantena, sql_escludi  # quarantena (revisore 20/12, A1)
 
 bp_community = Blueprint("community", __name__)
 
@@ -116,12 +117,17 @@ def feed():
     conn = _get_conn(); cur = conn.cursor()
     try:
         cur.execute("""
-            SELECT id, autore_nome, autore_postazione, nome, dati, dal_team, creato_il
+            SELECT id, autore_nome, autore_postazione, nome, dati, dal_team, creato_il, ricetta_id
             FROM ricette_pubbliche WHERE lingua=%s
             ORDER BY creato_il DESC LIMIT 20 OFFSET %s
         """, (lingua, offset))
         ricette = []
         for r in cur.fetchall():
+            # quarantena (A1): le copie del team di una ricetta canonica segnalata non escono
+            # (per id e, per le copie vecchie che potrebbero non avere l'id, per nome).
+            # Le pubblicazioni degli utenti sono contenuto loro: non vengono toccate.
+            if r[5] and (not ricetta_visibile(r[7]) or nome_in_quarantena(r[3])):
+                continue
             d = r[4] if isinstance(r[4], dict) else (json.loads(r[4]) if r[4] else {})
             ricette.append({
                 "id": r[0], "autore": r[1], "postazione": r[2], "nome": r[3],
@@ -197,9 +203,10 @@ def clona():
     id_pub = body.get("id_pubblica")
     conn = _get_conn(); cur = conn.cursor()
     try:
-        cur.execute("SELECT nome, dati, ricetta_id FROM ricette_pubbliche WHERE id=%s", (id_pub,))
+        cur.execute("SELECT nome, dati, ricetta_id, dal_team FROM ricette_pubbliche WHERE id=%s", (id_pub,))
         r = cur.fetchone()
-        if not r:
+        # quarantena (A1): non si clona la copia del team di una ricetta segnalata
+        if not r or (r[3] and (not ricetta_visibile(r[2]) or nome_in_quarantena(r[0]))):
             return jsonify({"errore": "ricetta non trovata"}), 404
         # salvo nel quaderno personale (tabella ricette_salvate)
         d = r[1] if isinstance(r[1], dict) else (json.loads(r[1]) if r[1] else {})
@@ -234,7 +241,7 @@ def admin_popola_feed():
         cur.execute("""SELECT id, nome, disciplina, ingredienti, punto_critico, procedimento,
                               descrizione, numeri, esperimento, tecniche, fenomeni, difficolta,
                               porzioni, tempo_prep, tempo_cottura
-                       FROM ricette LIMIT 40""")
+                       FROM ricette WHERE """ + sql_escludi("id") + " LIMIT 40")
         righe = cur.fetchall()
         def _j(v):
             if v is None: return None

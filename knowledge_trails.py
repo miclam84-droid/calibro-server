@@ -71,7 +71,9 @@ def costruisci_trail(db, ingrediente_start):
             pass
     # tappa 5: ricetta (try isolato)
     try:
-        _ric = db.execute("SELECT nome FROM ricette WHERE lower(nome) LIKE ? LIMIT 1", (f"%{ing}%",)).fetchone()
+        from ricette_quarantena import sql_escludi  # quarantena (revisore 20/12, A1)
+        _ric = db.execute("SELECT nome FROM ricette WHERE lower(nome) LIKE ? AND " + sql_escludi("id")
+                          + " LIMIT 1", (f"%{ing}%",)).fetchone()
         if _ric:
             trail.append({"tappa": "ricetta", "nome": _ric[0],
                           "dettaglio": f"Mettilo in pratica: {_ric[0]}."})
