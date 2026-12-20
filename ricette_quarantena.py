@@ -28,9 +28,11 @@ class QuarantenaNonDisponibile(RuntimeError):
     """La lista di quarantena non è leggibile: l'app non deve partire."""
 
 
-def carica(percorso=FILE_QUARANTENA):
-    """Legge e valida la lista. Restituisce un frozenset di id. Solleva QuarantenaNonDisponibile
-    per qualunque problema (file assente, JSON rotto, struttura inattesa, id non valido)."""
+def carica_documento(percorso=FILE_QUARANTENA):
+    """Legge e valida la lista UNA volta. Restituisce (ids, nomi): due frozenset, gli id e i nomi
+    (minuscoli, senza spazi ai bordi) delle ricette in quarantena. Solleva QuarantenaNonDisponibile
+    per qualunque problema: file assente, JSON rotto, struttura inattesa, id non valido, nome non
+    stringa. Gli id e i nomi vengono dallo stesso documento letto una sola volta."""
     try:
         doc = json.loads(Path(percorso).read_text(encoding="utf-8"))
     except Exception as e:  # file assente, permessi, JSON rotto
@@ -38,30 +40,38 @@ def carica(percorso=FILE_QUARANTENA):
     voci = doc.get("ids") if isinstance(doc, dict) else None
     if not isinstance(voci, list):
         raise QuarantenaNonDisponibile("lista quarantena senza la chiave 'ids' (lista)")
-    ids = set()
+    ids, nomi = set(), set()
     for v in voci:
         rid = v.get("id") if isinstance(v, dict) else None
         if not isinstance(rid, str) or not _ID_VALIDO.fullmatch(rid):
             raise QuarantenaNonDisponibile(f"id non valido nella lista quarantena: {rid!r}")
+        nome = v.get("nome", "")
+        if nome is None:
+            nome = ""
+        if not isinstance(nome, str):
+            raise QuarantenaNonDisponibile(f"nome non valido nella lista quarantena per {rid}: {nome!r}")
         ids.add(rid)
-    return frozenset(ids)
+        if nome.strip():
+            nomi.add(nome.strip().lower())
+    return frozenset(ids), frozenset(nomi)
 
 
-def carica_nomi(percorso=FILE_QUARANTENA):
-    """Nomi (minuscoli, senza spazi ai bordi) delle ricette in quarantena. Servono solo dove una
-    copia della ricetta può non avere l'id (copie del team nella Vetrina)."""
-    doc = json.loads(Path(percorso).read_text(encoding="utf-8"))
-    return frozenset((v.get("nome") or "").strip().lower() for v in doc["ids"]
-                     if isinstance(v, dict) and (v.get("nome") or "").strip())
+def carica(percorso=FILE_QUARANTENA):
+    """Solo gli id (stessa lettura e stessa validazione di carica_documento)."""
+    return carica_documento(percorso)[0]
 
 
 # Caricata una volta, all'import (fail-closed: se fallisce, l'import fallisce).
-_IDS = carica()
-_NOMI = carica_nomi()
+_IDS, _NOMI = carica_documento()
 
 
 def ids_in_quarantena():
     return _IDS
+
+
+def nomi_in_quarantena():
+    """Nomi normalizzati (minuscoli, senza spazi ai bordi) delle ricette in quarantena."""
+    return _NOMI
 
 
 def ricetta_visibile(rid):

@@ -38,8 +38,9 @@ def ricettario_canonico():
             params.extend(["%"+q+"%", "%"+q+"%"])
         sql = ("SELECT id, nome, disciplina, punto_critico, fenomeni, immagine, immagine_autore, numeri "
                "FROM ricette")
-        if where:
-            sql += " WHERE " + " AND ".join(where)
+        # sempre: where contiene almeno il filtro di quarantena (prima era dentro un «if where»,
+        # sempre vero; ora la guardia statica lo vede applicato senza condizioni)
+        sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY disciplina, nome LIMIT %s OFFSET %s"
         params.extend([limit, offset])
         rows = db.execute(sql, tuple(params)).fetchall()

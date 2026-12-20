@@ -198,13 +198,34 @@ def test_db_finto_senza_filtro_restituisce_la_ricetta():
 # ---------------------------------------------------------------- fail-closed
 
 @pytest.mark.parametrize("contenuto", [None, "{rotto", '{"ids": "x"}', '{"ids": [{"id": "Ric Con Spazi"}]}',
-                                       '{"altro": []}', '{"ids": [{"id": "a\'b"}]}'])
+                                       '{"altro": []}', '{"ids": [{"id": "a\'b"}]}',
+                                       '{"ids": [{"id": "ric-a", "nome": 5}]}', '{"ids": ["ric-a"]}'])
 def test_lista_illeggibile_solleva(tmp_path, contenuto):
     f = tmp_path / "q.json"
     if contenuto is not None:
         f.write_text(contenuto, encoding="utf-8")
     with pytest.raises(Q.QuarantenaNonDisponibile):
+        Q.carica_documento(f)
+    with pytest.raises(Q.QuarantenaNonDisponibile):
         Q.carica(f)
+
+
+def test_id_e_nomi_da_una_sola_lettura(tmp_path, monkeypatch):
+    """Il documento si legge e si valida UNA volta: id e nomi vengono dalla stessa lettura."""
+    f = tmp_path / "q.json"
+    f.write_text('{"ids": [{"id": "ric-a", "nome": " Pizza D\'Autore "}, {"id": "ric-b"}]}', encoding="utf-8")
+    letture = []
+    originale = pathlib.Path.read_text
+
+    def conta(self, *a, **k):
+        letture.append(self)
+        return originale(self, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", conta)
+    ids, nomi = Q.carica_documento(f)
+    assert len(letture) == 1
+    assert ids == frozenset({"ric-a", "ric-b"}) and nomi == frozenset({"pizza d'autore"})
+    assert not hasattr(Q, "carica_nomi")  # niente più seconda lettura indipendente
 
 
 def test_senza_lista_l_app_non_parte(tmp_path):
@@ -228,55 +249,174 @@ def test_app_importa_la_quarantena_senza_try():
 
 # ---------------------------------------------------------------- copertura statica
 
-# Query su ricette lasciate senza filtro, con il motivo. Ogni altra query su ricette nei file
-# non-admin deve avere sql_escludi accanto, o un controllo ricetta_visibile prima nella funzione.
+# Guardia statica per SINGOLA query (revisore 20/12 sera, punto B): l'analisi sta in
+# tests/guardia_quarantena.py e decide query per query, non funzione per funzione.
+# Resta un controllo statico euristico, affiancato dalle prove di comportamento qui sotto.
+from guardia_quarantena import analizza_sorgente  # noqa: E402
+
+# Query su ricette lasciate senza filtro, con il motivo. Chiave: (file, funzione, frammento
+# dell'SQL normalizzato). Ogni voce deve corrispondere a UNA sola query reale.
 _SENZA_FILTRO = {
-    ("routes/chat.py", "_stats_grafo"): "conteggio interno, nessuna ricetta restituita",
-    ("routes/pwa.py", "health_check"): "conteggio di monitoraggio (DB vuoto?), nessuna ricetta",
-    ("routes/api.py", "_costo_litro_preparazione"): "calcolo interno di un prezzo EUR/l, non espone la ricetta",
-    ("routes/criteri.py", "criteri_preparazione_derivata"): "solo controllo di esistenza; scrittura admin",
-    ("routes/criteri.py", "criteri_prep_fenomeni"): "4 ricette oleo saccharum, nessuna in quarantena; scrittura admin",
+    ("routes/chat.py", "_stats_grafo", "SELECT COUNT(*) n FROM ricette"):
+        "conteggio interno, nessuna ricetta restituita",
+    ("routes/pwa.py", "health_check", "SELECT count(*) as n FROM ricette"):
+        "conteggio di monitoraggio (DB vuoto?), nessuna ricetta",
+    ("routes/api.py", "_costo_litro_preparazione", "SELECT ingredienti FROM ricette WHERE id=%s"):
+        "calcolo interno di un prezzo EUR/l, non espone la ricetta",
+    ("routes/criteri.py", "criteri_preparazione_derivata", "SELECT 1 FROM ricette WHERE id=%s"):
+        "solo controllo di esistenza; scrittura admin",
+    ("routes/criteri.py", "criteri_prep_fenomeni", "SELECT fenomeni FROM ricette WHERE id=%s"):
+        "4 ricette oleo saccharum, nessuna in quarantena (test sotto); scrittura admin",
 }
 
 
-def _occorrenze():
-    pat = re.compile(r"(FROM|JOIN)\s+ricette(?![_a-z])")
-    out = []
+def _scansione_repo():
+    query, orfane = [], []
     for p in sorted(RADICE.rglob("*.py")):
         rel = p.relative_to(RADICE).as_posix()
         if rel.startswith(("tests/", "routes/admin", "scripts/", ".")) or "migrate" in rel:
             continue
         src = p.read_text(encoding="utf-8", errors="ignore")
-        if not pat.search(src):
+        if "ricette" not in src:
             continue
-        righe = src.split("\n")
-        albero = ast.parse(src)
-        funz = [(n.lineno, n.end_lineno, n.name) for n in ast.walk(albero)
-                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        # SQL messo in una variabile (SEL = "... FROM ricette") e filtrato dove viene eseguito
-        assegnazioni = [(n.lineno, n.end_lineno) for n in ast.walk(albero) if isinstance(n, ast.Assign)]
-        for i, riga in enumerate(righe, 1):
-            if pat.search(riga):
-                dentro = [f for f in funz if f[0] <= i <= f[1]]
-                esterna = max(dentro, key=lambda f: f[1] - f[0]) if dentro else (1, len(righe), "<modulo>")
-                vicino = "\n".join(righe[max(0, i - 4):i + 3])
-                prima = "\n".join(righe[esterna[0] - 1:i])
-                corpo = "\n".join(righe[esterna[0] - 1:esterna[1]])
-                in_variabile = any(a <= i <= b for a, b in assegnazioni)
-                ok = ("sql_escludi" in vicino or "ricetta_visibile(" in prima
-                      or (in_variabile and "sql_escludi" in corpo))
-                out.append((rel, esterna[2], i, ok))
-    return out
+        q, o = analizza_sorgente(src)
+        query += [dict(x, file=rel) for x in q]
+        orfane += [dict(x, file=rel) for x in o]
+    return query, orfane
+
+
+def _eccezione(q):
+    trovate = [k for k in _SENZA_FILTRO if k[0] == q["file"] and k[1] == q["funzione"] and k[2] in q["sql"]]
+    return trovate[0] if trovate else None
 
 
 def test_ogni_query_pubblica_su_ricette_e_filtrata():
-    occ = _occorrenze()
-    assert len(occ) >= 25  # la scansione trova davvero le query
-    scoperte = [(f, fn, i) for f, fn, i, ok in occ if not ok and (f, fn) not in _SENZA_FILTRO]
+    query, orfane = _scansione_repo()
+    assert len(query) >= 30  # la scansione trova davvero le query (33 al 20/12)
+    scoperte = [(q["file"], q["funzione"], q["riga"], q["sql"][:80]) for q in query
+                if not q["protetta"] and not _eccezione(q)]
     assert not scoperte, f"query su ricette senza quarantena: {scoperte}"
-    # e l'elenco delle eccezioni non contiene voci morte
-    presenti = {(f, fn) for f, fn, _, _ in occ}
-    assert set(_SENZA_FILTRO) <= presenti
+    # stringhe SQL su ricette che non arrivano a una execute riconosciuta
+    assert not orfane, f"SQL su ricette usato fuori da una execute riconosciuta: {orfane}"
+    # ogni eccezione corrisponde a una e una sola query reale non protetta (niente voci morte
+    # né voci che coprono più di una query)
+    for k in _SENZA_FILTRO:
+        corrispondenti = [q for q in query if _eccezione(q) == k]
+        assert len(corrispondenti) == 1, (k, corrispondenti)
+        assert not corrispondenti[0]["protetta"], f"eccezione inutile, la query è già protetta: {k}"
+
+
+def _esiti(src):
+    q, o = analizza_sorgente(src)
+    assert not o, o
+    return {x["riga"]: x["protetta"] for x in q}
+
+
+def test_guardia_due_query_una_filtrata_una_no():
+    src = (
+        "def f(db, n):\n"
+        "    a = db.execute('SELECT id FROM ricette WHERE nome=? AND ' + sql_escludi('id'), (n,))\n"
+        "    b = db.execute('SELECT id FROM ricette WHERE disciplina=?', (n,))\n"
+    )
+    assert _esiti(src) == {2: True, 3: False}
+
+
+def test_guardia_controllo_su_un_altro_id_non_protegge():
+    src = (
+        "def f(db, rid, altro):\n"
+        "    if not ricetta_visibile(altro):\n"
+        "        return None\n"
+        "    return db.execute('SELECT * FROM ricette WHERE id=%s', (rid,))\n"
+        "\n"
+        "def g(db, rid):\n"
+        "    if not ricetta_visibile(rid):\n"
+        "        return None\n"
+        "    return db.execute('SELECT * FROM ricette WHERE id=%s', (rid,))\n"
+        "\n"
+        "def h(db, rid):\n"
+        "    if not ricetta_visibile(rid):\n"
+        "        return None\n"
+        "    rid = rid + 'x'\n"
+        "    return db.execute('SELECT * FROM ricette WHERE id=%s', (rid,))\n"
+        "\n"
+        "def k(db, rid, cond):\n"
+        "    if cond:\n"
+        "        if not ricetta_visibile(rid):\n"
+        "            return None\n"
+        "    return db.execute('SELECT * FROM ricette WHERE id=%s', (rid,))\n"
+        "\n"
+        "def m(db, r):\n"
+        "    if r and ricetta_visibile(r.get('padre')):\n"
+        "        db.execute('SELECT * FROM ricette WHERE id=?', (r['padre'],))\n"
+        "    db.execute('SELECT * FROM ricette WHERE id=?', (r['padre'],))\n"
+        "\n"
+        "def n(db, rid):\n"
+        "    if not ricetta_visibile(rid):\n"
+        "        return None\n"
+        "    return db.execute('SELECT * FROM ricette WHERE nome=%s', (rid,))\n"
+    )
+    esiti = _esiti(src)
+    assert esiti[4] is False    # f: controllato «altro», interrogato «rid»
+    assert esiti[9] is True     # g: stesso id
+    assert esiti[15] is False   # h: rid riassegnato dopo il controllo
+    assert esiti[21] is False   # k: il controllo sta in un ramo che non contiene la query
+    assert esiti[25] is True    # m: dentro «if ... and ricetta_visibile(r.get('padre'))»
+    assert esiti[26] is False   # m: stessa query fuori dall'if
+    assert esiti[31] is False   # n: la query non cerca per id: il controllo non dice niente
+
+
+def test_guardia_piu_query_sql_escludi_su_una_sola():
+    src = (
+        "def f(db, n):\n"
+        "    filtro = ' AND ' + sql_escludi('id')\n"
+        "    a = db.execute('SELECT id FROM ricette WHERE nome=?' + filtro, (n,))\n"
+        "    b = db.execute('SELECT id FROM ricette WHERE nome<>?', (n,))\n"
+        "    c = db.execute('SELECT nome FROM ricette JOIN tecniche t ON t.id=1 WHERE ' + sql_escludi('id'))\n"
+        "    d = db.execute('SELECT nome FROM ricette WHERE x=1 AND ' + sql_escludi('ricetta_id'))\n"
+    )
+    # d: sql_escludi su una colonna che non è l'id della ricetta -> non protegge
+    assert _esiti(src) == {3: True, 4: False, 5: True, 6: False}
+
+
+def test_guardia_alias_fstring_variabili_concatenazioni():
+    src = (
+        "def f(db, n, campi, cond):\n"
+        "    db.execute(f'SELECT r.id FROM ricette r WHERE r.nome=? AND {sql_escludi(\"r.id\")}', (n,))\n"   # 2 alias + f-string
+        "    db.execute(f'SELECT r.id FROM ricette r WHERE {campi}=?', (n,))\n"                          # 3 f-string senza filtro
+        "    db.execute('SELECT x.a FROM tecniche x JOIN ricette AS r2 ON r2.id=x.r WHERE ' + sql_escludi('r2.id'))\n"  # 4 JOIN + alias
+        "    db.execute('SELECT x.a FROM tecniche x JOIN ricette AS r2 ON r2.id=x.r')\n"                 # 5 JOIN senza filtro
+        "    sql = 'SELECT id FROM ricette'\n"
+        "    sql += ' WHERE ' + sql_escludi('id')\n"
+        "    db.execute(sql)\n"                                                                          # 8 variabile + aggiunta
+        "    sql2 = 'SELECT id FROM ricette'\n"
+        "    if cond:\n"
+        "        sql2 += ' WHERE ' + sql_escludi('id')\n"
+        "    db.execute(sql2)\n"                                                                         # 12 aggiunta solo in un ramo
+        "    sql3 = 'SELECT id FROM ricette WHERE ' + sql_escludi('id')\n"
+        "    sql3 = 'SELECT id FROM ricette'\n"
+        "    db.execute(sql3)\n"                                                                         # 15 riassegnata: ambigua
+        "    w = [sql_escludi('id')]\n"
+        "    if n:\n"
+        "        w.append('nome=?')\n"
+        "    db.execute('SELECT id FROM ricette WHERE ' + ' AND '.join(w))\n"                           # 19 join di una lista
+        "    db.execute('SELECT id FROM ricette WHERE ' + (sql_escludi('id') if cond else '1=1'))\n"   # 20 filtro in un solo ramo
+        "    db.execute('SELECT id FROM ' + 'ricette WHERE ' + sql_escludi('id'))\n"                    # 21 tabella spezzata
+        "    db.execute('SELECT id FROM ricette_pubbliche')\n"                                          # 22 altra tabella: ignorata
+    )
+    assert _esiti(src) == {2: True, 3: False, 4: True, 5: False, 8: True, 12: False,
+                           15: False, 19: True, 20: False, 21: True}
+
+
+def test_guardia_sql_su_ricette_fuori_da_una_execute():
+    """Una stringa SQL su ricette che non arriva a una execute riconosciuta (passata a un'altra
+    funzione, restituita) è segnalata come orfana; le docstring no."""
+    src = (
+        "def f(db):\n"
+        "    \"\"\"Legge con SELECT * FROM ricette (docstring: ignorata).\"\"\"\n"
+        "    return leggi('SELECT * FROM ricette')\n"
+    )
+    q, o = analizza_sorgente(src)
+    assert q == [] and [x["riga"] for x in o] == [3]
 
 
 def test_eccezioni_davvero_innocue():
@@ -399,25 +539,32 @@ def test_lab_esperimento(monkeypatch):
 
 
 class _CursoreFeed:
+    """Cursore su sqlite in memoria con la tabella ricette_pubbliche: il filtro di quarantena
+    nella WHERE del feed viene eseguito DAVVERO (non simulato). Traduce %s -> ? e registra l'SQL."""
+
     def __init__(self, righe):
-        self.righe = righe
-        self.ultimo = None
+        self.db = sqlite3.connect(":memory:")
+        self.db.execute("""CREATE TABLE ricette_pubbliche (
+            id INTEGER PRIMARY KEY, device_id TEXT, autore_nome TEXT, autore_postazione TEXT,
+            ricetta_id TEXT, nome TEXT, dati TEXT, lingua TEXT DEFAULT 'it',
+            dal_team BOOLEAN DEFAULT FALSE, creato_il TEXT)""")
+        for (pid, autore, post, nome, dati, team, creato, rid) in righe:
+            self.db.execute("INSERT INTO ricette_pubbliche (id, device_id, autore_nome, autore_postazione, "
+                            "ricetta_id, nome, dati, lingua, dal_team, creato_il) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            (pid, "dev", autore, post, rid, nome, json.dumps(dati), "it", team, creato))
         self.sql = []
+        self._c = None
 
     def execute(self, sql, params=()):
         self.sql.append(sql)
-        self.ultimo = (sql, params)
+        self._c = self.db.execute(sql.replace("%s", "?"), tuple(params or ()))
 
     def fetchall(self):
-        return self.righe
+        return [tuple(r) for r in self._c.fetchall()]
 
     def fetchone(self):
-        sql, params = self.ultimo
-        if "FROM ricette_pubbliche WHERE id=" in sql:
-            for r in self.righe:
-                if r[0] == params[0]:
-                    return (r[3], r[4], r[7], r[5])
-        return None
+        r = self._c.fetchone()
+        return tuple(r) if r else None
 
     def close(self):
         pass
@@ -434,32 +581,117 @@ class _ConnFeed:
         pass
 
 
-def test_vetrina_feed_e_clona(monkeypatch):
+def _client_feed(monkeypatch, righe):
     import routes.community as CO
-    righe = [
-        (1, "Team Matter Lab", "", QNOME, {"nome": QNOME}, True, "2026-12-01", QID),
-        (2, "Team Matter Lab", "", QNOME, {"nome": QNOME}, True, "2026-12-01", None),  # copia vecchia senza id
-        (3, "Team Matter Lab", "", VNOME, {"nome": VNOME}, True, "2026-12-01", VID),
-        (4, "Utente", "", "La mia carnitas", {"nome": "La mia carnitas"}, False, "2026-12-01", ""),
-        (5, "Utente", "", "Copia carnitas", {"nome": "Copia carnitas"}, False, "2026-12-01", QID),  # origine in quarantena
-        (6, "Utente", "", QNOME, {"nome": QNOME}, False, "2026-12-01", "mia-ricetta-1"),  # stesso nome, ricetta sua
-    ]
     cur = _CursoreFeed(righe)
     monkeypatch.setattr(CO, "_ensure_tabelle", lambda: None)
     monkeypatch.setattr(CO, "_get_conn", lambda: _ConnFeed(cur))
     monkeypatch.setattr(CO, "_release_conn", lambda c: None)
-    c = _client(CO.bp_community)
+    return _client(CO.bp_community), cur
+
+
+def test_vetrina_feed_e_clona(monkeypatch):
+    righe = [
+        (1, "Team Matter Lab", "", QNOME, {"nome": QNOME}, True, "2026-12-06", QID),
+        (2, "Team Matter Lab", "", QNOME, {"nome": QNOME}, True, "2026-12-05", None),  # copia vecchia senza id
+        (3, "Team Matter Lab", "", VNOME, {"nome": VNOME}, True, "2026-12-04", VID),
+        (4, "Utente", "", "La mia carnitas", {"nome": "La mia carnitas"}, False, "2026-12-03", ""),
+        (5, "Utente", "", "Copia carnitas", {"nome": "Copia carnitas"}, False, "2026-12-02", QID),  # origine in quarantena
+        (6, "Utente", "", QNOME, {"nome": QNOME}, False, "2026-12-01", "mia-ricetta-1"),  # stesso nome, ricetta sua
+        (7, "Team Matter Lab", "", None, {}, True, "2026-11-30", None),  # copia del team senza nome né id: visibile come prima
+    ]
+    c, cur = _client_feed(monkeypatch, righe)
     feed = c.get("/v1/community/feed").get_json()["ricette"]
     # 1-2: copie del team in quarantena (per id e per nome); 5: pubblicazione di un utente che
     # dichiara come origine una ricetta in quarantena -> non mostrata. 4 e 6 restano: per gli
-    # utenti conta solo l'origine dichiarata, non il nome.
-    assert [x["id"] for x in feed] == [3, 4, 6]
+    # utenti conta solo l'origine dichiarata, non il nome. 7: nome e id NULL -> visibile.
+    assert [x["id"] for x in feed] == [3, 4, 6, 7]
     for id_pub in (1, 2, 5):
         r = c.post("/v1/community/clona", json={"id_pubblica": id_pub},
                    headers={"X-Device-Id": "12345678-1234-1234-1234-123456789abc"})
         assert r.status_code == 404
     # nessuna scrittura sulle pubblicazioni: il feed e i cloni rifiutati non fanno UPDATE/DELETE
     assert not [s for s in cur.sql if re.search(r"\b(UPDATE|DELETE)\b", s)]
+    # i dati restano tutti nella tabella
+    assert cur.db.execute("SELECT count(*) FROM ricette_pubbliche").fetchone()[0] == 7
+
+
+def test_vetrina_paginazione_senza_buchi(monkeypatch):
+    """Il filtro sta prima di LIMIT/OFFSET: con 25 pubblicazioni visibili mescolate a 8 in
+    quarantena, la pagina 1 ha 20 visibili e la pagina 2 le altre 5, senza salti né doppioni."""
+    righe, visibili = [], []
+    for i in range(1, 34):
+        creato = f"2026-12-{(34 - i):02d} 12:00"  # ordine decrescente = ordine di inserimento
+        if i % 4 == 0:  # 8 in quarantena, alternate: per id (utente) e per nome (team)
+            if i % 8 == 0:
+                righe.append((i, "Utente", "", f"copia {i}", {}, False, creato, QID))
+            else:
+                righe.append((i, "Team Matter Lab", "", QNOME, {}, True, creato, None))
+        else:
+            righe.append((i, "Utente", "", f"ricetta {i}", {}, False, creato, f"mia-{i}"))
+            visibili.append(i)
+    assert len(visibili) == 25
+    c, _ = _client_feed(monkeypatch, righe)
+    p1 = [x["id"] for x in c.get("/v1/community/feed?offset=0").get_json()["ricette"]]
+    p2 = [x["id"] for x in c.get("/v1/community/feed?offset=20").get_json()["ricette"]]
+    assert len(p1) == 20 and len(p2) == 5
+    assert p1 + p2 == visibili  # tutte, nell'ordine, nessuna saltata o ripetuta
+
+
+def test_feed_filtro_sql_gira_su_postgres_vero():
+    """Lo stesso SQL del feed su Postgres (se disponibile in locale): sintassi e semantica
+    di NULL, COALESCE e BOOLEAN come in produzione."""
+    psycopg2 = pytest.importorskip("psycopg2")
+    try:
+        conn = psycopg2.connect(host="/tmp/pgprova2", port=5499, user="postgres", dbname="postgres",
+                                connect_timeout=2)
+    except Exception:
+        pytest.skip("Postgres locale non disponibile")
+    src = (RADICE / "routes" / "community.py").read_text(encoding="utf-8")
+    blocco = src[src.index("def feed():"):src.index("def profilo():")]
+    assert blocco.index("ricetta_id IS NULL OR") < blocco.index("LIMIT 20 OFFSET")
+    import routes.community as CO
+
+    class _Cur:
+        def __init__(self, c):
+            self.c = c
+
+        def execute(self, sql, params=()):
+            self.c.execute(sql, params)
+
+        def fetchall(self):
+            return self.c.fetchall()
+
+        def close(self):
+            pass
+
+    try:
+        cur = conn.cursor()
+        cur.execute("""CREATE TEMP TABLE ricette_pubbliche (id SERIAL PRIMARY KEY, device_id TEXT,
+            autore_nome TEXT, autore_postazione TEXT, ricetta_id TEXT, nome TEXT, dati JSONB,
+            lingua TEXT DEFAULT 'it', dal_team BOOLEAN DEFAULT FALSE, creato_il TIMESTAMP DEFAULT NOW())""")
+        for (rid, nome, team) in [(QID, "x", False), (None, QNOME, True), (VID, VNOME, True),
+                                  (None, None, True), ("", "Pizza d'autore", False), (None, None, None)]:
+            cur.execute("INSERT INTO ricette_pubbliche (autore_nome, ricetta_id, nome, dati, dal_team) "
+                        "VALUES ('a', %s, %s, '{}', %s)", (rid, nome, team))
+        import flask
+        app = flask.Flask(__name__)
+        app.register_blueprint(CO.bp_community)
+        CO_get, CO_rel, CO_ens = CO._get_conn, CO._release_conn, CO._ensure_tabelle
+
+        class _Conn:
+            def cursor(self_inner):
+                return _Cur(cur)
+
+        CO._get_conn, CO._release_conn, CO._ensure_tabelle = (lambda: _Conn()), (lambda c: None), (lambda: None)
+        try:
+            out = app.test_client().get("/v1/community/feed").get_json()["ricette"]
+        finally:
+            CO._get_conn, CO._release_conn, CO._ensure_tabelle = CO_get, CO_rel, CO_ens
+        nomi = sorted((x["nome"] or "") for x in out)
+        assert nomi == sorted(["", "", VNOME, "Pizza d'autore"])  # QID e la copia per nome escluse
+    finally:
+        conn.rollback(); conn.close()
 
 
 def test_popola_feed_esclude_la_quarantena():
