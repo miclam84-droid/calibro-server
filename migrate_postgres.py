@@ -5,6 +5,14 @@ Richiede DATABASE_URL (Railway la fornisce automaticamente).
 
 Versione robusta: termina le connessioni attive prima del TRUNCATE
 per non bloccarsi mai, anche con l'app Flask live.
+
+ATTENZIONE (R-MIGRATE, controllo 16/12): i seed ricostruiscono circa 3.000 nodi,
+la produzione ne ha più di 7.400. Il TRUNCATE qui sotto cancellerebbe tutto il
+resto. Per questo, PRIMA di toccare qualsiasi cosa, _guardia() rifiuta di partire:
+  - dentro Railway (variabili RAILWAY_*), senza eccezioni;
+  - se il database ha la tabella conoscenze_sospese (esiste solo in produzione);
+  - se il database contiene già nodi, a meno di MATTER_MIGRATE_DB_DI_PROVA=si.
+La guardia legge soltanto e viene prima della chiusura delle connessioni.
 """
 import os, pathlib, sys, subprocess
 import psycopg2
@@ -12,11 +20,47 @@ import psycopg2
 HERE = pathlib.Path(__file__).parent
 GRAFO = HERE / "grafo"
 
+def _guardia(url, env=None):
+    """None se si può procedere, altrimenti il motivo del rifiuto.
+    Solo lettura: non scrive e non chiude connessioni altrui."""
+    env = os.environ if env is None else env
+    for v in ("RAILWAY_ENVIRONMENT_NAME", "RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID"):
+        if env.get(v):
+            return (f"gira dentro Railway ({v} impostata): questo script svuota il grafo "
+                    "e non si usa mai sul database di produzione")
+    conn = psycopg2.connect(url)
+    try:
+        conn.set_session(readonly=True, autocommit=True)
+        cur = conn.cursor()
+        cur.execute("SELECT to_regclass('public.conoscenze_sospese') IS NOT NULL, "
+                    "to_regclass('public.nodes') IS NOT NULL")
+        sospese, ha_nodes = cur.fetchone()
+        if sospese:
+            return ("il database contiene la tabella conoscenze_sospese, che esiste "
+                    "solo in produzione")
+        n = 0
+        if ha_nodes:
+            cur.execute("SELECT count(*) FROM nodes")
+            n = cur.fetchone()[0]
+        if n > 0 and env.get("MATTER_MIGRATE_DB_DI_PROVA") != "si":
+            return (f"il database contiene già {n} nodi e verrebbero cancellati. "
+                    "Se è un database di prova, rilancia con MATTER_MIGRATE_DB_DI_PROVA=si")
+    finally:
+        conn.close()
+    return None
+
+
 def main():
     url = os.environ.get("DATABASE_URL")
     if not url:
         print("ERRORE: DATABASE_URL non impostata.")
         sys.exit(1)
+
+    # ── 0. Guardia: prima di qualsiasi scrittura o chiusura di connessioni ──
+    motivo = _guardia(url)
+    if motivo:
+        print(f"FERMO, non tocco niente: {motivo}.")
+        sys.exit(2)
 
     print("Connessione a Postgres...")
     conn = psycopg2.connect(url)
