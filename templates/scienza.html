@@ -194,22 +194,42 @@ function vociScienza(schede){
       if(pa[1]!==pb[1]) return pb[1]-pa[1];
       return String(a.slug).localeCompare(String(b.slug));
     });
-    var s = g[0];
-    return {s:s, altre:g.slice(1), cat:catScienza(s.categoria), titolo:normTitolo(s.nome),
-            chiave:((s.nome||'')+' '+(s.principio||'')+' '+(s.slug||'')).toLowerCase()};
+    return vocePer(g, g[0]);
   });
 }
 
+// Voce con un rappresentante scelto fra le schede del gruppo (g è ordinato dalla più completa).
+// cats: le discipline di TUTTE le schede del gruppo, così il filtro per disciplina trova la voce
+// anche se il rappresentante predefinito sta in un'altra disciplina (revisore 20/12).
+function vocePer(g, s){
+  var cats = [];
+  g.forEach(function(m){ var c = catScienza(m.categoria); if(cats.indexOf(c) < 0) cats.push(c); });
+  return {s:s, altre:g.filter(function(m){ return m !== s; }), membri:g, cats:cats,
+          cat:catScienza(s.categoria), titolo:normTitolo(s.nome),
+          chiave:((s.nome||'')+' '+(s.principio||'')+' '+(s.slug||'')).toLowerCase()};
+}
+
 // Filtro: titolo (senza accenti; ogni parola cercata deve comparire nel titolo) E categoria E tema.
+// Ordine: prima si sceglie, dentro ogni voce, la scheda della disciplina filtrata (la più completa
+// di QUELLA disciplina), poi si applicano tema e ricerca. Una scheda non sparisce perché il
+// raggruppamento aveva scelto come rappresentante la scheda di un'altra disciplina.
 // Nessun filtro = tutte.
 function filtraVoci(voci, q, cat, kw){
   var parole = normTitolo(q).split(' ').filter(Boolean);
-  return voci.filter(function(v){
-    if(parole.length && !parole.every(function(p){ return v.titolo.indexOf(p) >= 0; })) return false;
-    if(cat && v.cat !== cat) return false;
-    if(kw && !kw.some(function(k){ return v.chiave.indexOf(k) >= 0; })) return false;
-    return true;
+  var out = [];
+  voci.forEach(function(v){
+    if(cat){
+      if(v.cats.indexOf(cat) < 0) return;
+      if(v.cat !== cat){
+        var m = v.membri.filter(function(x){ return catScienza(x.categoria) === cat; })[0];
+        v = vocePer(v.membri, m);
+      }
+    }
+    if(parole.length && !parole.every(function(p){ return v.titolo.indexOf(p) >= 0; })) return;
+    if(kw && !kw.some(function(k){ return v.chiave.indexOf(k) >= 0; })) return;
+    out.push(v);
   });
+  return out;
 }
 
 var PASSO_LISTA = 30;
@@ -221,14 +241,16 @@ function caricaLista(){
       var schede=d.schede||[];
       var voci=vociScienza(schede);
       var nPerCat={};
-      voci.forEach(function(v){ nPerCat[v.cat]=(nPerCat[v.cat]||0)+1; });
+      voci.forEach(function(v){ v.cats.forEach(function(c){ nPerCat[c]=(nPerCat[c]||0)+1; }); });  // voci per disciplina
       var cats=Object.keys(nPerCat).sort(function(a,b){ return (nPerCat[b]-nPerCat[a]) || a.localeCompare(b); });
       var posCat={}; cats.forEach(function(c,i){ posCat[c]=i; });
       voci.sort(function(a,b){ return (posCat[a.cat]-posCat[b.cat]) || String(a.s.nome||'').localeCompare(String(b.s.nome||'')); });
 
       var chip=function(val, lab, n){ return '<button type="button" class="cat-chip" data-cat="'+esc(val)+'" aria-pressed="false">'+esc(lab)+'<span class="ci-n">'+n+'</span></button>'; };
       var html='<header class="hero"><div class="kind">'+_L({it:'Scienza',en:'Science',es:'Ciencia'})+'</div><h1>'+_L({it:'Le schede scienza',en:'The science sheets',es:'Las fichas de ciencia'})+'</h1>'+
-        '<p class="regola">'+_L({it:'I fenomeni e le tecniche del mestiere, spiegati col loro principio e la loro fonte. ',en:'The phenomena and techniques of the craft, explained with their principle and their source. ',es:'Los fenómenos y las técnicas del oficio, explicados con su principio y su fuente. '})+schede.length+_L({it:' schede. Cerca un fenomeno, o sfoglia per tema o disciplina.',en:' sheets. Search for a phenomenon, or browse by theme or discipline.',es:' fichas. Busca un fenómeno, o explora por tema o disciplina.'})+'</p></header>'+
+        '<p class="regola">'+_L({it:'I fenomeni e le tecniche del mestiere, spiegati col loro principio e la loro fonte. ',en:'The phenomena and techniques of the craft, explained with their principle and their source. ',es:'Los fenómenos y las técnicas del oficio, explicados con su principio y su fuente. '})+schede.length+_L({it:' schede',en:' sheets',es:' fichas'})+
+          (voci.length!==schede.length ? _L({it:' in '+voci.length+' voci (le schede con titolo identico stanno in una voce sola)',en:' in '+voci.length+' entries (sheets with an identical title share one entry)',es:' en '+voci.length+' entradas (las fichas con título idéntico comparten una entrada)'}) : '')+
+          _L({it:'. Cerca un fenomeno, o sfoglia per tema o disciplina.',en:'. Search for a phenomenon, or browse by theme or discipline.',es:'. Busca un fenómeno, o explora por tema o disciplina.'})+'</p></header>'+
         '<input class="cerca" id="q" type="search" placeholder="'+_L({it:'Cerca un fenomeno o una tecnica…',en:'Search for a phenomenon or a technique…',es:'Busca un fenómeno o una técnica…'})+'" aria-label="'+_L({it:'Cerca per titolo',en:'Search by title',es:'Buscar por título'})+'" autocomplete="off">'+
         '<div class="filtri-lab">'+_L({it:'Tema',en:'Theme',es:'Tema'})+'</div><div class="temi" id="temi"></div>'+
         '<div class="filtri-lab">'+_L({it:'Disciplina',en:'Discipline',es:'Disciplina'})+'</div>'+
@@ -281,7 +303,7 @@ function caricaLista(){
         $ris.innerHTML=h;
         var az=document.getElementById('azzera');
         if(az) az.addEventListener('click', function(){ $q.value=''; stato.tema=null; stato.cat=''; stato.limite=PASSO_LISTA; segna(); disegna(); $q.focus(); });
-        $cont.textContent = tutte.length ? (_L({it:'Mostro ',en:'Showing ',es:'Muestro '})+mostra.length+_L({it:' di ',en:' of ',es:' de '})+tutte.length) : '';
+        $cont.textContent = tutte.length ? (_L({it:'Mostro ',en:'Showing ',es:'Muestro '})+mostra.length+_L({it:' di ',en:' of ',es:' de '})+tutte.length+_L({it:' voci',en:' entries',es:' entradas'})) : '';
         var resto = tutte.length - mostra.length;
         $altre.hidden = resto <= 0;
         if(resto > 0){

@@ -18,7 +18,7 @@ T = "templates/scienza.html"
 def _js():
     t = leggi(T)
     return "".join(estrai_funzione(t, "function " + n + "(") + ";\n"
-                   for n in ("catScienza", "normTitolo", "vociScienza", "filtraVoci"))
+                   for n in ("catScienza", "normTitolo", "vociScienza", "vocePer", "filtraVoci"))
 
 
 SCHEDE = [
@@ -81,6 +81,44 @@ def test_ricerca_per_parole_del_titolo_e_filtro_disciplina():
     assert e["caffMoka"] == ["tec-moka"] and e["niente"] == []
     assert e["tema"] == ["fen-attivita-acqua", "fen-aw"]
     assert e["tutte"] == 5
+
+
+def test_filtro_disciplina_dopo_il_raggruppamento_trova_la_scheda_giusta():
+    """Revisore 20/12, verifica 1: due schede con lo stesso titolo in discipline diverse. Il filtro
+    per disciplina deve mostrare la scheda di QUELLA disciplina, anche se senza filtro la voce
+    porta alla scheda dell'altra disciplina (la più completa)."""
+    schede = [
+        {"slug": "tec-emulsione-cucina", "nome": "Emulsione", "categoria": "cucina",
+         "stato_editoriale": "ai_verified", "principio": "Lungo e verificato, cucina."},
+        {"slug": "tec-emulsione-bar", "nome": "Emulsione", "categoria": "bar",
+         "stato_editoriale": "", "principio": "Corto."},
+    ]
+    corpo = ("var S2 = %s; var v = vociScienza(S2);\n"
+             "function r(l){ return l.map(function(x){ return [x.s.slug, x.altre.map(function(a){return a.slug;}), x.cat]; }); }\n"
+             "var n = {}; v.forEach(function(x){ x.cats.forEach(function(c){ n[c]=(n[c]||0)+1; }); });\n"
+             "esito({tutte: r(filtraVoci(v, '', '', null)), bar: r(filtraVoci(v, '', 'bar', null)),"
+             " cucina: r(filtraVoci(v, '', 'cucina', null)), barCerca: r(filtraVoci(v, 'emuls', 'bar', null)),"
+             " altra: r(filtraVoci(v, '', 'pasticceria', null)), voci: v.length, perCat: n,"
+             " intatta: v[0].s.slug});") % __import__("json").dumps(schede)
+    e = _corri(corpo)
+    assert e["tutte"] == [["tec-emulsione-cucina", ["tec-emulsione-bar"], "cucina"]]
+    assert e["bar"] == [["tec-emulsione-bar", ["tec-emulsione-cucina"], "bar"]]
+    assert e["cucina"] == [["tec-emulsione-cucina", ["tec-emulsione-bar"], "cucina"]]
+    assert e["barCerca"] == e["bar"]
+    assert e["altra"] == []
+    assert e["voci"] == 1 and e["perCat"] == {"cucina": 1, "bar": 1}
+    assert e["intatta"] == "tec-emulsione-cucina"   # il filtro non modifica la voce originale
+
+
+def test_conteggi_schede_e_voci_distinti():
+    """Revisore 20/12, verifica 2: il totale delle schede (testata) non dipende dai filtri; il
+    contatore dice quante VOCI sono mostrate su quante voci filtrate."""
+    t = leggi(T)
+    assert "schede.length+_L({it:' schede'" in t                       # testata: totale schede, fisso
+    assert "' in '+voci.length+' voci (le schede con titolo identico stanno in una voce sola)'" in t
+    assert "tutte.length+_L({it:' voci'" in t                          # contatore: voci filtrate
+    blocco = t[t.index("function disegna(){"):t.index("function segna(){")]
+    assert "schede.length" not in blocco                                # i filtri non toccano il totale schede
 
 
 def test_lista_a_pagine_da_30_con_mostra_altre():
