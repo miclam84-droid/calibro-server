@@ -116,6 +116,20 @@ def _scheda_esiste(slug):
         return None
 
 
+def _elenco_noscript():
+    """Elenco minimo (slug, nome) per chi apre /scienza senza JavaScript: stessi nodi e stesso
+    ordine di /v1/schede-scienza (Fenomeno/Tecnica, per nome, max 500). Solo lettura; [] se il
+    DB non risponde (la pagina resta quella di sempre)."""
+    try:
+        from db import carica_grafo
+        righe = carica_grafo().execute(
+            "SELECT id, name FROM nodes WHERE type IN ('Fenomeno','Tecnica') ORDER BY name LIMIT 500").fetchall()
+        def _c(r, key, idx): return r[key] if hasattr(r, "keys") else r[idx]
+        return [{"slug": _c(r, "id", 0), "nome": _c(r, "name", 1)} for r in righe]
+    except Exception:
+        return []
+
+
 @bp.route("/scienza")
 @bp.route("/scienza/<path:slug>")
 def scienza_page(slug=None):
@@ -126,7 +140,8 @@ def scienza_page(slug=None):
     (audit 19/12); se il DB non risponde resta 200."""
     from flask import make_response
     stato = 404 if (slug and _scheda_esiste(slug) is False) else 200
-    resp = make_response(render_template("scienza.html"), stato)
+    elenco = [] if slug else _elenco_noscript()   # solo l'elenco ha il ripiego senza JS
+    resp = make_response(render_template("scienza.html", elenco_noscript=elenco), stato)
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
 
