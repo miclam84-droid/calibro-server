@@ -1,959 +1,959 @@
 {
  "_nota": "Ricette in quarantena: non vengono restituite da nessun canale pubblico. Lista ricavata dal registro delle ricette con errori (registro-148-ricette.csv, 19/12/2026): ogni ricetta con almeno una riga non ancora «verificata». Nascosta non vuol dire corretta. Rientro: si toglie l'id con una PR solo dopo correzione e verifica di TUTTE le sue righe del registro.",
- "fonte": "registro-148-ricette.csv (19/12/2026), righe con stato diverso da verificata",
+ "fonte": "data/registro_ricette.csv (registro delle ricette con errori, 19/12/2026, aggiornato il 20/12): una ricetta è in quarantena se ha almeno una riga con stato diverso da «verificata». Il test tests/test_quarantena_ricette.py controlla che le due liste coincidano.",
  "ids": [
   {
    "id": "basbousa",
    "nome": "Basbousa al Cocco",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "basbousa-dol1",
    "nome": "Basbousa Classica",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "basbousa-dol4",
    "nome": "Basbousa",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "borek-pia2",
    "nome": "Börek con Spinaci e Formaggio",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "caf-au-lait",
    "nome": "Café au Lait",
-   "motivo": "registro 19/12: C4l MEDIA",
+   "motivo": "registro: C4l MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "caf-cortado",
    "nome": "Café Cortado",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "cantonese-roast-duck-pia3",
    "nome": "Riso alla Cantonese Rivisitato",
-   "motivo": "registro 19/12: C4g,C6r MEDIA",
+   "motivo": "registro: C4g,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "crispy-fried-chicken-pia2",
    "nome": "Kung Pao Chicken Fritto",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "karamalz",
    "nome": "Karamalz",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "pane-al-latte-pan1",
    "nome": "Pane al Latte",
-   "motivo": "registro 19/12: C1,C2w MEDIA",
+   "motivo": "registro: C1,C2w MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "pasta-di-mandorle-al-pollo",
    "nome": "Pasta di Mandorle al Pollo",
-   "motivo": "registro 19/12: C2w,C6r MEDIA",
+   "motivo": "registro: C2w,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-affogato-rivisitato",
    "nome": "Affogato",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-baci-di-dama-rivisitati",
    "nome": "Baci di Dama Rivisitati",
-   "motivo": "registro 19/12: C2p,C6r MEDIA",
+   "motivo": "registro: C2p,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-birra-blanche-classica",
    "nome": "Birra Blanche",
-   "motivo": "registro 19/12: C3b ALTA",
+   "motivo": "registro: C3b ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-coniglio-alla-ligure-rivisitato",
    "nome": "Coniglio alla ligure",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-cosmopolitan-rivisitato",
    "nome": "Cosmopolitan",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-crema-pasticcera-v2",
    "nome": "Crema pasticcera",
-   "motivo": "registro 19/12: C4c ALTA",
+   "motivo": "registro: C4c ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-creme-brulee-classica",
    "nome": "Creme Brulee",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-cuba-libre-rivisitato",
    "nome": "Cuba Libre",
-   "motivo": "registro 19/12: C8 ALTA",
+   "motivo": "registro: C8 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-focaccia-genovese-classica",
    "nome": "Focaccia Genovese",
-   "motivo": "registro 19/12: C1,C2p MEDIA",
+   "motivo": "registro: C1,C2p MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-gelato-al-caffe-classico",
    "nome": "Gelato al Caffè",
-   "motivo": "registro 19/12: C1b,C5n MEDIA",
+   "motivo": "registro: C1b,C5n MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-gelato-al-caramello-salato",
    "nome": "Gelato al Caramello Salato",
-   "motivo": "registro 19/12: C1b,C5n MEDIA",
+   "motivo": "registro: C1b,C5n MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-gelato-al-tiramisu",
    "nome": "Gelato al Tiramisu",
-   "motivo": "registro 19/12: C1b,C4e MEDIA",
+   "motivo": "registro: C1b,C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-gelato-alla-crema-gialla",
    "nome": "Gelato alla crema gialla",
-   "motivo": "registro 19/12: C1b,C5n MEDIA",
+   "motivo": "registro: C1b,C5n MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-gelato-alla-nocciola-classico",
    "nome": "Gelato alla Nocciola",
-   "motivo": "registro 19/12: C1b,C5n MEDIA",
+   "motivo": "registro: C1b,C5n MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-gimlet-classico-rivisitato",
    "nome": "Gimlet",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-hemingway-daiquiri-rivisitato",
    "nome": "Hemingway Daiquiri",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-insalata-di-finocchi-rivisitata",
    "nome": "Insalata di finocchi",
-   "motivo": "registro 19/12: C3 ALTA",
+   "motivo": "registro: C3 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-kir-royale-rivisitato",
    "nome": "Kir Royale",
-   "motivo": "registro 19/12: C2p,C6r MEDIA",
+   "motivo": "registro: C2p,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-last-word-rivisitato",
    "nome": "Last Word",
-   "motivo": "registro 19/12: C8 ALTA",
+   "motivo": "registro: C8 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-long-island-iced-tea-rivisitato",
    "nome": "Long Island Iced Tea",
-   "motivo": "registro 19/12: C8 ALTA",
+   "motivo": "registro: C8 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-mai-tai-rivisitato",
    "nome": "Mai Tai",
-   "motivo": "registro 19/12: C2a GRAVE, C8 ALTA",
+   "motivo": "registro: C2a GRAVE, C8 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-millefoglie-classica",
    "nome": "Millefoglie",
-   "motivo": "registro 19/12: C4c ALTA",
+   "motivo": "registro: C4c ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-moscow-mule-rivisitato",
    "nome": "Moscow Mule",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-mousse-al-cioccolato-classica",
    "nome": "Mousse al Cioccolato",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-pane-ai-cereali",
    "nome": "Pane ai cereali",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-pane-cafone-rivisitato",
    "nome": "Pane Cafone",
-   "motivo": "registro 19/12: C1,C5 MEDIA",
+   "motivo": "registro: C1,C5 MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-pane-hamburger-classico",
    "nome": "Pane Hamburger",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-pane-pugliese-classico",
    "nome": "Pane Pugliese",
-   "motivo": "registro 19/12: C2p,C3,C5 MEDIA",
+   "motivo": "registro: C2p,C3,C5 MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-penicillin-rivisitata",
    "nome": "Penicillin",
-   "motivo": "registro 19/12: C2a GRAVE, C8 ALTA",
+   "motivo": "registro: C2a GRAVE, C8 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-pretzel-classico",
    "nome": "Pretzel",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-risotto-al-nero-di-seppia",
    "nome": "Risotto al nero di seppia",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-session-ipa-classica",
    "nome": "Session IPA",
-   "motivo": "registro 19/12: C3b ALTA",
+   "motivo": "registro: C3b ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-sidecar-rivisitato",
    "nome": "Sidecar",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-singapore-sling-rivisitato",
    "nome": "Singapore Sling",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-spumante-metodo-classico",
    "nome": "Spumante Metodo",
-   "motivo": "registro 19/12: C3 ALTA",
+   "motivo": "registro: C3 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-tequila-sunrise-rivisitato",
    "nome": "Tequila Sunrise",
-   "motivo": "registro 19/12: C2p,C7 MEDIA",
+   "motivo": "registro: C2p,C7 MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-tiramisu-classico-rivisitato",
    "nome": "Tiramisu",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-tom-collins-rivisitato",
    "nome": "Tom Collins",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-torta-della-nonna-rivisitata",
    "nome": "Torta della Nonna",
-   "motivo": "registro 19/12: C4c ALTA",
+   "motivo": "registro: C4c ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-vieux-carre-rivisitato",
    "nome": "Vieux Carré",
-   "motivo": "registro 19/12: C8 ALTA",
+   "motivo": "registro: C8 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-cls-vino-novello-classico",
    "nome": "Vino Novello",
-   "motivo": "registro 19/12: C2p,C3 MEDIA",
+   "motivo": "registro: C2p,C3 MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-creme-patissiere",
    "nome": "Crème pâtissière (crema pasticcera perfetta)",
-   "motivo": "registro 19/12: C4c ALTA",
+   "motivo": "registro: C4c ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-espresso-martini",
    "nome": "Espresso Martini (emulsione e crema)",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-baccal-mantecato-ai-peperoni-cruschi",
    "nome": "Baccalà Mantecato ai Peperoni Cruschi",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-baci-di-dama-al-cioccolato-bianco-e-lamp",
    "nome": "Baci di Dama al Cioccolato Bianco e Lampone",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-berliner-weisse",
    "nome": "Berliner Weisse (figlia)",
-   "motivo": "registro 19/12: BIRRA GRAVE",
+   "motivo": "registro: BIRRA GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-blue-hawaiian",
    "nome": "Blue Hawaiian",
-   "motivo": "registro 19/12: C2p,C6r MEDIA",
+   "motivo": "registro: C2p,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-bourbon-fat-washed-al-burro-di-nocciola-",
    "nome": "Bourbon Fat-Washed al Burro di Nocciola Nera",
-   "motivo": "registro 19/12: C4s GRAVE",
+   "motivo": "registro: C4s GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-bourbon-fat-washed-al-burro-di-pistacchi",
    "nome": "Bourbon Fat-Washed al Burro di Pistacchio",
-   "motivo": "registro 19/12: C4s GRAVE",
+   "motivo": "registro: C4s GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-carciofi-alla-poverella",
    "nome": "Carciofi alla Poverella",
-   "motivo": "registro 19/12: C2p,C6r MEDIA",
+   "motivo": "registro: C2p,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-cassata-ai-frutti-di-bosco",
    "nome": "Cassata ai Frutti di Bosco",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-cassata-al-pistacchio",
    "nome": "Cassata al Pistacchio",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-ceviche-di-tonno",
    "nome": "Ceviche di tonno",
-   "motivo": "registro 19/12: C4p GRAVE",
+   "motivo": "registro: C2n MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-ceviche-misto-di-mare",
    "nome": "Ceviche misto di mare",
-   "motivo": "registro 19/12: C4p GRAVE",
+   "motivo": "registro: C4p GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-chemex-a-freddo-cold-brew-",
    "nome": "Chemex a Freddo (Cold Brew)",
-   "motivo": "registro 19/12: C2a,C2p MEDIA",
+   "motivo": "registro: C2a,C2p MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-coda-alla-romana",
    "nome": "Coda alla romana",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-colomba-ai-frutti-di-bosco",
    "nome": "Colomba ai Frutti di Bosco",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-confit-di-cosce-di-pollo",
    "nome": "Confit di cosce di pollo",
-   "motivo": "registro 19/12: C2n ALTA, VARI MEDIA",
+   "motivo": "registro: C2n ALTA, VARI MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-cotoletta-alla-parmigiana",
    "nome": "Cotoletta alla parmigiana",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-couscous-al-vapore-con-agnello-ceci-e-ha",
    "nome": "Couscous al vapore con agnello, ceci e harissa",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-couscous-al-vapore-con-pesce-e-zafferano",
    "nome": "Couscous al vapore con pesce e zafferano",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-cr-me-br-l-e-al-caff-e-liquore",
    "nome": "Crème Brûlée al Caffè e Liquore",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-croissant-alle-mandorle-croissant-aux-am",
    "nome": "Croissant alle Mandorle (Croissant aux Amandes)",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-fagiolini-verdi-al-limone-e-acciughe",
    "nome": "Fagiolini verdi al limone e acciughe",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-fagiolini-verdi-al-limone-e-mandorle-tos",
    "nome": "Fagiolini verdi al limone e mandorle tostate",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-fagiolini-verdi-al-sesamo-e-zenzero",
    "nome": "Fagiolini verdi al sesamo e zenzero",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-falafel-alle-erbe-aromatiche",
    "nome": "Falafel alle erbe aromatiche",
-   "motivo": "registro 19/12: C2a,C6r MEDIA",
+   "motivo": "registro: C2a,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-falafel-di-ceci-e-fave",
    "nome": "Falafel di ceci e fave",
-   "motivo": "registro 19/12: C2a,C6r MEDIA",
+   "motivo": "registro: C2a,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-falafel-speziato",
    "nome": "Falafel speziato",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-focaccia-al-rosmarino-e-olive",
    "nome": "Focaccia al Rosmarino e Olive",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-focaccia-alle-cipolle",
    "nome": "Focaccia alle Cipolle",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-gelato-al-caramello-e-whisky",
    "nome": "Gelato al Caramello e Whisky",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-gelato-mascarpone",
    "nome": "Gelato Mascarpone",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-gelato-zabaione",
    "nome": "Gelato Zabaione",
-   "motivo": "registro 19/12: C4e,C5 MEDIA",
+   "motivo": "registro: C4e,C5 MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-genovese-di-funghi-porcini",
    "nome": "Genovese di funghi porcini",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-gin-botanico-affumicato",
    "nome": "Gin Botanico Affumicato",
-   "motivo": "registro 19/12: C4s ALTA",
+   "motivo": "registro: C4s ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-gin-botanico-speziato",
    "nome": "Gin Botanico Speziato",
-   "motivo": "registro 19/12: C4s ALTA",
+   "motivo": "registro: C4s ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-gnocchi-di-ricotta",
    "nome": "Gnocchi di ricotta",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-gnocco-fritto-al-formaggio",
    "nome": "Gnocco Fritto al Formaggio",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-godfather-s-gold",
    "nome": "Godfather's Gold",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-hefeweizen",
-   "nome": "Hefeweizen",
-   "motivo": "registro 19/12: BIRRA GRAVE, C5,C6r MEDIA",
+   "nome": "Hefeweizen (figlia)",
+   "motivo": "registro: BIRRA GRAVE, C5,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-jiaozi-ai-gamberetti-e-erba-cipollina",
    "nome": "Jiaozi ai Gamberetti e Erba Cipollina",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-jiaozi-vegetariani-con-tofu-e-funghi",
    "nome": "Jiaozi Vegetariani con Tofu e Funghi",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-maionese-al-curry",
    "nome": "Maionese al curry",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-maionese-al-peperoncino",
    "nome": "Maionese al peperoncino",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-maionese-al-tartufo",
    "nome": "Maionese al tartufo",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-maionese-al-wasabi",
    "nome": "Maionese al wasabi",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-martini-chiarificato-al-latte",
    "nome": "Martini Chiarificato al Latte",
-   "motivo": "registro 19/12: C4s ALTA",
+   "motivo": "registro: C4s ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-millefoglie-al-caff-",
    "nome": "Millefoglie al Caffè",
-   "motivo": "registro 19/12: C2a GRAVE, C4c* ALTA",
+   "motivo": "registro: C2a GRAVE, C4c* ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-millefoglie-al-pistacchio",
-   "nome": "Millefoglie al pistacchio",
-   "motivo": "registro 19/12: C2a GRAVE, C4c* ALTA",
+   "nome": "Millefoglie al Pistacchio",
+   "motivo": "registro: C2a GRAVE, C4c* ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-miso-di-chickpea-fermentato",
    "nome": "Miso di chickpea fermentato",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-mousse-al-cioccolato-bianco",
    "nome": "Mousse al Cioccolato Bianco",
-   "motivo": "registro 19/12: C4e,C6r MEDIA",
+   "motivo": "registro: C4e,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-mousse-al-cioccolato-e-passion-fruit",
    "nome": "Mousse al Cioccolato e Passion Fruit",
-   "motivo": "registro 19/12: C2p,C6r MEDIA",
+   "motivo": "registro: C2p,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-mousse-al-cioccolato-e-peperoncino",
    "nome": "Mousse al Cioccolato e Peperoncino",
-   "motivo": "registro 19/12: C2p,C4e,C6r MEDIA",
+   "motivo": "registro: C2p,C4e,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-munich-dunkel",
    "nome": "Munich Dunkel",
-   "motivo": "registro 19/12: C5,C6r MEDIA",
+   "motivo": "registro: C5,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-pastiera-ai-frutti-di-bosco",
    "nome": "Pastiera ai Frutti di Bosco",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-pastiera-al-cioccolato",
    "nome": "Pastiera al Cioccolato",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-pastiera-al-pistacchio",
    "nome": "Pastiera al Pistacchio",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-patate-al-forno-al-parmigiano-e-pancetta",
    "nome": "Patate al forno al parmigiano e pancetta",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-patate-al-forno-al-peperoncino-e-aglio",
    "nome": "Patate al forno al peperoncino e aglio",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-patate-al-forno-alle-erbe-aromatiche",
    "nome": "Patate al forno alle erbe aromatiche",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-polpo-alla-griglia-con-salsa-di-miso-e-s",
    "nome": "Polpo alla griglia con salsa di miso e sesamo",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-ravioli-ricotta-e-tartufo",
    "nome": "Ravioli Ricotta e Tartufo",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-rosato-provenzale",
    "nome": "Rosato Provenzale",
-   "motivo": "registro 19/12: C2p MEDIA",
+   "motivo": "registro: C2p MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-saint-honor-al-cioccolato",
    "nome": "Saint Honoré al Cioccolato",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-sazerac-chiarificato-al-latte",
    "nome": "Sazerac Chiarificato al Latte",
-   "motivo": "registro 19/12: C4s ALTA",
+   "motivo": "registro: C4s ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-spaghetti-aglio-olio-e-alici",
    "nome": "Spaghetti aglio olio e alici",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-spaghetti-aglio-olio-e-tartufo",
    "nome": "Spaghetti aglio olio e tartufo",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-stracciatella-al-cioccolato-fondente",
    "nome": "Stracciatella al Cioccolato Fondente",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-tiramisu-ai-frutti-di-bosco",
    "nome": "Tiramisu ai Frutti di Bosco",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-tiramisu-al-caff-e-cioccolato",
    "nome": "Tiramisu al Caffè e Cioccolato",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-tiramisu-al-pistacchio",
    "nome": "Tiramisu al Pistacchio",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-tortellini-in-brodo-di-carne",
    "nome": "Tortellini in brodo di carne",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-vitello-tonnato-al-limone",
    "nome": "Vitello Tonnato al Limone",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-witbier-belga",
    "nome": "Witbier belga (figlia)",
-   "motivo": "registro 19/12: BIRRA GRAVE",
+   "motivo": "registro: BIRRA GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-zombie",
    "nome": "Zombie",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-zucchine-trifolate-al-limone",
    "nome": "Zucchine Trifolate al Limone",
-   "motivo": "registro 19/12: C2n ALTA",
+   "motivo": "registro: C2n ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-zuppa-inglese-ai-frutti-di-bosco",
-   "nome": "Zuppa inglese ai frutti di bosco",
-   "motivo": "registro 19/12: C2a GRAVE, C4c* ALTA",
+   "nome": "Zuppa Inglese ai Frutti di Bosco",
+   "motivo": "registro: C2a GRAVE, C4c* ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-fig-zuppa-inglese-al-caff-",
    "nome": "Zuppa Inglese al Caffè",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-anatra-alla-pechinese-rivisitata",
    "nome": "Anatra alla pechinese",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-bao-buns-al-vapore",
    "nome": "Bao Buns al Vapore",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-bibimbap-coreano",
    "nome": "Bibimbap coreano",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-carciofi-alla-romana",
    "nome": "Carciofi alla romana",
-   "motivo": "registro 19/12: C2p,C6r MEDIA",
+   "motivo": "registro: C2p,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-carnitas-di-maiale-confit",
    "nome": "Carnitas di maiale confit",
-   "motivo": "registro 19/12: VARI ALTA",
+   "motivo": "registro: VARI ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-fried-chicken-del-sud",
    "nome": "Fried Chicken del Sud",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-gelato-al-fior-di-latte-dimostrazione-cr",
    "nome": "Gelato al Fior di Latte - Dimostrazione Cremosità",
-   "motivo": "registro 19/12: C1b,C5n MEDIA",
+   "motivo": "registro: C1b,C5n MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-katsu-di-maiale-impanato",
    "nome": "Katsu di maiale impanato",
-   "motivo": "registro 19/12: TEMPO MEDIA",
+   "motivo": "registro: TEMPO MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-korean-fried-chicken-doppia-frittura",
    "nome": "Korean Fried Chicken Doppia Frittura",
-   "motivo": "registro 19/12: FUMO BASSA",
+   "motivo": "registro: FUMO BASSA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-maionese-classica-emulsionata",
    "nome": "Maionese classica emulsionata",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-maionese-fatta-in-casa",
    "nome": "Maionese fatta in casa",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-maritozzo",
    "nome": "Maritozzo",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-pane-bianco-ad-alta-spinta-oven-spring",
    "nome": "Pane Bianco ad Alta Spinta (Oven Spring)",
-   "motivo": "registro 19/12: C2p,C5 MEDIA",
+   "motivo": "registro: C2p,C5 MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-pane-con-lievito-madre-al-picco-perfetto",
    "nome": "Pane con lievito madre al picco perfetto",
-   "motivo": "registro 19/12: C1 ALTA, C2a GRAVE",
+   "motivo": "registro: C2a GRAVE, C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-panini-al-latte-con-tangzhong-hokkaido-m",
    "nome": "Panini al latte con tangzhong (hokkaido milk bread)",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-panna-cotta-al-limone-con-sineresi-contr",
    "nome": "Panna cotta al limone con sineresi controllata",
-   "motivo": "registro 19/12: C2p,C6r MEDIA",
+   "motivo": "registro: C2p,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-pulled-pork-affumicato",
    "nome": "Pulled Pork Affumicato",
-   "motivo": "registro 19/12: C2p MEDIA",
+   "motivo": "registro: C2p MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-ramen-tonkotsu-con-noodles-al-kansui",
    "nome": "Ramen tonkotsu con noodles al kansui",
-   "motivo": "registro 19/12: C2a GRAVE",
+   "motivo": "registro: C2a GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-smash-burger",
    "nome": "Smash Burger",
-   "motivo": "registro 19/12: C4g,C6r MEDIA",
+   "motivo": "registro: C4g,C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-gen-tiramisu-classico",
    "nome": "Tiramisù",
-   "motivo": "registro 19/12: C4e MEDIA",
+   "motivo": "registro: C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-ipa-americana",
    "nome": "American IPA (bilanciamento amaro e dry hop)",
-   "motivo": "registro 19/12: C3b ALTA",
+   "motivo": "registro: C3b ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-maionese",
    "nome": "Maionese (emulsione olio-in-acqua)",
-   "motivo": "registro 19/12: C3,C4e MEDIA",
+   "motivo": "registro: C3,C4e MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-pane-cassetta",
    "nome": "Pane in cassetta (pan bauletto)",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-pane-integrale",
    "nome": "Pane integrale",
-   "motivo": "registro 19/12: C1 ALTA",
+   "motivo": "registro: C1 ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-tempura",
    "nome": "Tempura (frittura giapponese)",
-   "motivo": "registro 19/12: C2a GRAVE, FUMO MEDIA, TRAD MEDIA",
+   "motivo": "registro: C2a GRAVE, FUMO MEDIA, TRAD MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "ric-weizen",
    "nome": "Weizen (birra di frumento)",
-   "motivo": "registro 19/12: C3b ALTA",
+   "motivo": "registro: C3b ALTA",
    "dal": "2026-12-20"
   },
   {
    "id": "rosti-pan1",
    "nome": "Rösti Classico",
-   "motivo": "registro 19/12: C6r MEDIA",
+   "motivo": "registro: C6r MEDIA",
    "dal": "2026-12-20"
   },
   {
    "id": "tiradito-pia1",
    "nome": "Tiradito Moderno e Leggero",
-   "motivo": "registro 19/12: C4p GRAVE",
+   "motivo": "registro: C4p GRAVE",
    "dal": "2026-12-20"
   },
   {
    "id": "tiradito-pia5",
    "nome": "Tiradito Classico",
-   "motivo": "registro 19/12: C4p GRAVE",
+   "motivo": "registro: C4p GRAVE",
    "dal": "2026-12-20"
   }
  ]

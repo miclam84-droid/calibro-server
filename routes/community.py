@@ -123,10 +123,13 @@ def feed():
         """, (lingua, offset))
         ricette = []
         for r in cur.fetchall():
-            # quarantena (A1): le copie del team di una ricetta canonica segnalata non escono
-            # (per id e, per le copie vecchie che potrebbero non avere l'id, per nome).
-            # Le pubblicazioni degli utenti sono contenuto loro: non vengono toccate.
-            if r[5] and (not ricetta_visibile(r[7]) or nome_in_quarantena(r[3])):
+            # quarantena (A1): una pubblicazione che dichiara come origine (ricetta_id) una
+            # ricetta canonica segnalata non viene MOSTRATA, sia del team sia di un utente.
+            # I dati dell'utente restano intatti nel database (nessuna cancellazione o modifica):
+            # quando la ricetta rientra dalla quarantena, la pubblicazione torna visibile.
+            # Per le copie del team vale anche il nome (copie vecchie che potrebbero non avere
+            # l'id); per gli utenti no: un utente può chiamare come vuole una ricetta sua.
+            if not ricetta_visibile(r[7]) or (r[5] and nome_in_quarantena(r[3])):
                 continue
             d = r[4] if isinstance(r[4], dict) else (json.loads(r[4]) if r[4] else {})
             ricette.append({
@@ -205,8 +208,9 @@ def clona():
     try:
         cur.execute("SELECT nome, dati, ricetta_id, dal_team FROM ricette_pubbliche WHERE id=%s", (id_pub,))
         r = cur.fetchone()
-        # quarantena (A1): non si clona la copia del team di una ricetta segnalata
-        if not r or (r[3] and (not ricetta_visibile(r[2]) or nome_in_quarantena(r[0]))):
+        # quarantena (A1): non si clona una pubblicazione (del team o di un utente) che ha come
+        # origine una ricetta segnalata; per le copie del team vale anche il nome
+        if not r or not ricetta_visibile(r[2]) or (r[3] and nome_in_quarantena(r[0])):
             return jsonify({"errore": "ricetta non trovata"}), 404
         # salvo nel quaderno personale (tabella ricette_salvate)
         d = r[1] if isinstance(r[1], dict) else (json.loads(r[1]) if r[1] else {})

@@ -117,6 +117,57 @@ def test_lista_quarantena_dal_registro():
     assert all(v["nome"].strip() and v["motivo"] for v in doc["ids"])
 
 
+def test_lista_corrisponde_al_registro():
+    """La lista è congelata e verificabile: coincide uno a uno con le ricette che nel registro
+    (data/registro_ricette.csv) hanno almeno una riga non «verificata»."""
+    import csv
+    righe = list(csv.DictReader((RADICE / "data" / "registro_ricette.csv").open(encoding="utf-8")))
+    aperte = {r["id"] for r in righe if r["stato"] != "verificata"}
+    tutte = {r["id"] for r in righe}
+    doc = json.loads((RADICE / "data" / "ricette_quarantena.json").read_text(encoding="utf-8"))
+    ids = [v["id"] for v in doc["ids"]]
+    assert len(ids) == len(set(ids)) == len(aperte) == 159          # 159 distinti, nessun doppione
+    assert set(ids) == aperte                                         # uno a uno con il registro
+    assert not (tutte - aperte) & set(ids)                            # nessuna ricetta tutta verificata
+    assert "ric-cls-frittura-di-paranza" not in ids                   # unica riga, verificata (gruppo 01)
+    assert "ric-fig-ceviche-di-tonno" in ids                          # C4p verificata, ma riga nuova aperta (C2n)
+    for v in doc["ids"]:                                              # il motivo elenca le righe aperte
+        codici = [r["codice"] for r in righe if r["id"] == v["id"] and r["stato"] != "verificata"]
+        assert all(c in v["motivo"] for c in codici)
+
+
+def test_nessuna_tabella_ricette_costruita_dinamicamente():
+    """La guardia statica cerca «FROM/JOIN ricette» nel testo: una query con il nome della
+    tabella costruito a runtime le sfuggirebbe. Qui si controlla che, fuori dagli endpoint
+    admin, gli unici FROM/JOIN dinamici siano quelli noti, e che nessuno possa puntare a ricette."""
+    pat = re.compile(r"(FROM|JOIN)\s+(\{|\"\s*\+|'\s*\+|%s\b)")
+    noti = {"cancellazione_account.py"}  # DELETE su tabelle utente da una lista fissa
+    trovati = set()
+    for p in sorted(RADICE.rglob("*.py")):
+        rel = p.relative_to(RADICE).as_posix()
+        if rel.startswith(("tests/", "routes/admin", "scripts/", ".")) or "migrate" in rel:
+            continue
+        if pat.search(p.read_text(encoding="utf-8", errors="ignore")):
+            trovati.add(rel)
+    assert trovati <= noti, f"FROM/JOIN dinamici non censiti: {trovati - noti}"
+    src = (RADICE / "cancellazione_account.py").read_text(encoding="utf-8")
+    assert not re.search(r"[\"']ricette[\"']", src)  # la tabella ricette non è tra quelle toccate
+
+
+def test_nessun_file_servito_contiene_ricette_in_quarantena():
+    """Strade che non passano dal database: file statici, template e dati del repo."""
+    ids = Q.ids_in_quarantena()
+    esenti = {"data/ricette_quarantena.json", "data/registro_ricette.csv"}
+    for cartella in ("static", "templates", "data"):
+        for p in sorted((RADICE / cartella).rglob("*")):
+            rel = p.relative_to(RADICE).as_posix()
+            if not p.is_file() or rel in esenti or p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff", ".woff2", ".pdf"):
+                continue
+            testo = p.read_text(encoding="utf-8", errors="ignore")
+            presenti = [i for i in ids if re.search(r"(?<![a-z0-9-])" + re.escape(i) + r"(?![a-z0-9-])", testo)]
+            assert not presenti, f"{rel} contiene ricette in quarantena: {presenti[:5]}"
+
+
 def test_helper():
     assert not Q.ricetta_visibile(QID) and Q.ricetta_visibile(VID)
     assert Q.ricetta_visibile(None) and Q.ricetta_visibile("")
@@ -390,6 +441,8 @@ def test_vetrina_feed_e_clona(monkeypatch):
         (2, "Team Matter Lab", "", QNOME, {"nome": QNOME}, True, "2026-12-01", None),  # copia vecchia senza id
         (3, "Team Matter Lab", "", VNOME, {"nome": VNOME}, True, "2026-12-01", VID),
         (4, "Utente", "", "La mia carnitas", {"nome": "La mia carnitas"}, False, "2026-12-01", ""),
+        (5, "Utente", "", "Copia carnitas", {"nome": "Copia carnitas"}, False, "2026-12-01", QID),  # origine in quarantena
+        (6, "Utente", "", QNOME, {"nome": QNOME}, False, "2026-12-01", "mia-ricetta-1"),  # stesso nome, ricetta sua
     ]
     cur = _CursoreFeed(righe)
     monkeypatch.setattr(CO, "_ensure_tabelle", lambda: None)
@@ -397,11 +450,16 @@ def test_vetrina_feed_e_clona(monkeypatch):
     monkeypatch.setattr(CO, "_release_conn", lambda c: None)
     c = _client(CO.bp_community)
     feed = c.get("/v1/community/feed").get_json()["ricette"]
-    assert [x["id"] for x in feed] == [3, 4]  # le pubblicazioni utente restano
-    for id_pub in (1, 2):
+    # 1-2: copie del team in quarantena (per id e per nome); 5: pubblicazione di un utente che
+    # dichiara come origine una ricetta in quarantena -> non mostrata. 4 e 6 restano: per gli
+    # utenti conta solo l'origine dichiarata, non il nome.
+    assert [x["id"] for x in feed] == [3, 4, 6]
+    for id_pub in (1, 2, 5):
         r = c.post("/v1/community/clona", json={"id_pubblica": id_pub},
                    headers={"X-Device-Id": "12345678-1234-1234-1234-123456789abc"})
         assert r.status_code == 404
+    # nessuna scrittura sulle pubblicazioni: il feed e i cloni rifiutati non fanno UPDATE/DELETE
+    assert not [s for s in cur.sql if re.search(r"\b(UPDATE|DELETE)\b", s)]
 
 
 def test_popola_feed_esclude_la_quarantena():
