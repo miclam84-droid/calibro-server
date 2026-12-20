@@ -4,6 +4,7 @@ Endpoint leggero: solo i campi per la griglia + foto/blueprint + fenomeno + nume
 from flask import Blueprint, request, jsonify
 from db import carica_grafo
 import json
+from ricette_quarantena import sql_escludi, ricetta_visibile
 
 bp_ricettario = Blueprint("ricettario", __name__)
 
@@ -28,7 +29,8 @@ def ricettario_canonico():
         _famiglia_da_testo = lambda x: None
         _FAMIGLIA_DEFAULT = "reazione-termica"
     try:
-        where = []; params = []
+        # quarantena (revisore 20/12, A1): le ricette segnalate non escono dal ricettario
+        where = [sql_escludi("id")]; params = []
         if disciplina:
             where.append("lower(disciplina)=%s"); params.append(disciplina)
         if q:
@@ -36,8 +38,9 @@ def ricettario_canonico():
             params.extend(["%"+q+"%", "%"+q+"%"])
         sql = ("SELECT id, nome, disciplina, punto_critico, fenomeni, immagine, immagine_autore, numeri "
                "FROM ricette")
-        if where:
-            sql += " WHERE " + " AND ".join(where)
+        # sempre: where contiene almeno il filtro di quarantena (prima era dentro un «if where»,
+        # sempre vero; ora la guardia statica lo vede applicato senza condizioni)
+        sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY disciplina, nome LIMIT %s OFFSET %s"
         params.extend([limit, offset])
         rows = db.execute(sql, tuple(params)).fetchall()
@@ -91,7 +94,9 @@ def ricettario_discipline():
     """Le discipline del ricettario coi conteggi (per le chip di navigazione)."""
     db = carica_grafo()
     try:
-        rows = db.execute("SELECT disciplina, COUNT(*) n FROM ricette GROUP BY disciplina ORDER BY n DESC").fetchall()
+        # i conteggi seguono quello che il ricettario mostra: senza le ricette in quarantena
+        rows = db.execute("SELECT disciplina, COUNT(*) n FROM ricette WHERE " + sql_escludi("id")
+                          + " GROUP BY disciplina ORDER BY n DESC").fetchall()
         disc = [{"disciplina": (r["disciplina"] if hasattr(r, "keys") else r[0]),
                  "n": (r["n"] if hasattr(r, "keys") else r[1])} for r in rows]
         return jsonify({"discipline": disc, "totale_ricette": sum(d["n"] for d in disc)})
@@ -109,13 +114,22 @@ def ricetta_completa(rid):
     campi = ("id,nome,disciplina,descrizione,ingredienti,fenomeni,tecniche,numeri,punto_critico,"
              "abbinamenti,procedimento,esperimento,limite,twist,tempo_prep,tempo_cottura,difficolta,"
              "porzioni,recipe_type,parent_recipe_id,variante_di,immagine")
+    # quarantena (A1): una ricetta segnalata risponde come una ricetta che non esiste
+    if not ricetta_visibile(rid):
+        return jsonify({"errore": "ricetta non trovata"}), 404
     try:
         row = db.execute(f"SELECT {campi} FROM ricette WHERE id=?", (rid,)).fetchone()
         if not row:
             return jsonify({"errore": "ricetta non trovata"}), 404
         r = dict(row) if hasattr(row, "keys") else dict(zip(campi.split(","), row))
         # se è figlia, carico la madre per ereditare i campi mancanti
-        if r.get("recipe_type") == "figlia" and r.get("parent_recipe_id"):
+        # una madre in quarantena non presta i suoi campi alla figlia (sarebbe esporla di lato)
+        # e non viene nominata nemmeno come «variante di»
+        if r.get("parent_recipe_id") and not ricetta_visibile(r.get("parent_recipe_id")):
+            r["parent_recipe_id"] = None
+            r["variante_di"] = None
+        if (r.get("recipe_type") == "figlia" and r.get("parent_recipe_id")
+                and ricetta_visibile(r.get("parent_recipe_id"))):
             madre_row = db.execute(f"SELECT {campi} FROM ricette WHERE id=?", (r["parent_recipe_id"],)).fetchone()
             if madre_row:
                 madre = dict(madre_row) if hasattr(madre_row, "keys") else dict(zip(campi.split(","), madre_row))
@@ -163,7 +177,8 @@ def ricetta_completa(rid):
             if _fen0:
                 _rows = db.execute(
                     "SELECT id, nome FROM ricette WHERE id<>? AND disciplina=? "
-                    "AND fenomeni::text LIKE ? LIMIT 10", (rid, _disc, f"%{_fen0}%")).fetchall()
+                    "AND fenomeni::text LIKE ? AND " + sql_escludi("id") + " LIMIT 10",
+                    (rid, _disc, f"%{_fen0}%")).fetchall()
                 for _rr in _rows:
                     _nm = _rr["nome"] if hasattr(_rr, "keys") else _rr[1]
                     _nm_key = (_nm or "").strip().lower()

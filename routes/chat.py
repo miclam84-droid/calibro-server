@@ -11,6 +11,7 @@ from contenuto import _scheda_lang, _numero_bersaglio
 from utils import _err, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response, ip_client, device_id_valido
 from auth import _utente_da_token
 from config import DATABASE_URL
+from ricette_quarantena import sql_escludi  # quarantena (revisore 20/12, A1)
 import os, json
 import motore as Motore
 import ai_gateway as GW
@@ -131,7 +132,8 @@ def _contesto_ricette_abbinamenti(db, domanda):
                   if w not in ("come","perché","perche","quando","quale","quanto","fare","posso","voglio")]
         for w in parole[:6]:
             rows = db.execute(
-                "SELECT nome, punto_critico, numeri FROM ricette WHERE lower(nome) LIKE %s LIMIT 1",
+                "SELECT nome, punto_critico, numeri FROM ricette WHERE lower(nome) LIKE %s AND "
+                + sql_escludi("id") + " LIMIT 1",
                 ("%"+w+"%",)).fetchall()
             if rows:
                 r = rows[0]

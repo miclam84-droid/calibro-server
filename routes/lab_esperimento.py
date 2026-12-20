@@ -30,7 +30,9 @@ def _esiste(ingrediente):
             return True
         varianti = [v.lower() for v in _varianti_nome(ingrediente)] or [(ingrediente or "").lower()]
         _ph = ",".join("%s" for _ in varianti)
-        righe = db.execute("SELECT id FROM ricette WHERE LOWER(nome) IN (" + _ph + ") LIMIT 1", tuple(varianti)).fetchall()
+        from ricette_quarantena import sql_escludi  # quarantena (revisore 20/12, A1)
+        righe = db.execute("SELECT id FROM ricette WHERE LOWER(nome) IN (" + _ph + ") AND " + sql_escludi("id")
+                           + " LIMIT 1", tuple(varianti)).fetchall()
         return bool(righe)
     except Exception:
         return None

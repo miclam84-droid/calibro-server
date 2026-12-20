@@ -89,7 +89,7 @@ class FakeCur:
             dev, nome, post, rid, nm, dati, lingua = params
             self.db.pubbliche.append({"id": len(self.db.pubbliche) + 1, "device_id": dev,
                                       "autore_nome": nome, "autore_postazione": post,
-                                      "nome": nm, "dati": dati, "lingua": lingua,
+                                      "nome": nm, "dati": dati, "lingua": lingua, "ricetta_id": rid,
                                       "dal_team": False, "creato_il": "2026-12-19"})
             self._ris = [(len(self.db.pubbliche),)]
         elif s.startswith("SELECT") and "FROM ricette_pubbliche WHERE lingua" in s:
@@ -99,8 +99,9 @@ class FakeCur:
         elif s.startswith("SELECT device_id FROM ricette_pubbliche WHERE id"):
             self._ris = [(r["device_id"],) for r in self.db.pubbliche
                          if r["id"] == params[0] and not r["dal_team"]]
-        elif s.startswith("SELECT nome, dati, ricetta_id FROM ricette_pubbliche"):
-            self._ris = [(r["nome"], r["dati"], "") for r in self.db.pubbliche
+        elif s.startswith("SELECT nome, dati, ricetta_id, dal_team FROM ricette_pubbliche"):
+            # quarantena (A1): clona legge anche dal_team
+            self._ris = [(r["nome"], r["dati"], "", r["dal_team"]) for r in self.db.pubbliche
                          if r["id"] == params[0]]
         elif s.startswith("SELECT nome, postazione, contatto_tipo, contatto_valore FROM profili"):
             p = self.db.profili.get(params[0])
@@ -159,7 +160,7 @@ def test_feed_non_restituisce_mai_il_token(community):
     # una riga già nel db (scritta prima della correzione) col token come device_id
     db.pubbliche.append({"id": 1, "device_id": TOKEN, "autore_nome": "Ada", "autore_postazione": "",
                          "nome": "Vecchia", "dati": "{}", "lingua": "it", "dal_team": False,
-                         "creato_il": "2026-12-18"})
+                         "creato_il": "2026-12-18", "ricetta_id": ""})
     r = client.get("/v1/community/feed?lingua=it")
     assert r.status_code == 200
     assert TOKEN not in r.get_data(as_text=True)

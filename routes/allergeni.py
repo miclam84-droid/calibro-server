@@ -734,6 +734,11 @@ def allergeni_ricetta(rid):
     lang = (request.args.get("lang") or "it").strip().lower()
     if lang not in ("it", "en", "es"):
         lang = "it"
+    # quarantena (revisore 20/12, A1): una ricetta segnalata risponde come una ricetta che non esiste
+    from ricette_quarantena import ricetta_visibile
+    if not ricetta_visibile(rid):
+        return jsonify({"errore": "ricetta non trovata",
+                        "disclaimer": _DISCLAIMER_NON_CALCOLATI[lang]}), 404
     db = carica_grafo()
     try:
         row = db.execute("SELECT ingredienti FROM ricette WHERE id=?", (rid,)).fetchone()

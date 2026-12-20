@@ -8,6 +8,7 @@ import json
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from utils import device_id_valido
+from ricette_quarantena import ricetta_visibile, nome_in_quarantena, nomi_in_quarantena, sql_escludi  # quarantena (revisore 20/12, A1)
 
 bp_community = Blueprint("community", __name__)
 
@@ -113,15 +114,34 @@ def feed():
         offset = int(request.args.get("offset", 0))
     except Exception:
         offset = 0
+    # quarantena (A1): una pubblicazione che dichiara come origine (ricetta_id) una
+    # ricetta canonica segnalata non viene MOSTRATA, sia del team sia di un utente.
+    # I dati dell'utente restano intatti nel database (nessuna cancellazione o modifica):
+    # quando la ricetta rientra dalla quarantena, la pubblicazione torna visibile.
+    # Per le copie del team vale anche il nome (copie vecchie che potrebbero non avere
+    # l'id); per gli utenti no: un utente può chiamare come vuole una ricetta sua.
+    # Il filtro sta nella WHERE, PRIMA di LIMIT/OFFSET: ogni pagina conta solo le
+    # pubblicazioni visibili (niente pagine incomplete, niente risultati saltati).
+    # ricetta_id NULL resta visibile (NOT IN con NULL darebbe NULL). I nomi passano come
+    # parametri (contengono apostrofi), mai interpolati.
+    nomi = sorted(nomi_in_quarantena())
+    filtro_nome = ("COALESCE(lower(trim(nome)) IN (" + ",".join(["%s"] * len(nomi)) + "), FALSE)"
+                   if nomi else "FALSE")
     conn = _get_conn(); cur = conn.cursor()
     try:
         cur.execute("""
-            SELECT id, autore_nome, autore_postazione, nome, dati, dal_team, creato_il
+            SELECT id, autore_nome, autore_postazione, nome, dati, dal_team, creato_il, ricetta_id
             FROM ricette_pubbliche WHERE lingua=%s
+              AND (ricetta_id IS NULL OR """ + sql_escludi("ricetta_id") + """)
+              AND NOT (COALESCE(dal_team, FALSE) AND """ + filtro_nome + """)
             ORDER BY creato_il DESC LIMIT 20 OFFSET %s
-        """, (lingua, offset))
+        """, (lingua, *nomi, offset))
         ricette = []
         for r in cur.fetchall():
+            # seconda barriera, stessa regola (es. spazi diversi da quelli che trim toglie):
+            # se scatta, la pagina è più corta ma nessuna ricetta segnalata esce
+            if not ricetta_visibile(r[7]) or (r[5] and nome_in_quarantena(r[3])):
+                continue
             d = r[4] if isinstance(r[4], dict) else (json.loads(r[4]) if r[4] else {})
             ricette.append({
                 "id": r[0], "autore": r[1], "postazione": r[2], "nome": r[3],
@@ -197,9 +217,11 @@ def clona():
     id_pub = body.get("id_pubblica")
     conn = _get_conn(); cur = conn.cursor()
     try:
-        cur.execute("SELECT nome, dati, ricetta_id FROM ricette_pubbliche WHERE id=%s", (id_pub,))
+        cur.execute("SELECT nome, dati, ricetta_id, dal_team FROM ricette_pubbliche WHERE id=%s", (id_pub,))
         r = cur.fetchone()
-        if not r:
+        # quarantena (A1): non si clona una pubblicazione (del team o di un utente) che ha come
+        # origine una ricetta segnalata; per le copie del team vale anche il nome
+        if not r or not ricetta_visibile(r[2]) or (r[3] and nome_in_quarantena(r[0])):
             return jsonify({"errore": "ricetta non trovata"}), 404
         # salvo nel quaderno personale (tabella ricette_salvate)
         d = r[1] if isinstance(r[1], dict) else (json.loads(r[1]) if r[1] else {})
@@ -234,7 +256,7 @@ def admin_popola_feed():
         cur.execute("""SELECT id, nome, disciplina, ingredienti, punto_critico, procedimento,
                               descrizione, numeri, esperimento, tecniche, fenomeni, difficolta,
                               porzioni, tempo_prep, tempo_cottura
-                       FROM ricette LIMIT 40""")
+                       FROM ricette WHERE """ + sql_escludi("id") + " LIMIT 40")
         righe = cur.fetchall()
         def _j(v):
             if v is None: return None
