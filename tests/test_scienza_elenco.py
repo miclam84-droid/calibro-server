@@ -183,3 +183,51 @@ def test_senza_js_solo_sull_elenco_e_db_giu_resta_la_pagina(client, monkeypatch)
     monkeypatch.setattr(db, "carica_grafo", lambda: _Giu())
     r = client.get("/scienza")
     assert r.status_code == 200 and 'class="ns-ul"' not in r.get_data(as_text=True)
+
+
+def test_senza_js_stesso_insieme_e_stesso_ordine_di_v1_schede_scienza(client, monkeypatch):
+    """Revisore 20/12, controllo residuo: l'elenco senza JavaScript e /v1/schede-scienza
+    devono restituire le STESSE schede nello STESSO ordine. Si verifica in due modi:
+    1) la query SQL è identica (stessa tabella, stesso WHERE, stesso ORDER BY, stesso LIMIT);
+    2) dati con casi limite (livello_accesso pro, stato editoriale vuoto, data vuoto,
+       principio multilingua, categoria mancante): l'endpoint non scarta nessuna riga, quindi
+       i due elenchi coincidono riga per riga."""
+    import json as _j
+    righe = [
+        ("fen-aw", "Attività acqua (Aw)", _j.dumps({"categoria": "trasversale", "stato_editoriale": "ai_verified"})),
+        ("tec-pro", "Tecnica riservata", _j.dumps({"livello_accesso": "pro", "categoria": "bar"})),
+        ("tec-vuota", "Senza dati", None),
+        ("fen-ml", "Multilingua", _j.dumps({"principio": {"it": "ciao", "en": "hi"}})),
+        ("tec-zz", "Zeta", _j.dumps({"stato_editoriale": ""})),
+    ]
+
+    class _G:
+        def __init__(self):
+            self.sql = []
+
+        def execute(self, sql, params=()):
+            s = " ".join(sql.split())
+            assert s.upper().startswith("SELECT"), "solo letture"
+            if "'Fenomeno','Tecnica'" in s:
+                self.sql.append(s)
+                return _R(righe)
+            return _R([])
+
+    g = _G()
+    monkeypatch.setattr(db, "carica_grafo", lambda: g)
+    api = client.get("/v1/schede-scienza").get_json()
+    from routes.pwa import _elenco_noscript
+    ns = _elenco_noscript()
+    # 1) stessa query, testo identico
+    sql_api, sql_ns = g.sql
+    assert sql_api.replace("SELECT id, name, data ", "SELECT id, name ") == sql_ns
+    assert sql_ns == "SELECT id, name FROM nodes WHERE type IN ('Fenomeno','Tecnica') ORDER BY name LIMIT 500"
+    # 2) stesso insieme e stesso ordine: l'endpoint non filtra nessuna riga
+    assert api["totale"] == len(righe) == len(ns)
+    assert [s["slug"] for s in api["schede"]] == [s["slug"] for s in ns] == [r[0] for r in righe]
+    assert [s["nome"] for s in api["schede"]] == [s["nome"] for s in ns]
+    # e la lista JavaScript non scarta schede per livello di accesso (lo stato editoriale serve
+    # solo a scegliere il rappresentante di una voce, non a nascondere schede)
+    t = leggi(T)
+    corpo = t[t.index("function vociScienza("):t.index("function cosaSapereRipete")]
+    assert "livello_accesso" not in corpo
