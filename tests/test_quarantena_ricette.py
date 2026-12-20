@@ -374,8 +374,10 @@ def test_guardia_piu_query_sql_escludi_su_una_sola():
         "    c = db.execute('SELECT nome FROM ricette JOIN tecniche t ON t.id=1 WHERE ' + sql_escludi('id'))\n"
         "    d = db.execute('SELECT nome FROM ricette WHERE x=1 AND ' + sql_escludi('ricetta_id'))\n"
     )
+    # c: con un JOIN, «id» senza alias non è attribuibile con certezza a ricette -> non protetta
+    #    (quarto giro: fail-closed; prima risultava protetta)
     # d: sql_escludi su una colonna che non è l'id della ricetta -> non protegge
-    assert _esiti(src) == {3: True, 4: False, 5: True, 6: False}
+    assert _esiti(src) == {3: True, 4: False, 5: False, 6: False}
 
 
 def test_guardia_alias_fstring_variabili_concatenazioni():
@@ -405,6 +407,111 @@ def test_guardia_alias_fstring_variabili_concatenazioni():
     )
     assert _esiti(src) == {2: True, 3: False, 4: True, 5: False, 8: True, 12: False,
                            15: False, 19: True, 20: False, 21: True}
+
+
+def test_guardia_parametro_del_segnaposto_giusto():
+    """Quarto giro, punto 1: conta il parametro legato al segnaposto della condizione sull'id,
+    non un parametro qualsiasi della execute. Nel dubbio: non protetta."""
+    src = (
+        "def a(db, ricetta_id, proprietario_id):\n"
+        "    if not ricetta_visibile(proprietario_id):\n"
+        "        return None\n"
+        "    db.execute('SELECT * FROM ricette WHERE id=%s AND proprietario_id=%s', (ricetta_id, proprietario_id))\n"   # 4
+        "    db.execute('SELECT * FROM ricette WHERE proprietario_id=%s AND id=%s', (ricetta_id, proprietario_id))\n"   # 5
+        "\n"
+        "def b(db, ricetta_id, proprietario_id):\n"
+        "    if not ricetta_visibile(ricetta_id):\n"
+        "        return None\n"
+        "    db.execute('SELECT * FROM ricette WHERE id=%s AND proprietario_id=%s', (ricetta_id, proprietario_id))\n"   # 10
+        "    db.execute('SELECT * FROM ricette WHERE proprietario_id=%s AND id=%s', (proprietario_id, ricetta_id))\n"   # 11
+        "    db.execute('SELECT * FROM ricette WHERE proprietario_id=%s AND id=%s', (ricetta_id, proprietario_id))\n"   # 12
+        "    db.execute('SELECT * FROM ricette WHERE nome LIKE %s AND id=%s', ('%x%', ricetta_id))\n"                   # 13
+        "    db.execute(\"SELECT * FROM ricette WHERE nome LIKE 'a%%' AND id=%s\", (ricetta_id,))\n"                   # 14
+        "\n"
+        "def c(db, x, y):\n"
+        "    if not ricetta_visibile(x):\n"
+        "        return None\n"
+        "    db.execute('SELECT * FROM ricette WHERE id=%s AND id=%s', (x, y))\n"          # 19 seconda condizione su y
+        "    if not ricetta_visibile(y):\n"
+        "        return None\n"
+        "    db.execute('SELECT * FROM ricette WHERE id=%s AND id=%s', (x, y))\n"          # 22 entrambe controllate
+        "    db.execute('SELECT * FROM ricette WHERE id=%s OR id=%s', (x, y))\n"           # 23 OR
+        "\n"
+        "def d(db, rid, params, cond):\n"
+        "    if not ricetta_visibile(rid):\n"
+        "        return None\n"
+        "    db.execute('SELECT * FROM ricette WHERE id=%s AND nome=%s', (rid,))\n"                     # 28 conteggio diverso
+        "    db.execute('SELECT * FROM ricette WHERE id=%s', params)\n"                                 # 29 parametri non letterali
+        "    db.execute('SELECT * FROM ricette WHERE id=%s', (*params,))\n"                             # 30 Starred
+        "    db.execute('SELECT * FROM ricette WHERE nome=? AND id=%s', ('a', rid))\n"                  # 31 segnaposti misti
+        "    db.execute(\"SELECT * FROM ricette WHERE nome='?' AND id=?\", (rid,))\n"                    # 32 ? in un letterale
+        "    db.execute(f'SELECT * FROM ricette WHERE {cond} AND id=%s', (rid,))\n"                     # 33 pezzo ignoto
+        "    db.execute('SELECT * FROM ricette WHERE id=%(r)s', {'r': rid})\n"                         # 34 segnaposti con nome
+        "    db.execute('SELECT * FROM ricette WHERE id<>%s', (rid,))\n"                                # 35 non è id=
+        "    db.execute('SELECT * FROM ricette WHERE NOT id=%s', (rid,))\n"                             # 36 negata
+        "    db.execute('SELECT * FROM ricette WHERE nome IN (SELECT nome FROM ricette WHERE id=%s)', (rid,))\n"  # 37 sottoquery
+        "    q = 'SELECT * FROM ricette WHERE id=%s'\n"
+        "    db.execute(q, (rid,))\n"                                                                   # 39 variabile, una assegnazione
+        "    q2 = 'SELECT * FROM ricette WHERE nome=%s'\n"
+        "    q2 += ' AND id=%s'\n"
+        "    db.execute(q2, (rid, rid))\n"                                                              # 42 aggiunte: non contabile
+    )
+    esiti = _esiti(src)
+    assert esiti[4] is False    # esempio del revisore: controllato proprietario_id, cercato ricetta_id
+    assert esiti[5] is True     # qui al segnaposto dell'id va proprietario_id, che è proprio il valore controllato
+    assert esiti[10] is True
+    assert esiti[11] is True    # ordine rispettato: il secondo segnaposto è l'id
+    assert esiti[12] is False   # stesso controllo, ma al segnaposto dell'id va proprietario_id
+    assert esiti[13] is True    # un LIKE prima: l'id è il secondo segnaposto
+    assert esiti[14] is True    # %% non è un segnaposto
+    assert esiti[19] is False   # due condizioni sull'id: la seconda (y) non è controllata
+    assert esiti[22] is True    # entrambe controllate
+    assert esiti[23] is False   # OR: la ricerca per id non limita il risultato
+    for riga in (28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 42):
+        assert esiti[riga] is False, riga
+    assert esiti[39] is True
+
+
+def test_guardia_alias_della_tabella_ricette():
+    """Quarto giro, punto 2: sql_escludi("alias.id") protegge solo se alias è il nome dato a
+    ricette in quella query; «id» senza alias solo se ricette è l'unica tabella."""
+    src = (
+        "def f(db, x):\n"
+        "    db.execute('SELECT r.nome FROM ricette r JOIN utenti u ON u.id=r.autore WHERE ' + sql_escludi('u.id'))\n"   # 2
+        "    db.execute('SELECT r.nome FROM ricette r JOIN utenti u ON u.id=r.autore WHERE ' + sql_escludi('r.id'))\n"   # 3
+        "    db.execute('SELECT r.nome FROM ricette r JOIN utenti u ON u.id=r.autore WHERE ' + sql_escludi('id'))\n"     # 4
+        "    db.execute('SELECT 1 FROM ricette AS rr WHERE ' + sql_escludi('rr.id'))\n"                                 # 5
+        "    db.execute('SELECT 1 FROM ricette AS rr WHERE ' + sql_escludi('r.id'))\n"                                  # 6
+        "    db.execute('SELECT 1 FROM utenti u, ricette r WHERE ' + sql_escludi('u.id'))\n"                            # 7 elenco
+        "    db.execute('SELECT 1 FROM utenti u, ricette r WHERE ' + sql_escludi('r.id'))\n"                            # 8
+        "    db.execute('SELECT 1 FROM ricette a JOIN ricette b ON b.id=a.padre WHERE ' + sql_escludi('a.id'))\n"       # 9
+        "    db.execute('SELECT 1 FROM ricette a JOIN ricette b ON b.id=a.padre WHERE ' + sql_escludi('a.id') + ' AND ' + sql_escludi('b.id'))\n"  # 10
+        "    db.execute('SELECT * FROM ricette WHERE nome IN (SELECT nome FROM altre) AND ' + sql_escludi('id'))\n"     # 11
+        "    if not ricetta_visibile(x):\n"
+        "        return None\n"
+        "    db.execute('SELECT r.nome FROM ricette r JOIN utenti u ON u.id=r.autore WHERE u.id=%s', (x,))\n"           # 14
+        "    db.execute('SELECT r.nome FROM ricette r JOIN utenti u ON u.id=r.autore WHERE r.id=%s', (x,))\n"           # 15
+        "    db.execute('SELECT r.nome FROM ricette r JOIN utenti u ON u.id=r.autore WHERE id=%s', (x,))\n"             # 16
+    )
+    assert _esiti(src) == {2: False, 3: True, 4: False, 5: True, 6: False, 7: False, 8: True,
+                           9: False, 10: True, 11: False, 14: False, 15: True, 16: False}
+
+
+def test_guardia_filtro_davvero_nella_where():
+    """Il filtro conta solo se vale per tutta la WHERE: un OR fuori da parentesi, il filtro dentro
+    un OR, il filtro nella lista del SELECT, un commento o un pezzo ignoto fuori da parentesi
+    rendono la query NON protetta."""
+    src = (
+        "def f(db, cond):\n"
+        "    db.execute('SELECT id FROM ricette WHERE nome=? OR disciplina=? AND ' + sql_escludi('id'), ('a', 'b'))\n"   # 2
+        "    db.execute('SELECT id FROM ricette WHERE (nome=? OR disciplina=?) AND ' + sql_escludi('id'), ('a', 'b'))\n" # 3
+        "    db.execute('SELECT id FROM ricette WHERE (nome=? OR ' + sql_escludi('id') + ')', ('a',))\n"                 # 4
+        "    db.execute('SELECT id, ' + sql_escludi('id') + ' AS ok FROM ricette')\n"                                    # 5
+        "    db.execute('SELECT id FROM ricette WHERE 1=1 -- ' + sql_escludi('id'))\n"                                   # 6
+        "    db.execute(f'SELECT id FROM ricette WHERE {cond} AND {sql_escludi(\"id\")}')\n"                              # 7
+        "    db.execute(f'SELECT id FROM ricette WHERE ({cond}) AND {sql_escludi(\"id\")}')\n"                            # 8
+    )
+    assert _esiti(src) == {2: False, 3: True, 4: False, 5: False, 6: False, 7: False, 8: True}
 
 
 def test_guardia_sql_su_ricette_fuori_da_una_execute():
