@@ -222,6 +222,7 @@ def equilibrio(monkeypatch):
     monkeypatch.setattr(mb, "_release", lambda c: None)
     monkeypatch.setattr(mb, "_stima_profilo_voce", stima)
     monkeypatch.setattr(mb, "_eq_cache", {}, raising=False)   # cache vuota a ogni test
+    monkeypatch.setattr(mb, "_eq_in_corso", {}, raising=False)
     app = flask.Flask(__name__)
     app.register_blueprint(mb.bp_menu)
     stato["client"] = app.test_client()
@@ -250,12 +251,16 @@ def test_b2_voci_in_cache_non_consumano_il_limitatore(equilibrio):
 
 
 def test_b2_descrizioni_sempre_nuove_oltre_il_limite_429_senza_ai(equilibrio):
-    codici = []
+    # il limitatore conta le singole chiamate: con 3 voci nuove a giro, al giro 2 il budget (5) finisce
+    risposte = []
     for i in range(LIMITE + 3):
         equilibrio["voci"] = _voci(descrizione=f"variante {i}")   # menu modificato a ogni giro
-        codici.append(equilibrio["apri"]().status_code)
-    assert equilibrio["ai"] <= 3 * LIMITE, f"chiamate AI: {equilibrio['ai']}"
-    assert codici[:LIMITE] == [200] * LIMITE and set(codici[LIMITE:]) == {429}
+        risposte.append(equilibrio["apri"]())
+    assert equilibrio["ai"] == LIMITE, f"chiamate AI: {equilibrio['ai']}"
+    codici = [r.status_code for r in risposte]
+    assert codici[:2] == [200, 200] and set(codici[2:]) == {429}
+    assert risposte[0].get_json()["voci_non_stimate"] == 0
+    assert risposte[1].get_json()["voci_analizzate"] == 2 and risposte[1].get_json()["voci_non_stimate"] == 1
 
 
 def test_b2_lunghezza_massima_della_descrizione(equilibrio):
@@ -266,10 +271,16 @@ def test_b2_lunghezza_massima_della_descrizione(equilibrio):
     assert max(len(d) for _, d in equilibrio["visti"]) <= 300
 
 
-def test_b2_massimo_15_voci(equilibrio):
+def test_b2_massimo_15_voci(equilibrio, monkeypatch):
     equilibrio["voci"] = _voci(40)
-    assert equilibrio["apri"]().status_code == 200
+    # un minuto dopo l'altro (il limitatore azzerato fra un'apertura e l'altra) il menu si completa:
+    # 15 voci al massimo, ognuna stimata una volta sola
+    for _ in range(6):
+        monkeypatch.setattr(utils, "_rate_store_ai", {})
+        assert equilibrio["apri"]().status_code == 200
     assert equilibrio["ai"] == 15
+    ultima = equilibrio["apri"]().get_json()
+    assert ultima["voci_analizzate"] == 15 and ultima["voci_non_stimate"] == 0 and equilibrio["ai"] == 15
 
 
 def test_b2_profilo_fallito_non_va_in_cache(equilibrio, monkeypatch):
@@ -280,9 +291,87 @@ def test_b2_profilo_fallito_non_va_in_cache(equilibrio, monkeypatch):
         return None
 
     monkeypatch.setattr(mb, "_stima_profilo_voce", stima_che_fallisce)
+    equilibrio["voci"] = _voci(2)
     assert equilibrio["apri"]().status_code == 500
     assert equilibrio["apri"]().status_code == 500
-    assert chiamate["n"] == 6          # si riprova (niente risultato vuoto in cache)
+    assert chiamate["n"] == 4          # si riprova (niente risultato vuoto in cache)
+    assert equilibrio["apri"]().status_code == 429      # budget finito (5): nessun profilo, nessuna AI in più
+    assert chiamate["n"] == LIMITE
+
+
+def test_b2_il_limitatore_conta_le_singole_chiamate_ai(equilibrio):
+    # revisore 22/12: una sola apertura con 15 voci nuove non può fare 15 chiamate se il budget è 5
+    equilibrio["voci"] = _voci(15)
+    r = equilibrio["apri"]()
+    assert r.status_code == 200
+    assert equilibrio["ai"] == LIMITE, f"chiamate AI in una sola apertura: {equilibrio['ai']}"
+    j = r.get_json()
+    assert j["voci_analizzate"] == LIMITE and j["voci_non_stimate"] == 15 - LIMITE
+    assert j["avvisi"][0].startswith("Analisi parziale: 5 voci analizzate, 10 non ancora stimate")
+    # altre aperture nello stesso minuto: le 5 voci stimate arrivano dalla cache, nessuna chiamata
+    for _ in range(5):
+        assert equilibrio["apri"]().get_json()["voci_analizzate"] == LIMITE
+    assert equilibrio["ai"] == LIMITE
+
+
+def test_b2_massimo_chiamate_per_minuto_con_15_voci_e_aperture_ripetute(equilibrio):
+    # 30 aperture nello stesso minuto, dallo stesso IP, ogni volta 15 voci tutte nuove:
+    # le chiamate AI restano al budget del processo (5 = 10 al minuto / 2 processi)
+    for i in range(30):
+        equilibrio["voci"] = _voci(15, descrizione=f"giro {i}")
+        equilibrio["apri"]()
+    assert equilibrio["ai"] == LIMITE
+
+
+def test_b2_voci_in_cache_zero_chiamate_e_limitatore_intatto(equilibrio, monkeypatch):
+    equilibrio["apri"]()                                     # 3 voci stimate e messe in cache
+    assert equilibrio["ai"] == 3
+    monkeypatch.setattr(utils, "_rate_store_ai", {})         # nuovo minuto, conti a zero
+    for _ in range(10):
+        assert equilibrio["apri"]().status_code == 200
+    assert equilibrio["ai"] == 3
+    assert utils._rate_store_ai == {} or all(v == [] for v in utils._rate_store_ai.values())
+
+
+def test_b2_voce_ripetuta_nello_stesso_menu_una_chiamata(equilibrio):
+    equilibrio["voci"] = [{"nome": "Tiramisù", "descrizione": "classico"}] * 4
+    assert equilibrio["apri"]().status_code == 200
+    assert equilibrio["ai"] == 1
+
+
+def test_b2_due_richieste_simultanee_sulla_stessa_voce_una_chiamata(equilibrio, monkeypatch):
+    import threading
+    entrato, rilascia = threading.Event(), threading.Event()
+    conto = {"n": 0}
+    lock = threading.Lock()
+
+    def stima_lenta(nome, descrizione=""):
+        with lock:
+            conto["n"] += 1
+        entrato.set()
+        rilascia.wait(5)
+        return {"acido": 3, "dolce": 4, "amaro": 2, "salato": 5, "umami": 4, "texture": "cremosa"}
+
+    monkeypatch.setattr(mb, "_stima_profilo_voce", stima_lenta)
+    equilibrio["voci"] = _voci(2)
+    esiti = {}
+
+    def apri(nome, ip):
+        esiti[nome] = equilibrio["client"].get(f"/v1/menu/{MID}/equilibrio", headers=_h(ip=ip, dev=DEV))
+
+    a = threading.Thread(target=apri, args=("a", "10.0.9.1"))
+    a.start()
+    assert entrato.wait(5)                     # A sta stimando la prima voce
+    b = threading.Thread(target=apri, args=("b", "10.0.9.2"))
+    b.start()
+    b.join(0.5)
+    assert b.is_alive()                        # B aspetta A, non chiama l'AI
+    assert conto["n"] == 1
+    rilascia.set()
+    a.join(5); b.join(5)
+    assert esiti["a"].status_code == esiti["b"].status_code == 200
+    assert conto["n"] == 2, f"chiamate AI per 2 voci e 2 richieste simultanee: {conto['n']}"
+    assert esiti["a"].get_json()["dettaglio_voci"] == esiti["b"].get_json()["dettaglio_voci"]
 
 
 # ───────────────────────── B3. Genera-ricetta sincrona ─────────────────────────
@@ -467,6 +556,16 @@ def test_b4_lingua_italiana_nessuna_traduzione(calcola):
     assert r.status_code == 200 and calcola["ai"] == 0
 
 
+def test_b4_mai_la_vecchia_traduzione_diretta(calcola, monkeypatch):
+    def vecchia(*a, **k):
+        raise AssertionError("vecchio percorso traduci_dict chiamato")
+    monkeypatch.setattr(traduzioni, "traduci_dict", vecchia)
+    for i in range(5):
+        assert calcola["calcola"]({"g": 2000 + i}, ip=f"10.0.8.{i + 1}").get_json()["interpretazione"].startswith("EN ")
+    # all'AI arriva solo il modello con i segnaposto, mai un testo con i numeri dell'utente
+    assert all("{0}" in p and "2000" not in p and "2001" not in p for p in calcola["prompt"])
+
+
 @pytest.fixture
 def insight(trad, monkeypatch):
     stato_misure = {"ultimo": 24}
@@ -525,3 +624,21 @@ def test_modello_senza_numeri(testo, modello, numeri):
 ])
 def test_rimetti_numeri(traduzione, atteso):
     assert traduzioni._rimetti_numeri(traduzione, ["10", "20"]) == atteso
+
+
+def test_b5_mai_la_vecchia_traduzione_testo_per_testo(insight, monkeypatch):
+    originale = traduzioni.traduci
+    visti = []
+
+    def spia(testo, lang="it", *a, **k):
+        visti.append(testo)
+        return originale(testo, lang, *a, **k)
+
+    monkeypatch.setattr(traduzioni, "traduci", spia)
+    for i in range(4):
+        insight["misure"]["ultimo"] = 30 + i
+        insight["client"].get("/v1/quaderno/insight?lang=en", headers=_h(ip=f"10.0.10.{i + 1}", dev=DEV))
+    # traduci riceve solo modelli di frase (con {0}), mai il testo dell'insight con le misure
+    assert visti and all("{0}" in t and "30" not in t and "33" not in t for t in visti)
+    assert insight["ai"] == 1
+
