@@ -228,11 +228,32 @@
   //  grazie al riferimento «classificazione errata: spostare in 'birra'».)
   function fontiVere(d){ return riferimenti(d); }
 
-  // ── badge di provenienza ONESTO: deriva dall'evidenza, non dal flag ──
+  // ── badge di provenienza ONESTO (revisore 22/12) ──
+  // «Verificato · con fonte» solo se c'è ENTRAMBE le cose: il protocollo è segnato verificato
+  // (verificato === true) E porta almeno un riferimento effettivo, cioè una fonte che si può
+  // identificare e che non dichiara di essere ancora da validare.
+  // Un riferimento che dice «da validare», o che è solo un'etichetta generica
+  // («spec standard», «classico», «sicurezza alimentare»), resta un riferimento ma non una verifica:
+  // il badge diventa «Riferimento presente · da validare».
+  var DA_VALIDARE = /da\s+validare/i;
+  var GENERICO = /spec(ifica)?\s+standard(\s+di\s+stile)?|sicurezza\s+alimentare|ricetta\s+classica|classic[oa]|verificat[oa]/gi;
+  function testiRiferimento(d){
+    var t = riferimenti(d).map(function(r){ return r.testo; });
+    var bf = d.bersaglio_fonte && senzaNoteInterne(d.bersaglio_fonte).trim();
+    if (bf) t.push(bf);
+    return t;
+  }
+  function riferimentoEffettivo(t){
+    if (DA_VALIDARE.test(t)) return false;
+    var resto = String(t).replace(GENERICO, '').replace(/[\s\-—–·:;,.\/()\[\]'"]+/g, '');
+    return resto.length > 0;
+  }
   function prov(d){
-    var fonte = (d.bersaglio_fonte && senzaNoteInterne(d.bersaglio_fonte).trim());
-    if (fontiVere(d).length || fonte) return {cls:'prov-fonte', txt:'Verificato · con fonte', liv:'ok'};
-    if (d.verificato) return {cls:'prov-stimato', txt:'Verificato · senza riferimento', liv:'warn'};
+    var tutti = testiRiferimento(d);
+    var effettivi = tutti.filter(riferimentoEffettivo);
+    if (d.verificato === true && effettivi.length) return {cls:'prov-fonte', txt:'Verificato · con fonte', liv:'ok'};
+    if (tutti.length) return {cls:'prov-proposta', txt:'Riferimento presente · da validare', liv:'ref'};
+    if (d.verificato === true) return {cls:'prov-stimato', txt:'Verificato · senza riferimento', liv:'warn'};
     return {cls:'prov-proposta', txt:'Da validare al banco', liv:'todo'};
   }
 
@@ -438,6 +459,8 @@
     h += '<div class="nota-fondo">';
     if(pv.liv === 'ok'){
       h += 'Questo protocollo porta un riferimento verificabile. Resta comunque da tarare sul tuo banco: ingredienti, ambiente e attrezzatura cambiano i numeri.';
+    } else if(pv.liv === 'ref'){
+      h += 'Questo protocollo porta un riferimento, ma <b>la verifica non è ancora avvenuta</b>. Trattalo come un\'ipotesi di lavoro e convalidalo con le tue misure al banco.';
     } else if(pv.liv === 'warn'){
       h += 'Questo protocollo è segnato come verificato ma <b>non porta un riferimento citato</b>. Usalo come punto di partenza e convalidalo con le tue misure al banco.';
     } else {
@@ -464,7 +487,7 @@
   document.addEventListener('keydown', function(ev){ var d=document.getElementById('det'); if(ev.key==='Escape' && d && d.classList.contains('on')) chiudiDet(); });
 
   // esposte SOLO per i test (funzioni pure di visualizzazione)
-  window._protVista = {senzaNoteInterne:senzaNoteInterne, maiuscola:maiuscola, prov:prov, riferimenti:riferimenti, testoConta:testoConta};
+  window._protVista = {senzaNoteInterne:senzaNoteInterne, maiuscola:maiuscola, prov:prov, riferimenti:riferimenti, riferimentoEffettivo:riferimentoEffettivo, testoConta:testoConta};
 
   carica();
 })();

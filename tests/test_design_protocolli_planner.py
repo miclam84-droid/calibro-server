@@ -105,6 +105,11 @@ FINTI = {
          "variabile_critica": "temperatura al cuore", "bersaglio": {"valore": "52", "unita": "°C"},
          "il_punto": {"evidence": [{"claim": "bersaglio", "source": "Fonte di prova — pagina 3"}]},
          "verificato": True, "fenomeni": [], "ingredienti": []},
+        {"id": "f-davalidare", "nome": "Stile finto", "disciplina": "cucina",
+         "cosa_voglio_ottenere": "Voglio ottenere uno stile di prova",
+         "variabile_critica": "temperatura di servizio", "bersaglio": {"valore": "8", "unita": "°C"},
+         "il_punto": {"evidence": [{"claim": "bersaglio", "source": "spec standard di stile — da validare al banco"}]},
+         "verificato": True, "fenomeni": [], "ingredienti": []},
         {"id": "f-lungo", "nome": "Nome lunghissimo " + "senzaspazi" * 12, "disciplina": "cucina",
          "cosa_voglio_ottenere": "preparare " + "x" * 300, "variabile_critica": "",
          "bersaglio": {}, "il_punto": {}, "verificato": None, "fenomeni": [], "ingredienti": []},
@@ -177,7 +182,7 @@ def test_protocolli_nel_browser(browser, server, larghezza):
     assert "Ottenere un pesce cotto di prova" in testo and "ottenere un pesce" not in testo
     assert "Preparare " in testo
     # conteggio onesto: 3 caricati su 5 dichiarati
-    assert pg.inner_text("#conta").startswith("Mostro 3 di 5 protocolli"), pg.inner_text("#conta")
+    assert pg.inner_text("#conta").startswith("Mostro 4 di 5 protocolli"), pg.inner_text("#conta")
     assert pg.inner_text(".chip.on").replace("\n", "").replace(" ", "") == "Tutte5"
     # niente scroll orizzontale della pagina (i filtri possono scorrere da soli)
     assert pg.evaluate("document.documentElement.scrollWidth") <= larghezza
@@ -219,6 +224,64 @@ def test_regole_di_visualizzazione(browser, server):
     assert pg.evaluate("%s.maiuscola('ottenere qualcosa')" % f) == "Ottenere qualcosa"
     assert pg.evaluate("%s.maiuscola('Voglio ottenere')" % f) == "Voglio ottenere"
     assert pg.evaluate("%s.maiuscola('  àncora')" % f) == "Àncora"
+    assert errori == [] and post == []
+    ctx.close()
+
+
+def test_badge_verifica_e_riferimento(browser, server):
+    """Revisore 22/12: «Verificato · con fonte» solo con verificato === true E un riferimento effettivo.
+    Un riferimento «da validare» o solo generico resta «Riferimento presente · da validare»."""
+    post = []
+    ctx, pg, errori = _pagina(browser, server, 400, post)
+    pg.goto(server + "/protocolli-nuovo")
+    pg.wait_for_selector(".pcard")
+
+    def badge(verificato, *fonti, bf=None):
+        d = {"verificato": verificato, "il_punto": {"evidence": [{"source": f} for f in fonti]}}
+        if bf is not None:
+            d["bersaglio_fonte"] = bf
+        return pg.evaluate("d => window._protVista.prov(d).txt", d)
+
+    CON, RIF = "Verificato · con fonte", "Riferimento presente · da validare"
+    SENZA, TODO = "Verificato · senza riferimento", "Da validare al banco"
+    # i testi reali più frequenti nei 200 protocolli serviti oggi da /v1/protocolli
+    assert badge(True, "spec standard di stile — da validare al banco") == RIF
+    assert badge(True, "spec standard / sicurezza alimentare — da validare al banco") == RIF
+    assert badge(True, "spec standard — da validare al banco") == RIF
+    assert badge(True, "classico — spec standard") == RIF                  # solo etichette generiche
+    assert badge(True, "IBA Official — spec standard") == CON
+    assert badge(True, "IBA - International Bartenders Association") == CON
+    assert badge(True, "ricetta classica (PDT/Difford's) — spec standard") == CON
+    assert badge(True, "ThermoWorks — roast lamb (medium-rare 54–57°C)") == CON
+    assert badge(True, "Jeffrey Morgenthaler (Punch/Difford's) — verificato") == CON
+    # fonte presente ma protocollo NON segnato verificato: niente «Verificato»
+    assert badge(None, "IBA Official — spec standard") == RIF
+    assert badge(False, "Great British Chefs — how to cook rabbit (71°C)") == RIF
+    # una fonte effettiva accanto a una da validare basta, se il protocollo è verificato
+    assert badge(True, "spec standard — da validare al banco", "IBA Official — spec standard") == CON
+    # la fonte del bersaglio conta come riferimento, con le stesse regole
+    assert badge(True, bf="spec standard — da validare al banco") == RIF
+    assert badge(True, bf="MasterClass — carciofi alla giudia") == CON
+    # nota interna: non è un riferimento
+    assert badge(True, "classificazione errata: spostare in 'birra'") == SENZA
+    assert badge(True) == SENZA
+    assert badge(False) == TODO and badge(None) == TODO
+    assert badge("true", "IBA Official") == RIF                              # solo il booleano vero conta
+    assert errori == [] and post == []
+    ctx.close()
+
+
+def test_scheda_riferimento_da_validare(browser, server):
+    post = []
+    ctx, pg, errori = _pagina(browser, server, 400, post)
+    pg.goto(server + "/protocolli-nuovo")
+    pg.wait_for_selector(".pcard")
+    assert "Riferimento presente · da validare" in pg.inner_text('[data-id="f-davalidare"]')
+    pg.click('[data-id="f-davalidare"]')
+    pg.wait_for_selector("#det .nota-fondo")
+    nota = pg.inner_text("#det .nota-fondo")
+    assert "la verifica non è ancora avvenuta" in nota and "riferimento verificabile" not in nota
+    assert "spec standard di stile — da validare al banco" in pg.inner_text("#det")   # il riferimento resta leggibile
     assert errori == [] and post == []
     ctx.close()
 
