@@ -136,7 +136,7 @@ def protocollo_pagina(rid):
     html = f"""<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Protocollo · {rec['titolo']}</title>
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@700;800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <style>{_CSS}</style></head><body>
 <div class="k">Protocollo operativo · Matter</div>
 <h1>{rec['titolo']}</h1>
