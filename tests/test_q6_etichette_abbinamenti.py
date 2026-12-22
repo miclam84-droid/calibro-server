@@ -77,8 +77,11 @@ def _render(dati, lingua="it"):
     """Esegue la vera renderAbbinamenti e restituisce l'HTML prodotto nello slot."""
     t = leggi("templates/lab-esperimento.html")
     f = estrai_funzione(t, "function renderAbbinamenti(").replace("_L(", "_LQ6(")
+    # aiuti per il "perche" leggibile (rifiniture da telefono 22/12)
+    aiuti = "\n".join(estrai_funzione(t, "function %s(" % n) for n in
+                      ("_molGrezza", "_molLeggibili", "_molInComune", "_percheLeggibile")).replace("_L(", "_LQ6(")
     codice = ("function el(id){ return document.getElementById(id); }\n"
-              + estrai_funzione(t, "function esc(") + "\n"
+              + estrai_funzione(t, "function esc(") + "\n" + aiuti + "\n"
               + "function _LQ6(o){ return o[" + json.dumps(lingua) + "]; }\n"
               + "function generaEsplorativi(){}\n" + f)
     corpo = ("const slot = document.getElementById('abbinamenti-slot');\n"

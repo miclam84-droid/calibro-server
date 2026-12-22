@@ -281,6 +281,45 @@
     var fem = /a$/.test(n) || _FEMM[n]===1;
     return fem ? {il:"La", del:"della"} : {il:"Il", del:"del"};
   }
+  // "sul pomodoro", "sulla cipolla", "sull'aglio" (rifiniture da telefono 22/12: era "Chiedi a Matter pomodoro").
+  function _sul(nome){
+    var n=(nome||"").toLowerCase().trim();
+    if(/^[aeiouàèéìòù]/.test(n)) return "sull'"+n;
+    return (/a$/.test(n) || _FEMM[n]===1 ? "sulla " : "sul ")+n;
+  }
+  // Nomi delle molecole (rifiniture da telefono 22/12): un nome scritto "grezzo", cioe' ricavato
+  // dall'identificativo tecnico (numeri di posizione staccati come "dl 3 amino 3 carboxypropyl…",
+  // "cis 3 hexenol", sigle come "p isopropylbenzyl alcohol", nomi troppo lunghi) non si mostra.
+  // Restano i nomi in forma corretta ("1-octen-3-olo", "beta ionone"). Nessuna traduzione, dati intatti.
+  function _molGrezza(n){
+    n=String(n||"").trim();
+    if(!n) return true;
+    if(n.length>32) return true;
+    if(/(^|\s)\d+(\s|$)/.test(n)) return true;
+    if(/^(dl|d|l|e|z|r|s|p|o|m|n|cis|trans)\s/i.test(n)) return true;
+    return n.split(/\s+/).length>3;
+  }
+  function _molLeggibili(lista){ return (lista||[]).filter(function(n){ return !_molGrezza(n); }); }
+  function _molInComune(n){
+    return n===1 ? _L({it:"1 molecola in comune",en:"1 shared molecule",es:"1 molécula en común"})
+                 : _L({it:n+" molecole in comune",en:n+" shared molecules",es:n+" moléculas en común"});
+  }
+  // Il "perche" delle affinita' arriva dal server come testo ("condivide composti caratterizzanti —
+  // a, b, c (e altri, N in tutto)"). Qui lo si riscrive per la lettura: numero di molecole in comune
+  // e solo i nomi leggibili. Un formato diverso passa com'e'.
+  function _percheLeggibile(perche){
+    var p=String(perche||"");
+    var m=p.match(/^condivide composti caratterizzanti\s*(?:\u2014\s*(.*))?$/);
+    if(!m) return p;
+    var resto=(m[1]||"").trim(), tot=null, mm;
+    if(!resto) return "";
+    if((mm=resto.match(/^(\d+) composti$/))) return _molInComune(+mm[1]);
+    if((mm=resto.match(/\s*\(e altri, (\d+) in tutto\)\s*$/))){ tot=+mm[1]; resto=resto.slice(0,mm.index); }
+    var nomi=resto.split(/,\s+/).filter(Boolean);
+    if(tot==null) tot=nomi.length;
+    var legg=_molLeggibili(nomi);
+    return _molInComune(tot)+(legg.length?(' · '+_L({it:"firma",en:"signature",es:"firma"})+': '+legg.join(", ")):'');
+  }
   // identità per-dispositivo (stessa chiave di Banco/Quaderno/Scheda: Mirino e Memoria la condividono)
   function _uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c=='x'?r:(r&0x3|0x8);return v.toString(16);}); }
@@ -413,7 +452,7 @@
     if(sti.length){ h+='<div class="m-ro-group"><div class="m-ro-grouplabel"><span class="mk stimato mk--sm"></span>'+_L({it:"Stima orientativa, da verificare al banco",en:"Rough estimate, to verify at the bench",es:"Estimación orientativa, por verificar en la mesa"})+'</div>'+sti.map(function(k){return riga(k,true);}).join('')+'</div>'; }
     h+='<div class="m-legend"><span class="m-leg"><span class="mk derivato mk--sm"></span><b>'+_L({it:"Derivato",en:"Derived",es:"Derivado"})+'</b></span>'+
        '<span class="m-leg"><span class="mk stimato mk--sm"></span><b>'+_L({it:"Stimato",en:"Estimated",es:"Estimado"})+'</b></span></div>';
-    h+='</div><p class="m-leg-note">'+_L({it:"Questi valori vengono dalla composizione o sono stime — non da un assaggio. Un dato <b>misurato al banco</b> (con autore, data, campione e metodo) sarebbe marcato a parte. Un dato che manca resta vuoto, mai inventato.",en:"These values come from composition or are estimates — not from a tasting. A value <b>measured at the bench</b> (with author, date, sample and method) would be marked separately. A missing value stays empty, never invented.",es:"Estos valores vienen de la composición o son estimaciones — no de una cata. Un valor <b>medido en la mesa</b> (con autor, fecha, muestra y método) se marcaría aparte. Un dato que falta queda vacío, nunca inventado."})+'</p></div>';
+    h+='</div><p class="m-leg-note">'+_L({it:"Questi valori vengono dalla composizione o sono stime, non da un assaggio. Un dato <b>misurato al banco</b> (con autore, data, campione e metodo) viene segnato a parte.",en:"These values come from composition or are estimates, not from a tasting. A value <b>measured at the bench</b> (with author, date, sample and method) is marked separately.",es:"Estos valores vienen de la composición o son estimaciones, no de una cata. Un valor <b>medido en la mesa</b> (con autor, fecha, muestra y método) se marca aparte."})+'</p></div>';
     return h;
   }
 
@@ -473,8 +512,8 @@
                     : rb==="moderato"?_L({it:"match moderato",en:"moderate match",es:"coincidencia moderada"})
                     : _L({it:"match debole",en:"weak match",es:"coincidencia débil"});
           var cond=s.composti_condivisi||0;
-          var condLab=_L({it:cond+" molecole in comune",en:cond+" shared molecules",es:cond+" moléculas en común"});
-          var car=(s.composti_caratterizzanti||[]).slice(0,3).map(esc).join(", ");
+          var condLab=_molInComune(cond);
+          var car=_molLeggibili(s.composti_caratterizzanti).slice(0,3).map(esc).join(", ");
           var firmaLab=_L({it:"firma",en:"signature",es:"firma"});
           h+='<a class="sost-card" href="/lab/'+encodeURIComponent(s.ingrediente)+'">';
           h+='<div class="sost-top"><span class="sost-nome">'+esc(s.ingrediente)+'</span><span class="sost-rb sost-rb--'+rb+'">'+rbLab+'</span></div>';
@@ -483,9 +522,9 @@
         });
         h+='</div>';
         h+='<p class="sub" style="margin-top:14px; font-size:13px">'+_L({
-            it:"Vicinanza = composti aromatici condivisi reali, pesati per rarità (fonte: grafo Matter). Il «match» dice quanto è solida la sovrapposizione, non che il sostituto renda uguale in ricetta.",
-            en:"Proximity = real shared aroma compounds, weighted by rarity (source: Matter graph). The “match” says how solid the overlap is, not that the substitute behaves the same in a recipe.",
-            es:"Cercanía = compuestos aromáticos compartidos reales, ponderados por rareza (fuente: grafo Matter). El «match» dice cuán sólido es el solapamiento, no que el sustituto se comporte igual en receta."})+'</p>';
+            it:"La vicinanza conta le molecole d'aroma in comune e dà più peso a quelle rare. Il «match» dice quanto è solida la somiglianza, non che il sostituto renda uguale in ricetta.",
+            en:"Closeness counts the aroma molecules they share, giving more weight to the rare ones. The “match” says how solid the resemblance is, not that the substitute behaves the same in a recipe.",
+            es:"La cercanía cuenta las moléculas de aroma en común y da más peso a las raras. El «match» dice cuán sólido es el parecido, no que el sustituto se comporte igual en receta."})+'</p>';
         h+='</section>';
         slot.innerHTML=h;
       })
@@ -557,7 +596,8 @@
                       : _L({it:"affinità debole",en:"weak affinity",es:"afinidad débil"});
             h+='<a class="sost-card" href="/lab/'+encodeURIComponent(a.ingrediente)+'">';
             h+='<div class="sost-top"><span class="sost-nome">'+esc(a.ingrediente)+'</span><span class="sost-rb sost-rb--'+rb+'">'+rbLab+'</span></div>';
-            if(a.perche) h+='<div class="sost-ev">'+esc(a.perche)+'</div>';
+            var _pl=_percheLeggibile(a.perche);
+            if(_pl) h+='<div class="sost-ev">'+esc(_pl)+'</div>';
             h+='</a>';
           });
           h+='</div>';
@@ -644,7 +684,7 @@
     h+='<button type="button" class="tw-go" id="mis-go">'+_L({it:"Registra la misura",en:"Record the measure",es:"Registra la medida"})+'</button>';
     h+='<div class="sub" id="mis-msg" style="flex-basis:100%;margin-top:4px"></div>';
     h+='</div>';
-    h+='<p class="sub" style="font-size:12px;margin-top:10px">'+_L({it:"Resta tua — non entra nei dati di Matter. Finché è un'osservazione iniziale (L1) non sostituisce il valore derivato: lo affianca.",en:"It stays yours — it doesn't enter Matter's data. While it's an initial observation (L1) it doesn't replace the derived value: it sits alongside it.",es:"Queda tuya — no entra en los datos de Matter. Mientras sea una observación inicial (L1) no sustituye el valor derivado: lo acompaña."})+'</p>';
+    h+='<p class="sub" style="font-size:12px;margin-top:10px">'+_L({it:"Resta tua: non entra nei dati di Matter. All'inizio affianca il valore ricavato dalla composizione, senza sostituirlo.",en:"It stays yours: it doesn't enter Matter's data. At first it sits alongside the value derived from composition, without replacing it.",es:"Queda tuya: no entra en los datos de Matter. Al principio acompaña al valor derivado de la composición, sin sustituirlo."})+'</p>';
     slot.innerHTML=h;
     var sel=el("mis-asse"), ancSlot=el("mis-anc-slot");
     function aggiornaAncore(){ if(ancSlot) ancSlot.innerHTML = sel&&sel.value ? _ancoreHTML(sel.value) : ''; }
@@ -692,7 +732,7 @@
         it:"Questo è il banco di lavoro "+_art(nome).del+" "+_nl+": gli esperimenti in cui entra e, dentro ognuno, cosa controlli e perché succede. ",
         en:"This is the workbench for "+_nl+": the experiments it goes into and, inside each one, what you control and why it happens. ",
         es:"Este es el banco de trabajo de "+_nl+": los experimentos en los que entra y, dentro de cada uno, qué controlas y por qué sucede. "
-      })+'<a href="/chiedi-nuovo?q='+encodeURIComponent(_L({it:"Parlami "+_art(nome).del+" "+_nl+": con cosa si abbina e come lo uso al banco?",en:"Tell me about "+_nl+": what it pairs with and how to use it at the bench?",es:"Háblame de "+_nl+": con qué marida y cómo lo uso en la mesa?"}))+'">'+_L({it:"Chiedi a Matter "+_nl+" →",en:"Ask Matter about "+_nl+" →",es:"Pregunta a Matter sobre "+_nl+" →"})+'</a></p>';
+      })+'<a href="/chiedi-nuovo?q='+encodeURIComponent(_L({it:"Parlami "+_art(nome).del+" "+_nl+": con cosa si abbina e come lo uso al banco?",en:"Tell me about "+_nl+": what it pairs with and how to use it at the bench?",es:"Háblame de "+_nl+": con qué marida y cómo lo uso en la mesa?"}))+'">'+_L({it:"Chiedi a Matter "+esc(_sul(nome))+" →",en:"Ask Matter about "+_nl+" →",es:"Pregunta a Matter sobre "+_nl+" →"})+'</a></p>';
 
     // SCHEDA CONOSCENZA: i dati che l'ingrediente HA comunque (biodiversità/atlante),
     // così la scheda non è mai un vicolo cieco anche senza profilo molecolare.
@@ -739,10 +779,11 @@
         var _co = _comp[ic]; if(!_co) continue;
         var _cn = _co.nome || _co.name || ""; if(!_cn) continue;
         var _ar = _co.aroma || "";
+        if(_molGrezza(_cn)){ if(!_ar) continue; _cn=""; }   // nome grezzo: resta solo la nota (rifiniture 22/12)
         var _cid = _co.cid_verificato || "";
         h+='<div class="comp-row">';
         h+='<span class="comp-descr">'+esc(_ar||_cn)+'</span>';
-        if(_ar){
+        if(_ar && _cn){
           if(_cid) h+='<a class="comp-mol comp-link" href="https://pubchem.ncbi.nlm.nih.gov/compound/'+encodeURIComponent(_cid)+'" target="_blank" rel="noopener noreferrer">'+esc(_cn)+'</a>';
           else h+='<span class="comp-mol">'+esc(_cn)+'</span>';
         }
@@ -814,12 +855,15 @@
     var _nlp=(nome||"").toLowerCase();
     h+=gruppo(_L({it:_art(nome).il+" "+_nlp+" è protagonista", en:cap(nome)+" is a protagonist", es:cap(nome)+" es protagonista"}), prota, false);
     h+=gruppoCollas(_L({it:"Ci entra anche",en:"Also goes into",es:"También entra en"}), comp, true, 3, 'g-comp');
+    // Rifiniture da telefono 22/12: il gruppo degli esperimenti senza il perché collegato non si
+    // presenta piu' come cantiere (titolo e nota da lavori in corso): stesse card, chiuse dietro un
+    // pulsante, con un titolo neutro. Nessuna card tolta, nessun dato toccato.
     if(cantiere.length){
-      h+='<div class="lab-grp comp">'+_L({it:"Ancora in costruzione",en:"Still in progress",es:"Aún en construcción"})+'</div>';
-      h+='<p class="sub cantiere-nota">'+_L({it:"Questi esperimenti ci sono, ma il perché non è ancora collegato. Quando arriva — con una prova dietro — lo trovi qui.",en:"These experiments are here, but the why isn't linked yet. When it arrives — with a proof behind it — you'll find it here.",es:"Estos experimentos están aquí, pero el porqué aún no está vinculado. Cuando llega — con una prueba detrás — lo encuentras aquí."})+'</p>';
+      var _soloCant=!prota.length && !comp.length;
+      h+='<div class="lab-grp comp">'+_L(_soloCant?{it:"Ricette",en:"Recipes",es:"Recetas"}:{it:"Altre ricette",en:"More recipes",es:"Más recetas"})+'</div>';
       h+='<div class="esp-list esp-extra" id="g-cant" hidden>'+cantiere.map(cardExp).join('')+'</div>';
       h+='<button type="button" class="mostra-tutti" data-tgt="g-cant">'
-        +_L({it:"Mostra gli esperimenti in costruzione",en:"Show the in-progress experiments",es:"Mostrar los experimentos en construcción"})+' ('+cantiere.length+') →</button>';
+        +_L(_soloCant?{it:"Mostra le ricette",en:"Show the recipes",es:"Mostrar las recetas"}:{it:"Mostra le altre ricette",en:"Show the other recipes",es:"Mostrar las otras recetas"})+' ('+cantiere.length+') →</button>';
     }
     h+='</section>';
     el("vista-lista").innerHTML=h;

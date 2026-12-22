@@ -58,8 +58,8 @@
   <header class="hero">
     <div class="kind">Gli ingredienti per famiglia botanica</div>
     <h1>Per famiglia</h1>
-    <p class="regola"><b>Solanacee, cucurbitacee, lamiacee… la parentela botanica reale, letta dal grafo. Dove un ingrediente non ha una famiglia classificata, è detto: "Non classificato", mai inventata.</b></p>
-    <div class="sourceline"><span class="dot"></span><span>Famiglia da Wikidata (CC0), endpoint <code>/v1/famiglie</code>, in tempo reale.</span></div>
+    <p class="regola"><b>Solanacee, cucurbitacee, lamiacee… la parentela botanica degli ingredienti. Chi non ha ancora una famiglia sta in «Non classificato».</b></p>
+    <div class="sourceline"><span class="dot"></span><span>Famiglia botanica da Wikidata (CC0).</span></div>
   </header>
 
   <main>
@@ -68,7 +68,7 @@
       <div class="sechead">
         <div style="min-width:0"><h2>Famiglie botaniche</h2><p>Tocca una famiglia per vederne gli ingredienti.</p></div>
       </div>
-      <div id="o-famiglie"><div class="state">Interrogo il grafo…</div></div>
+      <div id="o-famiglie"><div class="state">Carico le famiglie…</div></div>
     </section>
 
     <!-- VISTA 2: ingredienti di una famiglia -->
@@ -82,7 +82,7 @@
   </main>
 
   <footer>
-    <b>Dati reali dal grafo Matter.</b> La famiglia botanica di ogni ingrediente arriva da <b>Wikidata (CC0)</b>, scritta sui nodi e qui solo letta. I conteggi sono quelli veri del grafo. Gli ingredienti ancora privi di classificazione non ricevono una famiglia di comodo: stanno in <b>Non classificato</b>, onesti.
+    La famiglia botanica di ogni ingrediente viene da <b>Wikidata (CC0)</b>. I numeri contano gli ingredienti presenti in Matter. Chi non ha ancora una classificazione sta in <b>Non classificato</b>.
   </footer>
 </div>
 
@@ -120,7 +120,7 @@ async function caricaFamiglie(){
     // Se NESSUNA famiglia è ancora classificata (tutti in "Non classificato"), mostra uno
     // stato onesto "in costruzione" invece di una pagina che sembra rotta.
     if(!fam.some(f=>f.classificata)){
-      setOut(oFam, 'La classificazione botanica è <b>in costruzione</b>: gli ingredienti non hanno ancora una famiglia assegnata dalla tassonomia (fonte Wikidata, CC0). Arriveranno man mano — e, fedeli al metodo, nessuna famiglia viene inventata per riempire lo spazio.', false);
+      setOut(oFam, 'La classificazione botanica è <b>in costruzione</b>: gli ingredienti non hanno ancora una famiglia assegnata dalla tassonomia (fonte Wikidata, CC0). Arriveranno man mano.', false);
       return;
     }
     const cards = fam.map(f=>{
@@ -142,7 +142,7 @@ async function caricaFamiglie(){
 async function apriFamiglia(slug, nome){
   vFam.hidden = true; vIng.hidden = false;
   titolo.innerHTML = `${esc(nome)} <span class="n">· carico…</span>`;
-  setOut(oIng, 'Interrogo il grafo…', false);
+  setOut(oIng, 'Carico gli ingredienti…', false);
   window.scrollTo({top:0, behavior:'instant'});
   try{
     const {ok, status, d} = await chiama('/v1/famiglia/'+encodeURIComponent(slug));
