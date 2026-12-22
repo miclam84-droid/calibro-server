@@ -682,7 +682,7 @@
       if(v0) vLinea=esc(v0.caratteristica);
     }
     h+='<header class="lab-hero">';
-    if(cat) h+='<p class="lab-cat">'+esc(cat)+'</p>';
+    if(ingr&&ingr.categoria_cucina) h+='<p class="lab-cat">'+esc(_L(ingr.categoria_cucina))+'</p>';   // categoria di cucina pulita (categorie_cucina.py), mai l'etichetta grezza
     h+='<h1 class="lab-h1">'+esc(nome)+'</h1>';
     if(vLinea) h+='<p class="lab-binom">'+vLinea+'</p>';
     h+='</header>';

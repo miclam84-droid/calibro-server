@@ -1085,6 +1085,11 @@ def scheda_ingrediente(ingrediente_id):
             return jsonify({"errore": "ingrediente non trovato"}), 404
         nid = _c(r,"id",0); nome = _c(r,"name",1); data = _c(r,"data",2)
         dd = data if isinstance(data, dict) else (_j.loads(data) if data else {})
+        try:   # categoria di cucina pulita per la riga sotto il nome (la grezza resta in "categoria")
+            from categorie_cucina import categoria_cucina_info
+            cat_cucina = categoria_cucina_info((nome, dd))
+        except Exception:
+            cat_cucina = None
         prop = dd.get("proprieta", {})
         # varieta' figlie (stesso genitore o categoria)
         cat = dd.get("categoria")
@@ -1185,6 +1190,7 @@ def scheda_ingrediente(ingrediente_id):
             "caratteristica": car_out,
             "uso_tipico": uso_out,
             "categoria": cat,
+            "categoria_cucina": cat_cucina,
             "origine": dd.get("origine",""),
             "proprieta_principali": prop_alte,
             "dialoga_con": dialoga,

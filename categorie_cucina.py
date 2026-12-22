@@ -1,0 +1,350 @@
+# -*- coding: utf-8 -*-
+# ============================================================
+# CATEGORIE DI CUCINA — un solo posto che dice «in che reparto sta questo ingrediente».
+#
+# Il campo data["categoria"] dei nodi è disordinato: circa 130 etichette diverse,
+# inglese della rete Ahn 2011 («plant derivative», «nut/seed/pulse»), sinonimi
+# (ortaggio / ortaggi / verdura), sottocategorie (pomodoro_varieta, carne_bovina),
+# etichette di mestiere (bar, gelateria) ed errori (caffè in «cereali»).
+#
+# Qui NON si corregge il database: si LEGGE l'etichetta e la si riduce a una delle
+# 17 categorie di cucina qui sotto, con nome in italiano, inglese e spagnolo.
+#
+# Come decide categoria_cucina(nodo), in quest'ordine:
+#   1. ECCEZIONI_NOME — nome esatto del nodo -> categoria (errori evidenti e vuoti
+#      su ingredienti base: honey, coffee, pecorino, zucchero…).
+#   2. REGOLE_NOME — prima parola del nome (caffè…, miele…, cacao…, semi di…).
+#      Alcune regole correggono solo certe categorie (es. «semi di» sposta in
+#      «Frutta secca e semi» solo se l'etichetta diceva cereali o niente: i semi di
+#      finocchio restano spezie).
+#   3. ETICHETTE — la tabella fissa etichetta -> categoria.
+#   4. Niente di tutto questo -> «altro».
+#
+# Tutto è deterministico: nessuna AI, nessuna rete, nessun DB. I casi dubbi non si
+# decidono qui: finiscono in «altro» e in un elenco per Michele.
+# ============================================================
+import json
+import re
+import unicodedata
+
+ALTRO = "altro"
+
+# Le 17 categorie, nell'ordine in cui le mostra la pagina (Altro sempre in fondo).
+CATEGORIE = {
+    "ortaggi":              {"it": "Ortaggi",                        "en": "Vegetables",                          "es": "Hortalizas"},
+    "frutta":               {"it": "Frutta",                         "en": "Fruit",                               "es": "Fruta"},
+    "erbe_spezie":          {"it": "Erbe e spezie",                  "en": "Herbs and spices",                    "es": "Hierbas y especias"},
+    "cereali":              {"it": "Cereali, farine e pane",         "en": "Grains, flours and bread",            "es": "Cereales, harinas y pan"},
+    "legumi":               {"it": "Legumi",                         "en": "Pulses",                              "es": "Legumbres"},
+    "frutta_secca_semi":    {"it": "Frutta secca e semi",            "en": "Nuts and seeds",                      "es": "Frutos secos y semillas"},
+    "latte_formaggi":       {"it": "Latte e formaggi",               "en": "Milk and cheese",                     "es": "Leche y quesos"},
+    "uova":                 {"it": "Uova",                           "en": "Eggs",                                "es": "Huevos"},
+    "carne":                {"it": "Carne e salumi",                 "en": "Meat and cured meats",                "es": "Carne y embutidos"},
+    "pesce":                {"it": "Pesce",                          "en": "Fish",                                "es": "Pescado"},
+    "molluschi_crostacei":  {"it": "Molluschi e crostacei",          "en": "Shellfish",                           "es": "Moluscos y crustáceos"},
+    "grassi_oli":           {"it": "Grassi e oli",                   "en": "Fats and oils",                       "es": "Grasas y aceites"},
+    "zuccheri":             {"it": "Zuccheri, miele e dolci",        "en": "Sugars, honey and sweets",            "es": "Azúcares, miel y dulces"},
+    "bevande_alcoliche":    {"it": "Bevande alcoliche",              "en": "Alcoholic drinks",                    "es": "Bebidas alcohólicas"},
+    "caffe_te":             {"it": "Caffè, tè, cacao e analcolici",  "en": "Coffee, tea, cocoa and soft drinks",  "es": "Café, té, cacao y bebidas sin alcohol"},
+    "condimenti":           {"it": "Condimenti e salse",             "en": "Seasonings and sauces",               "es": "Condimentos y salsas"},
+    ALTRO:                  {"it": "Altro",                          "en": "Other",                               "es": "Otros"},
+}
+
+
+def _norm(testo):
+    """Chiave di confronto: minuscolo, senza accenti, '_' -> spazio, spazi singoli.
+    «Caffè_Espresso » -> «caffe espresso»."""
+    if not isinstance(testo, str):
+        return ""
+    s = unicodedata.normalize("NFKD", testo)
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = s.replace("_", " ").replace("’", "'").lower()
+    return re.sub(r"\s+", " ", s).strip()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 3. TABELLA FISSA: etichetta (normalizzata) -> categoria
+#    Contiene tutte le etichette di data.categoria che si trovano nel repo
+#    (grafo/seed-ahn-ingredienti.sql, grafo/seed-ingredienti-bar.sql,
+#    data/biodiversita_seed.json, data/ingredienti_cucina_seed.json, le mappe
+#    di routes/admin_migrazioni.py) più quelle viste in produzione il 22-12.
+# ─────────────────────────────────────────────────────────────────────────────
+_T = {
+    "ortaggi": [
+        "ortaggio", "ortaggi", "verdura", "verdure", "vegetable", "vegetables",
+        "ortaggio (aglio)", "ortaggio (peperoni)", "ortaggio (pomodoro)",
+        "pomodoro", "pomodoro varieta", "peperone", "peperoni", "patata", "patate",
+        "tubero", "tuberi", "radice", "radici", "root",
+        "vegetale selvatico", "erbe spontanee",
+        # funghi e alghe stanno con gli ortaggi, come nella rete Ahn
+        # (mushroom, kelp e algae sono «vegetable»)
+        "fungo", "funghi", "mushroom", "tartufo", "tartufi", "alga", "alghe",
+    ],
+    "frutta": [
+        "frutto", "frutta", "frutti", "fruit",
+        "frutto (pera)", "frutto (pere essiccate)", "frutto (prugna)", "frutto (sorbo)",
+        "frutta essiccata", "agrume", "agrumi",
+        # l'oliva è un frutto (Ahn: olive = fruit)
+        "oliva", "olive", "oliva da tavola",
+    ],
+    "erbe_spezie": [
+        "erba", "erbe", "erba aromatica", "erbe aromatiche", "herb", "herbs",
+        "spezia", "spezie", "spice", "spices", "peperoncino",
+        "fiore", "fiori", "fiore aromatico", "flower", "flowers",
+        "resina", "luppolo", "luppoli",
+    ],
+    "cereali": [
+        "cereale", "cereali", "cereal/crop", "grain", "grains",
+        "cereale (farina)", "cereale (grano saraceno)", "cereale (segale)",
+        "pseudocereale", "riso", "farina", "farine", "farina di castagne",
+        "pane", "prodotto da forno", "prodotti da forno", "pasta",
+    ],
+    "legumi": ["legume", "legumi"],
+    "frutta_secca_semi": [
+        "frutta secca", "frutta a guscio", "nut/seed/pulse", "nut", "nuts",
+        "seme", "semi", "seed", "seeds", "castagna", "castagne",
+    ],
+    "latte_formaggi": [
+        "formaggio", "formaggi", "formaggio (latticino)", "latticino", "latticini",
+        "dairy", "cheese", "latte", "panna", "yogurt",
+    ],
+    "uova": ["uovo", "uova", "egg", "eggs"],
+    "carne": [
+        "carne", "carni", "meat", "carne bovina", "carne suina", "carne ovina",
+        "pollame", "pollame (oca)", "poultry", "coniglio", "selvaggina",
+        "salume", "salumi", "salume (renna)",
+        "prodotto di carne", "prodotto di carne (foie gras)",
+        "razza bovina", "razza ovina", "razza suina", "razza caprina", "razza asinina",
+    ],
+    "pesce": [
+        "pesce", "pesci", "fish", "fish/seafood", "pesce conservato", "conserva ittica",
+        "caviale", "uova di pesce",
+    ],
+    "molluschi_crostacei": [
+        "mollusco", "molluschi", "crostaceo", "crostacei", "frutti di mare", "seafood",
+        "pesce (aragosta)",
+    ],
+    "grassi_oli": [
+        "olio", "oli", "oil", "grasso", "grassi", "burro",
+    ],
+    "zuccheri": [
+        "miele", "zucchero", "zuccheri", "sciroppo", "sciroppi", "dolce", "dolci",
+        "conserva (confettura di prugne)", "conserva (fichi selvatici)",
+        "conserva (frutta)", "conserva (mosto cotto)", "conserva (sciroppo di frutta)",
+    ],
+    "bevande_alcoliche": [
+        "alcoholic beverage", "alcohol", "alcolico", "alcolici", "spirito", "spiriti",
+        "distillato", "distillati", "liquore", "liquori", "amaro", "bitter",
+        "fortificato", "vino", "vini", "birra", "birre",
+    ],
+    "caffe_te": [
+        "caffe", "caffetteria", "te", "soft", "analcolico", "analcolici", "bibite",
+    ],
+    "condimenti": [
+        "condimento", "condimenti", "salsa", "salse", "salsa di pesce", "aceto",
+        "sale", "senape", "fermentato", "fermentati", "conserva", "acido",
+    ],
+    ALTRO: [
+        # Ahn: etichette troppo larghe per dire un reparto (buchu, smoke, honey,
+        # tea, cacao stanno tutti qui): decidono le eccezioni per nome o Michele.
+        "plant", "plant derivative", "animal product",
+        # «bevanda» da sola non dice se è alcolica
+        "bevanda", "bevande", "beverage",
+        # api, non miele (Swiss Black Bee, Belgian Black Bee…)
+        "miele (ape)",
+        # etichette di mestiere o di altri tipi di nodo (fenomeni, tecniche),
+        # non categorie di un ingrediente
+        "bar", "gelateria", "pasticceria", "cucina", "panificazione", "trasversale",
+        "bassa", "alta", "protetto", "non sensoriale", "gia derivati", "senza en", "...",
+    ],
+}
+
+ETICHETTE = {}
+for _slug, _lista in _T.items():
+    for _e in _lista:
+        _k = _norm(_e)
+        assert _k not in ETICHETTE, "etichetta doppia nella tabella: %s" % _e
+        ETICHETTE[_k] = _slug
+del _T
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. ECCEZIONI PER NOME (nome esatto, normalizzato) — solo correzioni ovvie
+# ─────────────────────────────────────────────────────────────────────────────
+ECCEZIONI_NOME = {
+    # Ahn, «animal product» / «plant derivative» che hanno un reparto chiaro
+    "honey": "zuccheri", "egg": "uova", "lard": "grassi_oli",
+    "coffee": "caffe_te", "cacao": "caffe_te", "cocoa": "caffe_te", "tea": "caffe_te",
+    "mate": "caffe_te", "guarana": "caffe_te",
+    "vinegar": "condimenti", "mustard": "condimenti", "condiment": "condimenti",
+    "sugarcane": "zuccheri", "nettle": "ortaggi", "laurel": "erbe_spezie",
+    # Ahn, etichetta giusta in grande ma reparto sbagliato
+    "butter": "grassi_oli", "butterfat": "grassi_oli",          # dairy -> come «burro»
+    "bergamot": "frutta",                                      # flower: è un agrume
+    "citron": "frutta",                                        # herb: è il cedro
+    "hop": "erbe_spezie",                                      # cereal/crop: come «luppolo»
+    "lentil": "legumi",                                        # nut/seed/pulse
+    "soybean": "legumi", "chickpea": "legumi", "bean": "legumi", "pea": "legumi",  # vegetable
+    "okra": "ortaggi", "chayote": "ortaggi",                   # fruit
+    "seaweed": "ortaggi",                                      # fish/seafood: è un'alga
+    "trassi": "condimenti",                                    # fish/seafood: pasta di gamberi
+    "prawn": "molluschi_crostacei", "shrimp": "molluschi_crostacei",
+    "lobster": "molluschi_crostacei", "crab": "molluschi_crostacei",
+    "crayfish": "molluschi_crostacei", "krill": "molluschi_crostacei",
+    "shellfish": "molluschi_crostacei", "clam": "molluschi_crostacei",
+    "oyster": "molluschi_crostacei", "scallop": "molluschi_crostacei",
+    "mussel": "molluschi_crostacei", "octopus": "molluschi_crostacei",
+    "squid": "molluschi_crostacei", "cuttlefish": "molluschi_crostacei",
+    # vuoti su ingredienti base visti in produzione (indagine 22-12)
+    "zucchero": "zuccheri", "pecorino": "latte_formaggi", "ricotta": "latte_formaggi",
+    "gorgonzola": "latte_formaggi", "taleggio": "latte_formaggi",
+    "miso": "condimenti", "ginepro": "erbe_spezie", "bacche di ginepro": "erbe_spezie",
+}
+
+# Nomi che non sono alimenti (voci della rete aromatica Ahn: odori, non ingredienti).
+# Non hanno una categoria di cucina e la pagina Famiglie non li mostra.
+NON_ALIMENTI = {
+    "feces", "cockroach", "cigarette", "tobacco", "smoke", "creosote", "turpentine",
+    "castoreum", "musk",
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 2. REGOLE SULLA PRIMA PAROLA DEL NOME
+#    (parole, categoria, solo_se_da). solo_se_da=None: vale sempre.
+#    Altrimenti corregge solo se dalla tabella esce una di quelle categorie
+#    (None nell'insieme = etichetta assente o sconosciuta).
+# ─────────────────────────────────────────────────────────────────────────────
+_DEBOLI = {None, ALTRO}
+REGOLE_NOME = [
+    ({"caffe", "coffee", "espresso"}, "caffe_te", None),
+    ({"te", "tea", "matcha"}, "caffe_te", None),
+    ({"cacao", "cocoa", "cioccolato", "cioccolata"}, "caffe_te", None),
+    ({"miele", "honey"}, "zuccheri", None),
+    ({"zucchero", "zuccheri"}, "zuccheri", None),
+    ({"sciroppo"}, "zuccheri", _DEBOLI | {"condimenti", "cereali"}),
+    ({"liquirizia"}, "erbe_spezie", _DEBOLI | {"ortaggi", "cereali"}),
+    ({"lenticchie", "lenticchia", "ceci", "cece", "fagioli", "fagiolo", "lupini",
+      "cicerchie", "cicerchia", "piselli", "fave", "soia"},
+     "legumi", _DEBOLI | {"frutta_secca_semi", "cereali"}),
+    ({"farina", "farine", "semola"}, "cereali", _DEBOLI),
+    ({"aceto"}, "condimenti", _DEBOLI | {"cereali"}),
+    ({"vino", "birra", "liquore", "grappa", "whisky", "whiskey", "rum", "gin",
+      "vodka", "vermouth", "brandy", "cognac", "tequila", "mezcal", "sake"},
+     "bevande_alcoliche", _DEBOLI | {"cereali", "frutta", "caffe_te"}),
+    ({"gambero", "gamberi", "gamberetto", "gamberetti", "gamberone", "gamberoni",
+      "scampo", "scampi", "aragosta", "astice", "granchio", "granseola",
+      "mazzancolla", "mazzancolle", "canocchia", "canocchie", "cozza", "cozze",
+      "vongola", "vongole", "ostrica", "ostriche", "capasanta", "capesante",
+      "cappasanta", "polpo", "polipo", "moscardino", "moscardini", "seppia", "seppie",
+      "calamaro", "calamari", "totano", "totani", "fasolari", "cannolicchi"},
+     "molluschi_crostacei", _DEBOLI | {"pesce"}),
+]
+# «semi di …» / «seme di …»: due parole, regola a parte
+_SEMI = ({"semi", "seme"}, "frutta_secca_semi", _DEBOLI | {"cereali"})
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FUNZIONI
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _scomponi(nodo):
+    """nodo -> (nome, data dict). Accetta:
+    - una tupla/lista (nome, data) come la ritorna «SELECT name, data»;
+    - un dict con «data» (e «name» o «nome»);
+    - il solo dict data (con eventuale «nome» dentro).
+    data può essere anche una stringa JSON. Mai solleva."""
+    nome, data = None, None
+    if isinstance(nodo, (tuple, list)):
+        if len(nodo) >= 2:
+            nome, data = nodo[-2], nodo[-1]
+        elif nodo:
+            data = nodo[0]
+    elif isinstance(nodo, dict):
+        if "data" in nodo and ("name" in nodo or "nome" in nodo or "id" in nodo):
+            nome, data = nodo.get("name") or nodo.get("nome"), nodo.get("data")
+        else:
+            data = nodo
+            nome = nodo.get("nome") or nodo.get("name")
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except Exception:
+            data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return (nome if isinstance(nome, str) else ""), data
+
+
+def categoria_da_etichetta(etichetta):
+    """Etichetta grezza di data.categoria -> slug, oppure None se la tabella non la conosce.
+    Prova l'etichetta intera, poi la parte prima della parentesi («frutto (pera)» -> «frutto»)."""
+    k = _norm(etichetta)
+    if not k:
+        return None
+    if k in ETICHETTE:
+        return ETICHETTE[k]
+    if "(" in k:
+        base = k.split("(", 1)[0].strip()
+        if base in ETICHETTE:
+            return ETICHETTE[base]
+    return None
+
+
+def etichetta_conosciuta(etichetta):
+    """True se l'etichetta è nella tabella fissa (anche come base prima della parentesi)."""
+    return categoria_da_etichetta(etichetta) is not None
+
+
+def e_non_alimento(nodo):
+    """True per le voci della rete aromatica che non sono alimenti (feces, tobacco…)."""
+    nome, _ = _scomponi(nodo)
+    return _norm(nome) in NON_ALIMENTI
+
+
+def _da_regole_nome(nome_n, da_tabella):
+    parole = nome_n.split(" ")
+    if not parole or not parole[0]:
+        return None
+    p0 = parole[0]
+    if p0 in _SEMI[0] and len(parole) >= 3 and parole[1] in ("di", "de", "of"):
+        if da_tabella in _SEMI[2]:
+            return _SEMI[1]
+    for insieme, slug, solo_se_da in REGOLE_NOME:
+        if p0 in insieme and (solo_se_da is None or da_tabella in solo_se_da):
+            return slug
+    return None
+
+
+def categoria_cucina(nodo):
+    """Lo slug della categoria di cucina di un nodo ingrediente (una chiave di CATEGORIE).
+    Ordine: eccezioni per nome -> regole sulla prima parola -> tabella etichette -> «altro».
+    Le voci non alimentari ritornano «altro». Deterministica, nessun DB."""
+    nome, data = _scomponi(nodo)
+    nome_n = _norm(nome)
+    if nome_n in NON_ALIMENTI:
+        return ALTRO
+    if nome_n in ECCEZIONI_NOME:
+        return ECCEZIONI_NOME[nome_n]
+    da_tabella = categoria_da_etichetta(data.get("categoria"))
+    dalla_regola = _da_regole_nome(nome_n, da_tabella)
+    if dalla_regola:
+        return dalla_regola
+    return da_tabella or ALTRO
+
+
+def nome_categoria(slug, lingua="it"):
+    """Nome leggibile di una categoria nella lingua chiesta (it/en/es; fallback it)."""
+    voce = CATEGORIE.get(slug) or CATEGORIE[ALTRO]
+    return voce.get(lingua) or voce["it"]
+
+
+def categoria_cucina_info(nodo):
+    """Per la scheda ingrediente: {"slug", "it", "en", "es"} della categoria di cucina,
+    oppure None se è «altro» (meglio niente che una parola vuota sotto il nome)."""
+    slug = categoria_cucina(nodo)
+    if slug == ALTRO:
+        return None
+    out = {"slug": slug}
+    out.update(CATEGORIE[slug])
+    return out
