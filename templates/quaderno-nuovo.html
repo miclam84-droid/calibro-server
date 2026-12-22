@@ -255,7 +255,8 @@ var _ETICH_FUNZIONE = {
   'laboratorio_perche':  {it:"Perché funziona", en:"Why it works", es:"Por qué funciona"},
   'laboratorio_sostituisci': {it:"Sostituzioni", en:"Substitutions", es:"Sustituciones"},
   'laboratorio_confronta':   {it:"Confronto", en:"Comparison", es:"Comparación"},
-  'composer':            {it:"Composizione", en:"Composition", es:"Composición"}
+  'composer':            {it:"Composizione", en:"Composition", es:"Composición"},
+  'analisi_preparazione': {it:"Analisi preparazione", en:"Preparation analysis", es:"Análisis de preparación"}
 };
 var _ETICH_TIPO = {
   'calcolo': {it:"Calcolo", en:"Calculation", es:"Cálculo"},
@@ -375,6 +376,13 @@ function testoDa(rec){
   if(o && typeof o==='object' && typeof o.testo==='string') return o.testo;
   return null;
 }
+// Testo di un'analisi salvata da /analizza (funzione analisi_preparazione, stato_output.analisi).
+function analisiDa(rec){
+  if(!rec || rec.funzione!=='analisi_preparazione') return null;
+  var o = rec.stato_output;
+  if(o && typeof o==='object' && typeof o.analisi==='string' && o.analisi.trim()) return o.analisi;
+  return null;
+}
 function renderDettaglio(rec){
   var meta = [];
   if(rec.funzione) meta.push('<span class="qd-tag">'+esc(etichFunzione(rec.funzione))+'</span>');
@@ -383,8 +391,21 @@ function renderDettaglio(rec){
   var html = '<div class="res-head"><div class="qd-item-t">'+esc(rec.titolo||_L(L_SENZA_TIT))+'</div>'+
              '<div class="qd-item-m" style="margin-top:8px">'+meta.join('')+(dt?'<span>'+esc(dt)+'</span>':'')+'</div></div>';
   var testo = testoDa(rec);
+  var analisi = analisiDa(rec);
   if(testo!=null){
     html += '<div class="qd-det-body">'+esc(testo)+'</div>';
+  }else if(analisi){
+    // ANALIZZA (A-1): l'analisi salvata si rilegge qui (preparazione, ingredienti, passaggi
+    // e testo di Matter) e si riapre in Analizza. Solo dati già salvati, nessuna AI.
+    var _si = rec.stato_input || {};
+    var _righe = [];
+    if(_si.preparazione) _righe.push('<b>'+_L({it:"Preparazione", en:"Preparation", es:"Preparación"})+'</b>'+esc(_si.preparazione));
+    if(_si.ingredienti) _righe.push('<b>'+_L({it:"Ingredienti", en:"Ingredients", es:"Ingredientes"})+'</b>'+esc(_si.ingredienti));
+    if(_si.passaggi) _righe.push('<b>'+_L({it:"Passaggi", en:"Steps", es:"Pasos"})+'</b>'+esc(_si.passaggi));
+    _righe.forEach(function(r){ html += '<div class="qd-det-note">'+r+'</div>'; });
+    html += '<div class="qd-det-body" id="qd-analisi">'+esc(analisi)+'</div>';
+    html += '<a class="qd-btn primary" id="qd-riapri-analizza" style="display:inline-flex;align-items:center;margin-top:6px;text-decoration:none" href="/analizza?ric='+encodeURIComponent(rec.id)+'">'+
+      _L({it:"Riapri in Analizza", en:"Reopen in Analyse", es:"Reabrir en Analiza"})+' →</a>';
   }else{
     var fn = esc(etichFunzione(rec.funzione) || _L({it:"un’altra funzione", en:"another function", es:"otra función"}));
     html += '<p class="gloss" style="margin-top:14px">'+_L({
