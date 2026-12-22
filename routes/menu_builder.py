@@ -882,14 +882,16 @@ def menu_equilibrio(mid):
         chiave = _eq_chiave(nome_ai, descr_ai)
         if bloccato:
             p = _eq_cache_get(chiave)
-            if p is None:
-                voci_non_stimate += 1
         else:
             p, esito = _eq_profilo(nome_ai, descr_ai, chiave,
                                    consenti=lambda: entro_limite_ai_pubblico("equilibrio:"))
             if esito == "bloccata":
                 bloccato = True
-                voci_non_stimate += 1
+        # Revisore 22/12 (terzo giro): OGNI voce senza profilo conta come non stimata, qualunque sia
+        # il motivo: limitatore, attesa di un'altra richiesta finita senza risultato (stima fallita
+        # o più lunga di _EQ_ATTESA_MAX), stima fallita in questa richiesta. Nessuna nuova chiamata AI.
+        if not p:
+            voci_non_stimate += 1
         if p:
             profili.append({"nome": nome, **p})
             tx = p.get("texture", "")
@@ -927,8 +929,9 @@ def menu_equilibrio(mid):
         avvisi.append("Menu equilibrato: nessun asse domina, buon contrasto tra i gusti.")
     if voci_non_stimate:
         # analisi parziale: lo si dice per primo, così il giudizio non sembra riferito a tutto il menu
+        motivo = "per il limite al minuto" if bloccato else "perché la stima non è riuscita"
         avvisi.insert(0, f"Analisi parziale: {n} voci analizzate, {voci_non_stimate} non ancora stimate "
-                         "per il limite al minuto. Riapri tra un minuto per completarla.")
+                         f"{motivo}. Riapri tra un minuto per completarla.")
 
     return jsonify({
         "menu": titolo,

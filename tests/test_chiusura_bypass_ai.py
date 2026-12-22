@@ -374,6 +374,76 @@ def test_b2_due_richieste_simultanee_sulla_stessa_voce_una_chiamata(equilibrio, 
     assert esiti["a"].get_json()["dettaglio_voci"] == esiti["b"].get_json()["dettaglio_voci"]
 
 
+def _due_richieste_con_prima_voce_lenta(equilibrio, monkeypatch, esito_prima_voce):
+    """A stima «Piatto 0» e resta ferma finché il test non la sblocca; B arriva mentre A è ferma.
+    esito_prima_voce: il profilo che A otterrà per «Piatto 0» (None = stima fallita)."""
+    import threading
+    entrato, rilascia = threading.Event(), threading.Event()
+    chiamate = []
+    lock = threading.Lock()
+    buono = {"acido": 3, "dolce": 4, "amaro": 2, "salato": 5, "umami": 4, "texture": "cremosa"}
+
+    def stima(nome, descrizione=""):
+        with lock:
+            chiamate.append(nome)
+        if nome == "Piatto 0":
+            entrato.set()
+            rilascia.wait(5)
+            return esito_prima_voce
+        return dict(buono)
+
+    monkeypatch.setattr(mb, "_stima_profilo_voce", stima)
+    equilibrio["voci"] = _voci(2)
+    esiti = {}
+
+    def apri(nome, ip):
+        esiti[nome] = equilibrio["client"].get(f"/v1/menu/{MID}/equilibrio", headers=_h(ip=ip, dev=DEV))
+
+    a = threading.Thread(target=apri, args=("a", "10.0.11.1"))
+    a.start()
+    assert entrato.wait(5)
+    b = threading.Thread(target=apri, args=("b", "10.0.11.2"))
+    b.start()
+    return a, b, rilascia, esiti, chiamate
+
+
+def test_b2_attesa_oltre_il_massimo_voce_dichiarata_non_stimata(equilibrio, monkeypatch):
+    monkeypatch.setattr(mb, "_EQ_ATTESA_MAX", 0.3)        # al posto dei 30 secondi
+    a, b, rilascia, esiti, chiamate = _due_richieste_con_prima_voce_lenta(
+        equilibrio, monkeypatch, {"acido": 3, "dolce": 4, "amaro": 2, "salato": 5, "umami": 4, "texture": "cremosa"})
+    b.join(5)                                  # B finisce mentre A è ancora ferma sulla prima voce
+    assert not b.is_alive() and a.is_alive()
+    jb = esiti["b"].get_json()
+    assert esiti["b"].status_code == 200
+    assert jb["voci_analizzate"] == 1 and jb["voci_non_stimate"] == 1
+    assert jb["avvisi"][0].startswith("Analisi parziale: 1 voci analizzate, 1 non ancora stimate")
+    rilascia.set()
+    a.join(5)
+    ja = esiti["a"].get_json()
+    assert ja["voci_analizzate"] == 2 and ja["voci_non_stimate"] == 0
+    assert not ja["avvisi"][0].startswith("Analisi parziale")
+    # dopo il timeout B non ha chiamato l'AI per «Piatto 0»: una sola stima per voce in tutto
+    assert sorted(chiamate) == ["Piatto 0", "Piatto 1"], chiamate
+
+
+def test_b2_stima_fallita_nella_prima_richiesta_la_seconda_dichiara_la_voce(equilibrio, monkeypatch):
+    a, b, rilascia, esiti, chiamate = _due_richieste_con_prima_voce_lenta(equilibrio, monkeypatch, None)
+    import time
+    time.sleep(0.3)
+    assert b.is_alive()                        # B aspetta la stima di A
+    rilascia.set()                             # A: la stima di «Piatto 0» fallisce
+    a.join(5); b.join(5)
+    for k in ("a", "b"):
+        j = esiti[k].get_json()
+        assert esiti[k].status_code == 200, k
+        assert j["voci_analizzate"] == 1 and j["voci_non_stimate"] == 1, (k, j)
+        assert j["avvisi"][0] == ("Analisi parziale: 1 voci analizzate, 1 non ancora stimate perché la stima "
+                                  "non è riuscita. Riapri tra un minuto per completarla."), (k, j["avvisi"])
+    # B non ha ritentato «Piatto 0» dopo il fallimento di A: nessuna chiamata AI automatica in più
+    assert chiamate.count("Piatto 0") == 1 and chiamate.count("Piatto 1") == 1, chiamate
+    assert mb._eq_cache_get(mb._eq_chiave("Piatto 0", "con pomodoro")) is None   # il fallimento non va in cache
+
+
 # ───────────────────────── B3. Genera-ricetta sincrona ─────────────────────────
 @pytest.fixture
 def ricetta(monkeypatch):
