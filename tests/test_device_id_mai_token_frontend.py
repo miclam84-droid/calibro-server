@@ -144,19 +144,9 @@ def test_senza_token_e_senza_device_genera_uuid_stabile(nome, codice, espr):
 
 # ───────────────────────── «Connetti» senza device dell'autore ─────────────────────────
 
-def test_community_nuova_connetti_usa_l_id_della_ricetta():
-    t = leggi("templates/community-nuova.html")
-    codice = estrai_funzione(t, "function cardHtml(") + "\n" + estrai_funzione(t, "function connetti(")
-    e = _node({}, codice,
-              "const html = cardHtml({id: 7, nome:'Pane', autore:'Ada', dal_team:false});\n"
-              "const team = cardHtml({id: 8, nome:'Pane', autore:'Team', dal_team:true});\n"
-              "const btn = {closest(){ return {querySelector(){ return null; }}; }};\n"
-              "const m = html.match(/data-conn=\"([^\"]*)\"/);\n"
-              "connetti(m[1], btn); await new Promise(function(r){ setImmediate(r); });\n"
-              "esito({html:html, team:team, url:_chiamate[0].url});")
-    assert 'data-conn="7"' in e["html"]
-    assert "data-conn" not in e["team"]                  # il team non ha un contatto
-    assert e["url"] == "/v1/community/profilo?id_pubblica=7"
+# test_community_nuova_connetti_usa_l_id_della_ricetta: tolto il 22/12 insieme al template
+# community-nuova.html (Vetrina rimossa, decisione di Michele). Resta il test qui sotto sul
+# vecchio frontend static/matter.js, che è ancora su disco (non servito: /app rimanda a /nuovo).
 
 
 def test_matter_js_vetrina_connetti_usa_l_id_della_ricetta():

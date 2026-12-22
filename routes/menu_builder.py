@@ -4,7 +4,7 @@ Il "cervello" (proposte dal Flavor Network) è già in routes/api.py (/v1/menu/p
 Qui: salvare un menu creato dall'utente, recuperarlo, generarne il QR.
 V2 (analisi equilibrio del menu-insieme) arriverà come endpoint separato.
 """
-import os, json, io, uuid, time, hmac, hashlib, logging
+import os, json, io, uuid, time, hmac, hashlib, logging, threading
 from flask import Blueprint, request, jsonify, send_file
 
 bp_menu = Blueprint("menu_builder", __name__)
@@ -769,6 +769,75 @@ def _stima_profilo_voce(nome, descrizione=""):
         return None
 
 
+# Chiusura bypass AI (B2): prima ogni apertura di /equilibrio rifaceva fino a 15 chiamate AI.
+# Ora: (1) il profilo di una voce si calcola UNA volta e si tiene in cache (stesso nome e stessa
+# descrizione = stesso profilo); (2) nome e descrizione mandati all'AI hanno una lunghezza massima;
+# (3) se serve almeno una chiamata AI vale il limitatore al minuto delle pagine pubbliche
+# (budget «equilibrio:»). LIMITE DICHIARATO: la cache sta nella memoria del processo (si svuota
+# a ogni riavvio, ogni processo gunicorn ha la sua); è un primo passo, non un tetto di spesa.
+_EQ_MAX_NOME = 120
+_EQ_MAX_DESCRIZIONE = 300
+_EQ_CACHE_MAX = 2000
+_eq_cache = {}                 # chiave sha256(nome|descrizione) -> profilo (solo risultati validi)
+_eq_lock = threading.Lock()
+
+
+def _eq_chiave(nome, descrizione):
+    return hashlib.sha256(f"{nome}\x1f{descrizione}".encode("utf-8")).hexdigest()
+
+
+def _eq_cache_get(chiave):
+    with _eq_lock:
+        p = _eq_cache.get(chiave)
+        return dict(p) if p else None
+
+
+def _eq_cache_set(chiave, profilo):
+    with _eq_lock:
+        if len(_eq_cache) >= _EQ_CACHE_MAX:
+            _eq_cache.pop(next(iter(_eq_cache)))   # la voce più vecchia
+        _eq_cache[chiave] = dict(profilo)
+
+
+# Revisore 22/12: (a) il limitatore conta le SINGOLE chiamate AI, non la richiesta HTTP;
+# (b) due richieste simultanee sulla stessa voce non devono fare due chiamate AI.
+# Per ogni chiave c'è al massimo UNA stima in corso nel processo: chi arriva dopo aspetta
+# il risultato di chi la sta già facendo (fino a _EQ_ATTESA_MAX secondi) invece di chiamare l'AI.
+_EQ_ATTESA_MAX = 30
+_eq_in_corso = {}              # chiave -> threading.Event della stima in corso
+
+
+def _eq_profilo(nome_ai, descr_ai, chiave, consenti):
+    """(profilo, esito). esito: 'cache' (nessuna chiamata), 'chiamata' (una chiamata AI fatta da
+    questa richiesta), 'atteso' (ha aspettato la stima di un'altra richiesta: nessuna chiamata),
+    'bloccata' (il limitatore ha negato la chiamata: nessuna chiamata).
+    consenti(): il limitatore, chiamato una volta subito prima di ogni singola chiamata AI."""
+    with _eq_lock:
+        p = _eq_cache.get(chiave)
+        if p:
+            return dict(p), "cache"
+        ev = _eq_in_corso.get(chiave)
+        mia = ev is None
+        if mia:
+            ev = threading.Event()
+            _eq_in_corso[chiave] = ev
+    if not mia:
+        ev.wait(timeout=_EQ_ATTESA_MAX)
+        p = _eq_cache_get(chiave)
+        return p, "atteso"
+    try:
+        if not consenti():
+            return None, "bloccata"
+        p = _stima_profilo_voce(nome_ai, descr_ai)
+        if p:
+            _eq_cache_set(chiave, p)
+        return p, "chiamata"
+    finally:
+        with _eq_lock:
+            _eq_in_corso.pop(chiave, None)
+        ev.set()
+
+
 @bp_menu.route("/v1/menu/<mid>/equilibrio", methods=["GET"])
 def menu_equilibrio(mid):
     """V2: analizza l'equilibrio sensoriale del menu salvato. Ritorna il profilo medio sugli assi del gusto
@@ -797,17 +866,40 @@ def menu_equilibrio(mid):
     # stimo il profilo di ogni voce (max 15 voci per non esagerare coi tempi)
     profili = []
     texture_count = {}
+    # B2: prima la cache; ogni SINGOLA chiamata AI passa dal limitatore (budget «equilibrio:»).
+    # Una voce già in cache, o già stimata da un'altra richiesta in corso, non costa niente.
+    # Quando il limitatore dice no, non si fanno altre chiamate in questa richiesta: si risponde
+    # con le voci già stimate e il numero di quelle rimaste fuori (voci_non_stimate).
+    from utils import entro_limite_ai_pubblico, MSG_TROPPE_RICHIESTE_AI
+    bloccato = False
+    voci_non_stimate = 0
     for v in voci[:15]:
         nome = v.get("nome", "")
         if not nome:
             continue
-        p = _stima_profilo_voce(nome, v.get("descrizione", ""))
+        nome_ai = str(nome).strip()[:_EQ_MAX_NOME]
+        descr_ai = str(v.get("descrizione", "") or "").strip()[:_EQ_MAX_DESCRIZIONE]
+        chiave = _eq_chiave(nome_ai, descr_ai)
+        if bloccato:
+            p = _eq_cache_get(chiave)
+        else:
+            p, esito = _eq_profilo(nome_ai, descr_ai, chiave,
+                                   consenti=lambda: entro_limite_ai_pubblico("equilibrio:"))
+            if esito == "bloccata":
+                bloccato = True
+        # Revisore 22/12 (terzo giro): OGNI voce senza profilo conta come non stimata, qualunque sia
+        # il motivo: limitatore, attesa di un'altra richiesta finita senza risultato (stima fallita
+        # o più lunga di _EQ_ATTESA_MAX), stima fallita in questa richiesta. Nessuna nuova chiamata AI.
+        if not p:
+            voci_non_stimate += 1
         if p:
             profili.append({"nome": nome, **p})
             tx = p.get("texture", "")
             if tx:
                 texture_count[tx] = texture_count.get(tx, 0) + 1
 
+    if not profili and bloccato:
+        return jsonify({"errore": "troppe_richieste", "messaggio": MSG_TROPPE_RICHIESTE_AI}), 429
     if not profili:
         return jsonify({"errore": "non è stato possibile analizzare le voci"}), 500
 
@@ -835,6 +927,11 @@ def menu_equilibrio(mid):
 
     if not avvisi:
         avvisi.append("Menu equilibrato: nessun asse domina, buon contrasto tra i gusti.")
+    if voci_non_stimate:
+        # analisi parziale: lo si dice per primo, così il giudizio non sembra riferito a tutto il menu
+        motivo = "per il limite al minuto" if bloccato else "perché la stima non è riuscita"
+        avvisi.insert(0, f"Analisi parziale: {n} voci analizzate, {voci_non_stimate} non ancora stimate "
+                         f"{motivo}. Riapri tra un minuto per completarla.")
 
     return jsonify({
         "menu": titolo,
@@ -843,7 +940,10 @@ def menu_equilibrio(mid):
         "percentuali": percentuali,   # {acido:22%, dolce:35%, ...}
         "texture_dominante": max(texture_count, key=texture_count.get) if texture_count else None,
         "avvisi": avvisi,
-        "dettaglio_voci": profili
+        "dettaglio_voci": profili,
+        # voci rimaste fuori perché il limite al minuto è stato raggiunto (0 = analisi completa);
+        # riaprendo tra un minuto si completano, e le voci già stimate non costano più niente
+        "voci_non_stimate": voci_non_stimate,
     })
 
 

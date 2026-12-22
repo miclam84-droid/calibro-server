@@ -561,6 +561,12 @@ def genera_ricetta_endpoint():
         return jsonify({"errore": "richiesta mancante (es. 'un dolce al cioccolato')"}), 400
     if salva and not _utente_per_salvare(body):
         return jsonify(_SALVA_SERVE_ACCESSO), 401
+    # Chiusura bypass B3: stesso tetto giornaliero della versione async (prima la sincrona non
+    # l'aveva e aggirava i 30 al giorno). Contato dopo i controlli 400/401: una richiesta
+    # rifiutata per dati mancanti non consuma il tetto.
+    _rifiuto = _tetto_generazioni_giorno()
+    if _rifiuto is not None:
+        return _rifiuto
     try:
         from builder import genera_ricetta
         db = carica_grafo()
@@ -3629,14 +3635,11 @@ def _chiave_cap_ip():
     return "ip:" + _hl.sha256(_chiave_ip(ip_client()).encode()).hexdigest()[:16]
 
 
-@bp.route("/v1/genera-ricetta-async", methods=["POST"])
-def genera_ricetta_async():
-    """Avvia la generazione in background. Risponde SUBITO con job_id (202).
-    Il frontend poi fa polling su /v1/genera-ricetta-stato/<job_id>. Evita il timeout Railway."""
-    # Stesso limitatore e stesso budget "ricetta:" di /v1/genera-ricetta (IP da utils.ip_client()).
-    from utils import entro_limite_ai_pubblico, ip_client
-    if not entro_limite_ai_pubblico("ricetta:"):
-        return jsonify({"errore": "rate_limit", "messaggio": "Troppe generazioni. Attendi un minuto."}), 429
+def _tetto_generazioni_giorno():
+    """Tetto giornaliero delle generazioni di ricette (PR #804), UNICO per /v1/genera-ricetta-async
+    e /v1/genera-ricetta sincrona (chiusura bypass B3: stessa tabella gen_cap, stesse chiavi, stessi
+    valori). None = si può generare; altrimenti la risposta pronta (429 tetto, 503 fail-closed)."""
+    from utils import ip_client
     # CAP GIORNALIERO ANTI-ABUSO: max 30 generazioni al giorno per device (protegge i costi API
     # da script/abuso). Un professionista vero non ne genera 30 al giorno — blocca solo gli abusi.
     # Senza X-Device-Id conta l'IP messo dall'edge (prima remote_addr = indirizzo del proxy).
@@ -3653,6 +3656,20 @@ def genera_ricetta_async():
         if not _esito:
             return jsonify({"errore": "cap_giornaliero",
                             "messaggio": "Laboratorio saturo: hai raggiunto il limite di generazioni per oggi. Riprova domani."}), 429
+    return None
+
+
+@bp.route("/v1/genera-ricetta-async", methods=["POST"])
+def genera_ricetta_async():
+    """Avvia la generazione in background. Risponde SUBITO con job_id (202).
+    Il frontend poi fa polling su /v1/genera-ricetta-stato/<job_id>. Evita il timeout Railway."""
+    # Stesso limitatore e stesso budget "ricetta:" di /v1/genera-ricetta (IP da utils.ip_client()).
+    from utils import entro_limite_ai_pubblico
+    if not entro_limite_ai_pubblico("ricetta:"):
+        return jsonify({"errore": "rate_limit", "messaggio": "Troppe generazioni. Attendi un minuto."}), 429
+    _rifiuto = _tetto_generazioni_giorno()
+    if _rifiuto is not None:
+        return _rifiuto
     body = request.json or {}
     richiesta = (body.get("richiesta") or "").strip()
     disciplina = body.get("disciplina", "cucina")
@@ -5029,11 +5046,29 @@ def _fab_orchestratore(domanda, lang, account, storico_rc, energia):
         return None   # qualunque errore -> fallback sicuro al percorso attuale (chat viva protetta)
 
 
+# Chiusura bypass AI (B1): il revisore ha deciso il 13/12 «Chat generalista con ricerca web:
+# SPENTA al lancio». L'Assistente Galileo è una chat generalista anonima (anche con ricerca web)
+# e il suo tetto giornaliero si conta su un id scelto dal client: resta SPENTO finché la variabile
+# d'ambiente ASSISTENTE_GALILEO_ATTIVO non vale esattamente "1". Spento = nessuna chiamata AI,
+# nessuna scrittura nel database, nessun consumo del limitatore.
+_GALILEO_SPENTO = {
+    "errore": "assistente_spento", "autorizzato": False,
+    "messaggio": "L'assistente generalista non è disponibile. "
+                 "Per le domande sul tuo lavoro usa Chiedi a Matter."}
+
+
+def _galileo_attivo():
+    return os.environ.get("ASSISTENTE_GALILEO_ATTIVO", "").strip() == "1"
+
+
 @bp.route("/v1/assistente/galileo", methods=["POST"])
 def assistente_galileo():
     """ASSISTENTE GALILEO: chat generalista inclusa nell'abbonamento. Modello economico, cap ENERGIA
-    per account, degrado gentile, escalation al dominio. Solo testo."""
+    per account, degrado gentile, escalation al dominio. Solo testo.
+    SPENTO di default (ASSISTENTE_GALILEO_ATTIVO=1 per accenderlo): vedi _GALILEO_SPENTO."""
     from flask import request, jsonify
+    if not _galileo_attivo():
+        return jsonify(_GALILEO_SPENTO), 403
     import os, psycopg2, json, urllib.request as ur, datetime
     d = request.get_json(force=True) or {}
     domanda = (d.get("domanda") or "").strip()

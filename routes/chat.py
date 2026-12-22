@@ -902,7 +902,8 @@ def chiedi():
 
     return jsonify({
         "trovato": [f["name"] for f in contesto["fenomeni"]],
-        "prompt_costruito": prompt,
+        # Il prompt interno (regole, contesto del grafo, memoria) NON va mai nella risposta
+        # pubblica: nessuna pagina lo legge (A-3, collaudo 22/12).
         "risposta": risposta,
         "connessi": connessi,
         "log_id": log_id,
@@ -1586,7 +1587,7 @@ def nodo():
         "titolo": n["name"],
         "pro_locked": _pro_locked,
         "trovato": [f["name"] for f in contesto["fenomeni"]],
-        "prompt_costruito": prompt,
+        # niente prompt interno nella risposta pubblica (A-3, collaudo 22/12)
         "risposta": risposta,
         "connessi": connessi,
         "errori": errori,
@@ -1628,11 +1629,13 @@ def calcola():
                                     {"calcolo": nome, "parametri": list(parametri.keys()) if isinstance(parametri, dict) else parametri})
         except Exception:
             pass
-    # trilingue: traduco i campi utente-facing (i numeri restano invariati)
+    # trilingue: traduco i campi utente-facing (i numeri restano invariati).
+    # Chiusura bypass B4: si traduce il modello di frase senza i numeri dell'utente, dalla cache
+    # quando c'è, e le traduzioni nuove passano dal limitatore (traduzioni.traduci_dict_dal_vivo).
     if lang in ("en", "es") and isinstance(risultato, dict) and "errore" not in risultato:
         try:
-            from traduzioni import traduci_dict
-            risultato = traduci_dict(risultato, lang, campi=["interpretazione", "leva_azione", "spiegazione"])
+            from traduzioni import traduci_dict_dal_vivo
+            risultato = traduci_dict_dal_vivo(risultato, lang, campi=["interpretazione", "leva_azione", "spiegazione"])
         except Exception:
             pass
     log_evento("calcolo", nome, esito="ok" if "errore" not in risultato else "errore")
