@@ -235,8 +235,12 @@
   // Un riferimento che dice «da validare», o che è solo un'etichetta generica
   // («spec standard», «classico», «sicurezza alimentare»), resta un riferimento ma non una verifica:
   // il badge diventa «Riferimento presente · da validare».
+  // Nessuna RegExp globale condivisa: quella con il flag g viene creata a ogni chiamata
+  // (niente lastIndex che passa da una chiamata all'altra).
   var DA_VALIDARE = /da\s+validare/i;
-  var GENERICO = /spec(ifica)?\s+standard(\s+di\s+stile)?|sicurezza\s+alimentare|ricetta\s+classica|classic[oa]|verificat[oa]/gi;
+  function etichetteGeneriche(){
+    return /spec(ifica)?\s+standard(\s+di\s+stile)?|sicurezza\s+alimentare|ricetta\s+classica|classic[oa]|verificat[oa]/gi;
+  }
   function testiRiferimento(d){
     var t = riferimenti(d).map(function(r){ return r.testo; });
     var bf = d.bersaglio_fonte && senzaNoteInterne(d.bersaglio_fonte).trim();
@@ -245,7 +249,7 @@
   }
   function riferimentoEffettivo(t){
     if (DA_VALIDARE.test(t)) return false;
-    var resto = String(t).replace(GENERICO, '').replace(/[\s\-—–·:;,.\/()\[\]'"]+/g, '');
+    var resto = String(t).replace(etichetteGeneriche(), '').replace(/[\s\-—–·:;,.\/()\[\]'"]+/g, '');
     return resto.length > 0;
   }
   function prov(d){

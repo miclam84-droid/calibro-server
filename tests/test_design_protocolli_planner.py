@@ -271,6 +271,38 @@ def test_badge_verifica_e_riferimento(browser, server):
     ctx.close()
 
 
+def test_riferimento_effettivo_deterministico(browser, server):
+    """Revisore 22/12: la stessa funzione applicata più volte, in ordine alternato, agli stessi testi
+    deve dare sempre lo stesso risultato (nessuno stato residuo nelle espressioni regolari)."""
+    post = []
+    ctx, pg, errori = _pagina(browser, server, 400, post)
+    pg.goto(server + "/protocolli-nuovo")
+    pg.wait_for_selector(".pcard")
+    attesi = {
+        "IBA Official — spec standard": True,
+        "classico — spec standard": False,
+        "spec standard di stile — da validare al banco": False,
+        "ricetta classica (PDT/Difford's) — spec standard": True,
+        "classico (Wikipedia) — verificato": True,
+        "verificato": False,
+        "Classico CLASSICO classica": False,
+        "IBA - International Bartenders Association": True,
+    }
+    testi = list(attesi)
+    sequenza = testi + testi[::-1] + [t for coppia in zip(testi, testi[::-1]) for t in coppia]
+    sequenza = sequenza * 25                                                    # 800 chiamate
+    risultati = pg.evaluate("ts => ts.map(t => window._protVista.riferimentoEffettivo(t))", sequenza)
+    assert risultati == [attesi[t] for t in sequenza]
+    # e lo stesso testo chiamato di seguito molte volte
+    for t, a in attesi.items():
+        assert pg.evaluate("t => Array.from({length: 50}, () => window._protVista.riferimentoEffettivo(t))", t) == [a] * 50
+    # la RegExp con il flag g non è più condivisa tra le chiamate
+    html = leggi("templates/protocolli-nuovo.html")
+    assert "function etichetteGeneriche()" in html and "var GENERICO" not in html
+    assert errori == [] and post == []
+    ctx.close()
+
+
 def test_scheda_riferimento_da_validare(browser, server):
     post = []
     ctx, pg, errori = _pagina(browser, server, 400, post)
