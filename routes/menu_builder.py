@@ -4,7 +4,7 @@ Il "cervello" (proposte dal Flavor Network) è già in routes/api.py (/v1/menu/p
 Qui: salvare un menu creato dall'utente, recuperarlo, generarne il QR.
 V2 (analisi equilibrio del menu-insieme) arriverà come endpoint separato.
 """
-import os, json, io, uuid, time, hmac, hashlib, logging
+import os, json, io, uuid, time, hmac, hashlib, logging, threading
 from flask import Blueprint, request, jsonify, send_file
 
 bp_menu = Blueprint("menu_builder", __name__)
@@ -769,6 +769,36 @@ def _stima_profilo_voce(nome, descrizione=""):
         return None
 
 
+# Chiusura bypass AI (B2): prima ogni apertura di /equilibrio rifaceva fino a 15 chiamate AI.
+# Ora: (1) il profilo di una voce si calcola UNA volta e si tiene in cache (stesso nome e stessa
+# descrizione = stesso profilo); (2) nome e descrizione mandati all'AI hanno una lunghezza massima;
+# (3) se serve almeno una chiamata AI vale il limitatore al minuto delle pagine pubbliche
+# (budget «equilibrio:»). LIMITE DICHIARATO: la cache sta nella memoria del processo (si svuota
+# a ogni riavvio, ogni processo gunicorn ha la sua); è un primo passo, non un tetto di spesa.
+_EQ_MAX_NOME = 120
+_EQ_MAX_DESCRIZIONE = 300
+_EQ_CACHE_MAX = 2000
+_eq_cache = {}                 # chiave sha256(nome|descrizione) -> profilo (solo risultati validi)
+_eq_lock = threading.Lock()
+
+
+def _eq_chiave(nome, descrizione):
+    return hashlib.sha256(f"{nome}\x1f{descrizione}".encode("utf-8")).hexdigest()
+
+
+def _eq_cache_get(chiave):
+    with _eq_lock:
+        p = _eq_cache.get(chiave)
+        return dict(p) if p else None
+
+
+def _eq_cache_set(chiave, profilo):
+    with _eq_lock:
+        if len(_eq_cache) >= _EQ_CACHE_MAX:
+            _eq_cache.pop(next(iter(_eq_cache)))   # la voce più vecchia
+        _eq_cache[chiave] = dict(profilo)
+
+
 @bp_menu.route("/v1/menu/<mid>/equilibrio", methods=["GET"])
 def menu_equilibrio(mid):
     """V2: analizza l'equilibrio sensoriale del menu salvato. Ritorna il profilo medio sugli assi del gusto
@@ -797,11 +827,26 @@ def menu_equilibrio(mid):
     # stimo il profilo di ogni voce (max 15 voci per non esagerare coi tempi)
     profili = []
     texture_count = {}
+    # B2: prima la cache; il limitatore vale solo se serve almeno una chiamata AI
+    da_stimare = []
     for v in voci[:15]:
         nome = v.get("nome", "")
         if not nome:
             continue
-        p = _stima_profilo_voce(nome, v.get("descrizione", ""))
+        nome_ai = str(nome).strip()[:_EQ_MAX_NOME]
+        descr_ai = str(v.get("descrizione", "") or "").strip()[:_EQ_MAX_DESCRIZIONE]
+        chiave = _eq_chiave(nome_ai, descr_ai)
+        da_stimare.append((nome, nome_ai, descr_ai, chiave, _eq_cache_get(chiave)))
+    if any(p is None for *_, p in da_stimare):
+        from utils import limite_ai_rotta
+        _bloccata = limite_ai_rotta("equilibrio")
+        if _bloccata is not None:
+            return _bloccata
+    for nome, nome_ai, descr_ai, chiave, p in da_stimare:
+        if p is None:
+            p = _stima_profilo_voce(nome_ai, descr_ai)
+            if p:
+                _eq_cache_set(chiave, p)
         if p:
             profili.append({"nome": nome, **p})
             tx = p.get("texture", "")

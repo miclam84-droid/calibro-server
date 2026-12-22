@@ -207,6 +207,9 @@ def ricette(monkeypatch):
     monkeypatch.setattr(db, "_get_conn", lambda: stato["conn"])
     monkeypatch.setattr(db, "_release_conn", lambda c: None)
     monkeypatch.setattr(api, "_utente_da_token", lambda tok: 7 if tok == TOKEN_OK else None)
+    # dalla PR «chiusura bypass AI» (B3) anche la sincrona conta il tetto giornaliero (gen_cap):
+    # qui non è l'oggetto del test, conto finto sempre sotto il tetto (test in test_chiusura_bypass_ai.py)
+    monkeypatch.setattr(api, "_cap_generazioni_ok", lambda chiave, limite=30: True)
     app = flask.Flask(__name__)
     app.register_blueprint(api.bp)
     stato["client"] = app.test_client()
@@ -338,6 +341,9 @@ def pubbliche(monkeypatch):
         return _RispostaOpenAI({"choices": [{"message": {"content": "{}"}}], "usage": {}})
 
     monkeypatch.setenv("OPENAI_API_KEY", "chiave-finta")
+    # dalla PR «chiusura bypass AI» (B1) Galileo è spento per default: qui si prova il limitatore
+    # della rotta ACCESA (test dello spegnimento in test_chiusura_bypass_ai.py)
+    monkeypatch.setenv("ASSISTENTE_GALILEO_ATTIVO", "1")
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(ai_gateway, "route_quality", conta('{"filosofia_riassunto": "x"}'))
     monkeypatch.setattr(ai_gateway, "route_fast", conta("Rosso Giardino"))
