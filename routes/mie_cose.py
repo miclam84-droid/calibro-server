@@ -320,11 +320,13 @@ def quaderno_insight():
         insight.sort(key=lambda x: 0 if x["tipo"] == "trend" else 1)
         insight = insight[:5]
         if lang in ("en", "es"):
+            # Chiusura bypass B5: modello di frase senza numeri, cache, limitatore al minuto
+            # (traduzioni.traduci_testi_dal_vivo). Oltre il limite il testo resta in italiano.
             try:
-                from traduzioni import traduci
-                for it in insight:
-                    if it.get("testo"):
-                        it["testo"] = traduci(it["testo"], lang)
+                from traduzioni import traduci_testi_dal_vivo
+                con_testo = [it for it in insight if it.get("testo")]
+                for it, tr in zip(con_testo, traduci_testi_dal_vivo([it["testo"] for it in con_testo], lang)):
+                    it["testo"] = tr
             except Exception:
                 pass
         return jsonify({"insight": insight})

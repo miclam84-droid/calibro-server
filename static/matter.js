@@ -563,6 +563,12 @@ window._galInvia=function(){
       _galBusy=false;
       // 429 (limite di frequenza): messaggio chiaro, il campo resta attivo per riprovare
       if(j.errore==='troppe_richieste'){ risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio)+'</div>'; return; }
+      // 403 assistente_spento (spento al lancio, revisore 13/12): messaggio breve, campo disattivato
+      if(j.errore==='assistente_spento'){
+        risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio||'Assistente non disponibile.')+'</div>';
+        var bs=document.querySelector('.gal-bar input'); if(bs){ bs.disabled=true; }
+        return;
+      }
       if(j.autorizzato===false || j.energia==='esaurita'){
         risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio||'Autonomia esaurita per oggi. Torna domani.')+'</div>';
         _galAutonomia('esaurita');
