@@ -11,8 +11,7 @@ Qui si verifica, lato server:
   accetta gli UUID, rifiuta gli UUID malformati dove la rotta già voleva un UUID;
 - il feed non restituisce più alcun device_id (né token);
 - le rotte che leggono un device_id trattano il token come assente (o 400, rotta per rotta);
-- la pubblicazione nella Vetrina con un UUID funziona come prima, «Connetti» passa
-  dall'id della ricetta e non più dal device dell'autore;
+- (la Vetrina è stata rimossa il 22/12: i suoi test sono in tests/test_vetrina_rimossa.py);
 - nessun file legge X-Device-Id / device_id dalla richiesta senza passare dall'helper.
 Db finto in memoria: nessun Postgres, nessuna rete, nessuna AI."""
 import json
@@ -76,170 +75,11 @@ def test_helper_dove_non_serve_uuid_resta_come_prima():
     assert device_id_valido("a" * 44) == "a" * 44
 
 
-# ───────────────────────── db finto per la community ─────────────────────────
-
-class FakeCur:
-    def __init__(self, db):
-        self.db, self._ris = db, []
-
-    def execute(self, sql, params=()):
-        s = " ".join(sql.split())
-        self.db.query.append((s, params))
-        if s.startswith("INSERT INTO ricette_pubbliche"):
-            dev, nome, post, rid, nm, dati, lingua = params
-            self.db.pubbliche.append({"id": len(self.db.pubbliche) + 1, "device_id": dev,
-                                      "autore_nome": nome, "autore_postazione": post,
-                                      "nome": nm, "dati": dati, "lingua": lingua,
-                                      "dal_team": False, "creato_il": "2026-12-19"})
-            self._ris = [(len(self.db.pubbliche),)]
-        elif s.startswith("SELECT") and "FROM ricette_pubbliche WHERE lingua" in s:
-            cols = s[len("SELECT "):s.index(" FROM")].split(", ")
-            self._ris = [tuple(r[c] for c in cols) for r in self.db.pubbliche
-                         if r["lingua"] == params[0]]
-        elif s.startswith("SELECT device_id FROM ricette_pubbliche WHERE id"):
-            self._ris = [(r["device_id"],) for r in self.db.pubbliche
-                         if r["id"] == params[0] and not r["dal_team"]]
-        elif s.startswith("SELECT nome, dati, ricetta_id FROM ricette_pubbliche"):
-            self._ris = [(r["nome"], r["dati"], "") for r in self.db.pubbliche
-                         if r["id"] == params[0]]
-        elif s.startswith("SELECT nome, postazione, contatto_tipo, contatto_valore FROM profili"):
-            p = self.db.profili.get(params[0])
-            self._ris = [p] if p else []
-        elif s.startswith("INSERT INTO profili"):
-            self.db.profili[params[0]] = params[1:]
-            self._ris = []
-        else:
-            self._ris = []
-
-    def fetchone(self):
-        return self._ris[0] if self._ris else None
-
-    def fetchall(self):
-        return list(self._ris)
-
-
-class FakeConn:
-    def __init__(self, db):
-        self.db = db
-
-    def cursor(self):
-        return FakeCur(self.db)
-
-    def commit(self):
-        pass
-
-    def rollback(self):
-        pass
-
-
-class FakeDB:
-    def __init__(self):
-        self.pubbliche, self.profili, self.query = [], {}, []
-
-
-@pytest.fixture
-def community(monkeypatch):
-    import routes.community as com
-    db = FakeDB()
-    monkeypatch.setattr(com, "_ensure_tabelle", lambda: None)
-    monkeypatch.setattr(com, "_get_conn", lambda: FakeConn(db))
-    monkeypatch.setattr(com, "_release_conn", lambda c: None)
-    app = flask.Flask(__name__)
-    app.register_blueprint(com.bp_community)
-    return app.test_client(), db
-
-
-def _pubblica(client, headers, nome="Focaccia 72h"):
-    return client.post("/v1/community/pubblica", headers=headers,
-                       json={"nome": nome, "dati": {"x": 1}, "autore_nome": "Ada", "lingua": "it"})
-
-
-def test_feed_non_restituisce_mai_il_token(community):
-    client, db = community
-    # una riga già nel db (scritta prima della correzione) col token come device_id
-    db.pubbliche.append({"id": 1, "device_id": TOKEN, "autore_nome": "Ada", "autore_postazione": "",
-                         "nome": "Vecchia", "dati": "{}", "lingua": "it", "dal_team": False,
-                         "creato_il": "2026-12-18"})
-    r = client.get("/v1/community/feed?lingua=it")
-    assert r.status_code == 200
-    assert TOKEN not in r.get_data(as_text=True)
-    assert r.get_json()["ricette"][0]["nome"] == "Vecchia"
-
-
-def test_feed_non_espone_il_device_id_di_nessuno(community):
-    client, db = community
-    assert _pubblica(client, {"X-Device-Id": UUID_OK}).status_code == 200
-    r = client.get("/v1/community/feed?lingua=it")
-    testo = r.get_data(as_text=True)
-    assert UUID_OK not in testo
-    for ric in r.get_json()["ricette"]:
-        assert "autore_device" not in ric
-        assert not any("device" in k for k in ric), ric
-    # nemmeno la query chiede più la colonna device_id per il feed
-    assert not any("FROM ricette_pubbliche WHERE lingua" in q and "device_id" in q for q, _ in db.query)
-
-
-def test_pubblica_rifiuta_il_token_come_device(community):
-    client, db = community
-    for h, corpo, qs in (({"X-Device-Id": TOKEN}, {}, ""),
-                         ({}, {"device_id": TOKEN}, ""),
-                         ({}, {}, "?device_id=" + TOKEN)):
-        r = client.post("/v1/community/pubblica" + qs, headers=h,
-                        json=dict({"nome": "Pane", "dati": {}}, **corpo))
-        assert r.status_code == 400, (h, corpo, qs)
-    assert db.pubbliche == []                     # nessuna riga scritta
-
-
-def test_pubblica_con_uuid_funziona_come_prima(community):
-    client, db = community
-    r = _pubblica(client, {"X-Device-Id": UUID_OK})
-    assert r.status_code == 200 and r.get_json()["ok"] is True
-    assert db.pubbliche[0]["device_id"] == UUID_OK
-    r = client.get("/v1/community/feed?lingua=it")
-    ric = r.get_json()["ricette"]
-    assert [x["nome"] for x in ric] == ["Focaccia 72h"]
-    assert ric[0]["autore"] == "Ada" and ric[0]["id"] == 1
-
-
-def test_profilo_e_clona_rifiutano_il_token(community):
-    client, db = community
-    db.profili[TOKEN] = ("Ada", "bar", "telegram", "ada")
-    r = client.get("/v1/community/profilo?device_id=" + TOKEN)
-    assert r.get_json() == {"trovato": False}
-    r = client.post("/v1/community/profilo", headers={"X-Device-Id": TOKEN},
-                    json={"nome": "X", "contatto_tipo": "telegram", "contatto_valore": "x"})
-    assert r.status_code == 400
-    assert set(db.profili) == {TOKEN}             # nessun profilo nuovo col token
-    db.pubbliche.append({"id": 1, "device_id": UUID_ALTRO, "autore_nome": "B", "autore_postazione": "",
-                         "nome": "P", "dati": "{}", "lingua": "it", "dal_team": False, "creato_il": ""})
-    r = client.post("/v1/community/clona", headers={"X-Device-Id": TOKEN}, json={"id_pubblica": 1})
-    assert r.status_code == 400
-
-
-def test_connetti_dall_id_della_ricetta(community):
-    client, db = community
-    assert _pubblica(client, {"X-Device-Id": UUID_OK}).status_code == 200
-    assert client.post("/v1/community/profilo", headers={"X-Device-Id": UUID_OK},
-                       json={"nome": "Ada", "postazione": "bar", "contatto_tipo": "telegram",
-                             "contatto_valore": "@ada"}).status_code == 200
-    r = client.get("/v1/community/profilo?id_pubblica=1")
-    j = r.get_json()
-    assert j["trovato"] is True and j["contatto_link"] == "https://t.me/ada" and j["nome"] == "Ada"
-    assert UUID_OK not in r.get_data(as_text=True)
-    # id inesistente o non numerico: non trovato, mai 500
-    assert client.get("/v1/community/profilo?id_pubblica=99").get_json() == {"trovato": False}
-    assert client.get("/v1/community/profilo?id_pubblica=abc").get_json() == {"trovato": False}
-    # il proprio profilo per device_id (UUID) resta come prima
-    assert client.get("/v1/community/profilo?device_id=" + UUID_OK).get_json()["trovato"] is True
-
-
-def test_connetti_su_riga_vecchia_col_token_non_trova_nulla(community):
-    client, db = community
-    db.pubbliche.append({"id": 1, "device_id": TOKEN, "autore_nome": "Ada", "autore_postazione": "",
-                         "nome": "Vecchia", "dati": "{}", "lingua": "it", "dal_team": False,
-                         "creato_il": ""})
-    db.profili[TOKEN] = ("Ada", "bar", "telegram", "ada")
-    assert client.get("/v1/community/profilo?id_pubblica=1").get_json() == {"trovato": False}
+# ───────────────────────── community (Vetrina) ─────────────────────────
+# La Vetrina è stata rimossa (decisione di Michele, 22/12): le sue API rispondono 410 senza
+# leggere né scrivere il database e non leggono più alcun device_id. I 7 test del feed,
+# della pubblicazione, di «Connetti» e di «Clona» (con il loro db finto) sono stati tolti;
+# il nuovo comportamento è verificato in tests/test_vetrina_rimossa.py.
 
 
 # ───────────────────────── altre rotte che leggono un device_id ─────────────────────────
@@ -258,14 +98,6 @@ def test_mie_cose_token_come_assente():
         assert mie_cose._device() == UUID_OK
     with _ctx(headers={"X-Device-Id": UUID_OK}):
         assert mie_cose._device() == UUID_OK
-
-
-def test_community_device_token_come_assente():
-    from routes import community
-    with _ctx(headers={"X-Device-Id": TOKEN}):
-        assert community._device() == ""
-    with _ctx(headers={"X-Device-Id": UUID_OK}):
-        assert community._device() == UUID_OK
 
 
 def test_stato_token_rifiutato_uuid_accettato(monkeypatch):

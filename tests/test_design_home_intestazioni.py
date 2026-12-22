@@ -98,7 +98,7 @@ def test_pie_di_pagina_presente(nome):
 PAGINE = ["landing.html", "home-nuova.html", "chat-nuovo.html", "esperimenti.html", "impara.html",
           "principi.html", "atlante-fenomeni.html", "lab-esperimento.html", "scopri-nuovo.html",
           "componi-nuovo.html", "menu-nuovo.html", "causa-nuovo.html", "foto-nuovo.html",
-          "quaderno-nuovo.html", "account-nuovo.html", "help.html", "community-nuova.html",
+          "quaderno-nuovo.html", "account-nuovo.html", "help.html",  # (community-nuova.html tolta 22/12: Vetrina rimossa)
           "banco-calcolatori.html", "banco-cocktail-nuovo.html", "banco-panificazione-nuovo.html",
           "creativita-bar-nuovo.html", "banco-conversioni.html", "banco-profilo.html", "scienza.html",
           "biodiversita-nuovo.html", "analizza.html", "laboratorio.html"]
