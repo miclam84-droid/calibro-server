@@ -130,7 +130,7 @@
   <a href="/esperimenti" style="display:block; margin:16px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
     <span style="font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)">Provalo al banco</span>
     <span style="display:block; margin-top:3px; font-weight:600">Fai l'esperimento, non solo leggerlo →</span>
-    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)">78 fenomeni con un esperimento pratico. Provalo stasera, segna com'è andato, resta nel tuo Quaderno.</span>
+    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)"><span id="n-esperimenti"></span>Provalo stasera, segna com'è andato, resta nel tuo Quaderno.</span>
   </a>
 
   <a href="/scienza" style="display:block; margin:10px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
@@ -429,6 +429,21 @@ window.I18N_DICT = {
     vai:         {it:"Portalo in chat →", en:"Take it to chat →", es:"Llévalo al chat →"}
   };
   function mostraSezione(){ var s=$('oggi'); if(s) s.hidden=false; }
+
+  // --- card «Provalo al banco»: il numero viene dallo STESSO elenco che apre /esperimenti
+  // (/v1/esperimenti/elenco, totale = lunghezza della lista). Prima era un «78» scritto a mano
+  // che contava i fenomeni «provabili», nessuno dei quali ha un esperimento (collaudo 22-12).
+  // Se l'elenco non risponde, nessun numero.
+  fetch('/v1/esperimenti/elenco', {headers:{'Accept':'application/json'}})
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){
+      var el=$('n-esperimenti'); if(!el || !d || !Array.isArray(d.esperimenti)) return;
+      var n=d.esperimenti.length; if(!n) return;
+      el.textContent = T({it: n+(n===1?' fenomeno':' fenomeni')+' con un esperimento pratico. ',
+                          en: n+(n===1?' phenomenon':' phenomena')+' with a practical experiment. ',
+                          es: n+(n===1?' fenómeno':' fenómenos')+' con un experimento práctico. '});
+    })
+    .catch(function(){});
 
   // --- esperimento del giorno ---
   fetch('/v1/esperimento-del-giorno', {headers:{'Accept':'application/json'}})
