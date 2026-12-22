@@ -62,6 +62,7 @@
     border:2px solid var(--verde); display:block; cursor:pointer}
   .scopri-foto:focus-visible{outline:2px solid var(--ink); outline-offset:2px}
   .scopri-foto-cred{font-size:11px; color:var(--ink-soft); margin-top:8px}
+  .scopri-foto-cred a{color:inherit; text-decoration:underline}
 
   /* tela del grafo */
   .grafo-tela{
@@ -220,7 +221,7 @@
   <section class="scopri-testa">
     <div class="scopri-intesta">
       <div class="scopri-foto-wrap" id="centro-foto-wrap" hidden>
-        <img class="scopri-foto" id="centro-foto" alt="" tabindex="0" role="button" aria-label="Mostra la fonte della foto" data-i18n-aria="foto_fonte_aria">
+        <img class="scopri-foto" id="centro-foto" alt="">
       </div>
       <div class="scopri-intesta-testo">
         <span class="eyebrow" data-i18n="al_centro">Al centro della rete</span>
@@ -290,7 +291,6 @@ window.I18N_DICT = {
   tutti_legami: {it:"Tutti i legami", en:"All the links", es:"Todos los vínculos"},
   legame_h:   {it:"Legame", en:"Link", es:"Vínculo"},
   chiudi:     {it:"Chiudi", en:"Close", es:"Cerrar"},
-  foto_fonte_aria: {it:"Mostra la fonte della foto", en:"Show the photo source", es:"Muestra la fuente de la foto"},
   tela_aria: {it:"Rete dei sapori dell'ingrediente", en:"Flavour map of the ingredient", es:"Red de sabores del ingrediente"}
 };
 </script>
@@ -731,13 +731,35 @@ window.I18N_DICT = {
     a.textContent = _L({it:"Apri il laboratorio di ", en:"Open the lab of ", es:"Abre el laboratorio de "}) + cap(centro) + " →";
   }
 
-  // FOTO tonda del centro: SUPPORTO discreto. Esce solo se trovata davvero; credito a un tap.
+  // FOTO tonda del centro: SUPPORTO discreto. Esce solo se trovata davvero.
   // Se null -> resta il disco verde col nome come ora (nessun placeholder).
+  // PR-I2 (C6): l'URL e' /img/c/... sul nostro dominio (mai Pexels/Pixabay dal browser).
+  // Credito VISIBILE come chiedono Pexels/Pixabay: fotografo (link alla pagina della foto)
+  // + link alla fonte. Sono solo link: nessuna richiesta esterna finche' non si clicca.
   function nascondiCentroFoto(){
     var w = document.getElementById("centro-foto-wrap");
     var c = document.getElementById("centro-foto-cred");
     if (w) w.hidden = true;
     if (c) { c.hidden = true; c.textContent = ""; }
+  }
+  function linkFonte(testo, href){
+    var a = document.createElement("a");
+    a.textContent = testo;
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    return a;
+  }
+  function scriviCredito(el, f){
+    el.textContent = "";
+    if (!f.fonte || !f.fonte_home) { if (f.credito) { el.textContent = f.credito; el.hidden = false; } return; }
+    el.appendChild(document.createTextNode(_L({it:"Foto: ", en:"Photo: ", es:"Foto: "})));
+    if (f.autore) {
+      el.appendChild(f.fonte_url ? linkFonte(f.autore, f.fonte_url) : document.createTextNode(f.autore));
+      el.appendChild(document.createTextNode(_L({it:" su ", en:" on ", es:" en "})));
+    }
+    el.appendChild(linkFonte(f.fonte, f.fonte_home));
+    el.hidden = false;
   }
   function caricaCentroFoto(centro){
     nascondiCentroFoto();
@@ -749,14 +771,12 @@ window.I18N_DICT = {
         var wrap = document.getElementById("centro-foto-wrap");
         var cred = document.getElementById("centro-foto-cred");
         if (!img || !wrap) return;
+        if (String(f.url).indexOf("/img/c/") !== 0) return; // solo foto dal nostro server
+        img.onerror = nascondiCentroFoto; // file mancante: nessun box rotto
         img.src = f.url;
         img.alt = cap(centro);
         wrap.hidden = false;
-        if (f.credito && cred) {
-          function toggle(){ cred.hidden = !cred.hidden; if (!cred.hidden) cred.textContent = f.credito; }
-          img.onclick = toggle;
-          img.onkeydown = function(e){ if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
-        }
+        if (cred) scriviCredito(cred, f);
       })
       .catch(function(){ /* rete giù: resta il disco verde, nessun box foto */ });
   }

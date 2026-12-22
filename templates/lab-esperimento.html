@@ -248,7 +248,6 @@
   };
   var ING = {{ ingrediente|tojson }};
   var FIX = window.__FIX__ || null;   // gancio per test offline con dati reali
-  var FOTO = (window.__FOTO__!==undefined)?window.__FOTO__:null;  // {url,credito,fonte} o null
   var DETT = {};                      // id -> protocollo dettaglio
   var COMPOSTI = null;                 // {composti:[{nome,aroma,fonte,pubchem_cid}], nota} o null
   var _ANCORE = null;                  // ancore 0–10 per asse (cache), da /v1/scala-sensoriale
@@ -686,7 +685,8 @@
     h+='<h1 class="lab-h1">'+esc(nome)+'</h1>';
     if(vLinea) h+='<p class="lab-binom">'+vLinea+'</p>';
     h+='</header>';
-    if((FOTO&&FOTO.url)&&FOTO.credito) h+='<p class="lab-credit">'+esc(FOTO.credito)+'</p>';
+    // PR-I2: tolta la riga «Foto: X / Pexels». Questa pagina non mostra la foto: un credito
+    // per una foto invisibile era falso. Se un giorno la foto si mostra, il credito torna con lei.
     var _nl=esc((nome||"").toLowerCase());
     h+='<p class="lab-intro">'+_L({
         it:"Questo è il banco di lavoro "+_art(nome).del+" "+_nl+": gli esperimenti in cui entra e, dentro ognuno, cosa controlli e perché succede. ",
@@ -1128,7 +1128,8 @@
   }
 
   // ---------- AVVIO ----------
-  getJSON("/v1/foto-ingrediente-nuovo/"+encodeURIComponent(ING)).then(function(f){ if(f&&f.url) FOTO=f; }, function(){}).then(function(){
+  // PR-I2: niente piu' richiesta della foto (non si mostra): nessuno scaricamento inutile sul server.
+  Promise.resolve().then(function(){
   getJSON("/v1/ingrediente/"+encodeURIComponent(ING)).then(function(ingr){
     getJSON("/v1/composti/"+encodeURIComponent(ING)).then(function(comp){ COMPOSTI=comp; }, function(){}).then(function(){
     getJSON("/v1/profilo-gusto/"+encodeURIComponent(ING)+"?lang="+(window._lang||"it")).then(function(gusto){
