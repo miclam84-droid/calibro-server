@@ -774,7 +774,7 @@ def route_stt(audio_bytes, filename="audio.webm", language="it"):
     return data.get("text", "")
 
 
-def route_vision(image_bytes, prompt, media_type="image/jpeg"):
+def route_vision(image_bytes, prompt, media_type="image/jpeg", prima_del_ripiego=None):
     """
     Route per analisi immagini.
     Provider: OpenAI Vision gpt-4o-mini.
@@ -784,6 +784,10 @@ def route_vision(image_bytes, prompt, media_type="image/jpeg"):
         image_bytes: bytes dell'immagine
         prompt: cosa analizzare
         media_type: "image/jpeg" o "image/png" o "image/webp"
+        prima_del_ripiego: opzionale. Funzione senza argomenti chiamata SUBITO PRIMA del ripiego
+            su Claude vision (che è una seconda chiamata AI). Se restituisce False il ripiego non
+            parte e si rilancia l'errore del primo provider. Serve al limitatore per contare
+            anche il ripiego come chiamata. None = comportamento di prima.
 
     Returns:
         str: testo della risposta
@@ -824,6 +828,8 @@ def route_vision(image_bytes, prompt, media_type="image/jpeg"):
     except Exception as e:
         _log("openai", _MODEL_VISION, "vision", (time.time()-t0)*1000, error=str(e))
         # fallback: Claude vision (Haiku). Se anche questo manca, rilancia l'errore originale.
+        if prima_del_ripiego is not None and not prima_del_ripiego():
+            raise e
         try:
             return _route_vision_anthropic(b64, prompt, media_type)
         except Exception as e2:

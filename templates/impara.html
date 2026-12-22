@@ -54,6 +54,7 @@
   .lez-scheda{margin-top:14px; font-size:14.5px; color:var(--ink); line-height:1.62}
   .lez-scheda p{margin:0 0 12px}
   .lez-scheda p:last-child{margin-bottom:0}
+  .lez-nota-trad{margin-top:12px; font-size:13px; color:var(--ink-soft); font-style:italic}
   .scava{margin-top:16px; padding-top:14px; border-top:1px solid var(--riga)}
   .scava-h{font-size:12px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-soft); margin-bottom:8px}
   .scava-chips{display:flex; flex-wrap:wrap; gap:7px}
@@ -286,7 +287,7 @@ window.I18N_DICT = {
   function caricaLezione(){
     $('lez-state').hidden = true;
     $('lez-body').innerHTML = '<div class="state">'+esc(L('caricamento'))+'</div>';
-    fetch('/lezione/'+encodeURIComponent(discAttiva)+'/'+step, {headers:{'Accept':'application/json'}})
+    fetch('/lezione/'+encodeURIComponent(discAttiva)+'/'+step+'?lang='+encodeURIComponent(window._lang||'it'), {headers:{'Accept':'application/json'}})
       .then(function(r){ return r.json(); })
       .then(function(d){
         if(!d || d.errore || !d.fenomeno){ $('lez-body').innerHTML=''; $('lez-state').hidden=false; $('lez-state').className='state'; $('lez-state').textContent=L('vuoto'); return; }
@@ -314,6 +315,8 @@ window.I18N_DICT = {
         (f.gancio?'<div class="lez-gancio">'+esc(f.gancio)+'</div>':'')+
         '<div class="lez-nome">'+esc(f.nome||'')+'</div>'+
         (f.dominio?'<span class="lez-dominio">'+esc(f.dominio)+'</span>':'')+
+        // traduzione non ancora salvata: il testo resta in italiano e lo diciamo (la GET non traduce mai)
+        (d.tradotta===false && d.nota_traduzione ? '<div class="lez-nota-trad" id="lez-nota-trad">'+esc(d.nota_traduzione)+'</div>' : '')+
         '<div class="lez-scheda">'+paragrafi(f.scheda)+'</div>'+
         scava+
         '<div class="quiz-wrap" id="quiz-wrap">'+
@@ -410,6 +413,7 @@ window.I18N_DICT = {
   $('lez-back').addEventListener('click', tornaDiscipline);
 })();
 </script>
+<script src="/static/chiedi-ponte.js?v=2"></script>
 <script>
 /* OGGI AL BANCO — esperimento del giorno + 3 casi. Motori gia' vivi:
    /v1/esperimento-del-giorno e /v1/casi-del-giorno. Isolato dall'IIFE sopra:
@@ -467,7 +471,9 @@ window.I18N_DICT = {
           + (unita||fonte ? '<div class="fonte">'+esc(unita)+(unita&&fonte?' · ':'')+(fonte?('fonte: '+esc(fonte)):'')+'</div>' : '')
           + '</div>';
       }
-      html += '<a class="exp-cta" href="/chiedi-nuovo?q='+encodeURIComponent(q)+_qtool+'">'+esc(T(LBL.exp_cta))+'</a>'
+      // «Chiedi come si fa»: la domanda va SOLO nel campo della chat (ponte, invia=false), non parte
+      // da sola e non consuma una domanda (regola PR 3, revisore 13/12). Il chip strumento resta.
+      html += '<a class="exp-cta" data-chiedi="'+esc(q)+'" href="/chiedi-nuovo'+(_qtool ? ('?'+_qtool.slice(1)) : '')+'">'+esc(T(LBL.exp_cta))+'</a>'
         + '</div>';
       $('exp-slot').innerHTML = html;
       mostraSezione();
@@ -482,7 +488,8 @@ window.I18N_DICT = {
       if(!casi.length) return;
       $('casi-slot').innerHTML = casi.map(function(c){
         var prompt = c.prompt || c.caso || '';
-        return '<a class="caso" href="/chiedi-nuovo?q='+encodeURIComponent(prompt)+'">'
+        // caso del giorno: precompila soltanto (vedi «Chiedi come si fa» sopra)
+        return '<a class="caso" data-chiedi="'+esc(prompt)+'" href="/chiedi-nuovo">'
           + '<span class="disc">'+esc(c.disciplina||'')+'</span>'
           + '<span class="q">'+esc(c.caso||'')+'</span>'
           + '<span class="go">'+esc(T(LBL.vai))+'</span>'
@@ -492,6 +499,20 @@ window.I18N_DICT = {
       mostraSezione();
     })
     .catch(function(){ /* motore giu': niente casi */ });
+
+  // Link verso la chat da Impara (casi del giorno, «Chiedi come si fa»): un tocco porta la domanda
+  // nel campo di /chiedi-nuovo e basta. Va tramite MatterPonte con invia=false (sessionStorage):
+  // la chat la scrive nel campo e aspetta «Chiedi». Niente ?q= nell'indirizzo, così vale sia prima
+  // sia dopo la PR #821 (che cambia il comportamento di ?q=). Senza il ponte si apre la chat vuota.
+  document.addEventListener('click', function(ev){
+    var a = ev.target && ev.target.closest ? ev.target.closest('a[data-chiedi]') : null;
+    if(!a) return;
+    ev.preventDefault();
+    var testo = a.getAttribute('data-chiedi') || '';
+    var dove = a.getAttribute('href') || '/chiedi-nuovo';
+    if(window.MatterPonte){ MatterPonte.vai(testo, false, dove); }
+    else { location.href = dove; }
+  });
 })();
 </script>
 <footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
