@@ -4514,7 +4514,14 @@ def planner_genera():
     mese = int(d.get("mese", datetime.date.today().month))
     lock = d.get("lock", {})  # {"giorno_index": {"portata": "ricetta_id"}} piatti fissi
     target_fc = d.get("target_food_cost_giorno")  # €/giorno max, opzionale
-    escludi_ing = [x.lower() for x in d.get("escludi_ingredienti", [])]  # ingredienti da evitare
+    escludi_ing = [str(x).lower().strip() for x in (d.get("escludi_ingredienti") or []) if str(x).strip()]
+    # esclusioni (collaudo 22/12, P-2): le parole che nominano un allergene UE passano dal motore
+    # allergeni (ingredienti + nome, nel dubbio fuori); le altre restano confronto di testo.
+    from routes.planner_esclusioni import prepara as _esc_prepara, motivo_esclusione as _esc_motivo, \
+        nomi_allergeni as _esc_nomi
+    esc_allergeni, esc_testo = _esc_prepara(escludi_ing)
+    esclusi_conta = {"allergene": 0, "dubbio": 0, "testo": 0}
+    lock_scartati = 0
     # mese -> stagione
     STAG = {12: "inverno", 1: "inverno", 2: "inverno", 3: "primavera", 4: "primavera", 5: "primavera",
             6: "estate", 7: "estate", 8: "estate", 9: "autunno", 10: "autunno", 11: "autunno"}
@@ -4546,10 +4553,12 @@ def planner_genera():
             lista = []
             for r in _cur.fetchall():
                 nomi = _nomi_ingredienti(r[2])
-                nomi_l = [n.lower() for n in nomi]
-                # esclusioni: scarto il piatto se contiene un ingrediente da evitare
-                if escludi_ing and any(any(e in nl or nl in e for nl in nomi_l) for e in escludi_ing):
-                    continue
+                # esclusioni: allergeni col motore dell'app (nel dubbio fuori), il resto per testo
+                if esc_allergeni or esc_testo:
+                    _mot = _esc_motivo(r[1], nomi, esc_allergeni, esc_testo)
+                    if _mot:
+                        esclusi_conta[_mot] += 1
+                        continue
                 # fuori stagione: contiene un ingrediente mappato e NON di stagione nel mese scelto
                 fuori = False
                 if _stag_fn:
@@ -4563,6 +4572,18 @@ def planner_genera():
                 lista.append({"id": r[0], "nome": r[1], "fuori_stagione": fuori,
                               "_ingr": r[2], "_porz": r[3]})
             piatti_per_portata[portata] = lista
+        # piatti fissi (lock): con un'esclusione attiva passano lo stesso controllo; se non lo
+        # superano il fisso viene ignorato e lo slot si sceglie come gli altri
+        lock_vietati = set()
+        _lock_ids = sorted({str(v) for lg in (lock or {}).values() if isinstance(lg, dict) for v in lg.values()})
+        if _lock_ids and (esc_allergeni or esc_testo):
+            _cur.execute("SELECT id, nome, ingredienti FROM ricette WHERE id::text = ANY(%s)", (_lock_ids,))
+            _trovati = set()
+            for r in _cur.fetchall():
+                _trovati.add(str(r[0]))
+                if _esc_motivo(r[1], _nomi_ingredienti(r[2]), esc_allergeni, esc_testo):
+                    lock_vietati.add(str(r[0]))
+            lock_vietati |= set(_lock_ids) - _trovati      # ricetta sconosciuta: non verificabile, fuori
         _cur.close(); _release_conn(_c)
         prezzi_cache = _carica_prezzi_cache()  # una query sola, poi lookup in-memory per ogni piatto
         prezzi_utente = _carica_prezzi_utente()  # listino del fornitore dell'utente: ha precedenza
@@ -4576,7 +4597,9 @@ def planner_genera():
             for idx, portata in enumerate(slot):
                 # lock pin?
                 lg = lock.get(str(g), {})
-                if portata in lg:
+                if portata in lg and str(lg[portata]) in lock_vietati:
+                    lock_scartati += 1
+                elif portata in lg:
                     slot_piatti.append({"slot_index": idx + 1, "portata": portata,
                                         "ricetta_id": lg[portata], "locked": True})
                     continue
@@ -4639,7 +4662,15 @@ def planner_genera():
             "planner_id": f"plan_{oggi.isoformat()}_{random.randint(100,999)}",
             "meta_config": {"durata_giorni": giorni, "slot": slot, "stagione": stagione,
                             "no_ripeti_giorni": no_ripeti_giorni,
-                            "stagione_applicata": bool(_stag_fn), "esclusi_ingredienti": escludi_ing},
+                            "stagione_applicata": bool(_stag_fn), "esclusi_ingredienti": escludi_ing,
+                            "esclusione_allergeni": {
+                                "allergeni": _esc_nomi(esc_allergeni),
+                                "piatti_esclusi": esclusi_conta["allergene"] + esclusi_conta["dubbio"],
+                                "di_cui_nel_dubbio": esclusi_conta["dubbio"],
+                                "fissi_ignorati": lock_scartati,
+                                "regola": "fuori i piatti con l'allergene, con l'allergene possibile "
+                                          "o con ingredienti che il motore non sa giudicare"},
+                            "piatti_esclusi_per_testo": esclusi_conta["testo"]},
             "calendario": calendario,
             "analisi": {"n_piatti_totali": len(tutti_piatti),
                         "piatti_unici": len(set(sp.get("ricetta_id") for sp in tutti_piatti)),
