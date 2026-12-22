@@ -1195,7 +1195,8 @@ if(typeof window._caricaLibroAffiliato!=='function'){
         + '<div class="libro-aff-tit">'+e(l.titolo)+'</div>'
         + (l.autore?'<div class="libro-aff-aut">'+e(l.autore)+'</div>':'')
         + (l.perche?'<div class="libro-aff-perche">'+e(l.perche)+'</div>':'')
-        + (l.link?'<a class="libro-aff-link" href="'+e(l.link)+'" target="_blank" rel="noopener">Vedi su Amazon →</a>':'');
+        + ((l.link||l.url)?'<a class="libro-aff-link" href="'+e(l.link||l.url)+'" target="_blank" rel="sponsored nofollow noopener">Vedi su Amazon →</a>'
+           +(j.trasparenza?'<div class="libro-aff-trasp">'+e(j.trasparenza)+'</div>':''):'');
       cont.appendChild(box);
     }catch(e){}
   };
@@ -2893,14 +2894,14 @@ async function caricaStrumenti(disciplina) {
     const items = j.strumenti || [];
     if(!items.length) { list.innerHTML = '<div style="color:var(--ink-muted);font-size:13px">Nessuno strumento per questa disciplina.</div>'; return; }
     list.innerHTML = items.map(s => `
-      <a class="strum-card" href="${esc(s.amazon)}" target="_blank" rel="noopener sponsored">
+      <a class="strum-card" href="${esc(s.amazon)}" target="_blank" rel="sponsored nofollow noopener">
         <div class="strum-card-head">
           <div class="strum-card-nome">${esc(s.nome)}</div>
           <span class="strum-card-vedi">Vedi <i class="ph ph-arrow-up-right"></i></span>
         </div>
         <div class="strum-card-meta"><span class="strum-card-mis">${esc(s.misura)}</span><span class="strum-card-sep">·</span><span>${esc(s.target)}</span><span class="strum-card-sep">·</span><span class="strum-card-prezzo">${esc(s.prezzo_approx||'')}</span></div>
         ${s.uso ? `<div class="strum-card-uso">${esc(s.uso)}</div>` : ''}
-      </a>`).join('');
+      </a>`).join('') + (j.trasparenza ? `<div class="strum-trasp">${esc(j.trasparenza)}</div>` : '');
   } catch(e) {
     list.innerHTML = '<div style="color:var(--ink-muted);font-size:13px">Errore caricamento strumenti.</div>';
   }
@@ -5290,13 +5291,14 @@ async function _caricaStrumentoPerFenomeno(disc, fenNome, target){
     });
     if(!best){ best = items[0]; } // fallback: il primo strumento della disciplina
     cont.innerHTML =
-      '<a class="les-strum-card" href="'+esc(best.amazon)+'" target="_blank" rel="noopener sponsored">'
+      '<a class="les-strum-card" href="'+esc(best.amazon)+'" target="_blank" rel="sponsored nofollow noopener">'
       +'<div class="les-strum-info">'
       +'<span class="les-strum-nome">'+esc(best.nome)+'</span>'
       +'<span class="les-strum-meta">'+esc(best.misura)+' · '+esc(best.prezzo_approx||'')+'</span>'
       +'</div>'
       +'<span class="les-strum-cta">Vedi <i class="ph ph-arrow-up-right"></i></span>'
-      +'</a>';
+      +'</a>'
+      +(j.trasparenza?'<div class="les-strum-trasp">'+esc(j.trasparenza)+'</div>':'');
     box.style.display = '';
   } catch(e){ box.style.display='none'; }
 }
@@ -6682,8 +6684,8 @@ async function caricaStrumentiVista(disc){
       '<div class="stv-card-meta"><span class="stv-card-misura">'+_escV(s.misura||'')+'</span>'+
       (s.target?'<span class="stv-card-target">'+_escV(s.target)+'</span>':'')+'</div>'+
       (s.uso?'<div class="stv-card-uso">'+_escV(s.uso)+'</div>':'')+
-      (s.amazon?'<a class="stv-card-cta" href="'+_escV(s.amazon)+'" target="_blank" rel="noopener">Cerca su Amazon →</a>':'')+
-      '</div>').join('');
+      (s.amazon?'<a class="stv-card-cta" href="'+_escV(s.amazon)+'" target="_blank" rel="sponsored nofollow noopener">Cerca su Amazon →</a>':'')+
+      '</div>').join('') + (d.trasparenza?'<div class="stv-trasp">'+_escV(d.trasparenza)+'</div>':'');
   }catch(e){ out.innerHTML = '<div class="vista-empty">'+_t('err_rete')+'</div>'; }
 }
 
