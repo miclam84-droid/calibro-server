@@ -366,6 +366,63 @@ def test_farina_di_cicerchia_non_e_glutine(nome):
     assert _esito(nome) == (set(), set(), [])
 
 
-@pytest.mark.parametrize("nome", ["farina 00", "farina di farro", "farina di frumento", "pane di cicerchia"])
-def test_farine_di_cereali_e_pane_restano_glutine(nome):
+@pytest.mark.parametrize("nome", ["farina 00", "farina di farro", "farina di frumento"])
+def test_farine_di_cereali_restano_glutine(nome):
+    # quinto commit: tolto «pane di cicerchia», che qui era fissato a Glutine CERTO dal solo nome
     assert 1 in _esito(nome)[0]
+
+
+# ── 8. quinto commit: precedenza del «pane» (revisore 23/12: il nome non prevale sulla composizione) ──
+
+def _r(ingredienti, nome=""):
+    r = analizza_allergeni(ingredienti, nome)
+    return set(r["allergeni"]), {p["id"] for p in r["possibili"]}
+
+
+def test_pane_di_cicerchia_ingrediente_glutine_possibile_non_certo():
+    # la composizione del pane comprato non è documentata: possibile, mai certo
+    c, p = _r(["pane di cicerchia"])
+    assert 1 not in c and 1 in p
+    r = analizza_allergeni(["pane di cicerchia"])
+    assert "verificare" in r["possibili"][0]["motivo"]
+    assert al._traduci_motivo(r["possibili"][0]["motivo"], "en") != r["possibili"][0]["motivo"]
+
+
+@pytest.mark.parametrize("ingredienti", [["pane di frumento"], ["pane misto cicerchia e frumento"],
+                                         ["pane di cicerchia e frumento"], ["pane di cicerchia", "avena"],
+                                         ["farina di frumento"], ["pane"]])
+def test_pane_con_cereale_o_senza_farina_indicata_resta_certo(ingredienti):
+    assert 1 in _r(ingredienti)[0]
+
+
+def test_farina_di_cicerchia_da_sola():
+    assert _r(["farina di cicerchia"]) == (set(), set())
+
+
+def test_ricetta_pane_di_cicerchia_con_sola_farina_di_cicerchia():
+    # come le tre ricette pane-di-cicerchia* della copia locale
+    ingr = ["farina di cicerchia", "acqua", "sale", "lievito di birra fresco"]
+    assert _r(ingr, "Pane di cicerchia") == (set(), set())
+    assert _r(ingr, "Pane") == (set(), set())     # anche col nome generico: la farina è indicata
+
+
+@pytest.mark.parametrize("ingredienti", [
+    ["farina 0", "acqua", "sale", "lievito di birra fresco"],
+    ["farina di cicerchia", "farina 0", "acqua", "sale"],
+    ["farina di cicerchia", "farina di frumento", "acqua"],
+])
+def test_ricetta_pane_di_cicerchia_con_farina_di_frumento_resta_certo(ingredienti):
+    assert 1 in _r(ingredienti, "Pane di cicerchia")[0]
+
+
+def test_pane_senza_indicazione_di_farina_resta_come_prima():
+    assert 1 in _r(["acqua", "sale"], "Pane")[0]
+    assert 1 in _r(["farina di ceci", "pane grattugiato"], "Panelle")[0]   # pane grattugiato = frumento
+    assert 1 in _r(["farina di cicerchia", "pane raffermo"], "Zuppa")[0]
+
+
+def test_nome_pane_di_cicerchia_senza_farina_negli_ingredienti_possibile():
+    c, p = _r(["acqua", "sale"], "Pane di cicerchia")
+    assert 1 not in c and 1 in p
+    c, p = _r([], "Pane di cicerchia")
+    assert 1 not in c and 1 in p

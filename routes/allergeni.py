@@ -179,15 +179,17 @@ _RE_PASTA_NON_GRANO = (
 # non diventa «riconosciuto» (decide quello che resta, es. «zucchero»).
 _RE_SEMOLATO = r"\bsemolat[oaie]\b"
 _RE_FF_NON_RICONOSCE = frozenset((_RE_PASTA_CURRY, _RE_PASTA_NON_GRANO, _RE_SEMOLATO))
+# Farine NATURALMENTE senza glutine (non cereali dell'Allegato II punto 1: frumento, segale, orzo,
+# avena, farro, kamut e ibridi). Un solo elenco, usato da «farina/semola/amido di …» qui sotto e
+# dalla precedenza del «pane» (_pane_senza_glutine). #831, quarto commit: cicerchia = legume
+# (Lathyrus sativus).
+_FARINE_SENZA_GLUTINE = (r"riso|mais|ceci|mandorl|cocco|castagn|grano saraceno|lupin|canapa|tapioca|"
+                         r"patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|pistacch|carrube|lenticch|"
+                         r"piselli|fave|manioca|cicerch")
 _RE_FALSE_FRIEND = (
     (r"\b(?:latte|burro)\s+(?:di\s+|d')(?=" + _VEGETALI + r")", " "),
     (r"\blatte\s+vegetale", " bevanda vegetale"),
-    ((r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?=riso|mais|ceci|mandorl|cocco|castagn|"
-      r"grano saraceno|lupin|canapa|tapioca|patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|"
-      r"pistacch|carrube|lenticch|piselli|fave|manioca|"
-      # #831, quarto commit: cicerchia = legume (Lathyrus sativus), non un cereale dell'Allegato II
-      # punto 1 (frumento, segale, orzo, avena, farro, kamut e ibridi)
-      r"cicerch)"), " "),
+    (r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?=" + _FARINE_SENZA_GLUTINE + r")", " "),
     # «pasta di» + vegetale/condimento NON è pasta di grano (difetto noto 23/12: «pasta di
     # peperoncino» → Glutine). Regole ESPLICITE, una radice per riga di significato: si toglie
     # «pasta di» e resta l'ingrediente, che porta il SUO allergene (sesamo → Sesamo, acciughe →
@@ -519,6 +521,9 @@ _MOTIVO_COMPOSTO = ("prodotto composto: gli allergeni dipendono dall'etichetta d
                     "da verificare")
 _MOTIVO_SOLO_NOME = ("solo il nome del piatto, senza ingredienti: la ricetta reale può contenere "
                      "altri allergeni")
+# #831, quinto commit: vedi _pane_senza_glutine
+_MOTIVO_PANE_SG = ("pane di farina senza glutine: in commercio è spesso misto con farina di "
+                   "frumento; verificare la ricetta o l'etichetta")
 # sostituzioni dei falsi amici che NON bastano a dire "ingrediente riconosciuto"
 _FF_NON_RICONOSCE = frozenset(("nuov",))
 
@@ -633,6 +638,12 @@ _MOTIVI_TR = {
     "di solito contiene latte, ma esistono versioni senza":
         ("usually contains milk, but there are milk-free versions",
          "normalmente lleva leche, pero existen versiones sin ella"),
+    # #831, quinto commit
+    _MOTIVO_PANE_SG:
+        ("bread made with gluten-free flour: commercial versions are often mixed with wheat flour; "
+         "check the recipe or the label",
+         "pan de harina sin gluten: en el comercio a menudo se mezcla con harina de trigo; "
+         "comprobar la elaboración o la etiqueta"),
     # #831, secondo giro del revisore (ragù distinti per tipo)
     "ragù alla bolognese, ricetta depositata: contiene sedano; verificare la ricetta effettiva":
         ("ragù alla bolognese, registered recipe: contains celery; check the actual recipe",
@@ -841,6 +852,43 @@ def _certi(testo):
     return trovati
 
 
+# PRECEDENZA DEL «PANE» (#831, quinto commit, revisore 23/12: «il nome non può prevalere sulla
+# composizione riconosciuta degli ingredienti»). La parola «pane» dà Glutine certo da due regole
+# (_MAPPA[1] e _PIATTI_GLUTINE, il nome del piatto). Se il testo indica una farina NATURALMENTE senza
+# glutine («pane di cicerchia», o un ingrediente «farina di cicerchia/ceci/riso…»), la sola parola
+# «pane» non basta più per il CERTO: il Glutine resta certo solo se c'è un'altra parola che lo dà
+# (frumento, farro, orzo, segale, kamut, avena, «farina 0/00», semola…). Se nessun ingrediente
+# indica la farina usata (es. l'ingrediente «pane di cicerchia» da solo) → Glutine POSSIBILE.
+# Un «pane» senza indicazione di farina resta com'era: Glutine certo.
+_RE_PANE_SG = re.compile(r"\bpan[ei]\s+(?:di\s+|d'|al\s+|alla\s+|ai\s+|alle\s+)(?:farina\s+(?:di\s+|d'))?"
+                         r"(?:" + _FARINE_SENZA_GLUTINE + r")\w*")
+_RE_FARINA_SG = re.compile(r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?:" + _FARINE_SENZA_GLUTINE + r")")
+_RE_PANE = re.compile(r"\bpan[ei]\b")
+
+
+def _pane_senza_glutine(nome_piatto, nomi, testo, certi):
+    """Ritorna (togli_glutine_certo, termine del Glutine POSSIBILE | None). Vedi _RE_PANE_SG.
+    Ogni «pane» del testo deve essere spiegato da una farina senza glutine: un ingrediente con
+    «pane» che NON è «pane di <farina senza glutine>» («pane grattugiato», «pane raffermo») blocca;
+    il «pane» del nome del piatto vale solo se c'è «pane di …» o un ingrediente «farina di …» senza
+    glutine. Poi, tolta la parola «pane», nessun'altra parola deve dare Glutine."""
+    if 1 not in certi:
+        return False, None
+    voci = [(" " + n.lower() + " ") for n in nomi]
+    nome = " " + (nome_piatto or "").lower() + " "
+    if not any(_RE_PANE.search(t) for t in voci + [nome]):
+        return False, None
+    if any(_RE_PANE.search(t) and not _RE_PANE_SG.search(t) for t in voci):
+        return False, None
+    farina_sg = any(_RE_FARINA_SG.search(t) for t in voci)
+    pane_sg = next((m for m in (_RE_PANE_SG.search(t) for t in voci + [nome]) if m), None)
+    if _RE_PANE.search(nome) and not (pane_sg or farina_sg):
+        return False, None
+    if 1 in _certi(_RE_PANE.sub(" ", testo)):      # c'è un'altra parola che dà glutine: resta certo
+        return False, None
+    return True, (None if farina_sg else pane_sg.group(0).strip())
+
+
 def _possibili(testo):
     trovati = {}
     for chiave, voci in _POSSIBILI.items():
@@ -889,6 +937,11 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
     testo, ambigui, _ = _normalizza(" ".join([nome_piatto or ""] + nomi))
     certi = _certi(testo)
     possibili = {}
+    togli, termine_pane = _pane_senza_glutine(nome_piatto, nomi, testo, certi)
+    if togli:
+        certi.discard(1)
+        if termine_pane:
+            possibili[1] = (termine_pane, _MOTIVO_PANE_SG)
     for aid, (termine, motivo) in list(ambigui.items()) + list(_possibili(testo).items()):
         if aid not in certi and aid not in possibili:
             possibili[aid] = (termine, motivo)
