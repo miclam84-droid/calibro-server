@@ -5,7 +5,11 @@
 # Flask + grafo (Postgres su Railway / SQLite in locale) + Mistral via HTTP.
 # ============================================================
 import os, json, sqlite3, pathlib, difflib, uuid
+import mimetypes as _mimetypes
 from flask import Flask, request, jsonify, render_template
+# I font sono serviti da static/fonts/ (criterio C6): tipo MIME corretto anche dove il
+# Python dell'immagine non conosce ancora .woff2.
+_mimetypes.add_type("font/woff2", ".woff2")
 import motore as Motore
 
 # ── Sentry (monitoraggio errori) — init PRIMA di tutto il resto ──
@@ -158,7 +162,7 @@ from routes.audit_fonti import bp_audit_fonti; app.register_blueprint(bp_audit_f
 from routes.scheda_gusto import bp_scheda; app.register_blueprint(bp_scheda)
 from routes.ponte_aromatico import bp_ponte; app.register_blueprint(bp_ponte)  # Ondata 3: ponte aromatico per ingredienti senza gusti (sola lettura)
 from routes.nutrizionale import bp_nutri; app.register_blueprint(bp_nutri)
-from routes.community import bp_community; app.register_blueprint(bp_community)
+from routes.community import bp_community; app.register_blueprint(bp_community)  # Vetrina RIMOSSA (Michele 22/12): le API /v1/community/* e /admin/popola-feed rispondono 410, nessun accesso al DB
 from routes.home_nuova import bp_home_nuova; app.register_blueprint(bp_home_nuova)  # FRONTEND R1: Home ricomposta /nuovo (sistema design A, isolata)
 from routes.scopri_nuovo import bp_scopri_nuovo; app.register_blueprint(bp_scopri_nuovo)  # FRONTEND R2: grafo vero in Scopri /scopri-nuovo (spessore = composti condivisi, isolata)
 from routes.componi_nuovo import bp_componi_nuovo; app.register_blueprint(bp_componi_nuovo)  # FRONTEND R3: Componi /componi-nuovo (profilo vivo combinato, derivato/stimato per asse, isolata)
@@ -173,7 +177,7 @@ from routes.planner_nuovo import bp_planner_nuovo; app.register_blueprint(bp_pla
 from routes.menu_builder_nuovo import bp_menu_builder_nuovo; app.register_blueprint(bp_menu_builder_nuovo)  # FRONTEND: Menu Builder ricco /menu-builder-nuovo (ricollega matter-menubuilder.js, diventa IL Menu, isolata)
 from routes.protocolli_nuovo import bp_protocolli_nuovo; app.register_blueprint(bp_protocolli_nuovo)  # FRONTEND: Libreria Protocolli /protocolli-nuovo (ricollega ~600 schede sorgentate, badge provenienza onesto, stampa banco, isolata)
 from routes.pagina_quaderno import bp_pag_quaderno; app.register_blueprint(bp_pag_quaderno)  # Ondata 4: schermo Quaderno (archivio unico)  # Ondata 4: schermo Quaderno (archivio unico)
-from routes.pagina_community import bp_pag_community; app.register_blueprint(bp_pag_community)  # pagina /vetrina: espone la Vetrina del Banco (feed community + clona + profilo)
+from routes.pagina_community import bp_pag_community; app.register_blueprint(bp_pag_community)  # /vetrina RIMOSSA (Michele 22/12): rimanda 302 alla home /nuovo
 from routes.menu_builder import bp_menu as menu_builder_bp; app.register_blueprint(menu_builder_bp)
 from routes.stato import bp as stato_bp; app.register_blueprint(stato_bp)
 from routes.audit_provenienza import bp_audit_prov; app.register_blueprint(bp_audit_prov)
@@ -232,8 +236,9 @@ def _oss_after(resp):
                 resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Admin-Secret'
     except Exception: pass
     # Header di sicurezza: prudenti, applicati a tutte le risposte, senza mai far fallire
-    # la risposta. NIENTE Content-Security-Policy bloccante (script inline, font Google,
-    # immagini Pexels/Pixabay/Cloudinary/Wikimedia romperebbero). Microfono e fotocamera
+    # la risposta. NIENTE Content-Security-Policy bloccante (script inline e immagini
+    # Pexels/Pixabay/Cloudinary/Wikimedia romperebbero). I font non c'entrano piu': dal
+    # 22/12 sono serviti da static/fonts/ (criterio C6), nessuna richiesta a Google Fonts. Microfono e fotocamera
     # restano a 'self' perche' STT vocale e Vision li usano.
     try:
         _sec = {

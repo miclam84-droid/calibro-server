@@ -221,7 +221,7 @@ _PAGE = """<!doctype html>
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Scheda · Matter</title>
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700;800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <style>
 :root{--ink:#1D2A22;--muted:#4A5B50;--ink-soft:#4A5B50;--verde:#1E593C;--seg:#2F8A5F;--segnale:#2F8A5F;
 --ocra:#A9802F;--oxblood:#A8504A;--tint:rgba(47,138,95,.10);--riga:rgba(29,42,34,.12);

@@ -45,14 +45,17 @@ def scopri(ing=None):
     il template scopri.html è stato rimosso. L'ingrediente viene conservato."""
     return redirect("/scopri-nuovo/" + ing if ing else "/scopri-nuovo")
 
-@bp.route("/ingrediente/<nome>")
+@bp.route("/ingrediente/<path:nome>")
 def scheda_ingrediente(nome):
     """FUSIONE (Costituzione ART.5 #419): un ingrediente apre UN laboratorio, non due
     pagine. /ingrediente ora reindirizza a /lab/<nome>, la pagina-laboratorio v5 che
     fonde identità + profilo sensoriale (readout) + "Cosa ci fai". Redirect 301 per
     non perdere i vecchi link. La vecchia scheda-nuovo.html resta come storico."""
     from flask import redirect
-    return redirect("/lab/" + nome, code=301)
+    from urllib.parse import quote
+    # <path:> e quote: un nome con «/» (es. «Mont d'Or / Vacherin du Haut-Doubs») non finisce
+    # piu' in 404 e arriva intero a /lab/<path:...> (collaudo 22-12).
+    return redirect("/lab/" + quote(nome, safe=""), code=301)
 
 @bp.route("/banco")
 @bp.route("/banco/cocktail")
