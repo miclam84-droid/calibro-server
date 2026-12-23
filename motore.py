@@ -101,7 +101,12 @@ TESTI = {
     "q10_fonte": {"it": R.FONTE_CTMI,
                   "en": "CTMI model (Rosso et al., J. Theor. Biol. 1993) with the baker's yeast parameters from Salvadó et al., Appl. Environ. Microbiol. 77 (2011), table 3",
                   "es": "Modelo CTMI (Rosso y otros, J. Theor. Biol. 1993) con los parámetros de la levadura de Salvadó y otros, Appl. Environ. Microbiol. 77 (2011), tabla 3"},
-    "tempo_zero": {"it": "tempo base zero", "en": "base time is zero", "es": "tiempo base cero"},
+    "tempo_zero": {"it": "il tempo base deve essere maggiore di zero", "en": "the base time must be greater than zero",
+                   "es": "el tiempo base debe ser mayor que cero"},
+    "tempo_numeri": {"it": "tempo e temperature devono essere numeri", "en": "time and temperatures must be numbers",
+                     "es": "tiempo y temperaturas deben ser números"},
+    "tempo_finiti": {"it": "tempo e temperature devono essere numeri finiti", "en": "time and temperatures must be finite numbers",
+                     "es": "tiempo y temperaturas deben ser números finitos"},
     # caffè (CAL08)
     "caffe_ratio": {"it": "1:{r} (caffè : bevanda in tazza)", "en": "1:{r} (coffee : beverage in cup)",
                     "es": "1:{r} (café : bebida en taza)"},
@@ -390,8 +395,14 @@ def q10_fermentazione(tempo_base_h, temp_ref_c, temp_reale_c) -> dict:
     CAL04: UNA sola regola per tutta l'app, regole_uniche.tempo_lievitazione (modello CTMI con i
     parametri del lievito di Salvadó 2011), valida tra 12 e 32 °C; fuori nessun numero.
     (Il nome resta q10_fermentazione per compatibilità con la chat e le pagine.)"""
-    tempo_base_h = float(tempo_base_h); temp_ref_c = float(temp_ref_c); temp_reale_c = float(temp_reale_c)
-    if tempo_base_h <= 0:
+    try:
+        tempo_base_h = float(tempo_base_h); temp_ref_c = float(temp_ref_c); temp_reale_c = float(temp_reale_c)
+    except (TypeError, ValueError):
+        return {"errore": _t("tempo_numeri")}
+    # C3 giro 2 (#832): validazione PRIMA del modello: NaN e infinito non arrivano mai al CTMI
+    if not all(math.isfinite(x) for x in (tempo_base_h, temp_ref_c, temp_reale_c)):
+        return {"errore": _t("tempo_finiti")}
+    if not tempo_base_h > 0:
         return {"errore": _t("tempo_zero")}
     r = R.tempo_lievitazione(tempo_base_h, temp_ref_c, temp_reale_c)
     out = {

@@ -924,6 +924,10 @@ def lievitazione_meteo():
         lat = float(lat); lon = float(lon); tempo_base = float(tempo_base)
     except (TypeError, ValueError):
         return jsonify({"errore": "lat/lon/tempo_base non validi"}), 400
+    import math as _math
+    # C3 giro 2: validazione PRIMA del modello (NaN, infinito, tempo non positivo -> messaggio, nessun numero)
+    if not all(_math.isfinite(x) for x in (lat, lon, tempo_base)) or tempo_base <= 0:
+        return jsonify({"errore": "lat/lon devono essere numeri e il tempo base un numero maggiore di zero"}), 400
     try:
         from meteo_lievitazione import adatta_lievitazione
         risultato = adatta_lievitazione(lat, lon, tempo_base_ore=tempo_base, lang=lang)

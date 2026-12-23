@@ -4,6 +4,8 @@
 # Output localizzato: it (default), en, es. Le etichette del frontend restano in _L; qui si traducono
 # i VALORI e le note generati dal motore (obiettivo, metodo, timeline, note), prima solo in italiano.
 
+import math
+
 import regole_uniche as R
 
 
@@ -25,9 +27,9 @@ STR = {
              "en": "Yeast for {ta}°C ambient and {ore}h, using Matter's single rule (CTMI model, valid from 12 to 32 °C): warmer means less yeast. The starting amount is a craft estimate: fine-tune it at the bench. Water temperature to reach {tf}°C final.",
              "es": "Levadura para {ta}°C ambiente y {ore}h, con la regla única de Matter (modelo CTMI, válido entre 12 y 32 °C): más calor, menos levadura. La dosis de partida es una estimación de oficio: ajústala en la mesa. Temperatura del agua para llegar a {tf}°C finales."},
     # CAL04: fuori da 12-32 °C nessun numero di lievito
-    "note_fuori": {"it": "A {ta}°C la regola della lievitazione non regge (vale tra 12 e 32 °C): non calcolo il lievito. Decidilo al banco e guarda il raddoppio. Temperatura dell'acqua per arrivare a {tf}°C finali.",
-                   "en": "At {ta}°C the rising rule doesn't hold (it's valid from 12 to 32 °C): I don't work out the yeast. Decide it at the bench and watch the rise. Water temperature to reach {tf}°C final.",
-                   "es": "A {ta}°C la regla de la fermentación no vale (vale entre 12 y 32 °C): no calculo la levadura. Decídela en la mesa y mira el crecimiento. Temperatura del agua para llegar a {tf}°C finales."},
+    "note_fuori": {"it": "Stima non disponibile a questa temperatura: a {ta}°C la regola della lievitazione non regge (vale tra 12 e 32 °C), quindi non calcolo il lievito e non ne propongo un altro. Decidilo al banco e guarda il raddoppio. Temperatura dell'acqua per arrivare a {tf}°C finali.",
+                   "en": "Estimate not available at this temperature: at {ta}°C the rising rule doesn't hold (it's valid from 12 to 32 °C), so I don't work out the yeast or suggest another number. Decide it at the bench and watch the rise. Water temperature to reach {tf}°C final.",
+                   "es": "Estimación no disponible a esta temperatura: a {ta}°C la regla de la fermentación no vale (vale entre 12 y 32 °C), así que no calculo la levadura ni propongo otro número. Decídela en la mesa y mira el crecimiento. Temperatura del agua para llegar a {tf}°C finales."},
     # CAL02: lievito con i prefermenti e con il lievito madre
     "lievito_madre": {"it": "Con il lievito madre non si aggiunge lievito di birra: a far lievitare è il lievito madre.",
                       "en": "With a sourdough starter no baker's yeast is added: the starter does the rising.",
@@ -61,6 +63,9 @@ STR = {
     "acqua_regola": {"it": R.NOTA_TEMP_ACQUA,
                      "en": "Water temperature: a craft rule (factor 3, or 4 with the preferment), mixer friction estimated at 6 °C. A guide: check the dough with a thermometer at the end of mixing.",
                      "es": "Temperatura del agua: regla de oficio (factor 3, o 4 con el prefermento), fricción de la amasadora estimada en 6 °C. Orientativa: mide la masa con el termómetro al final del amasado."},
+    "note_fuori_pre": {"it": "A {t}°C la regola della lievitazione non regge (vale tra 12 e 32 °C): il lievito del prefermento è da decidere al banco.",
+                       "en": "At {t}°C the rising rule doesn't hold (it's valid from 12 to 32 °C): decide the preferment's yeast at the bench.",
+                       "es": "A {t}°C la regla de la fermentación no vale (vale entre 12 y 32 °C): la levadura del prefermento se decide en la mesa."},
     "acqua_nota": {"it": "Temperatura dell'acqua per arrivare a {tf}°C finali.",
                    "en": "Water temperature to reach {tf}°C final.",
                    "es": "Temperatura del agua para llegar a {tf}°C finales."},
@@ -365,9 +370,15 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
         if metodo in PREFERMENTO_ORE_T:
             ore_pre, t_pre = PREFERMENTO_ORE_T[metodo]
             lievito_pre_pct = R.dose_lievito_pct([(ore_pre, t_pre)])["pct"]
-            lievito_pre = round(farina_pre * lievito_pre_pct/100, 2)
-            nota_pre = _L(STR["lievito_pre_nota"], lang).format(pre=_L(met["del"], lang),
-                                                                ore=_num(ore_pre), t=_num(t_pre))
+            if lievito_pre_pct is None:
+                # giro 2 (revisore): se la regola non dà numero (fuori 12-32 °C) niente conto con None,
+                # ma «da decidere al banco», come per l'impasto finale.
+                lievito_pre = None
+                nota_pre = _L(STR["note_fuori_pre"], lang).format(t=_num(t_pre))
+            else:
+                lievito_pre = round(farina_pre * lievito_pre_pct/100, 2)
+                nota_pre = _L(STR["lievito_pre_nota"], lang).format(pre=_L(met["del"], lang),
+                                                                    ore=_num(ore_pre), t=_num(t_pre))
         prefermento = {
             "tipo": _L(met["nome"], lang), "farina": farina_pre, "acqua": acqua_pre,
             "lievito": lievito_pre, "lievito_pct": lievito_pre_pct, "lievito_nota": nota_pre,
@@ -441,7 +452,15 @@ def ricalcola_sbalzo(temp_originale, temp_nuova, ore_rimanenti):
     """Sbalzo di temperatura al banco: quante ore restano con la nuova temperatura.
     CAL04: stessa regola unica del calcolatore, della chat e del meteo (regole_uniche.tempo_lievitazione);
     fuori 12-32 °C nessun numero. (Output in italiano: la pagina ha i suoi testi tradotti.)"""
-    temp_originale = float(temp_originale); temp_nuova = float(temp_nuova); ore_rimanenti = float(ore_rimanenti)
+    try:
+        temp_originale = float(temp_originale); temp_nuova = float(temp_nuova); ore_rimanenti = float(ore_rimanenti)
+    except (TypeError, ValueError):
+        return {"errore": "temperature e ore devono essere numeri", "valido": False}
+    # C3 giro 2: validazione PRIMA del modello (NaN, infinito, ore non positive)
+    if not all(math.isfinite(x) for x in (temp_originale, temp_nuova, ore_rimanenti)):
+        return {"errore": "temperature e ore devono essere numeri finiti", "valido": False}
+    if not ore_rimanenti > 0:
+        return {"errore": "le ore che restano devono essere più di zero", "valido": False}
     r = R.tempo_lievitazione(ore_rimanenti, temp_originale, temp_nuova)
     base = {"temp_originale": temp_originale, "temp_nuova": temp_nuova, "valido": r["valido"],
             "nota": r["nota"], "fonte": R.FONTE_CTMI}
