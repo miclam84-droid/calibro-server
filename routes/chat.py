@@ -902,7 +902,8 @@ def chiedi():
 
     return jsonify({
         "trovato": [f["name"] for f in contesto["fenomeni"]],
-        "prompt_costruito": prompt,
+        # Il prompt interno (regole, contesto del grafo, memoria) NON va mai nella risposta
+        # pubblica: nessuna pagina lo legge (A-3, collaudo 22/12).
         "risposta": risposta,
         "connessi": connessi,
         "log_id": log_id,
@@ -1586,7 +1587,7 @@ def nodo():
         "titolo": n["name"],
         "pro_locked": _pro_locked,
         "trovato": [f["name"] for f in contesto["fenomeni"]],
-        "prompt_costruito": prompt,
+        # niente prompt interno nella risposta pubblica (A-3, collaudo 22/12)
         "risposta": risposta,
         "connessi": connessi,
         "errori": errori,

@@ -507,10 +507,35 @@
         dispStato.hidden = true;
         dispBox.hidden = false;
         renderDisp();
+        portaDaComponi();
       })
       .catch(function () {
         mostraDispStato(L({ it: "Il server non è raggiungibile ora: preparazioni profilate non caricate. Le voci libere funzionano lo stesso.", en: "The server is unreachable now: profiled preparations not loaded. Free items still work.", es: "El servidor no está disponible ahora: preparaciones perfiladas no cargadas. Los elementos libres funcionan igual." }), true);
       });
+  }
+
+  /* ─── «PORTA NEL MENU» da Componi (C-5, collaudo 22/12) ───
+     /menu-nuovo?ric=<id> arriva dal pulsante dopo il salvataggio in Componi: la preparazione
+     appena salvata entra nella carta in costruzione, con lo stesso percorso di «+ nel menu»
+     (aggiungiProfilata). Una volta sola: poi ?ric= si toglie dall'indirizzo. Nessun backend nuovo. */
+  var _ricDaComponi = (function () {
+    try { return new URLSearchParams(location.search).get("ric") || ""; } catch (e) { return ""; }
+  })();
+  function portaDaComponi() {
+    if (!_ricDaComponi) return;
+    var rid = _ricDaComponi;
+    _ricDaComponi = "";
+    try { history.replaceState(null, "", location.pathname); } catch (e) {}
+    var p = null;
+    disponibili.forEach(function (x) { if (x.id === rid) p = x; });
+    if (p) {
+      aggiungiProfilata(p, null);
+      try { var mio = $("h-mio"); if (mio && mio.scrollIntoView) mio.scrollIntoView({ block: "start" }); } catch (e) {}
+      return;
+    }
+    mostraEsito(L({ it: "Non trovo questa ricetta nel tuo Quaderno: aggiungila da «Mostra le mie ricette con le dosi».",
+                    en: "I can't find this recipe in your Quaderno: add it from «Show my recipes with quantities».",
+                    es: "No encuentro esta receta en tu Quaderno: añádela desde «Mostrar mis recetas con cantidades»." }), "err");
   }
 
   /* ─── SALVA il menu (crea o aggiorna) ─── */
