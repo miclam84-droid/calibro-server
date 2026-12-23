@@ -36,7 +36,7 @@ RICETTE = {
         # crostacei SOLO nel nome: gli ingredienti non li nominano
         _r("p-jiaozi", "Jiaozi ai Gamberetti", "farina", "acqua", "zenzero", "cipollotto"),
         _r("p-paella", "Paella", "riso", "frutti di mare", "zafferano", "piselli"),           # crostacei POSSIBILI
-        _r("p-bibimbap", "Bibimbap", "riso", "manzo", "gochujang", "zucchine", "uovo"),          # informazione insufficiente
+        _r("p-bibimbap", "Bibimbap", "riso", "manzo", "zorbaflex", "zucchine", "uovo"),          # informazione insufficiente
         _r("p-pomodoro", "Spaghetti al pomodoro", "spaghetti", "pomodori pelati", "olio extravergine di oliva",
            "basilico", "sale"),
         _r("p-vongole", "Spaghetti alle vongole", "spaghetti", "vongole", "aglio", "prezzemolo",
@@ -136,7 +136,7 @@ def test_senza_esclusione_i_piatti_con_crostacei_ci_sono(client):
 
 CERTI = {"p-ceviche", "p-jiaozi", "s-fritto", "s-mazzancolle", "c-vuoto"}   # ingredienti o nome
 NON_VERIFICATI = {"p-paella": "possibile",            # «frutti di mare»: crostacei possibili
-                  "p-bibimbap": "dati_insufficienti",  # «gochujang» non riconosciuto
+                  "p-bibimbap": "dati_insufficienti",  # «zorbaflex» (inventato) non riconosciuto
                   "s-bisque": "dati_insufficienti"}    # «carapace» non riconosciuto
 
 
