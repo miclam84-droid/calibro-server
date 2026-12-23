@@ -1004,16 +1004,17 @@ def strumenti(disciplina=None):
     if lang not in ("it", "en", "es"):
         lang = "it"
     _campi_tr = ["nome", "misura", "target", "uso"]
-    def _tr_lista(lista, solo_cache=False):
+    def _tr_lista(lista):
         # Traduzione BATCH: una sola SELECT per tutta la lista (via traduci_molti).
-        # solo_cache=True -> non traduce mai dal vivo (fallback IT per i mancanti): zero timeout,
-        # usato per la lista COMPLETA (grande). Per-disciplina (piccola) traduce dal vivo e
-        # riscalda la cache, così la lista completa si popola progressivamente.
+        # GET = solo lettura (revisione 22/12): SEMPRE solo_cache=True, cioè mai una traduzione
+        # AI dal vivo e mai una scrittura in cache_traduzioni da una pagina aperta. I testi non
+        # ancora in cache restano in italiano. Prima la lista per disciplina traduceva dal vivo
+        # (una chiamata AI per testo mancante, senza limitatore, anche per gli anonimi).
         if lang == "it":
             return lista
         from traduzioni import traduci_molti
         testi = [s[k] for s in lista for k in _campi_tr if isinstance(s.get(k), str) and s[k].strip()]
-        tmap = traduci_molti(testi, lang, solo_cache=solo_cache)
+        tmap = traduci_molti(testi, lang, solo_cache=True)
         out = []
         for s in lista:
             d = dict(s)
@@ -1041,15 +1042,15 @@ def strumenti(disciplina=None):
     if disciplina:
         disc_norm = disciplina.lower().replace("caffetteria","caffe")
         strumenti_disc = _con_link(STRUMENTI_DB.get(disc_norm, []))
-        # per-disciplina: lista corta -> traduzione dal vivo (riscalda la cache), rientra nel timeout
-        lista = _tr_lista(strumenti_disc, solo_cache=False)
+        # GET = solo lettura (revisione 22/12): solo cache, mai traduzione AI dal vivo
+        lista = _tr_lista(strumenti_disc)
         return _risposta({"disciplina":disciplina,"strumenti":lista}, [lista])
 
     # Tutti
     tutti = {k: _con_link(v) for k, v in STRUMENTI_DB.items()}
     if lang != "it":
-        # lista COMPLETA: cache-only -> mai timeout; i mancanti restano IT finché la cache si riscalda
-        tutti = {k: _tr_lista(v, solo_cache=True) for k, v in tutti.items()}
+        # solo cache: i testi mancanti restano in italiano
+        tutti = {k: _tr_lista(v) for k, v in tutti.items()}
     return _risposta({"strumenti":tutti}, list(tutti.values()))
 
 @bp.route("/v1/stt", methods=["POST"])
@@ -2227,11 +2228,22 @@ def riconosci_ingredienti():
     imgs = imgs[:6]
     if not imgs:
         return jsonify({"errore": "nessuna immagine — invia 'immagini' (multipart) o 'immagini_b64' (lista base64)"}), 400
-    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "riconosci:"
-    from utils import limite_ai_rotta
-    _bloccata = limite_ai_rotta("riconosci")
-    if _bloccata is not None:
-        return _bloccata
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "riconosci:".
+    # Revisione 22/12 (stesso schema di B2 equilibrio, PR #816): il limitatore conta OGNI singola
+    # chiamata di riconoscimento, non la richiesta. Si consulta subito prima di ogni foto (fino a 6)
+    # e subito prima dell'eventuale ripiego su Claude vision (una seconda chiamata). Se dice no
+    # alla prima foto: 429 come prima, zero chiamate. Se dice no più avanti: niente altre chiamate,
+    # si risponde con le foto già lette e l'analisi è dichiarata parziale.
+    from utils import entro_limite_ai_pubblico, MSG_TROPPE_RICHIESTE_AI
+    _lim = {"bloccato": False}
+
+    def _consenti():
+        if _lim["bloccato"]:
+            return False
+        if entro_limite_ai_pubblico("riconosci:"):
+            return True
+        _lim["bloccato"] = True
+        return False
 
     # prompt JSON Mode rigido: solo materie prime alimentari, no stoviglie/sfondo
     prompt = (
@@ -2244,10 +2256,19 @@ def riconosci_ingredienti():
         "\nSe non riconosci nulla di commestibile, restituisci {\"ingredienti\":[]}."
     )
     tutti = {}  # dedup per nome
+    lette = 0   # foto per cui una chiamata di riconoscimento ha risposto
     try:
         from ai_gateway import route_vision
         for img_bytes, mt in imgs:
-            out = route_vision(img_bytes, prompt, media_type=mt)
+            if not _consenti():
+                break
+            try:
+                out = route_vision(img_bytes, prompt, media_type=mt, prima_del_ripiego=_consenti)
+            except Exception:
+                if _lim["bloccato"]:
+                    break      # il limitatore ha negato il ripiego: stop, analisi parziale
+                raise          # errore vero dei provider: come prima (errore_recuperabile)
+            lette += 1
             # estraggo il JSON dalla risposta (robusto a eventuali backtick)
             txt = (out or "").strip()
             if txt.startswith("```"):
@@ -2267,6 +2288,18 @@ def riconosci_ingredienti():
                                           "confidenza": round(float(ing.get("confidenza",0.8)),2)}
                 except Exception:
                     pass
+        if lette == 0 and _lim["bloccato"]:
+            # nessuna foto letta: il limite è scattato prima della prima chiamata (o del suo ripiego)
+            return jsonify({"errore": "troppe_richieste", "messaggio": MSG_TROPPE_RICHIESTE_AI}), 429
+        non_lette = len(imgs) - lette
+        parziale = {}
+        nota_parziale = ""
+        if non_lette:
+            nota_parziale = (f"Analisi parziale: ho letto {lette} foto su {len(imgs)}; le altre {non_lette} "
+                             f"non sono state analizzate per il limite al minuto. Riprova tra un minuto "
+                             f"con quelle foto. ")
+            parziale = {"parziale": True, "foto_non_analizzate": non_lette,
+                        "nota_parziale": nota_parziale.strip()}
         lista = sorted(tutti.values(), key=lambda x: -x["confidenza"])
         # SPRINT 2 — robustezza: separo per confidenza e do sempre una guida, mai un vicolo cieco.
         sicuri = [x for x in lista if x["confidenza"] >= 0.6]
@@ -2274,21 +2307,21 @@ def riconosci_ingredienti():
         if not lista:
             # nessun ingrediente: foto probabilmente brutta. NON è un errore: guido l'utente.
             return jsonify({
-                "ingredienti": [], "totale": 0, "foto_analizzate": len(imgs),
+                "ingredienti": [], "totale": 0, "foto_analizzate": lette,
                 "stato": "nessun_riconoscimento",
-                "messaggio": "Non sono riuscito a riconoscere ingredienti. La foto potrebbe essere "
+                "messaggio": nota_parziale + "Non sono riuscito a riconoscere ingredienti. La foto potrebbe essere "
                              "poco nitida o buia. Puoi riprovare con più luce, oppure aggiungere gli "
                              "ingredienti a mano qui sotto.",
-                "puoi_inserire_a_mano": True})
+                "puoi_inserire_a_mano": True, **parziale})
         return jsonify({
-            "ingredienti": lista, "totale": len(lista), "foto_analizzate": len(imgs),
+            "ingredienti": lista, "totale": len(lista), "foto_analizzate": lette,
             "stato": "ok",
             "sicuri": sicuri,
             "da_confermare": da_confermare,  # il frontend li mostra come chip "È corretto?"
-            "messaggio": (f"Ho riconosciuto {len(sicuri)} ingredienti." +
+            "messaggio": nota_parziale + (f"Ho riconosciuto {len(sicuri)} ingredienti." +
                           (f" Altri {len(da_confermare)} sono incerti: confermali o correggili."
                            if da_confermare else "")),
-            "puoi_inserire_a_mano": True})
+            "puoi_inserire_a_mano": True, **parziale})
     except Exception as e:
         import traceback
         print(f"[RICONOSCI ERRORE] {e}\n{traceback.format_exc()[-500:]}", flush=True)

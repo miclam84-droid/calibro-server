@@ -4,7 +4,7 @@
 from flask import Blueprint, request, jsonify
 from db import carica_grafo, _dati, _get_conn, _release_conn
 from ai import (_scheda_tradotta, _intro, _numero_bersaglio as _nb, _genera_quiz,
-               _traduci_nome, log_evento)
+               _traduci_nome, log_evento, _scheda_ha_traduzione)
 from contenuto import _scheda_lang, _numero_bersaglio
 from utils import _err
 from auth import _utente_da_token
@@ -256,6 +256,28 @@ def disciplina(nome):
                         "casi": casi})
     return jsonify({"disciplina": nome, "fenomeni": fenomeni, "totale": len(fenomeni)})
 
+_NOTA_TRADUZIONE = {
+    "it": "Traduzione non ancora disponibile: il testo è in italiano.",
+    "en": "Translation not yet available: the text is in Italian.",
+    "es": "Traducción aún no disponible: el texto está en italiano.",
+}
+
+
+def _nota_traduzione(lang):
+    """Nota breve, nella lingua della pagina, quando la scheda resta in italiano."""
+    return _NOTA_TRADUZIONE.get(lang) or _NOTA_TRADUZIONE["en"]
+
+
+def _gancio_lang(nd, lang):
+    """Gancio della lezione: in italiano il campo del nodo; nelle altre lingue SOLO la traduzione
+    già salvata dal worker in data['i18n'][lang]['gancio'] (altrimenti vuoto, come prima)."""
+    if lang == "it":
+        return nd.get("gancio") or ""
+    tr = (nd.get("i18n") or {}).get(lang) if isinstance(nd.get("i18n"), dict) else None
+    v = tr.get("gancio") if isinstance(tr, dict) else None
+    return v.strip() if isinstance(v, str) and v.strip() else ""
+
+
 @bp.route("/lezione/<disciplina_nome>/<int:step>")
 def lezione(disciplina_nome, step):
     """FE3 — Nodo del passo corrente + scheda + quiz.
@@ -289,18 +311,18 @@ def lezione(disciplina_nome, step):
     if not nodo:
         return jsonify({"errore": "nodo non trovato"})
     nd = _dati(nodo["data"])
+    # GET = solo lettura (revisione 22/12): aprire una lezione non chiama MAI l'AI e non scrive
+    # MAI nel grafo. Prima, con lang=en/es, _scheda_tradotta traduceva con Haiku e faceva
+    # «UPDATE nodes SET data=…» a ogni apertura di un nodo non ancora tradotto, e ogni nome
+    # (fenomeno, errori, tecniche, connessioni, strumenti) era una chiamata Haiku in più.
+    # Ora si usa la traduzione già salvata nel nodo; se manca, il testo resta in italiano e la
+    # risposta lo dice (tradotta=False + nota_traduzione nella lingua della pagina).
     if lang != "it":
-        import psycopg2 as _pg
-        try:
-            _conn_trad = _pg.connect(DATABASE_URL) if DATABASE_URL else None
-        except Exception:
-            _conn_trad = None
-        scheda = _scheda_tradotta(nodo["id"], nd, lang, _conn_trad)
-        if _conn_trad:
-            try: _release_conn(_conn_trad)
-            except: pass
+        scheda = _scheda_tradotta(nodo["id"], nd, lang, None, sola_lettura=True)
+        tradotta = _scheda_ha_traduzione(nd, lang)
     else:
         scheda = _scheda_lang(nd, lang)
+        tradotta = True
     target = _numero_bersaglio(nd)
     # principio collegato
     principio = None
@@ -328,44 +350,51 @@ def lezione(disciplina_nome, step):
         if ' or ' in s.lower():
             s = _re.split(r'\s+or\s+', s, flags=_re.I)[0].strip()
         return s
+    def _nome_l(row):
+        # nome nella lingua della pagina, SOLO da traduzioni già presenti (niente AI)
+        try:
+            _nd = _dati(row["ndata"]) if row["ndata"] else {}
+        except Exception:
+            _nd = {}
+        return _traduci_nome(row["name"], lang, sola_lettura=True, data_dict=_nd)
     scava = {"errori": [], "tecniche": [], "connessioni": [], "strumenti": []}
     try:
         _fid = nodo["id"]
         # errori (fallisce_come): il cuore della ritenzione
-        for row in db.execute("""SELECT n.name, e.data FROM edges e
+        for row in db.execute("""SELECT n.name, e.data, n.data AS ndata FROM edges e
                 JOIN nodes n ON n.id=e.to_id
                 WHERE e.from_id=? AND e.relation='fallisce_come'""", (_fid,)).fetchall():
             _d = _dati(row["data"]) if row["data"] else {}
-            scava["errori"].append({"nome": _pulisci_nome(_traduci_nome(row["name"], lang)),
+            scava["errori"].append({"nome": _pulisci_nome(_nome_l(row)),
                                     "sintomo": _d.get("sintomo","")})
         # tecniche (realizzato_da)
         for row in db.execute("""SELECT n.name, n.data FROM edges e
                 JOIN nodes n ON n.id=e.to_id
                 WHERE e.from_id=? AND e.relation='realizzato_da'""", (_fid,)).fetchall():
             _dt = _dati(row["data"]) if row["data"] else {}
-            scava["tecniche"].append({"nome": _pulisci_nome(_traduci_nome(row["name"], lang)),
+            scava["tecniche"].append({"nome": _pulisci_nome(_nome_l(row)),
                                       "nota": _dt.get("nota","")})
         # connessioni trasversali (unifica): la scoperta cross-disciplina
-        for row in db.execute("""SELECT n.name, n.domain, e.data FROM edges e
+        for row in db.execute("""SELECT n.name, n.domain, e.data, n.data AS ndata FROM edges e
                 JOIN nodes n ON n.id=e.to_id
                 WHERE e.from_id=? AND e.relation='unifica'""", (_fid,)).fetchall():
             _d = _dati(row["data"]) if row["data"] else {}
-            scava["connessioni"].append({"nome": _pulisci_nome(_traduci_nome(row["name"], lang)),
+            scava["connessioni"].append({"nome": _pulisci_nome(_nome_l(row)),
                                          "dominio": row["domain"] or "",
                                          "legame": _d.get("legge_condivisa","")})
         # anche i ponti in entrata (unifica verso questo fenomeno)
-        for row in db.execute("""SELECT n.name, n.domain, e.data FROM edges e
+        for row in db.execute("""SELECT n.name, n.domain, e.data, n.data AS ndata FROM edges e
                 JOIN nodes n ON n.id=e.from_id
                 WHERE e.to_id=? AND e.relation='unifica'""", (_fid,)).fetchall():
             _d = _dati(row["data"]) if row["data"] else {}
-            scava["connessioni"].append({"nome": _pulisci_nome(_traduci_nome(row["name"], lang)),
+            scava["connessioni"].append({"nome": _pulisci_nome(_nome_l(row)),
                                          "dominio": row["domain"] or "",
                                          "legame": _d.get("legge_condivisa","")})
         # strumenti (controllato_con)
-        for row in db.execute("""SELECT n.name FROM edges e
+        for row in db.execute("""SELECT n.name, n.data AS ndata FROM edges e
                 JOIN nodes n ON n.id=e.to_id
                 WHERE e.from_id=? AND e.relation='controllato_con'""", (_fid,)).fetchall():
-            scava["strumenti"].append({"nome": _pulisci_nome(_traduci_nome(row["name"], lang))})
+            scava["strumenti"].append({"nome": _pulisci_nome(_nome_l(row))})
     except Exception:
         pass
 
@@ -374,12 +403,16 @@ def lezione(disciplina_nome, step):
         "totale_passi": len(fenomeni),
         "fenomeno": {
             "id": nodo["id"],
-            "nome": _traduci_nome(nodo["name"], lang),
+            "nome": _traduci_nome(nodo["name"], lang, sola_lettura=True, data_dict=nd),
             "dominio": nodo["domain"],
             "target": target,
             "scheda": scheda,
-            "gancio": (nd.get("gancio") if lang == "it" else "") or ""
+            "gancio": _gancio_lang(nd, lang)
         },
+        # traduzione: True se la scheda è nella lingua chiesta; False = testo italiano mostrato
+        # perché la traduzione salvata non c'è ancora (la GET non la genera mai)
+        "tradotta": tradotta,
+        "nota_traduzione": None if tradotta else _nota_traduzione(lang),
         "principio": principio,
         "quiz": quiz,
         "scava": scava,
