@@ -2,18 +2,301 @@
 motore.py — calcoli esatti per Calibro.
 Viene chiamato da app.py quando Sonnet rileva che la domanda richiede un numero calcolato.
 Nessuna dipendenza esterna. Ogni funzione restituisce un dict con risultato + spiegazione.
+Le regole e le costanti (lievitazione, idratazione, diluizione, caffè, vino, sour, Brix, food cost,
+teglie, valori impossibili) NON stanno qui: vengono tutte da regole_uniche.py, l'unica fonte (C3).
+
+Lingua (PR calcolatori-cal09-18): i testi del risultato escono nella lingua chiesta (it/en/es) da una
+tabella fissa (TESTI), senza AI. esegui(nome, parametri, lang) oppure `with con_lingua(lang):`.
+Il risultato porta "lingua": chi lo serve sa che è già nella lingua giusta.
 """
+import contextlib
+import contextvars
+import math
+
+import regole_uniche as R
+
+_LINGUA = contextvars.ContextVar("matter_lingua_calcoli", default="it")
+LINGUE = ("it", "en", "es")
+
+
+@contextlib.contextmanager
+def con_lingua(lang):
+    tok = _LINGUA.set(lang if lang in LINGUE else "it")
+    try:
+        yield
+    finally:
+        _LINGUA.reset(tok)
+
+
+def _lang():
+    return _LINGUA.get()
+
+
+def _n(x, dec=1):
+    """Numero per il testo: come prima in italiano (punto), uguale nelle altre lingue."""
+    return f"{x:.{dec}f}"
+
+
+# ── Testi del risultato, nelle tre lingue (l'italiano è quello di prima, parola per parola) ──────
+TESTI = {
+    # diluizione
+    "dil_spieg": {"it": "Con {v0}ml totali e {dil}% di diluizione ({acqua}ml di acqua di fusione), il grado scende da {a0}% a {af}% su {vf}ml nel bicchiere.",
+                  "en": "With {v0}ml in total and {dil}% dilution ({acqua}ml of melt water), the strength drops from {a0}% to {af}% over {vf}ml in the glass.",
+                  "es": "Con {v0}ml en total y {dil}% de dilución ({acqua}ml de agua de fusión), la graduación baja del {a0}% al {af}% en {vf}ml en el vaso."},
+    "dil_nota": {"it": R.NOTA_DILUIZIONE,
+                 "en": "Dilution per technique: a rough reference with no verified source. There is no single ideal dilution: it depends on the starting strength and the technique.",
+                 "es": "Dilución por técnica: referencia orientativa sin fuente verificada. No existe una dilución ideal única: depende de la graduación de partida y de la técnica."},
+    "dil_fonte": {"it": R.FONTE_DILUIZIONE_PRINCIPIO + " (principio, non i numeri)",
+                  "en": R.FONTE_DILUIZIONE_PRINCIPIO + " (the principle, not the numbers)",
+                  "es": R.FONTE_DILUIZIONE_PRINCIPIO + " (el principio, no los números)"},
+    "vol_zero": {"it": "volume totale zero", "en": "total volume is zero", "es": "volumen total cero"},
+    # sour (CAL11)
+    "sour_spieg": {"it": "Nel bicchiere: {abv}% di alcol, {zuc} g di zucchero e {ac} g di acido ogni 100 ml, con {dil}% di diluizione.",
+                   "en": "In the glass: {abv}% alcohol, {zuc} g of sugar and {ac} g of acid per 100 ml, with {dil}% dilution.",
+                   "es": "En el vaso: {abv}% de alcohol, {zuc} g de azúcar y {ac} g de ácido cada 100 ml, con {dil}% de dilución."},
+    "sour_nota": {"it": "Tre conti, nessun giudizio: le zone «in equilibrio» non hanno ancora una fonte verificata. L'assaggio decide. Lo zucchero è in g/100 ml (non è un grado Brix, che è una frazione in massa). La densità dello sciroppo vale per una soluzione di solo saccarosio: con miele, glucosio o altri ingredienti il numero è approssimato.",
+                  "en": "Three numbers, no verdict: the «balanced» zones don't have a verified source yet. Tasting decides. Sugar is in g/100 ml (it isn't a Brix degree, which is a mass fraction). Syrup density holds for a sucrose-only solution: with honey, glucose or other ingredients the number is approximate.",
+                  "es": "Tres cuentas, ningún juicio: las zonas «en equilibrio» aún no tienen una fuente verificada. Decide la cata. El azúcar está en g/100 ml (no es un grado Brix, que es una fracción en masa). La densidad del jarabe vale para una solución de solo sacarosa: con miel, glucosa u otros ingredientes el número es aproximado."},
+    "sour_fonte": {"it": "Densità dello sciroppo: " + R.FONTE_SACCAROSIO + ". Diluizione: tabella orientativa per lo shakerato.",
+                   "en": "Syrup density: USDA AMS, «Appendix XV – Sucrose Conversion Table» (2025), apparent specific gravity at 20/20 °C. Dilution: rough reference table for shaken drinks.",
+                   "es": "Densidad del jarabe: USDA AMS, «Appendix XV – Sucrose Conversion Table» (2025), peso específico aparente a 20/20 °C. Dilución: tabla orientativa para el batido."},
+    "sour_brix_fuori": {"it": "Brix dello sciroppo oltre 80: fuori dalla tabella del saccarosio, non calcolo.",
+                        "en": "Syrup Brix above 80: outside the sucrose table, no calculation.",
+                        "es": "Brix del jarabe por encima de 80: fuera de la tabla de sacarosa, no calculo."},
+    # idratazione (CAL06)
+    "idr_interp": {"it": "Idratazione {fascia} ({idr}%).", "en": "{Fascia} hydration ({idr}%).", "es": "Hidratación {fascia} ({idr}%)."},
+    "idr_spieg": {"it": "Idratazione {idr}% ({acqua}g acqua su {farina}g farina).",
+                  "en": "Hydration {idr}% ({acqua}g water on {farina}g flour).",
+                  "es": "Hidratación {idr}% ({acqua}g de agua sobre {farina}g de harina)."},
+    "idr_nota": {"it": R.NOTA_IDRATAZIONE,
+                 "en": "Craft bands (below 60% · 60–70% · 70–80% · from 80%), with no page-cited source. There's no right value for everyone: it depends on the product and the flour.",
+                 "es": "Franjas de oficio (bajo 60% · 60–70% · 70–80% · desde 80%), sin fuente con página. No hay un valor correcto para todos: depende del producto y de la harina."},
+    "idr_fonte": {"it": "Conto: acqua / farina × 100. Fasce: stima di mestiere.",
+                  "en": "Maths: water / flour × 100. Bands: craft estimate.",
+                  "es": "Cuenta: agua / harina × 100. Franjas: estimación de oficio."},
+    "idr_errore_dati": {"it": "servono farina_g+acqua_g oppure peso_totale+idratazione",
+                        "en": "flour and water (or total weight and hydration) are needed",
+                        "es": "hacen falta harina y agua (o peso total e hidratación)"},
+    "idr_errore_pt": {"it": "peso_totale/idratazione non validi", "en": "total weight/hydration not valid",
+                      "es": "peso total/hidratación no válidos"},
+    "farina_zero": {"it": "farina zero", "en": "flour is zero", "es": "harina cero"},
+    # lievitazione (CAL04)
+    "q10_caldo": {"it": "{d}°C più caldo del riferimento — lievitazione più veloce",
+                  "en": "{d}°C warmer than the reference — faster rising",
+                  "es": "{d}°C más cálido que la referencia — fermentación más rápida"},
+    "q10_freddo": {"it": "{d}°C più freddo del riferimento — lievitazione più lenta",
+                   "en": "{d}°C colder than the reference — slower rising",
+                   "es": "{d}°C más frío que la referencia — fermentación más lenta"},
+    "q10_uguale": {"it": "stessa temperatura di riferimento", "en": "same as the reference temperature",
+                   "es": "misma temperatura de referencia"},
+    "q10_spieg": {"it": "A {t}°C ({dir}), la lievitazione dura circa {tn} h invece di {tb} h a {tr}°C.",
+                  "en": "At {t}°C ({dir}), rising takes about {tn} h instead of {tb} h at {tr}°C.",
+                  "es": "A {t}°C ({dir}), la fermentación dura unas {tn} h en lugar de {tb} h a {tr}°C."},
+    "q10_fuori": {"it": R.NOTA_FUORI_INTERVALLO,
+                  "en": "Outside 12–32 °C this rule doesn't hold: no number. Watch the dough (the doubling), not the clock.",
+                  "es": "Fuera de 12–32 °C esta regla no se sostiene: ningún número. Mira la masa (que doble), no el reloj."},
+    "q10_orient": {"it": R.NOTA_ORIENTAMENTO,
+                   "en": "It's a guide: the dough is still the judge (watch it double).",
+                   "es": "Es una orientación: la masa sigue siendo el juez (mira que doble)."},
+    "q10_fonte": {"it": R.FONTE_CTMI,
+                  "en": "Operational reference model: CTMI (Rosso et al., J. Theor. Biol. 1993) with the baker's yeast parameters from Salvadó et al., Appl. Environ. Microbiol. 77 (2011), table 3. It describes yeast growth, not gas in the dough",
+                  "es": "Modelo operativo de referencia: CTMI (Rosso y otros, J. Theor. Biol. 1993) con los parámetros de la levadura de Salvadó y otros, Appl. Environ. Microbiol. 77 (2011), tabla 3. Describe el crecimiento de la levadura, no el gas en la masa"},
+    "tempo_zero": {"it": "il tempo base deve essere maggiore di zero", "en": "the base time must be greater than zero",
+                   "es": "el tiempo base debe ser mayor que cero"},
+    "tempo_numeri": {"it": "tempo e temperature devono essere numeri", "en": "time and temperatures must be numbers",
+                     "es": "tiempo y temperaturas deben ser números"},
+    "tempo_finiti": {"it": "tempo e temperature devono essere numeri finiti", "en": "time and temperatures must be finite numbers",
+                     "es": "tiempo y temperaturas deben ser números finitos"},
+    # caffè (CAL08)
+    "caffe_ratio": {"it": "1:{r} (caffè : bevanda in tazza)", "en": "1:{r} (coffee : beverage in cup)",
+                    "es": "1:{r} (café : bebida en taza)"},
+    "caffe_spieg": {"it": "Resa di estrazione {ey}% con TDS {tds}% e rapporto 1:{r}.",
+                    "en": "Extraction yield {ey}% with TDS {tds}% and ratio 1:{r}.",
+                    "es": "Rendimiento de extracción {ey}% con TDS {tds}% y proporción 1:{r}."},
+    "caffe_fonte_filtro": {"it": "{sca}: resa {e1}–{e2}%, TDS filtro {t1}–{t2}%.",
+                           "en": "SCA, «Coffee Standards», §5.1 Golden Cup Standard, p. 13: yield {e1}–{e2}%, filter TDS {t1}–{t2}%.",
+                           "es": "SCA, «Coffee Standards», §5.1 Golden Cup Standard, p. 13: rendimiento {e1}–{e2}%, TDS filtro {t1}–{t2}%."},
+    "caffe_fonte_espresso": {"it": "{sca}: la finestra di resa {e1}–{e2}% è lo standard del filtro, per l'espresso è un riferimento. La forza dell'espresso non ha una soglia standard: giudicala in tazza.",
+                             "en": "SCA, «Coffee Standards», §5.1 Golden Cup Standard, p. 13: the {e1}–{e2}% yield window is the filter standard; for espresso it's a reference. Espresso strength has no standard threshold: judge it in the cup.",
+                             "es": "SCA, «Coffee Standards», §5.1 Golden Cup Standard, p. 13: la ventana de rendimiento {e1}–{e2}% es el estándar del filtro; para el espresso es una referencia. La intensidad del espresso no tiene umbral estándar: júzgala en taza."},
+    "dose_zero": {"it": "dose zero", "en": "dose is zero", "es": "dosis cero"},
+    # acidità
+    "acid_gia": {"it": "Il succo è già a {cur}% di acidità titolabile, superiore al target di {tgt}%. L'acido citrico aggiunge acidità, non la rimuove: per abbassare l'acidità devi diluire con acqua o aggiungere un tampone basico.",
+                 "en": "The juice is already at {cur}% titratable acidity, above the {tgt}% target. Citric acid adds acidity, it doesn't remove it: to lower acidity dilute with water or add a basic buffer.",
+                 "es": "El zumo ya está al {cur}% de acidez titulable, por encima del objetivo del {tgt}%. El ácido cítrico añade acidez, no la quita: para bajarla diluye con agua o añade un tampón básico."},
+    "acid_spieg": {"it": "Per portare {vol}ml di succo da {cur}% a {tgt}% di acidità titolabile: aggiungi {g}g di acido citrico e mescola fino a sciogliere.",
+                   "en": "To bring {vol}ml of juice from {cur}% to {tgt}% titratable acidity: add {g}g of citric acid and stir until dissolved.",
+                   "es": "Para llevar {vol}ml de zumo del {cur}% al {tgt}% de acidez titulable: añade {g}g de ácido cítrico y remueve hasta disolver."},
+    # scalatore (CAL17)
+    "scal_peso": {"it": "inserisci il peso totale dell'impasto", "en": "enter the total dough weight",
+                  "es": "introduce el peso total de la masa"},
+    "scal_perc": {"it": "percentuali non valide", "en": "percentages not valid", "es": "porcentajes no válidos"},
+    "scal_interp": {"it": "Per {pt}g di impasto totale ti servono {f}g di farina.",
+                    "en": "For {pt}g of total dough you need {f}g of flour.",
+                    "es": "Para {pt}g de masa total necesitas {f}g de harina."},
+    "scal_leva": {"it": "Pesa la farina esatta: tutto il resto è in percentuale su di essa.",
+                  "en": "Weigh the flour exactly: everything else is a percentage of it.",
+                  "es": "Pesa la harina exacta: todo lo demás es un porcentaje sobre ella."},
+    "scal_spieg": {"it": "Col metodo del panettiere la farina è il 100%. Somma percentuali {s}%, quindi farina = {pt} / {s100} = {f}g.",
+                   "en": "With baker's percentages flour is 100%. Percentages add up to {s}%, so flour = {pt} / {s100} = {f}g.",
+                   "es": "Con el porcentaje del panadero la harina es el 100%. Los porcentajes suman {s}%, así que harina = {pt} / {s100} = {f}g."},
+    "scal_nota": {"it": "Valori d'esempio, riferimenti operativi e non regole universali: acqua {a}% e sale {s}% sono stime di mestiere. Lievito FRESCO {l}%: dose di partenza, stima di mestiere (circa {o} h a {t} °C, nessuna fonte con pagina), la stessa della regola unica. Tarala al banco. Con il lievito secco la dose è diversa.",
+                  "en": "Example values, operational references and not universal rules: water {a}% and salt {s}% are craft estimates. FRESH yeast {l}%: a starting dose, craft estimate (about {o} h at {t} °C, no page-cited source), the same as the single rule. Fine-tune it at the bench. With dry yeast the dose is different.",
+                  "es": "Valores de ejemplo, referencias operativas y no reglas universales: agua {a}% y sal {s}% son estimaciones de oficio. Levadura FRESCA {l}%: dosis de partida, estimación de oficio (unas {o} h a {t} °C, sin fuente con página), la misma de la regla única. Ajústala en la mesa. Con levadura seca la dosis es otra."},
+    # teglie (CAL16)
+    "teg_interp": {"it": "La teglia nuova ({d2}) è {c}× quella attuale ({d1}).",
+                   "en": "The new pan ({d2}) is {c}× the current one ({d1}).",
+                   "es": "El molde nuevo ({d2}) es {c}× el actual ({d1})."},
+    "teg_leva": {"it": "Moltiplica OGNI ingrediente della ricetta per {c}.",
+                 "en": "Multiply EVERY ingredient in the recipe by {c}.",
+                 "es": "Multiplica CADA ingrediente de la receta por {c}."},
+    "teg_spieg": {"it": "Si scala per superficie: area attuale {a1}cm², area nuova {a2}cm², coefficiente {c}.",
+                  "en": "Scale by surface area: current area {a1}cm², new area {a2}cm², factor {c}.",
+                  "es": "Se escala por superficie: área actual {a1}cm², área nueva {a2}cm², coeficiente {c}."},
+    "teg_nota": {"it": "Vale a parità di spessore dell'impasto: se vuoi uno strato più alto o più basso, il coefficiente cambia.",
+                 "en": "It holds for the same dough thickness: if you want a thicker or thinner layer, the factor changes.",
+                 "es": "Vale con el mismo grosor de masa: si quieres una capa más alta o más baja, el coeficiente cambia."},
+    "teg_fonte": {"it": "Geometria: rettangolo = lato × lato; tonda = π × (diametro / 2)².",
+                  "en": "Geometry: rectangle = side × side; round = π × (diameter / 2)².",
+                  "es": "Geometría: rectángulo = lado × lado; redondo = π × (diámetro / 2)²."},
+    "teg_tonda": {"it": "tonda Ø{d}", "en": "round Ø{d}", "es": "redondo Ø{d}"},
+    "teg_dati": {"it": "dimensioni della teglia non valide", "en": "pan dimensions not valid",
+                 "es": "medidas del molde no válidas"},
+    # food cost (CAL15)
+    "fc_vuoto_interp": {"it": "Elenco ingredienti vuoto.", "en": "Ingredient list is empty.", "es": "Lista de ingredientes vacía."},
+    "fc_vuoto_leva": {"it": "Inserisci le materie prime e le grammature per calcolare l'incidenza reale sul piatto.",
+                      "en": "Enter the raw materials and their weights to calculate the real cost share of the dish.",
+                      "es": "Introduce las materias primas y los gramos para calcular la incidencia real en el plato."},
+    "fc_vuoto_spieg": {"it": "Aggiungi gli ingredienti del piatto per vedere il costo delle materie prime.",
+                       "en": "Add the dish's ingredients to see the raw material cost.",
+                       "es": "Añade los ingredientes del plato para ver el costo de las materias primas."},
+    "fc_senza_prezzo": {"it": "inserisci il prezzo al kg (orientativo)", "en": "enter the price per kg (rough)",
+                        "es": "introduce el precio por kg (orientativo)"},
+    "fc_spieg": {"it": "Costo materie prime del piatto: €{c}.", "en": "Raw material cost of the dish: €{c}.",
+                 "es": "Costo de materias primas del plato: €{c}."},
+    "fc_basso": {"it": "Food cost {p}%: sotto il {s1}%.", "en": "Food cost {p}%: below {s1}%.",
+                 "es": "Food cost {p}%: por debajo del {s1}%."},
+    "fc_medio": {"it": "Food cost {p}%: tra {s1} e {s2}%.", "en": "Food cost {p}%: between {s1} and {s2}%.",
+                 "es": "Food cost {p}%: entre {s1} y {s2}%."},
+    "fc_alto": {"it": "Food cost {p}%: alto, dal {s2}% in su — rivedi porzioni o prezzo.",
+                "en": "Food cost {p}%: high, {s2}% or more — review portions or price.",
+                "es": "Food cost {p}%: alto, desde el {s2}% — revisa porciones o precio."},
+    "fc_leva_basso": {"it": "Margine sano, mantieni.", "en": "Healthy margin, keep it.", "es": "Margen sano, mantenlo."},
+    "fc_leva_medio": {"it": "Accettabile; puoi ottimizzare le grammature.", "en": "Acceptable; you can fine-tune the weights.",
+                      "es": "Aceptable; puedes optimizar los gramos."},
+    "fc_leva_alto": {"it": "Alza il prezzo o riduci il costo degli ingredienti principali.",
+                     "en": "Raise the price or cut the cost of the main ingredients.",
+                     "es": "Sube el precio o reduce el costo de los ingredientes principales."},
+    "fc_nota": {"it": R.NOTA_FOOD_COST,
+                "en": "Food cost thresholds (30% and 35%): an operational reference, a craft estimate with no page-cited source, not a universal threshold; they change with the kind of venue. The maths (cost / price × 100) is exact.",
+                "es": "Umbrales del food cost (30% y 35%): referencia operativa, estimación de oficio sin fuente con página, no un umbral universal; cambian según el tipo de local. La cuenta (costo / precio × 100) es exacta."},
+    "fc_basso_g": {"it": "basso", "en": "low", "es": "bajo"},
+    "fc_medio_g": {"it": "medio", "en": "medium", "es": "medio"},
+    "fc_alto_g": {"it": "alto", "en": "high", "es": "alto"},
+    # vino (CAL05)
+    "vino_temp_nv": {"it": "temperatura attuale non valida", "en": "current temperature not valid",
+                     "es": "temperatura actual no válida"},
+    "vino_fuori": {"it": "temperatura fuori scala: accetto da {a} a {b} °C", "en": "temperature out of range: I accept {a} to {b} °C",
+                   "es": "temperatura fuera de escala: acepto de {a} a {b} °C"},
+    "vino_ok": {"it": "Il vino è già in temperatura ({t}°C, obiettivo {o}°C).", "en": "The wine is already at temperature ({t}°C, target {o}°C).",
+                "es": "El vino ya está a temperatura ({t}°C, objetivo {o}°C)."},
+    "vino_ok_leva": {"it": "Servi subito.", "en": "Serve now.", "es": "Sirve ya."},
+    "vino_raff": {"it": "Da raffreddare: {t}°C → {o}°C. In {m}, circa {min} min (stima).",
+                  "en": "To chill: {t}°C → {o}°C. In the {m}, about {min} min (estimate).",
+                  "es": "Para enfriar: {t}°C → {o}°C. En {m}, unos {min} min (estimación)."},
+    "vino_raff_leva": {"it": "Metti la bottiglia in {m} per circa {min} minuti, poi controlla col termometro.",
+                       "en": "Put the bottle in the {m} for about {min} minutes, then check with a thermometer.",
+                       "es": "Pon la botella en {m} unos {min} minutos y luego compruébalo con el termómetro."},
+    "vino_frigo": {"it": "Da raffreddare: {t}°C → {o}°C. In frigo ci vogliono ore, non minuti.",
+                   "en": "To chill: {t}°C → {o}°C. In the fridge it takes hours, not minutes.",
+                   "es": "Para enfriar: {t}°C → {o}°C. En la nevera hacen falta horas, no minutos."},
+    "vino_frigo_leva": {"it": "Se hai fretta usa il secchiello con acqua e ghiaccio; altrimenti controlla col termometro.",
+                        "en": "If you're in a hurry use an ice bucket with water and ice; otherwise check with a thermometer.",
+                        "es": "Si tienes prisa usa la cubitera con agua y hielo; si no, compruébalo con el termómetro."},
+    "vino_caldo": {"it": "Troppo freddo: {t}°C → {o}°C. Lascia salire a temperatura ambiente.",
+                   "en": "Too cold: {t}°C → {o}°C. Let it warm up at room temperature.",
+                   "es": "Demasiado frío: {t}°C → {o}°C. Deja que suba a temperatura ambiente."},
+    "vino_caldo_leva": {"it": "Tira fuori la bottiglia prima del servizio e controlla col termometro: il tempo dipende dalla stanza.",
+                        "en": "Take the bottle out before service and check with a thermometer: the time depends on the room.",
+                        "es": "Saca la botella antes del servicio y compruébalo con el termómetro: el tiempo depende de la sala."},
+    "vino_nota": {"it": R.NOTA_VINO,
+                  "en": "Minutes: a craft estimate, with no published measurements (cooling slows down towards the end). Check with a thermometer.",
+                  "es": "Minutos: estimación de oficio, sin mediciones publicadas (el enfriamiento se ralentiza hacia el final). Compruébalo con el termómetro."},
+    "vino_fonte": {"it": "Minuti: stima di mestiere, senza misure pubblicate.", "en": "Minutes: craft estimate, no published measurements.",
+                   "es": "Minutos: estimación de oficio, sin mediciones publicadas."},
+    "vino_spieg": {"it": "Temperatura di servizio per {tipo}: {o}°C.", "en": "Serving temperature for {tipo}: {o}°C.",
+                   "es": "Temperatura de servicio para {tipo}: {o}°C."},
+    # Brix → grado potenziale (OIV)
+    "brix_nv": {"it": "valore Brix non valido", "en": "Brix value not valid", "es": "valor Brix no válido"},
+    "brix_fuori": {"it": "La tabella OIV va da {a} a {b} °Bx: fuori da qui non do un numero.",
+                   "en": "The OIV table runs from {a} to {b} °Bx: outside it I give no number.",
+                   "es": "La tabla OIV va de {a} a {b} °Bx: fuera de ahí no doy un número."},
+    "brix_spieg": {"it": "Mosto a {b} °Bx (lettura a 20 °C): circa {z} g/l di zuccheri, grado potenziale {abv}% vol se tutto lo zucchero fermenta.",
+                   "en": "Must at {b} °Bx (reading at 20 °C): about {z} g/l of sugars, potential strength {abv}% ABV if all the sugar ferments.",
+                   "es": "Mosto a {b} °Bx (lectura a 20 °C): unos {z} g/l de azúcares, grado potencial {abv}% vol si fermenta todo el azúcar."},
+    "brix_nota": {"it": "Vale solo per il mosto d'uva, non per succhi di altra frutta né per sciroppi. Lettura del rifrattometro a 20 °C: a un'altra temperatura va corretta (Tabella I dello stesso metodo OIV, qui non applicata). È il grado potenziale: quanto alcol se tutti gli zuccheri fermentassero, non quello che otterrai. Nessun giudizio «basso/alto»: dipende dal vino che vuoi fare.",
+                  "en": "Valid only for grape must, not for other fruit juices or syrups. Refractometer reading at 20 °C: at another temperature it must be corrected (Table I of the same OIV method, not applied here). It's the potential strength: how much alcohol if all the sugars fermented, not what you'll get. No «low/high» verdict: it depends on the wine you want to make.",
+                  "es": "Vale solo para mosto de uva, no para zumos de otra fruta ni jarabes. Lectura del refractómetro a 20 °C: a otra temperatura hay que corregirla (Tabla I del mismo método OIV, aquí no aplicada). Es el grado potencial: cuánto alcohol si fermentaran todos los azúcares, no el que obtendrás. Ningún juicio «bajo/alto»: depende del vino que quieras hacer."},
+    "brix_fonte": {"it": R.FONTE_OIV + "; tra due righe si interpola.",
+                   "en": "OIV, method OIV-MA-AS2-02 (R2012) «Evaluation of sugar by refractometry», Table II (musts), pp. 4-16; interpolated between rows.",
+                   "es": "OIV, método OIV-MA-AS2-02 (R2012) «Evaluation of sugar by refractometry», Tabla II (mostos), pp. 4-16; se interpola entre filas."},
+    # resa e calo
+    "calo_param": {"it": "parametri non validi (peso_crudo_g, costo_kg, calo_perc)", "en": "parameters not valid (raw weight, cost, loss)",
+                   "es": "parámetros no válidos (peso crudo, costo, merma)"},
+    "calo_fuori": {"it": "valori fuori scala", "en": "values out of range", "es": "valores fuera de escala"},
+    "calo_interp": {"it": "Da {pc}g crudi ottieni {pf}g finiti (calo {calo}%). Il costo reale sale da {c1}€/kg crudo a {c2}€/kg finito.",
+                    "en": "From {pc}g raw you get {pf}g finished ({calo}% loss). The real cost rises from {c1}€/kg raw to {c2}€/kg finished.",
+                    "es": "De {pc}g crudos obtienes {pf}g terminados (merma {calo}%). El costo real sube de {c1}€/kg crudo a {c2}€/kg terminado."},
+    "calo_leva": {"it": "Calcola il food cost SUL peso finito, non sul crudo, o perdi margine su ogni porzione.",
+                  "en": "Work out food cost ON the finished weight, not the raw one, or you lose margin on every portion.",
+                  "es": "Calcula el food cost SOBRE el peso terminado, no sobre el crudo, o pierdes margen en cada porción."},
+    "calo_spieg": {"it": "Il calo peso ({calo}%) concentra il costo: la stessa spesa si spalma su meno grammi venduti.",
+                   "en": "Weight loss ({calo}%) concentrates the cost: the same spend is spread over fewer grams sold.",
+                   "es": "La merma ({calo}%) concentra el costo: el mismo gasto se reparte en menos gramos vendidos."},
+    # generici
+    "non_trovato": {"it": "calcolo '{n}' non trovato. Disponibili: {l}", "en": "calculation '{n}' not found. Available: {l}",
+                    "es": "cálculo '{n}' no encontrado. Disponibles: {l}"},
+    "param_errati": {"it": "parametri errati per '{n}': {e}", "en": "wrong parameters for '{n}': {e}",
+                     "es": "parámetros erróneos para '{n}': {e}"},
+}
+
+FASCE_IDR_L = {"bassa": {"it": "bassa", "en": "low", "es": "baja"},
+               "media": {"it": "media", "en": "medium", "es": "media"},
+               "alta": {"it": "alta", "en": "high", "es": "alta"},
+               "molto alta": {"it": "molto alta", "en": "very high", "es": "muy alta"}}
+METODO_VINO_L = {"secchiello": {"it": "secchiello", "en": "ice bucket", "es": "cubitera"},
+                 "frigo": {"it": "frigo", "en": "fridge", "es": "nevera"},
+                 "abbattitore": {"it": "abbattitore", "en": "blast chiller", "es": "abatidor"}}
+TIPO_VINO_L = {"rosso_strutturato": {"it": "rosso_strutturato", "en": "structured red", "es": "tinto estructurado"},
+               "rosso_giovane": {"it": "rosso_giovane", "en": "young red", "es": "tinto joven"},
+               "bianco": {"it": "bianco", "en": "white", "es": "blanco"},
+               "rosato": {"it": "rosato", "en": "rosé", "es": "rosado"},
+               "bollicina": {"it": "bollicina", "en": "sparkling", "es": "espumoso"},
+               "dolce": {"it": "dolce", "en": "sweet", "es": "dulce"},
+               "champagne": {"it": "champagne", "en": "champagne", "es": "champagne"}}
+
+
+def _t(chiave, **kw):
+    d = TESTI[chiave]
+    s = d.get(_lang(), d["it"])
+    return s.format(**kw) if kw else s
+
+
+def _l(d, chiave):
+    v = d.get(chiave)
+    return v.get(_lang(), v["it"]) if v else chiave
 
 
 def diluizione(ingredienti: list, dil_perc: float) -> dict:
     """
     ingredienti: [{"nome": str, "vol_ml": float, "abv_perc": float}, ...]
-    dil_perc: percentuale di diluizione attesa (22 mescolato, 27 shakerato)
+    dil_perc: percentuale di diluizione (acqua di fusione / volume iniziale). I riferimenti
+    orientativi per tecnica stanno in regole_uniche.DILUIZIONE_TECNICA (CAL07).
     """
-    vol0 = sum(i["vol_ml"] for i in ingredienti)
-    etanolo = sum(i["vol_ml"] * i["abv_perc"] / 100 for i in ingredienti)
+    vol0 = sum(float(i["vol_ml"]) for i in ingredienti)
+    etanolo = sum(float(i["vol_ml"]) * float(i["abv_perc"]) / 100 for i in ingredienti)
     if vol0 <= 0:
-        return {"errore": "volume totale zero"}
+        return {"errore": _t("vol_zero")}
     acqua = vol0 * dil_perc / 100
     vol_fin = vol0 + acqua
     abv0 = etanolo / vol0 * 100
@@ -26,53 +309,45 @@ def diluizione(ingredienti: list, dil_perc: float) -> dict:
         "acqua_fusione_ml": round(acqua, 1),
         "vol_finale_ml": round(vol_fin, 1),
         "abv_finale_perc": round(abv_fin, 1),
-        "spiegazione": (
-            f"Con {vol0:.0f}ml totali e {dil_perc}% di diluizione ({acqua:.0f}ml di acqua di fusione), "
-            f"il grado scende da {abv0:.1f}% a {abv_fin:.1f}% su {vol_fin:.0f}ml nel bicchiere."
-        )
+        "spiegazione": _t("dil_spieg", v0=_n(vol0, 0), dil=dil_perc, acqua=_n(acqua, 0), a0=_n(abv0),
+                          af=_n(abv_fin), vf=_n(vol_fin, 0)),
     }
 
 
 def bilanciamento_sour(spirit_vol, spirit_abv, agrume_vol, agrume_acid_perc,
-                        sciroppo_vol, sciroppo_brix, dil_perc=25) -> dict:
-    """Bilancia un sour e dice se è in equilibrio."""
+                        sciroppo_vol, sciroppo_brix, dil_perc=None) -> dict:
+    """I tre numeri del sour nel bicchiere: gradazione, zucchero (g/100 ml), acido (g/100 ml).
+    CAL07: diluizione predefinita = shakerato della tabella unica.
+    CAL11: «Brix finale» era g/100 ml, non un grado Brix → ora si chiama zucchero_g_100ml. Nessun
+    verdetto «in equilibrio»: le zone (14-19 / 9-14 / 0,9-1,4) non avevano fonte. Densità dello
+    sciroppo dalla tabella USDA del saccarosio (prima: formula approssimata senza fonte)."""
+    spirit_vol, spirit_abv = float(spirit_vol), float(spirit_abv)
+    agrume_vol, agrume_acid_perc = float(agrume_vol), float(agrume_acid_perc)
+    sciroppo_vol, sciroppo_brix = float(sciroppo_vol), float(sciroppo_brix)
+    if dil_perc is None:
+        dil_perc = R.diluizione_tecnica("shaken")
     sub = spirit_vol + agrume_vol + sciroppo_vol
     acqua = sub * dil_perc / 100
     vf = sub + acqua
     if vf <= 0:
-        return {"errore": "volume zero"}
+        return {"errore": _t("vol_zero")}
+    dens = R.densita_sciroppo(sciroppo_brix)
+    if dens is None:
+        return {"errore": _t("sour_brix_fuori")}
     abv_fin = (spirit_vol * spirit_abv / 100) / vf * 100
-    # densità sciroppo approssimata: 1.23 per 50 Brix, 1.31 per 65 Brix
-    dens = 1.0 + (sciroppo_brix / 100) * 0.46
     zucchero = sciroppo_vol * dens * sciroppo_brix / 100
-    brix_fin = zucchero / vf * 100
+    zuc_100 = zucchero / vf * 100
     acido_fin = (agrume_vol * agrume_acid_perc / 100) / vf * 100
-    # zone classiche sour
-    ok_abv = 14 <= abv_fin <= 19
-    ok_brix = 9 <= brix_fin <= 14
-    ok_acid = 0.9 <= acido_fin <= 1.4
-    if ok_abv and ok_brix and ok_acid:
-        verdetto = "in equilibrio — i tre assi cadono nella zona classica del sour"
-    else:
-        fix = []
-        if not ok_abv:
-            fix.append("forza " + ("bassa: più distillato" if abv_fin < 14 else "alta: più diluizione"))
-        if not ok_brix:
-            fix.append("dolce " + ("basso: più sciroppo" if brix_fin < 9 else "alto: meno sciroppo"))
-        if not ok_acid:
-            fix.append("acido " + ("basso: più agrume" if acido_fin < 0.9 else "alto: meno agrume"))
-        verdetto = "fuori equilibrio — " + " · ".join(fix)
     return {
         "calcolo": "bilanciamento_sour",
         "vol_finale_ml": round(vf, 1),
+        "diluizione_perc": dil_perc,
         "abv_finale_perc": round(abv_fin, 1),
-        "brix_finale": round(brix_fin, 1),
+        "zucchero_g_100ml": round(zuc_100, 1),
         "acidita_finale_perc": round(acido_fin, 2),
-        "verdetto": verdetto,
-        "spiegazione": (
-            f"Nel bicchiere: {abv_fin:.1f}% ABV, {brix_fin:.1f} Brix, {acido_fin:.2f}% acido titolabile. "
-            f"Risultato: {verdetto}."
-        )
+        "spiegazione": _t("sour_spieg", abv=_n(abv_fin), zuc=_n(zuc_100), ac=_n(acido_fin, 2), dil=dil_perc),
+        "nota": _t("sour_nota"),
+        "fonte": _t("sour_fonte"),
     }
 
 
@@ -90,95 +365,174 @@ def idratazione_pane(farina_g=None, acqua_g=None, peso_totale=None, idratazione=
             acqua_g = _pt - farina_g
             farina_g = round(farina_g, 1); acqua_g = round(acqua_g, 1)
         except Exception:
-            return {"errore": "peso_totale/idratazione non validi"}
+            return {"errore": _t("idr_errore_pt")}
     if farina_g is None or acqua_g is None:
-        return {"errore": "servono farina_g+acqua_g oppure peso_totale+idratazione"}
+        return {"errore": _t("idr_errore_dati")}
+    farina_g = float(farina_g); acqua_g = float(acqua_g)
     if farina_g <= 0:
-        return {"errore": "farina zero"}
+        return {"errore": _t("farina_zero")}
     idr = acqua_g / farina_g * 100
-    if idr < 60:
-        zona = "molto bassa — pane compatto, crosta dura (crackers, pane di semola)"
-    elif idr < 65:
-        zona = "bassa — pizza napoletana (60-65%), ciabatta compatta"
-    elif idr == 65:
-        zona = "limite superiore pizza napoletana / standard pane comune e baguette (65-72%)"
-    elif idr < 72:
-        zona = "standard — pane comune, baguette (65-72%)"
-    elif idr < 80:
-        zona = "alta — ciabatta, focaccia, pizza romana (72-80%)"
-    else:
-        zona = "molto alta — pastella, pane in cassetta (>80%)"
+    # CAL06: UN solo giudizio, da UNA sola scala (regole_uniche.FASCE_IDRATAZIONE), fasce chiuse a
+    # sinistra: niente uguale esatto, niente prodotti d'esempio senza fonte, niente «bersaglio».
+    fascia = R.fascia_idratazione(round(idr, 1))
+    fascia_l = _l(FASCE_IDR_L, fascia)
+    interp = _t("idr_interp", fascia=fascia_l, Fascia=fascia_l[:1].upper() + fascia_l[1:], idr=_n(idr))
     return {
         "calcolo": "idratazione_pane",
         "farina_g": farina_g,
         "acqua_g": acqua_g,
         "idratazione_perc": round(idr, 1),
-        "zona": zona,
-        "spiegazione": f"Idratazione {idr:.1f}% ({acqua_g:.0f}g acqua su {farina_g:.0f}g farina). Zona: {zona}."
+        "fascia": fascia_l,
+        "interpretazione": interp,
+        "nota": _t("idr_nota"),
+        "fonte": _t("idr_fonte"),
+        "spiegazione": _t("idr_spieg", idr=_n(idr), acqua=_n(acqua_g, 0), farina=_n(farina_g, 0)),
     }
 
 
 def q10_fermentazione(tempo_base_h, temp_ref_c, temp_reale_c) -> dict:
-    """Calcola il tempo di fermentazione corretto per Q10 (~2 ogni 8°C)."""
-    if tempo_base_h <= 0:
-        return {"errore": "tempo base zero"}
-    t_new = tempo_base_h * (2 ** ((temp_ref_c - temp_reale_c) / 8))
-    delta = temp_reale_c - temp_ref_c
-    if delta > 0:
-        direzione = f"{abs(delta):.0f}°C più caldo del riferimento — fermentazione accelerata"
-    elif delta < 0:
-        direzione = f"{abs(delta):.0f}°C più freddo del riferimento — fermentazione rallentata"
-    else:
-        direzione = "stessa temperatura di riferimento"
-    return {
+    """Stesso impasto, altra temperatura: quanto dura la lievitazione.
+    CAL04: UNA sola regola per tutta l'app, regole_uniche.tempo_lievitazione (modello CTMI con i
+    parametri del lievito di Salvadó 2011), valida tra 12 e 32 °C; fuori nessun numero.
+    (Il nome resta q10_fermentazione per compatibilità con la chat e le pagine.)"""
+    try:
+        tempo_base_h = float(tempo_base_h); temp_ref_c = float(temp_ref_c); temp_reale_c = float(temp_reale_c)
+    except (TypeError, ValueError):
+        return {"errore": _t("tempo_numeri")}
+    # C3 giro 2 (#832): validazione PRIMA del modello: NaN e infinito non arrivano mai al CTMI
+    if not all(math.isfinite(x) for x in (tempo_base_h, temp_ref_c, temp_reale_c)):
+        return {"errore": _t("tempo_finiti")}
+    if not tempo_base_h > 0:
+        return {"errore": _t("tempo_zero")}
+    r = R.tempo_lievitazione(tempo_base_h, temp_ref_c, temp_reale_c)
+    out = {
         "calcolo": "q10_fermentazione",
         "tempo_base_h": tempo_base_h,
         "temp_ref_c": temp_ref_c,
         "temp_reale_c": temp_reale_c,
+        "valido": r["valido"],
+        "fonte": _t("q10_fonte"),
+        "nota": _t("q10_orient") if r["valido"] else _t("q10_fuori"),
+    }
+    if not r["valido"]:
+        out["tempo_previsto_h"] = None
+        out["spiegazione"] = out["nota"]
+        return out
+    t_new = r["tempo_h"]
+    delta = temp_reale_c - temp_ref_c
+    if delta > 0:
+        direzione = _t("q10_caldo", d=f"{abs(delta):.0f}")
+    elif delta < 0:
+        direzione = _t("q10_freddo", d=f"{abs(delta):.0f}")
+    else:
+        direzione = _t("q10_uguale")
+    num = R.num_it if _lang() != "en" else (lambda x: R.num_it(x).replace(",", "."))
+    out.update({
         "tempo_previsto_h": round(t_new, 1),
         "direzione": direzione,
-        "spiegazione": (
-            f"A {temp_reale_c}°C ({direzione}), il tempo di fermentazione previsto è "
-            f"{t_new:.1f}h invece di {tempo_base_h:.1f}h a {temp_ref_c}°C."
-        )
-    }
+        "spiegazione": _t("q10_spieg", t=num(temp_reale_c), dir=direzione, tn=num(round(t_new, 1)),
+                          tb=num(tempo_base_h), tr=num(temp_ref_c)),
+    })
+    return out
 
 
-def estrazione_caffe(dose_g, bevanda_g, tds_perc) -> dict:
-    """Calcola EY% e diagnostica estrazione."""
+_CAFFE_FILTRO = {
+    ("sotto", "debole"): {"it": ("Sottoestratto e debole.", "Macina più fine: sale la resa e sale anche la forza."),
+                          "en": ("Under-extracted and weak.", "Grind finer: yield goes up and so does strength."),
+                          "es": ("Subextraído y débil.", "Muele más fino: sube el rendimiento y también la intensidad.")},
+    ("sotto", "nel box"): {"it": ("Sottoestratto, forza nel box SCA.", "Macina più fine."),
+                           "en": ("Under-extracted, strength inside the SCA box.", "Grind finer."),
+                           "es": ("Subextraído, intensidad dentro del recuadro SCA.", "Muele más fino.")},
+    ("sotto", "forte"): {"it": ("Sottoestratto ma forte.", "Macina più fine e usa più acqua per lo stesso caffè."),
+                         "en": ("Under-extracted but strong.", "Grind finer and use more water for the same coffee."),
+                         "es": ("Subextraído pero intenso.", "Muele más fino y usa más agua para el mismo café.")},
+    ("dentro", "debole"): {"it": ("Resa giusta, tazza debole.", "Usa più caffè per la stessa acqua."),
+                           "en": ("Right yield, weak cup.", "Use more coffee for the same water."),
+                           "es": ("Rendimiento correcto, taza débil.", "Usa más café para la misma agua.")},
+    ("dentro", "nel box"): {"it": ("Dentro il Golden Cup SCA: resa e forza giuste.", "Mantieni i parametri e ripeti identico."),
+                            "en": ("Inside the SCA Golden Cup: right yield and strength.", "Keep the parameters and repeat exactly."),
+                            "es": ("Dentro del Golden Cup SCA: rendimiento e intensidad correctos.", "Mantén los parámetros y repite igual.")},
+    ("dentro", "forte"): {"it": ("Resa giusta, tazza forte.", "Usa più acqua per lo stesso caffè."),
+                          "en": ("Right yield, strong cup.", "Use more water for the same coffee."),
+                          "es": ("Rendimiento correcto, taza intensa.", "Usa más agua para el mismo café.")},
+    ("sopra", "debole"): {"it": ("Sovraestratto e debole.", "Macina più grosso e usa più caffè per la stessa acqua."),
+                          "en": ("Over-extracted and weak.", "Grind coarser and use more coffee for the same water."),
+                          "es": ("Sobreextraído y débil.", "Muele más grueso y usa más café para la misma agua.")},
+    ("sopra", "nel box"): {"it": ("Sovraestratto, forza nel box SCA.", "Macina più grosso."),
+                           "en": ("Over-extracted, strength inside the SCA box.", "Grind coarser."),
+                           "es": ("Sobreextraído, intensidad dentro del recuadro SCA.", "Muele más grueso.")},
+    ("sopra", "forte"): {"it": ("Sovraestratto e forte.", "Macina più grosso e usa più acqua per lo stesso caffè."),
+                         "en": ("Over-extracted and strong.", "Grind coarser and use more water for the same coffee."),
+                         "es": ("Sobreextraído e intenso.", "Muele más grueso y usa más agua para el mismo café.")},
+}
+_CAFFE_ESPRESSO = {
+    "sotto": {"it": ("Sottoestratto.", "Macina più fine."), "en": ("Under-extracted.", "Grind finer."),
+              "es": ("Subextraído.", "Muele más fino.")},
+    "dentro": {"it": ("Resa nella finestra {e1}–{e2}%.", "Mantieni i parametri e ripeti identico."),
+               "en": ("Yield inside the {e1}–{e2}% window.", "Keep the parameters and repeat exactly."),
+               "es": ("Rendimiento dentro de la ventana {e1}–{e2}%.", "Mantén los parámetros y repite igual.")},
+    "sopra": {"it": ("Sovraestratto.", "Macina più grosso."), "en": ("Over-extracted.", "Grind coarser."),
+              "es": ("Sobreextraído.", "Muele más grueso.")},
+}
+
+
+def estrazione_caffe(dose_g, bevanda_g, tds_perc, metodo="filtro") -> dict:
+    """Resa di estrazione (EY%) e UN solo giudizio con UNA sola leva.
+    CAL08: soglie dallo standard SCA (Coffee Standards §5.1, p. 13): resa 18-22%; TDS 1,15-1,35%
+    solo per il FILTRO. Per l'espresso lo standard non dà una soglia di forza: non la giudichiamo.
+    Rapporto: sempre caffè : bevanda in tazza (scritto nell'etichetta).
+    CAL09: una resa oltre il 100% è impossibile (si estrarrebbe più caffè di quello messo): errore."""
+    dose_g = float(dose_g); bevanda_g = float(bevanda_g); tds_perc = float(tds_perc)
+    metodo = "espresso" if str(metodo or "").strip().lower() == "espresso" else "filtro"
     if dose_g <= 0:
-        return {"errore": "dose zero"}
+        return {"errore": _t("dose_zero")}
     ey = bevanda_g * tds_perc / dose_g
-    # diagnostica a 4 quadranti
-    if ey < 18 and tds_perc < 7:
-        diag = "sottoestratto e debole — macinatura più fine o più dose"
-    elif ey < 18 and tds_perc >= 7:
-        diag = "sottoestratto ma concentrato — macinatura più fine, meno dose"
-    elif ey > 22 and tds_perc < 7:
-        diag = "sovrestratto e debole — macinatura più grossa, più dose"
-    elif ey > 22 and tds_perc >= 7:
-        diag = "sovrestratto e concentrato — macinatura più grossa o meno tempo"
+    if ey > 100:
+        return {"errore": R._tr(R.TESTI_CONTROLLI["resa_oltre_100"], _lang())}
+    ratio = bevanda_g / dose_g
+    if ey < R.EY_MIN:
+        resa = "sotto"
+    elif ey <= R.EY_MAX:
+        resa = "dentro"
     else:
-        diag = "nella zona di equilibrio (EY 18-22%)"
-    ratio = bevanda_g / dose_g if dose_g else 0
+        resa = "sopra"
+    lang = _lang()
+    num = R.num_it if lang != "en" else (lambda x: R.num_it(x).replace(",", "."))
+    e1, e2, t1, t2 = num(R.EY_MIN), num(R.EY_MAX), num(R.TDS_FILTRO_MIN), num(R.TDS_FILTRO_MAX)
+    if metodo == "filtro":
+        if tds_perc < R.TDS_FILTRO_MIN:
+            forza = "debole"
+        elif tds_perc <= R.TDS_FILTRO_MAX:
+            forza = "nel box"
+        else:
+            forza = "forte"
+        # Brewing Control Chart: la macinatura sposta la resa, il rapporto sposta la forza.
+        interp, leva = _CAFFE_FILTRO[(resa, forza)][lang]
+        fonte = _t("caffe_fonte_filtro", sca=R.FONTE_SCA, e1=e1, e2=e2, t1=t1, t2=t2)
+    else:
+        interp, leva = _CAFFE_ESPRESSO[resa][lang]
+        interp = interp.format(e1=e1, e2=e2)
+        fonte = _t("caffe_fonte_espresso", sca=R.FONTE_SCA, e1=e1, e2=e2)
     return {
         "calcolo": "estrazione_caffe",
+        "metodo": metodo,
         "dose_g": dose_g,
         "bevanda_g": bevanda_g,
         "tds_perc": tds_perc,
         "ey_perc": round(ey, 1),
-        "ratio": f"1:{ratio:.1f}",
-        "diagnostica": diag,
-        "spiegazione": (
-            f"EY {ey:.1f}% con TDS {tds_perc}% su ratio 1:{ratio:.1f}. {diag.capitalize()}."
-        )
+        "ratio": _t("caffe_ratio", r=_n(ratio)),
+        "interpretazione": interp,
+        "leva_azione": leva,
+        "fonte": fonte,
+        "spiegazione": _t("caffe_spieg", ey=_n(ey), tds=f"{tds_perc:g}", r=_n(ratio)),
     }
 
 
 def pareggia_acidita(vol_ml, acido_cur_perc, acido_tgt_perc) -> dict:
     """Grammi di acido citrico da aggiungere per portare un succo al target."""
+    vol_ml = float(vol_ml); acido_cur_perc = float(acido_cur_perc); acido_tgt_perc = float(acido_tgt_perc)
     if vol_ml <= 0:
-        return {"errore": "volume zero"}
+        return {"errore": _t("vol_zero")}
     if acido_tgt_perc <= acido_cur_perc:
         return {
             "calcolo": "pareggia_acidita",
@@ -186,12 +540,7 @@ def pareggia_acidita(vol_ml, acido_cur_perc, acido_tgt_perc) -> dict:
             "acido_attuale_perc": acido_cur_perc,
             "acido_target_perc": acido_tgt_perc,
             "acido_citrico_g": 0,
-            "spiegazione": (
-                f"Il succo è già a {acido_cur_perc}% di acidità titolabile, "
-                f"superiore al target di {acido_tgt_perc}%. "
-                f"L'acido citrico aggiunge acidità, non la rimuove: "
-                f"per abbassare l'acidità devi diluire con acqua o aggiungere un tampone basico."
-            )
+            "spiegazione": _t("acid_gia", cur=f"{acido_cur_perc:g}", tgt=f"{acido_tgt_perc:g}"),
         }
     g = (acido_tgt_perc - acido_cur_perc) / 100 * vol_ml
     return {
@@ -200,78 +549,101 @@ def pareggia_acidita(vol_ml, acido_cur_perc, acido_tgt_perc) -> dict:
         "acido_attuale_perc": acido_cur_perc,
         "acido_target_perc": acido_tgt_perc,
         "acido_citrico_g": round(g, 1),
-        "spiegazione": (
-            f"Per portare {vol_ml:.0f}ml di succo da {acido_cur_perc}% a {acido_tgt_perc}% "
-            f"di acidità titolabile: aggiungi {g:.1f}g di acido citrico e mescola fino a sciogliere."
-        )
+        "spiegazione": _t("acid_spieg", vol=_n(vol_ml, 0), cur=f"{acido_cur_perc:g}", tgt=f"{acido_tgt_perc:g}",
+                          g=_n(g)),
     }
 
 
-# ── DISPATCHER ────────────────────────────────────────────────────────────────
 def scalatore_impasto(peso_totale_g=None, percentuali: dict = None, idratazione=None,
                       peso_totale=None) -> dict:
-    """Scala un impasto col metodo del panettiere (farina=100%). Se non dai le percentuali,
-    usa i DEFAULT da panettiere (idratazione 65%, sale 2%, lievito 1%) così dà SEMPRE un calcolo
-    utile. Puoi anche dare solo l'idratazione e regola l'acqua."""
+    """Scala un impasto col metodo del panettiere (farina=100%). Se non dai le percentuali, usa
+    valori d'esempio dichiarati (CAL17): acqua e sale di mestiere, lievito FRESCO dalla regola unica
+    (regole_uniche.LIEVITO_BASE_PCT per circa 8 h a 24 °C), non più «1%» senza dire quale lievito."""
     # accetto peso_totale o peso_totale_g
     if peso_totale_g is None and peso_totale is not None:
         peso_totale_g = peso_totale
     if peso_totale_g is None or float(peso_totale_g) <= 0:
-        return {"errore": "inserisci il peso totale dell'impasto"}
+        return {"errore": _t("scal_peso")}
     peso_totale_g = float(peso_totale_g)
-    # DEFAULT DA PANETTIERE: se non arrivano percentuali sensate, le metto io.
     if not percentuali or not isinstance(percentuali, dict):
         percentuali = {}
     percentuali = {k: float(v) for k, v in percentuali.items() if v is not None}
     # la farina è sempre 100
     percentuali["farina"] = 100.0
-    # se c'è solo la farina (calcolo inutile), aggiungo acqua/sale/lievito standard
+    nota = None
     _altri = {k: v for k, v in percentuali.items() if k != "farina"}
     if not _altri:
-        _idr = float(idratazione) if idratazione is not None else 65.0
-        percentuali["acqua"] = _idr       # idratazione 65% default (o quella data)
-        percentuali["sale"] = 2.0          # 2% sale
-        percentuali["lievito"] = 1.0       # 1% lievito
+        _idr = float(idratazione) if idratazione is not None else R.SCALATORE_ACQUA_PCT
+        percentuali["acqua"] = _idr
+        percentuali["sale"] = R.SCALATORE_SALE_PCT
+        percentuali["lievito_fresco"] = R.LIEVITO_BASE_PCT
+        nota = _t("scal_nota", a=f"{_idr:g}", s=f"{R.SCALATORE_SALE_PCT:g}", l=f"{R.LIEVITO_BASE_PCT:g}",
+                  o=f"{R.LIEVITO_BASE_ORE:g}", t=f"{R.T_RIFERIMENTO_C:g}")
     elif idratazione is not None:
         percentuali["acqua"] = float(idratazione)
     somma_perc = sum(float(v) for v in percentuali.values())
-    if somma_perc <= 0:
-        return {"errore": "percentuali non valide"}
-    # farina = peso_totale / (somma_percentuali/100)
+    if somma_perc <= 0 or any(v < 0 for v in percentuali.values()):
+        return {"errore": _t("scal_perc")}
     farina_g = peso_totale_g / (somma_perc / 100.0)
     grammature = {}
     for ing, perc in percentuali.items():
         grammature[ing] = round(farina_g * float(perc) / 100.0, 1)
-    return {
+    out = {
         "calcolo": "scalatore_impasto",
         "peso_totale_g": round(peso_totale_g, 1),
         "farina_g": round(farina_g, 1),
         "grammature": grammature,
-        "interpretazione": f"Per {peso_totale_g:.0f}g di impasto totale ti servono {farina_g:.0f}g di farina.",
-        "leva_azione": "Pesa la farina esatta: tutto il resto è in percentuale su di essa.",
-        "spiegazione": (f"Col metodo del panettiere la farina è il 100%. Somma percentuali {somma_perc:.0f}%, "
-                        f"quindi farina = {peso_totale_g:.0f} / {somma_perc/100:.2f} = {farina_g:.0f}g.")
+        "interpretazione": _t("scal_interp", pt=_n(peso_totale_g, 0), f=_n(farina_g, 0)),
+        "leva_azione": _t("scal_leva"),
+        "spiegazione": _t("scal_spieg", s=_n(somma_perc, 0), pt=_n(peso_totale_g, 0), s100=_n(somma_perc / 100, 2),
+                          f=_n(farina_g, 0)),
     }
+    if nota:
+        out["nota"] = nota
+    return out
 
 
-def conversione_teglie(base1_cm, alt1_cm, base2_cm, alt2_cm) -> dict:
-    """SPRINT 2 — Riproporziona le dosi da una teglia a un'altra (per area/superficie)."""
-    area1 = base1_cm * alt1_cm
-    area2 = base2_cm * alt2_cm
-    if area1 <= 0:
-        return {"errore": "dimensioni teglia di partenza non valide"}
+def _area_teglia(forma, lato_o_diametro, altro_lato, diametro):
+    """cm² per una teglia rettangolare (lato × lato) o tonda (π r²). None se mancano misure."""
+    if str(forma or "").strip().lower() in ("tonda", "rotonda", "round", "redondo"):
+        d = diametro if diametro is not None else lato_o_diametro
+        if d is None:
+            return None, None
+        d = float(d)
+        return math.pi * (d / 2) ** 2, _t("teg_tonda", d=f"{d:g}")
+    if lato_o_diametro is None or altro_lato is None:
+        return None, None
+    a, b = float(lato_o_diametro), float(altro_lato)
+    return a * b, f"{a:g}×{b:g}"
+
+
+def conversione_teglie(base1_cm=None, alt1_cm=None, base2_cm=None, alt2_cm=None,
+                       forma1="rettangolare", forma2="rettangolare", diametro1_cm=None, diametro2_cm=None) -> dict:
+    """Riproporziona le dosi da una teglia a un'altra, per superficie.
+    CAL16: anche teglie tonde (π r²), e dichiarato che vale a parità di spessore dell'impasto."""
+    area1, d1 = _area_teglia(forma1, base1_cm, alt1_cm, diametro1_cm)
+    area2, d2 = _area_teglia(forma2, base2_cm, alt2_cm, diametro2_cm)
+    if not area1 or not area2 or area1 <= 0 or area2 <= 0:
+        return {"errore": _t("teg_dati")}
     coef = area2 / area1
     return {
         "calcolo": "conversione_teglie",
         "area_partenza_cm2": round(area1, 1),
         "area_arrivo_cm2": round(area2, 1),
         "coefficiente": round(coef, 3),
-        "interpretazione": (f"La teglia di arrivo ({base2_cm}×{alt2_cm}) è {coef:.2f}× quella di partenza "
-                            f"({base1_cm}×{alt1_cm})."),
-        "leva_azione": f"Moltiplica OGNI ingrediente della ricetta per {coef:.2f}.",
-        "spiegazione": (f"Si scala per superficie: area partenza {area1:.0f}cm², area arrivo {area2:.0f}cm², "
-                        f"coefficiente {coef:.2f}.")
+        "interpretazione": _t("teg_interp", d1=d1, d2=d2, c=_n(coef, 2)),
+        "leva_azione": _t("teg_leva", c=_n(coef, 2)),
+        "spiegazione": _t("teg_spieg", a1=_n(area1, 0), a2=_n(area2, 0), c=_n(coef, 2)),
+        "nota": _t("teg_nota"),
+        "fonte": _t("teg_fonte"),
     }
+
+
+def _giudizio_food_cost(pct):
+    """CAL15: UNA scala (regole_uniche), stessa per il giudizio e per la finestra del «Dove sei»."""
+    f = R.fascia_food_cost(pct)
+    s1, s2 = f"{R.FOOD_COST_SOGLIA_BASSA:g}", f"{R.FOOD_COST_SOGLIA_ALTA:g}"
+    return f, _t("fc_" + f, p=f"{pct:g}", s1=s1, s2=s2), _t("fc_leva_" + f)
 
 
 def food_cost_piatto(ingredienti: list, prezzo_vendita=None) -> dict:
@@ -280,9 +652,9 @@ def food_cost_piatto(ingredienti: list, prezzo_vendita=None) -> dict:
     if not ingredienti:
         return {"calcolo": "food_cost_piatto", "costo_totale": 0.0, "voci": [],
                 "risultato": "0.00€",
-                "interpretazione": "Elenco ingredienti vuoto.",
-                "leva_azione": "Inserisci le materie prime e le grammature per calcolare l'incidenza reale sul piatto.",
-                "spiegazione": "Aggiungi gli ingredienti del piatto per vedere il costo delle materie prime."}
+                "interpretazione": _t("fc_vuoto_interp"),
+                "leva_azione": _t("fc_vuoto_leva"),
+                "spiegazione": _t("fc_vuoto_spieg")}
     costo_totale = 0.0; voci = []; mancanti = 0
     for i in ingredienti:
         if not isinstance(i, dict): continue
@@ -297,13 +669,12 @@ def food_cost_piatto(ingredienti: list, prezzo_vendita=None) -> dict:
             costo_totale += costo
             voci.append({"nome": nome, "grammi": grammi, "prezzo_kg": pk, "costo": round(costo, 3)})
         else:
-            voci.append({"nome": nome, "grammi": grammi, "costo": None,
-                         "nota": "inserisci il prezzo al kg (orientativo)"})
+            voci.append({"nome": nome, "grammi": grammi, "costo": None, "nota": _t("fc_senza_prezzo")})
             mancanti += 1
     costo_totale = round(costo_totale, 2)
     out = {"calcolo": "food_cost_piatto", "costo_totale": costo_totale, "voci": voci,
            "ingredienti_senza_prezzo": mancanti,
-           "spiegazione": f"Costo materie prime del piatto: €{costo_totale:.2f}."}
+           "spiegazione": _t("fc_spieg", c=f"{costo_totale:.2f}")}
     if prezzo_vendita:
         try:
             pv = float(prezzo_vendita)
@@ -312,24 +683,19 @@ def food_cost_piatto(ingredienti: list, prezzo_vendita=None) -> dict:
                 out["prezzo_vendita"] = pv
                 out["food_cost_perc"] = pct
                 out["margine_lordo"] = round(pv - costo_totale, 2)
-                out["interpretazione"] = (
-                    f"Food cost {pct}%: " + (
-                        "ottimo, sotto il 30%." if pct <= 30 else
-                        "buono, sotto il 35%." if pct <= 35 else
-                        "alto, sopra il 35% — rivedi porzioni o prezzo."))
-                out["leva_azione"] = (
-                    "Margine sano, mantieni." if pct <= 30 else
-                    "Accettabile; puoi ottimizzare le grammature." if pct <= 35 else
-                    "Alza il prezzo o riduci il costo degli ingredienti principali.")
+                _f, out["interpretazione"], out["leva_azione"] = _giudizio_food_cost(pct)
+                out["nota"] = _t("fc_nota")
         except Exception:
             pass
     return out
 
 
 def temperatura_servizio_vino(tipo_vino, temp_attuale_c, metodo="secchiello"):
-    """VINO SALA — minuti per portare il vino alla temperatura di servizio ideale.
-    tipo_vino: rosso_strutturato/rosso_giovane/bianco/rosato/bollicina/dolce.
-    metodo: 'secchiello' (acqua+ghiaccio+sale, ~1°C/min) o 'frigo' (~0.33°C/min) o 'abbattitore' (~2°C/min)."""
+    """VINO SALA — quanto manca alla temperatura di servizio.
+    CAL05: (a) per scaldare nessuna velocità «del metodo» (il metodo serve a raffreddare);
+    (b) il confronto è temperatura attuale contro obiettivo, non obiettivo contro se stesso;
+    (c) temperature fuori da −5…40 °C rifiutate con un messaggio. Minuti: stima di mestiere
+    (regole_uniche.VELOCITA_RAFFREDDAMENTO); in frigo nessun minuto, è un ordine di ore."""
     target = {
         "rosso_strutturato": 18, "rosso_giovane": 15, "bianco": 10,
         "rosato": 9, "bollicina": 7, "dolce": 8, "champagne": 7,
@@ -338,56 +704,70 @@ def temperatura_servizio_vino(tipo_vino, temp_attuale_c, metodo="secchiello"):
     try:
         t_att = float(str(temp_attuale_c).replace(",", "."))
     except Exception:
-        return {"errore": "temperatura attuale non valida"}
+        return {"errore": _t("vino_temp_nv")}
+    if not (R.TEMP_VINO_MIN_C <= t_att <= R.TEMP_VINO_MAX_C):
+        return {"errore": _t("vino_fuori", a=f"{R.TEMP_VINO_MIN_C:g}", b=f"{R.TEMP_VINO_MAX_C:g}")}
+    metodo = metodo if metodo in R.VELOCITA_RAFFREDDAMENTO else "secchiello"
+    m_l = _l(METODO_VINO_L, metodo)
     delta = t_att - t_target  # se positivo va raffreddato
-    rate = {"secchiello": 1.0, "frigo": 0.33, "abbattitore": 2.0}.get(metodo, 1.0)
-    minuti = round(abs(delta) / rate) if rate else 0
-    if abs(delta) < 0.6:
-        interp = f"Il vino è già in temperatura ({t_att:.0f}°C ≈ target {t_target}°C)."
-        leva = "Servi subito."
+    tolleranza = 1.0          # convenzione di Matter: entro 1 °C dall'obiettivo è «in temperatura»
+    minuti = None
+    t_s = f"{t_att:.0f}"
+    if abs(delta) <= tolleranza:
+        interp = _t("vino_ok", t=t_s, o=t_target)
+        leva = _t("vino_ok_leva")
     elif delta > 0:
-        interp = f"Da raffreddare: {t_att:.0f}°C → {t_target}°C (target). Servono ~{minuti} min in {metodo}."
-        leva = f"Metti la bottiglia in {metodo} per ~{minuti} minuti, poi verifica."
+        rate = R.VELOCITA_RAFFREDDAMENTO.get(metodo)
+        if rate:
+            minuti = round(delta / rate)
+            interp = _t("vino_raff", t=t_s, o=t_target, m=m_l, min=minuti)
+            leva = _t("vino_raff_leva", m=m_l, min=minuti)
+        else:
+            interp = _t("vino_frigo", t=t_s, o=t_target)
+            leva = _t("vino_frigo_leva")
     else:
-        interp = f"Troppo freddo: {t_att:.0f}°C → {t_target}°C. Lascia salire ~{minuti} min a temperatura ambiente."
-        leva = f"Tira fuori la bottiglia ~{minuti} min prima del servizio."
+        interp = _t("vino_caldo", t=t_s, o=t_target)
+        leva = _t("vino_caldo_leva")
+    tipo_l = _l(TIPO_VINO_L, (tipo_vino or "").lower().strip()) if (tipo_vino or "").lower().strip() in TIPO_VINO_L else tipo_vino
     return {
         "calcolo": "temperatura_servizio_vino",
         "tipo_vino": tipo_vino, "temp_attuale_c": t_att,
         "temp_target_c": t_target, "metodo": metodo, "minuti": minuti,
         "interpretazione": interp, "leva_azione": leva,
         "fenomeno_id": "fen-ossidazione",
-        "spiegazione": (f"Ogni vino ha una finestra di servizio: {t_target}°C per {tipo_vino}. "
-                        f"In {metodo} il vino cambia ~{rate}°C/min."),
+        "nota": _t("vino_nota"),
+        "fonte": _t("vino_fonte"),
+        "spiegazione": _t("vino_spieg", tipo=tipo_l, o=t_target),
+        # confronto attuale contro obiettivo (CAL05 b)
+        "bersaglio_min": t_target - tolleranza, "bersaglio_max": t_target + tolleranza,
+        "scala_min": 0, "scala_max": 30, "valore_corrente": t_att, "unita_mirino": "°C",
+        "dentro_bersaglio": abs(delta) <= tolleranza,
     }
 
 
-def brix_to_abv(brix, efficienza=0.59):
-    """VINO — grado alcolico potenziale da zuccheri. Brix → ABV potenziale.
-    efficienza: fattore di conversione (0.55-0.60 tipico; 0.59 default per vinificazione)."""
+def brix_to_abv(brix, efficienza=None):
+    """VINO — grado alcolico potenziale del MOSTO dal Brix letto al rifrattometro.
+    Prima: Brix × 0,59 («efficienza», senza fonte) e una finestra «nella norma» 10-14 senza fonte.
+    Ora: Tabella II del metodo OIV-MA-AS2-02 (regole_uniche.OIV_MOSTO), 10-30 °Bx, interpolata;
+    fuori nessun numero; nessun giudizio «basso/alto». Il parametro efficienza è ignorato (compatibilità)."""
     try:
         b = float(str(brix).replace(",", "."))
     except Exception:
-        return {"errore": "valore Brix non valido"}
-    if b < 0 or b > 40:
-        return {"errore": "Brix fuori scala (0-40)"}
-    abv = round(b * efficienza, 1)
-    if abv < 10:
-        interp = f"Grado potenziale basso ({abv}% vol): vino leggero o mosto poco maturo."
-        leva = "Se vuoi più struttura, attendi maturazione o valuta arricchimento (dove consentito)."
-    elif abv <= 14:
-        interp = f"Grado potenziale nella norma ({abv}% vol): equilibrio classico da tavola."
-        leva = "Parametri ideali per la maggior parte dei vini fermi."
-    else:
-        interp = f"Grado potenziale alto ({abv}% vol): vino importante/caldo, attenzione all'equilibrio."
-        leva = "Bilancia con acidità adeguata; occhio all'arresto di fermentazione."
+        return {"errore": _t("brix_nv")}
+    num = R.num_it if _lang() != "en" else (lambda x: R.num_it(x).replace(",", "."))
+    r = R.alcol_potenziale_oiv(b)
+    if not r["valido"]:
+        return {"errore": _t("brix_fuori", a=num(R.OIV_BRIX_MIN), b=num(R.OIV_BRIX_MAX))}
+    abv = round(r["abv"], 1)
+    zuc = round(r["zuccheri_g_l"], 1)
     return {
-        "calcolo": "brix_to_abv", "brix": b, "efficienza": efficienza,
+        "calcolo": "brix_to_abv", "brix": b,
+        "zuccheri_g_l": zuc,
         "abv_potenziale_perc": abv,
-        "interpretazione": interp, "leva_azione": leva,
         "fenomeno_id": "fen-fermentazione-alcolica",
-        "spiegazione": (f"Gli zuccheri ({b} Brix) si convertono in alcol: ~{efficienza} punti di ABV "
-                        f"per grado Brix → {abv}% vol potenziale a fermentazione completa."),
+        "spiegazione": _t("brix_spieg", b=f"{b:g}", z=f"{zuc:g}", abv=f"{abv:g}"),
+        "nota": _t("brix_nota"),
+        "fonte": _t("brix_fonte"),
     }
 
 
@@ -401,9 +781,9 @@ def resa_calo_peso(peso_crudo_g, costo_kg, calo_perc, prezzo_vendita=None, porzi
         ck = float(str(costo_kg).replace(",", "."))
         calo = float(str(calo_perc).replace(",", "."))
     except Exception:
-        return {"errore": "parametri non validi (peso_crudo_g, costo_kg, calo_perc)"}
+        return {"errore": _t("calo_param")}
     if pc <= 0 or ck < 0 or not (0 <= calo < 100):
-        return {"errore": "valori fuori scala"}
+        return {"errore": _t("calo_fuori")}
     peso_finito = pc * (1 - calo / 100.0)
     costo_totale = (pc / 1000.0) * ck
     costo_g_crudo = ck / 1000.0
@@ -413,13 +793,11 @@ def resa_calo_peso(peso_crudo_g, costo_kg, calo_perc, prezzo_vendita=None, porzi
         "peso_crudo_g": round(pc, 1), "peso_finito_g": round(peso_finito, 1),
         "calo_perc": calo, "costo_totale": round(costo_totale, 2),
         "costo_g_crudo": round(costo_g_crudo, 4), "costo_g_finito": round(costo_g_finito, 4),
-        "interpretazione": (f"Da {pc:.0f}g crudi ottieni {peso_finito:.0f}g finiti (calo {calo:.0f}%). "
-                            f"Il costo reale sale da {costo_g_crudo*1000:.2f}€/kg crudo a "
-                            f"{costo_g_finito*1000:.2f}€/kg finito."),
-        "leva_azione": "Calcola il food cost SUL peso finito, non sul crudo, o perdi margine su ogni porzione.",
+        "interpretazione": _t("calo_interp", pc=_n(pc, 0), pf=_n(peso_finito, 0), calo=f"{calo:g}",
+                              c1=_n(costo_g_crudo * 1000, 2), c2=_n(costo_g_finito * 1000, 2)),
+        "leva_azione": _t("calo_leva"),
         "fenomeno_id": "fen-evaporazione",
-        "spiegazione": (f"Il calo peso ({calo:.0f}%) concentra il costo: la stessa spesa si spalma su "
-                        f"meno grammi venduti."),
+        "spiegazione": _t("calo_spieg", calo=f"{calo:g}"),
     }
     if porzioni:
         try:
@@ -435,7 +813,9 @@ def resa_calo_peso(peso_crudo_g, costo_kg, calo_perc, prezzo_vendita=None, porzi
             if pv > 0 and porzioni:
                 fc = round(100 * (costo_totale / int(porzioni)) / pv, 1)
                 out["food_cost_perc"] = fc
-                out["food_cost_giudizio"] = ("ottimo" if fc <= 30 else "buono" if fc <= 35 else "alto")
+                # CAL15: stessa scala del food cost del piatto
+                out["food_cost_giudizio"] = _t("fc_" + R.fascia_food_cost(fc) + "_g")
+                out["nota"] = _t("fc_nota")
         except Exception:
             pass
     return out
@@ -464,57 +844,26 @@ def _interpreta(nome, r):
         return r
     try:
         if nome == "diluizione":
-            v = r.get("diluizione_perc", 0)
-            abv = r.get("abv_finale_perc", 0)
-            if v < 18:
-                r["interpretazione"] = f"Sotto-diluito ({v}%): il drink risulta forte e caldo, gli aromi non si sono aperti."
-                r["leva_azione"] = "Aumenta la mescolata (o lo shake) di 5-8 secondi con ghiaccio asciutto."
-            elif v <= 25:
-                r["interpretazione"] = f"Diluizione corretta ({v}%): bilanciamento nella finestra ideale, grado finale {abv:.0f}%."
-                r["leva_azione"] = "Mantieni la tecnica. Servi subito ben freddo."
-            elif v <= 30:
-                r["interpretazione"] = f"Diluizione elevata ({v}%): adatta allo shakerato, attenzione a non spegnere il drink."
-                r["leva_azione"] = "Se lo vuoi più deciso, riduci il tempo di shake o la quantità di ghiaccio."
-            else:
-                r["interpretazione"] = f"Troppo diluito ({v}%): il drink risulta acquoso e piatto."
-                r["leva_azione"] = "Riduci nettamente tempo di agitazione e ghiaccio, o rifai il drink."
+            # CAL07: nessun giudizio a soglie («corretta», «troppo diluito»): non esiste una diluizione
+            # ideale unica. Solo i conti e la nota sulla tabella orientativa.
+            r["nota"] = _t("dil_nota")
+            r["fonte"] = _t("dil_fonte")
             r["fenomeno_id"] = "fen-diluizione"
         elif nome == "idratazione_pane":
-            idr = r.get("idratazione_perc", 0)
-            if idr < 55:
-                r["interpretazione"] = f"Impasto asciutto ({idr}%): maglia più tenace, mollica compatta."
-                r["leva_azione"] = "Per una mollica più alveolata aumenta l'acqua verso il 65-70%."
-            elif idr <= 75:
-                r["interpretazione"] = f"Idratazione media-alta ({idr}%): buon equilibrio maglia/alveolatura."
-                r["leva_azione"] = "Cura la temperatura finale impasto (24-26°C) e le pieghe."
-            else:
-                r["interpretazione"] = f"Idratazione alta ({idr}%): mollica aperta ma impasto difficile da gestire."
-                r["leva_azione"] = "Serve farina forte (W alto) e tecnica delle pieghe per reggere l'acqua."
             r["fenomeno_id"] = "fen-idratazione"
         elif nome == "estrazione_caffe":
-            ey = r.get("extraction_yield_perc") or r.get("ey_perc")
-            if ey is not None:
-                if ey < 18:
-                    r["interpretazione"] = f"Sotto-estratto ({ey}%): acido, aspro, corto in bocca."
-                    r["leva_azione"] = "Macina più fine, o allunga il tempo/aumenta la dose acqua."
-                elif ey <= 22:
-                    r["interpretazione"] = f"Estrazione nella finestra ideale ({ey}%): dolcezza ed equilibrio."
-                    r["leva_azione"] = "Mantieni i parametri. Ripeti identico."
-                else:
-                    r["interpretazione"] = f"Sovra-estratto ({ey}%): amaro, secco, astringente."
-                    r["leva_azione"] = "Macina più grosso, o riduci tempo/temperatura."
-                r["fenomeno_id"] = "fen-estrazione-caffe"
+            r["fenomeno_id"] = "fen-estrazione-caffe"
     except Exception:
         pass
     # FRONTEND #1 — campi per l'ago-Mirino: bersaglio, scala, valore corrente, unità.
     try:
+        # CAL06/CAL07: niente finestra per idratazione e diluizione (non c'è un valore giusto per
+        # tutti). CAL05: il vino porta la sua finestra (attuale contro obiettivo) dalla funzione.
+        # CAL15: la finestra del food cost viene dalla stessa scala del giudizio (sotto la soglia alta).
+        # Brix: nessuna finestra (la «norma 10-14» non aveva fonte).
         _RANGE = {
-            "diluizione":       ("diluizione_perc", 18, 25, 0, 40, "%"),
-            "idratazione_pane": ("idratazione_perc", 55, 75, 40, 100, "%"),
-            "estrazione_caffe": ("ey_perc", 18, 22, 14, 26, "%"),
-            "food_cost_piatto": ("food_cost_perc", 25, 33, 0, 60, "%"),
-            "brix_to_abv":      ("abv_potenziale_perc", 10, 14, 5, 20, "% vol"),
-            "temperatura_servizio_vino": ("temp_target_c", 6, 18, 4, 22, "°C"),
+            "estrazione_caffe": ("ey_perc", R.EY_MIN, R.EY_MAX, 14, 26, "%"),
+            "food_cost_piatto": ("food_cost_perc", 0, R.FOOD_COST_SOGLIA_ALTA, 0, 60, "%"),
         }
         if nome in _RANGE:
             _campo, _bmin, _bmax, _smin, _smax, _uni = _RANGE[nome]
@@ -528,7 +877,7 @@ def _interpreta(nome, r):
                     r["scala_max"] = _smax
                     r["valore_corrente"] = _valf
                     r["unita_mirino"] = _uni
-                    r["dentro_bersaglio"] = (_bmin <= _valf <= _bmax)
+                    r["dentro_bersaglio"] = (_bmin <= _valf < _bmax) if nome == "food_cost_piatto" else (_bmin <= _valf <= _bmax)
                 except Exception:
                     pass
     except Exception:
@@ -551,11 +900,14 @@ def _normalizza_parametri(nome, parametri):
                               "perc": "percentuali", "percentuale": "percentuali"},
         "conversione_teglie": {"base1": "base1_cm", "alt1": "alt1_cm", "base2": "base2_cm", "alt2": "alt2_cm",
                               "larghezza1": "base1_cm", "altezza1": "alt1_cm",
-                              "larghezza2": "base2_cm", "altezza2": "alt2_cm"},
+                              "larghezza2": "base2_cm", "altezza2": "alt2_cm",
+                              "diametro1": "diametro1_cm", "diametro2": "diametro2_cm"},
         "food_cost_piatto": {"ingredienti_lista": "ingredienti", "voci": "ingredienti",
                             "prezzo": "prezzo_vendita", "prezzo_menu": "prezzo_vendita"},
         "diluizione": {"dil": "dil_perc", "diluizione": "dil_perc", "diluizione_perc": "dil_perc",
                       "ingr": "ingredienti"},
+        "q10_fermentazione": {"tempo_base": "tempo_base_h", "temp_ref": "temp_ref_c", "temp_reale": "temp_reale_c",
+                              "ore": "tempo_base_h", "temp_base": "temp_ref_c", "temp_nuova": "temp_reale_c"},
         "temperatura_servizio_vino": {"tipo": "tipo_vino", "vino": "tipo_vino", "temp": "temp_attuale_c",
                                      "temperatura": "temp_attuale_c", "temp_attuale": "temp_attuale_c"},
         "brix_to_abv": {"gradi_brix": "brix", "zucchero": "brix"},
@@ -570,16 +922,35 @@ def _normalizza_parametri(nome, parametri):
     return p
 
 
-def esegui(nome: str, parametri: dict) -> dict:
-    """Punto unico di ingresso. Chiamato da app.py con nome calcolo e parametri."""
+def esegui(nome: str, parametri: dict, lang=None) -> dict:
+    """Punto unico di ingresso (pagina Calcolatori via /calcola, chat, adattatori).
+    lang (it/en/es): lingua dei testi; se None, quella del contesto (con_lingua), di base italiano.
+    CAL09: prima del conto, i valori impossibili per definizione → errore con messaggio; dopo il
+    conto, i valori insoliti → "avvisi" (il conto resta)."""
+    if lang is not None:
+        with con_lingua(lang):
+            return esegui(nome, parametri)
+    lingua = _lang()
     fn = CALCOLI.get(nome)
     if not fn:
-        return {"errore": f"calcolo '{nome}' non trovato. Disponibili: {list(CALCOLI)}"}
+        return {"errore": _t("non_trovato", n=nome, l=list(CALCOLI)), "lingua": lingua}
     parametri = _normalizza_parametri(nome, parametri)
+    if not isinstance(parametri, dict):
+        return {"errore": _t("param_errati", n=nome, e=type(parametri).__name__), "lingua": lingua}
+    msg = R.controlla_ingressi(nome, parametri, lingua)
+    if msg:
+        return {"errore": msg, "lingua": lingua}
     try:
         r = fn(**parametri)
-        return _interpreta(nome, r)
+        r = _interpreta(nome, r)
     except TypeError as e:
-        return {"errore": f"parametri errati per '{nome}': {e}"}
+        return {"errore": _t("param_errati", n=nome, e=e), "lingua": lingua}
     except Exception as e:
-        return {"errore": str(e)}
+        return {"errore": str(e), "lingua": lingua}
+    if isinstance(r, dict):
+        if "errore" not in r:
+            avvisi = R.avvisi_insoliti(nome, r, parametri, lingua)
+            if avvisi:
+                r["avvisi"] = avvisi
+        r["lingua"] = lingua
+    return r

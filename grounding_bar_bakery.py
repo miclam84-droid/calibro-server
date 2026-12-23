@@ -1,10 +1,12 @@
 # grounding_bar_bakery.py
-# Parametri VERI (fonti: Hamelman, Modernist Bread, Dave Arnold "Liquid Intelligence", IBA).
+# Parametri per il contesto della chat. Dove c'è una fonte verificata è scritta accanto; il resto sono
+# valori di mestiere. Le regole dei calcolatori (lievito, napoletana, diluizione) NON sono copiate qui:
+# vengono da regole_uniche.py, la stessa fonte di calcolatori, planner e pagine (C3).
 # Servono come ANCORA DI VERITÀ per il generatore: impediscono gli errori catastrofici che
 # distruggono la credibilità B2B (segale al 60%, Negroni senza spumante).
 # Michele (cocktail bar + bakery reali) può verificare/correggere questi valori sul campo.
 
-# ── BAKERY: idratazione per tipo di farina (fonte: Hamelman, Modernist Bread) ──
+# ── BAKERY: idratazione per tipo di farina (valori di mestiere, non verificati con la pagina) ──
 # La segale NON sviluppa glutine, assorbe via pentosani: al 60% è "cemento" (errore trovato).
 IDRATAZIONE_FARINA = {
     "segale":        {"min": 75, "max": 90, "nota": "La segale assorbe via pentosani, non glutine. Sotto il 70% è cemento. Controllare l'acidificazione (madre) per bloccare l'alfa-amilasi."},
@@ -18,16 +20,46 @@ IDRATAZIONE_FARINA = {
     "farro":         {"min": 65, "max": 75, "nota": "Glutine fragile: impastare poco, idratazione media-alta."},
 }
 
-# ── BAKERY: metodi di lievitazione (fonte: Hamelman, Modernist Bread) ──
+# ── BAKERY: metodi di lievitazione ──
+# Le DOSI di lievito vengono dalla regola unica (regole_uniche.dose_lievito_pct: stima di mestiere 0,3%
+# per circa 8 h a 24 °C, adattata a ore e temperatura con il modello CTMI), con gli stessi tempi e le
+# stesse temperature del planner (biga 16-18 h a 18 °C, poolish 12-16 h a 20 °C, frigo come il planner).
+# Prima qui c'erano numeri a parte (biga 1%, poolish 0,1%, attribuiti a un manuale senza pagina): la chat
+# diceva una cosa e il planner un'altra.
+import regole_uniche as _RU
+from motore_panificazione import _piano_fermentazione as _piano_planner
+
+
+def _intervallo(fasi_a, fasi_b):
+    a, b = sorted([_RU.dose_lievito_pct(fasi_a)["pct"], _RU.dose_lievito_pct(fasi_b)["pct"]])
+    return f"{_dose_num(a)}-{_dose_num(b)}%"
+
+
+def _dose_num(x):
+    return f"{x:.2f}".rstrip("0").rstrip(".")
+
+
+_T24 = _RU.T_RIFERIMENTO_C
+_STIMA = ("lievito fresco; stima di mestiere della regola unica di Matter (modello operativo di riferimento: "
+          "crescita del lievito, non gas nell'impasto), da tarare al banco")
 METODI_LIEVITAZIONE = {
-    "diretta":     {"tempo": "2-4h a temperatura ambiente", "lievito": "1.5-2.5% lievito di birra", "nota": "Metodo veloce, meno aroma. Per pane comune same-day."},
-    "biga":        {"tempo": "16-18h a 18°C", "lievito": "1% lievito su biga (44-45% acqua)", "nota": "Pre-impasto secco italiano. A 24h/temp ambiente va in acidità acetica distruttiva."},
-    "poolish":     {"tempo": "12-15h a temp ambiente (o 1-2h con più lievito)", "lievito": "0.1% a 12-15h, 2.5% a 1-2h", "nota": "Pre-impasto liquido 1:1. Temperatura impasto finale 23-24°C."},
+    "diretta":     {"tempo": f"2-4h a temperatura ambiente ({_T24:g}°C)",
+                    "lievito": f"{_intervallo([(4, _T24)], [(2, _T24)])} {_STIMA}",
+                    "nota": "Metodo veloce, meno aroma. Per pane comune same-day."},
+    "biga":        {"tempo": "16-18h a 18°C",
+                    "lievito": f"{_intervallo([(18, 18)], [(16, 18)])} sulla farina della biga (44-45% acqua; {_STIMA})",
+                    "nota": "Pre-impasto secco italiano. A 24h/temp ambiente va in acidità acetica distruttiva."},
+    "poolish":     {"tempo": f"12-16h a 20°C (o 1-2h a {_T24:g}°C con più lievito)",
+                    "lievito": f"{_intervallo([(16, 20)], [(12, 20)])} a 12-16h, {_intervallo([(2, _T24)], [(1, _T24)])} a 1-2h ({_STIMA})",
+                    "nota": "Pre-impasto liquido 1:1. Temperatura impasto finale 23-24°C."},
     "lievito madre": {"tempo": "8-24h secondo maturazione", "lievito": "rinfresco 1:1:0.5 (madre:farina:acqua)", "nota": "pH pre-impasto target 4.1-4.3. Tempi dipendono da forza e temperatura della madre."},
-    "freddo":      {"tempo": "24-72h in frigo a 4°C", "lievito": "0.3-0.8% lievito", "nota": "Maturazione lunga a freddo: massimo aroma e digeribilità (pizza contemporanea)."},
+    "freddo":      {"tempo": f"24-72h in frigo a 4°C (con 2h a {_T24:g}°C prima e dopo, come il planner)",
+                    "lievito": f"{_intervallo(_piano_planner(_T24, 72, 'diretto')[1], _piano_planner(_T24, 24, 'diretto')[1])} {_STIMA}",
+                    "nota": "Maturazione lunga a freddo: massimo aroma e digeribilità (pizza contemporanea)."},
 }
 
-# ── BAKERY: formule madre (baker's percentage, fonte: Hamelman, Modernist Bread) ──
+# ── BAKERY: formule madre (baker's percentage; valori di mestiere, non verificati con la pagina,
+#    tranne la pizza napoletana che viene dal disciplinare STG in regole_uniche) ──
 FORMULE_PANE = {
     "baguette":      {"formula": "farina 100%, acqua 65-68%, sale 2%, lievito 0.8-1% (o poolish)", "nota": "Poolish per aroma. Lame decise, forno 240°C con vapore."},
     "ciabatta":      {"formula": "farina 100%, acqua 75-85%, sale 2.2%, biga 30-40%", "nota": "Alta idratazione, impasto molle, pieghe non impastamento. Alveolatura aperta."},
@@ -45,7 +77,18 @@ FORMULE_PANE = {
     "pane carasau":  {"formula": "semola 100%, acqua 45-50%, sale, lievito", "nota": "Sfoglia sottilissima sarda, doppia cottura, si separa in due dischi."},
     "bagel":         {"formula": "farina forte 100%, acqua 55-60%, sale 2%, malto 3%, lievito", "nota": "Bollitura in acqua+malto prima della cottura: crosta lucida e mollica gommosa."},
     "pretzel":       {"formula": "farina 100%, acqua 55-60%, burro 5%, sale, lievito", "nota": "Bagno in soluzione alcalina (soda) prima della cottura: crosta scura e sapore tipico."},
-    "pizza napoletana": {"formula": "farina 00 W260-320 100%, acqua 58-62%, sale 2.5-3%, lievito 0.1-0.3%", "nota": "Idratazione media, lievitazione 8-24h. Forno 430-485°C, 60-90s. Disciplinare STG."},
+    # CAL12: dal disciplinare STG (regole_uniche.NAPOLETANA_STG), come il planner. Prima: W260-320,
+    # acqua 58-62%, lievitazione 8-24h, senza fonte.
+    "pizza napoletana": {"formula": (f"farina W {_RU.NAPOLETANA_STG['W']} 100%, acqua {_RU.NAPOLETANA_IDRATAZIONE:g}% "
+                                     f"(1 l su 1,8 kg), sale {_RU.NAPOLETANA_SALE_PCT:g}-"
+                                     f"{round(_RU.NAPOLETANA_STG['sale_g'][1] / _RU.NAPOLETANA_STG['farina_g'] * 100, 1):g}%, "
+                                     f"lievito di birra {_RU.NAPOLETANA_LIEVITO_G_PER_LITRO:g} g per litro d'acqua "
+                                     f"(circa {_RU.NAPOLETANA_LIEVITO_PCT_DERIVATO[0]:g}-{_RU.NAPOLETANA_LIEVITO_PCT_DERIVATO[1]:g}% "
+                                     "sulla farina: conversione derivata)"),
+                         "nota": ("Lievitazione 2h in massa + 4-6h in panetti da 180-250g, impasto a "
+                                  f"{_RU.NAPOLETANA_STG['temp_impasto_c']:g}°C. Forno circa 485°C, 60-90s. "
+                                  "Valori di riferimento del disciplinare STG (Reg. UE 97/2010) per questi parametri, "
+                                  "non una certificazione di conformità della pizza.")},
     "pizza romana":  {"formula": "farina 100%, acqua 70-80%, olio 2-3%, sale 2%, lievito", "nota": "Alta idratazione, tonda sottile e croccante o in teglia. Lievitazione lunga."},
     "pizza in teglia": {"formula": "farina W300+ 100%, acqua 75-85%, olio 3%, sale 2.5%, lievito 0.3%", "nota": "Alta idratazione, lievitazione 24-48h freddo. Alveolatura aperta, croccante sotto."},
     "michetta":      {"formula": "farina forte 100%, acqua 48-52%, sale 2%, malto, lievito", "nota": "Rosetta lombarda: impasto duro, cava dentro. Lavorazione a stampo/soffiata."},
@@ -58,11 +101,15 @@ FORMULE_PANE = {
 
 
 # Errore trovato: Negroni sbagliato con "acqua frizzante" invece di spumante.
+# CAL07: la diluizione per tecnica viene dalla tabella UNICA (regole_uniche.DILUIZIONE_TECNICA):
+# riferimento orientativo, senza fonte verificata e senza attribuzione ad autori. Le chiavi qui sono
+# le parole che l'utente può scrivere (build/throwing compresi), mappate sulle tecniche della tabella.
+import regole_uniche as _R
+_TECNICA_PAROLA = {"stirred": "stirred", "shaken": "shaken", "build": "built", "built": "built",
+                   "throwing": "thrown", "thrown": "thrown"}
 DILUIZIONE_TECNICA = {
-    "stirred":  {"min": 20, "max": 25, "nota": "Drink mescolati (Martini, Manhattan, Negroni): ~20-25% acqua aggiunta sul volume. Formula Arnold."},
-    "shaken":   {"min": 35, "max": 42, "nota": "Drink shakerati: diluizione più aggressiva (collasso del ghiaccio), 35-42% acqua."},
-    "build":    {"min": 10, "max": 20, "nota": "Costruiti nel bicchiere (Old Fashioned, Spritz): diluizione bassa, controllata dal ghiaccio nel tempo."},
-    "throwing": {"min": 25, "max": 32, "nota": "Tecnica del lancio: raffredda e ossigena, diluizione media."},
+    parola: {"valore": _R.diluizione_tecnica(tec), "nota": _R.NOTA_DILUIZIONE}
+    for parola, tec in _TECNICA_PAROLA.items()
 }
 
 # ── BAR: temperatura di servizio ──
@@ -89,15 +136,15 @@ COCKTAIL_IBA = {
     "negroni sbagliato": {"ricetta": "30ml bitter Campari, 30ml vermouth rosso, 60ml spumante brut/prosecco", "tecnica": "build", "note": "IL NEGRONI SBAGLIATO HA SPUMANTE, NON ACQUA FRIZZANTE. Nato sostituendo il gin col prosecco."},
     "americano":        {"ricetta": "30ml Campari, 30ml vermouth rosso, spruzzo di soda", "tecnica": "build", "note": "L'Americano ha la soda; il Negroni sbagliato ha lo spumante. Non confonderli."},
     "martini":          {"ricetta": "60ml gin, 10ml vermouth dry", "tecnica": "stirred", "note": "Rapporto variabile fino a 6:1. Oliva o scorza di limone."},
-    "manhattan":        {"ricetta": "50ml rye/bourbon, 20ml vermouth rosso, 2 dash Angostura", "tecnica": "stirred", "note": "Ciliegia. Diluizione stirred 20-25%."},
+    "manhattan":        {"ricetta": "50ml rye/bourbon, 20ml vermouth rosso, 2 dash Angostura", "tecnica": "stirred", "note": "Ciliegia."},
     "old fashioned":    {"ricetta": "45ml bourbon/rye, 1 zolletta zucchero, 2 dash Angostura", "tecnica": "build", "note": "Costruito sul ghiaccio, scorza d'arancia."},
-    "daiquiri":         {"ricetta": "60ml rum bianco, 20ml succo lime, 15ml sciroppo zucchero", "tecnica": "shaken", "note": "Shaken, diluizione 35-42%. Fresco e bilanciato."},
+    "daiquiri":         {"ricetta": "60ml rum bianco, 20ml succo lime, 15ml sciroppo zucchero", "tecnica": "shaken", "note": "Shaken. Fresco e bilanciato."},
     "margarita":        {"ricetta": "50ml tequila, 20ml Cointreau, 15ml succo lime", "tecnica": "shaken", "note": "Bordo sale opzionale."},
     "spritz":           {"ricetta": "60ml Aperol, 90ml prosecco, spruzzo soda", "tecnica": "build", "note": "3-2-1: prosecco-Aperol-soda. Fetta d'arancia."},
     "aperol spritz":    {"ricetta": "60ml Aperol, 90ml prosecco, spruzzo soda", "tecnica": "build", "note": "Servire con ghiaccio abbondante e arancia."},
     "boulevardier":     {"ricetta": "45ml bourbon, 30ml vermouth rosso, 30ml Campari", "tecnica": "stirred", "note": "Il Negroni col whisky. Scorza d'arancia o ciliegia."},
     "mojito":           {"ricetta": "45ml rum bianco, 30ml lime, 6 foglie menta, 2 cucchiaini zucchero, soda", "tecnica": "build", "note": "Pestare menta e zucchero delicatamente, mai stracciare le foglie."},
-    "whisky sour":      {"ricetta": "45ml bourbon, 30ml succo limone, 15ml sciroppo zucchero, albume (opz.)", "tecnica": "shaken", "note": "Dry shake se con albume. Diluizione shaken 35-42%."},
+    "whisky sour":      {"ricetta": "45ml bourbon, 30ml succo limone, 15ml sciroppo zucchero, albume (opz.)", "tecnica": "shaken", "note": "Dry shake se con albume."},
     "cosmopolitan":     {"ricetta": "40ml vodka citron, 15ml Cointreau, 15ml lime, 30ml succo mirtillo rosso", "tecnica": "shaken", "note": "Scorza di limone flambé opzionale."},
     "espresso martini": {"ricetta": "50ml vodka, 30ml caffè espresso, 10ml sciroppo zucchero, 10ml liquore al caffè", "tecnica": "shaken", "note": "Espresso caldo fresco, shakerare forte per la schiuma."},
     "gin tonic":        {"ricetta": "50ml gin, 100-150ml tonica", "tecnica": "build", "note": "Ghiaccio abbondante, la tonica fredda. Guarnizione secondo le botaniche del gin."},
@@ -299,7 +346,7 @@ def grounding_per_richiesta(richiesta, disciplina):
                 note.append(f"COCKTAIL {nome.upper()} (IBA): {par['ricetta']}. Tecnica: {par['tecnica']}. {par['note']}")
         for tecnica, par in DILUIZIONE_TECNICA.items():
             if tecnica in r:
-                note.append(f"DILUIZIONE {tecnica.upper()}: {par['min']}-{par['max']}%. {par['nota']}")
+                note.append(f"DILUIZIONE {tecnica.upper()}: ~{par['valore']}% (orientativo). {par['nota']}")
         for par_nome, par in PARAMETRI_BAR.items():
             if any(w in r for w in par_nome.split()):
                 _v = par.get("brix") or par.get("target") or ""

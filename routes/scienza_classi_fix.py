@@ -64,14 +64,15 @@ def _pianifica(nodi_db, fix):
     return da_scrivere, campione, non_trovati
 
 
-@bp_classi_fix.route("/admin/scienza-classi-fix")
+@bp_classi_fix.route("/admin/scienza-classi-fix", methods=["GET", "POST"])
 def scienza_classi_fix():
-    """DRY-RUN di default (?s=ADMIN_SECRET). &esegui=1 scrive (backup, transazione).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (backup, transazione).
     Corregge la categoria delle schede-scienza chiaramente mis-classificate."""
     import hmac as _hmac
     import psycopg2
 
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

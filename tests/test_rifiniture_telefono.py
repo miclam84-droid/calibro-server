@@ -3,16 +3,19 @@
 Prima:
 1. frasi difensive o gergali sullo schermo: «il motore deterministico» (calcolatori),
    «Niente dati finti» (quaderno), «Non invento una pagina» (404), «(le schede con titolo
-   identico stanno in una voce sola)» (scienza), «Pannello onesto» (nutrizione), «endpoint
-   /v1/famiglie» e «onesti» (famiglie), «mai inventato», «(L1)», «fonte: grafo Matter»
-   (scheda ingrediente);
+   identico stanno in una voce sola)» (scienza), «Pannello onesto» (nutrizione), «mai
+   inventato», «(L1)» (scheda ingrediente);
 2. scheda ingrediente: nomi chimici grezzi («dl 3 amino 3 carboxypropyl dimethylsulfonium
-   chloride», «cis 3 hexenol», «p isopropylbenzyl alcohol»), gruppo «Ancora in costruzione»,
-   link «Chiedi a Matter pomodoro →»;
+   chloride», «cis 3 hexenol», «p isopropylbenzyl alcohol»), gruppo «Ancora in costruzione»;
 3. landing: logo e pulsante «Entra» attaccati ai bordi del telefono; pulsante del piano Pro
    col tema serale a 1,7:1 di contrasto.
 Dopo: testi neutri nelle tre lingue, nomi grezzi nascosti (nessuna traduzione, dati intatti),
-«Chiedi a Matter sul pomodoro →», margini laterali di 22 px, contrasto del pulsante >= 4,5:1.
+margini laterali di 22 px, contrasto del pulsante >= 4,5:1.
+
+Adattata dopo #829, #830, #832, #836 (23/12): famiglie.html non e' piu' toccata (pagina
+sostituita dalla #829); in lab-esperimento.html restano le scelte della #830 (niente «Cosa gli
+somiglia», _conArt() per «Chiedi a Matter del pomodoro», apertura «laboratorio»); i testi della
+pagina calcolatori sono quelli riscritti da #832/#836, qui resta solo la guardia sulle frasi tolte.
 
 Parte statica e node (sempre, anche in CI) + parte nel browser vero (Playwright a 412x915,
 saltata se Chromium non c'è). Template VERI serviti da Flask, API finte."""
@@ -52,10 +55,6 @@ FRASI_TOLTE = [
     ("templates/nutrizione.html", "actually present on the node"),
     ("templates/nutrizione.html", "non si inventa uno zero"),
     ("routes/nutrizionale.py", "Pannello onesto"),
-    ("templates/famiglie.html", "endpoint <code>/v1/famiglie</code>"),
-    ("templates/famiglie.html", "onesti."),
-    ("templates/famiglie.html", "mai inventata"),
-    ("templates/famiglie.html", "Interrogo il grafo"),
     (LAB, "mai inventato"),
     (LAB, "never invented"),
     (LAB, "nunca inventado"),
@@ -82,11 +81,6 @@ def _voce(testo, chiave):
 
 
 @pytest.mark.parametrize("file,chiave,attesi", [
-    ("templates/banco-calcolatori.html", "kind",
-     ("Calcolatori · le formule del mestiere", "Calculators · the formulas of the trade",
-      "Calculadoras · las fórmulas del oficio")),
-    ("templates/banco-calcolatori.html", "footer",
-     ("Stessi dati, stesso risultato", "Same inputs, same result", "Mismos datos, mismo resultado")),
     ("templates/quaderno-nuovo.html", "footer",
      ("restano separati da quelli degli altri", "stay separate from everyone else's",
       "se mantienen separadas de las de los demás")),
@@ -107,7 +101,6 @@ def test_testo_nuovo_nelle_tre_lingue(file, chiave, attesi):
 
 def test_testo_statico_uguale_al_dizionario_italiano():
     """Il testo scritto nell'HTML (prima che parta l'i18n) e' quello nuovo, non il vecchio."""
-    assert ">Calcolatori · le formule del mestiere<" in leggi("templates/banco-calcolatori.html")
     assert "Cerca un ingrediente o torna alla home.</p>" in leggi("templates/errore-404.html")
     assert "Valori salvati per questo ingrediente, ognuno con la sua fonte.</span>" in leggi("templates/nutrizione.html")
     assert "restano separati da quelli degli altri.\n" in leggi("templates/quaderno-nuovo.html")
@@ -135,7 +128,7 @@ def _aiuti():
     t = leggi(LAB)
     femm = re.search(r"var _FEMM = \{[^}]*\};", t).group(0)
     return femm + "\n" + "\n".join(estrai_funzione(t, "function %s(" % n) for n in
-                                   ("_sul", "_molGrezza", "_molLeggibili", "_molInComune", "_percheLeggibile"))
+                                   ("_molGrezza", "_molLeggibili", "_molInComune", "_percheLeggibile"))
 
 
 def test_nomi_grezzi_riconosciuti_e_nomi_leggibili_tenuti():
@@ -165,11 +158,11 @@ def test_perche_riscritto_senza_nomi_grezzi():
     ], e
 
 
-def test_chiedi_a_matter_con_preposizione():
-    e = esegui(_aiuti(), "esito(['Pomodoro','cipolla','aglio','carne','Basilico'].map(_sul));",
-               {"status": 200, "corpo": {}})
-    assert e == ["sul pomodoro", "sulla cipolla", "sull'aglio", "sulla carne", "sul basilico"], e
-    assert 'it:"Chiedi a Matter "+esc(_sul(nome))+" →"' in leggi(LAB)
+def test_chiedi_a_matter_resta_quello_della_830():
+    """«Chiedi a Matter del pomodoro» con _conArt() della #830: la _sul() della #820 non torna."""
+    t = leggi(LAB)
+    assert 'it:"Chiedi a Matter "+esc(_conArt(nome,"del"))+" →"' in t
+    assert "function _sul(" not in t and "_sul(nome)" not in t
 
 
 # ── 3. nel browser vero (Playwright, 412x915) ──────────────────────────────────
@@ -199,9 +192,6 @@ API = {
          "perche": "condivide composti caratterizzanti — cis 3 hexenol, beta ionone, "
                    "dl 3 amino 3 carboxypropyl dimethylsulfonium chloride (e altri, 79 in tutto)"}],
         "esplorativi": [{"ingrediente": "basilico", "forza": "forte"}]},
-    "/v1/laboratorio/sostituisci/pomodoro": {"sostituti": [
-        {"ingrediente": "orata", "robustezza": "moderato", "composti_condivisi": 78,
-         "composti_caratterizzanti": ["1 octen 3 one", "e e 3 5 octadien 2 one", "isobutyraldehyde"]}]},
     "/v1/composti/pomodoro": {"composti": [
         {"nome": "1-octen-3-olo", "aroma": "fungo, terroso"},
         {"nome": "dl 3 amino 3 carboxypropyl dimethylsulfonium chloride", "aroma": "cavolo cotto"},
@@ -298,15 +288,14 @@ def test_scheda_ingrediente_senza_nomi_grezzi_e_senza_cantiere(browser, server):
         pg.goto(server + "/lab/pomodoro")
         pg.wait_for_selector("button.esp")
         pg.wait_for_selector("#abbinamenti-slot .sost-card")
-        pg.wait_for_selector("#sostituti-slot .sost-card")
         testo = pg.inner_text("body")
-        for g in GREZZI[:2] + ["p isopropylbenzyl alcohol", "e e 3 5 octadien 2 one", "1 octen 3 one"]:
+        for g in GREZZI[:3]:
             assert g not in testo, g
         assert "71 molecole in comune · firma: beta damascenone, isoamyl propionate" in testo
         assert "79 molecole in comune · firma: beta ionone" in testo
-        assert "78 molecole in comune · firma: isobutyraldehyde" in testo
         assert "1-octen-3-olo" in testo and "cavolo cotto" in testo   # nota tenuta, nome grezzo no
-        assert "Chiedi a Matter sul pomodoro →" in testo
+        assert "Chiedi a Matter del pomodoro →" in testo               # _conArt() della #830
+        assert "Cosa gli somiglia" not in testo                        # sezione tolta dalla #830
         assert "Chiedi a Matter pomodoro" not in testo
         assert "Ancora in costruzione" not in testo and "in costruzione" not in testo
         assert "Mostra le altre ricette (1) →" in testo               # la card resta raggiungibile

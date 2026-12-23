@@ -16,13 +16,16 @@
 # Il TDS 1.15-1.35% vale per il FILTRO: per l'espresso NON si assume un TDS (serve rifrattometro), si
 # calcola solo cio' che e' fondato (resa in tazza dal brew ratio, finestra EY target, parametri operativi).
 
-# Standard SCA "Golden Cup"
-EY_MIN, EY_MAX = 18.0, 22.0          # % extraction yield
+# Standard SCA "Golden Cup": dalla fonte unica regole_uniche (SCA, Coffee Standards §5.1, p. 13). CAL08.
+import regole_uniche as R
+EY_MIN, EY_MAX = R.EY_MIN, R.EY_MAX                        # % extraction yield
 EY_TARGET = 20.0                     # centro della finestra Golden Cup
-TDS_MIN, TDS_MAX = 1.15, 1.35        # % TDS in tazza (filtro)
+TDS_MIN, TDS_MAX = R.TDS_FILTRO_MIN, R.TDS_FILTRO_MAX      # % TDS in tazza (filtro)
 LRR = 2.0                            # g acqua trattenuta per g di caffe' macinato (stima citata)
 
-RATIO_FILTRO_DEFAULT = 16.0          # 1:16 (dentro la finestra SCA 1:15-1:18, ~60 g/L)
+# CAL08: col vecchio predefinito 1:16 il motore stesso concludeva «sopra il box SCA» (TDS 1,43%).
+# 1:18 (caffè:acqua) mette il TDS previsto alla resa 20% dentro il box (20 / (18 - 2) = 1,25%).
+RATIO_FILTRO_DEFAULT = 18.0
 RATIO_ESPRESSO_DEFAULT = 2.0         # 1:2 (ratio espresso classico, SCA ~1:1.5-1:2.5)
 
 

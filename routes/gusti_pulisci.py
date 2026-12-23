@@ -57,15 +57,16 @@ def _pianifica(nodi_db, ids):
     return da_scrivere, campione, non_trovati
 
 
-@bp_gusti_pulisci.route("/admin/gusti-pulisci")
+@bp_gusti_pulisci.route("/admin/gusti-pulisci", methods=["GET", "POST"])
 def gusti_pulisci():
-    """DRY-RUN di default (?s=ADMIN_SECRET). &esegui=1 scrive. Riporta a vuoto
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive. Riporta a vuoto
     dolce/salato/grasso sui nodi con match USDA sbagliato (meglio vuoto che
     sbagliato). Backup in _backup_gusti_pulisci."""
     import hmac as _hmac
     import psycopg2
 
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

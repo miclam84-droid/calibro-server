@@ -283,14 +283,14 @@ def _deriva(nut):
     }
 
 
-@bp_gusti.route("/admin/deriva-gusti-usda")
+@bp_gusti.route("/admin/deriva-gusti-usda", methods=["GET", "POST"])
 def deriva_gusti_usda():
-    """DRY-RUN di default (?s=SECRET). Con &esegui=1 scrive (fill-only, backup+transazione).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). Con &esegui=1 scrive (fill-only, backup+transazione).
     &limite=N per limitare gli ingredienti (default: tutti i match)."""
     import psycopg2
 
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     key = os.environ.get("USDA_API_KEY", "")
     if not key:

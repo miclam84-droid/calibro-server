@@ -12,8 +12,8 @@
 # quindi NON perde composti/gusto già presenti. Dedup per nome (lower).
 #
 # Sicurezza: _admin_ok, DRY-RUN di default; scrive solo con &esegui=1. Idempotente.
-# Uso:  /admin/importa-ingredienti-cucina?s=SECRET            (anteprima)
-#       /admin/importa-ingredienti-cucina?s=SECRET&esegui=1   (scrive)
+# Uso:  /admin/importa-ingredienti-cucina            (anteprima)
+#       /admin/importa-ingredienti-cucina?esegui=1   (scrive)
 # ============================================================
 import os, json, re, unicodedata
 from flask import Blueprint, request, jsonify
@@ -32,7 +32,7 @@ def _slug(s):
     return re.sub(r"-+", "-", s).strip("-")
 
 
-@bp_importa_ingredienti_cucina.route("/admin/importa-ingredienti-cucina")
+@bp_importa_ingredienti_cucina.route("/admin/importa-ingredienti-cucina", methods=["GET", "POST"])
 def importa_ingredienti_cucina():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

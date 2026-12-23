@@ -1,148 +1,158 @@
 # -*- coding: utf-8 -*-
-"""Test PURI dell'aggregatore per-famiglia botanica — niente rete, niente DB.
-Lavorano su NODI FINTI (nome, data) con la forma reale scritta da
-tassonomia_wikidata.py: data["tassonomia"]["famiglia"].
+"""/famiglie e /v1/famiglie per CATEGORIA DI CUCINA (PR famiglie-cucina, 22-12).
 
-Tesi del prodotto: ONESTA' DEI DATI — un ingrediente senza famiglia classificata
-NON riceve una famiglia inventata, finisce in 'Non classificato'.
-"""
+Prima (master): raggruppava per data.tassonomia.famiglia (vuota ovunque -> tutto
+«Non classificato»), contava anche i 309 nodi tecnici solo_motore e contava i nodi
+mentre l'elenco deduplicava i nomi (conteggi ≠ elenchi).
+Dopo: categorie di cucina da categorie_cucina.py, solo_motore esclusi, un ingrediente
+conta una volta, conteggio = lunghezza dell'elenco, ogni ingrediente apre /lab/<nome>.
+Nodi finti, niente DB."""
 import json
+import os
 
-from routes.pagina_famiglia import (
-    _estrai_famiglia,
-    _slug,
-    _aggrega_famiglie,
-    _ingredienti_di_famiglia,
-    NON_CLASSIFICATO,
-    SLUG_NON_CLASS,
-)
+import pytest
 
+from routes import pagina_famiglia as pf
+from categorie_cucina import ALTRO
 
-def _nodo(nome, famiglia=None, as_json=False):
-    """Nodo finto (nome, data). Con famiglia=None il nodo e' senza tassonomia."""
-    if famiglia is None:
-        data = {"profilo": {}}
-    else:
-        data = {"tassonomia": {"famiglia": famiglia, "genere": "X"},
-                "tassonomia_meta": {"stato": "classificato"}}
-    return (nome, json.dumps(data) if as_json else data)
+RADICE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-# --- ESTRAZIONE FAMIGLIA DAL NODO -----------------------------------------------
-
-def test_estrai_famiglia_da_dict():
-    assert _estrai_famiglia({"tassonomia": {"famiglia": "Solanaceae"}}) == "Solanaceae"
-
-
-def test_estrai_famiglia_da_json_string():
-    s = json.dumps({"tassonomia": {"famiglia": "Cucurbitaceae"}})
-    assert _estrai_famiglia(s) == "Cucurbitaceae"
-
-
-def test_estrai_famiglia_assente_e_none():
-    assert _estrai_famiglia({}) is None
-    assert _estrai_famiglia({"tassonomia": {}}) is None           # tassonomia senza famiglia
-    assert _estrai_famiglia({"tassonomia": {"famiglia": "  "}}) is None  # stringa vuota
-    assert _estrai_famiglia(None) is None
-    assert _estrai_famiglia("non-un-json") is None
-    assert _estrai_famiglia({"tassonomia": "boh"}) is None          # tassonomia non dict
-
-
-def test_estrai_famiglia_trimma():
-    assert _estrai_famiglia({"tassonomia": {"famiglia": "  Lamiaceae "}}) == "Lamiaceae"
-
-
-# --- SLUG ------------------------------------------------------------------------
-
-def test_slug_stabile():
-    assert _slug("Solanaceae") == "solanaceae"
-    assert _slug("Non classificato") == "non-classificato"
-    assert _slug(NON_CLASSIFICATO) == SLUG_NON_CLASS
-
-
-# --- AGGREGAZIONE ----------------------------------------------------------------
-
-def _grafo_finto():
+def _grafo():
     return [
-        _nodo("pomodoro", "Solanaceae"),
-        _nodo("melanzana", "Solanaceae"),
-        _nodo("peperone", "Solanaceae"),
-        _nodo("zucchina", "Cucurbitaceae"),
-        _nodo("cetriolo", "Cucurbitaceae", as_json=True),   # anche come JSON string
-        _nodo("basilico", "Lamiaceae"),
-        _nodo("sale", None),                                # senza famiglia
-        _nodo("bicarbonato", None),
+        ("pomodoro", {"categoria": "ortaggio", "nome_i18n": {"en": "tomato", "es": "tomate"}}),
+        ("Pomodoro", {"categoria": "ortaggio"}),                       # doppione (Ingrediente+Prodotto)
+        ("zucchina", json.dumps({"categoria": "ortaggi"})),            # data come stringa JSON
+        ("whisky", {"categoria": "alcoholic beverage"}),
+        ("Caffè Bolivia", {"categoria": "cereali"}),
+        ("Miele millefiori", {"categoria": "cereali"}),
+        ("farro", {"categoria": "cereali"}),
+        ("pecorino", {}),                                              # vuoto -> eccezione per nome
+        ("bell_pepper", {"categoria": "vegetable", "solo_motore": True}),   # tecnico: fuori
+        ("black_pepper", {"categoria": "spice", "solo_motore": False}),    # valorizzato anche false: fuori
+        ("feces", {"categoria": "animal product"}),                    # non alimento: fuori
+        ("spike", {"categoria": "plant"}),                             # ambiguo -> Altro (regola 3, 23-12)
+        ("", {"categoria": "ortaggio"}),                               # senza nome: fuori
     ]
 
 
-def test_aggrega_conteggi_corretti():
-    fam = _aggrega_famiglie(_grafo_finto())
-    per_slug = {f["slug"]: f for f in fam}
-    assert per_slug["solanaceae"]["conteggio"] == 3
-    assert per_slug["cucurbitaceae"]["conteggio"] == 2
-    assert per_slug["lamiaceae"]["conteggio"] == 1
-    assert per_slug[SLUG_NON_CLASS]["conteggio"] == 2
+def test_solo_motore_e_non_alimenti_esclusi():
+    nomi = {r["nome"] for r in pf._righe_ingredienti(_grafo()).values()}
+    assert "bell_pepper" not in nomi and "black_pepper" not in nomi
+    assert "feces" not in nomi
+    assert "spike" in nomi
 
 
-def test_aggrega_ordina_per_conteggio_poi_non_classificato_in_fondo():
-    fam = _aggrega_famiglie(_grafo_finto())
-    nomi = [f["famiglia"] for f in fam]
-    # Solanaceae (3) prima di Cucurbitaceae (2) prima di Lamiaceae (1)
-    assert nomi.index("Solanaceae") < nomi.index("Cucurbitaceae") < nomi.index("Lamiaceae")
-    # 'Non classificato' SEMPRE ultimo, anche se ha piu' elementi di una famiglia
-    assert nomi[-1] == NON_CLASSIFICATO
+def test_conteggi_tornano_con_gli_elenchi():
+    cats = pf._aggrega_categorie(_grafo())
+    per = {c["slug"]: c["conteggio"] for c in cats}
+    assert per == {"ortaggi": 2, "bevande_alcoliche": 1, "caffe_te": 1, "zuccheri": 1,
+                   "cereali": 1, "latte_formaggi": 1, ALTRO: 1}
+    for c in cats:
+        assert c["conteggio"] == len(pf._ingredienti_di_categoria(_grafo(), c["slug"])), c["slug"]
+    totale = sum(per.values())
+    assert totale == len(pf._righe_ingredienti(_grafo())) == 8
 
 
-def test_aggrega_non_classificato_marcato():
-    fam = _aggrega_famiglie(_grafo_finto())
-    nc = [f for f in fam if f["slug"] == SLUG_NON_CLASS][0]
-    assert nc["classificata"] is False
-    assert all(f["classificata"] for f in fam if f["slug"] != SLUG_NON_CLASS)
+def test_caffe_e_miele_non_in_cereali():
+    cereali = [i["nome"] for i in pf._ingredienti_di_categoria(_grafo(), "cereali")]
+    assert cereali == ["farro"]
 
 
-def test_aggrega_preserva_la_forma():
-    fam = _aggrega_famiglie(_grafo_finto())
-    for f in fam:
-        assert set(f.keys()) == {"famiglia", "slug", "conteggio", "classificata"}
+def test_ordine_fisso_altro_in_fondo_e_nomi_in_tre_lingue():
+    cats = pf._aggrega_categorie(_grafo())
+    assert cats[0]["slug"] == "ortaggi"
+    assert cats[-1]["slug"] == ALTRO
+    assert cats[0]["nome"] == {"it": "Ortaggi", "en": "Vegetables", "es": "Hortalizas"}
 
 
-def test_aggrega_non_inventa_quando_tutti_senza_famiglia():
-    fam = _aggrega_famiglie([_nodo("sale", None), _nodo("acqua", None)])
-    assert len(fam) == 1
-    assert fam[0]["slug"] == SLUG_NON_CLASS and fam[0]["conteggio"] == 2
+def test_nomi_tradotti_ma_link_col_nome_italiano():
+    it = pf._ingredienti_di_categoria(_grafo(), "ortaggi", "it")
+    en = pf._ingredienti_di_categoria(_grafo(), "ortaggi", "en")
+    assert [i["mostra"] for i in it] == ["pomodoro", "zucchina"]
+    assert {"nome": "pomodoro", "mostra": "tomato"} in en
 
 
-def test_aggrega_vuoto():
-    assert _aggrega_famiglie([]) == []
+def test_etichette_non_in_tabella():
+    nodi = _grafo() + [("x", {"categoria": "etichetta nuova"}), ("y", {"categoria": "etichetta nuova"})]
+    assert pf._etichette_non_in_tabella(nodi) == [{"etichetta": "etichetta nuova", "ingredienti": 2}]
 
 
-# --- INGREDIENTI DI UNA FAMIGLIA -------------------------------------------------
+# ── endpoint (Flask, lettura finta) ──────────────────────────────────────────────
 
-def test_ingredienti_di_famiglia_per_slug():
-    disp, nomi = _ingredienti_di_famiglia(_grafo_finto(), "solanaceae")
-    assert disp == "Solanaceae"
-    assert nomi == ["melanzana", "peperone", "pomodoro"]  # ordinati, dedup
-
-
-def test_ingredienti_di_famiglia_case_insensitive_e_nome_pieno():
-    # accetta tanto lo slug quanto il nome con grafia diversa
-    _, a = _ingredienti_di_famiglia(_grafo_finto(), "SOLANACEAE")
-    _, b = _ingredienti_di_famiglia(_grafo_finto(), "Solanaceae")
-    assert a == b == ["melanzana", "peperone", "pomodoro"]
+@pytest.fixture
+def client(monkeypatch):
+    import flask
+    monkeypatch.setattr(pf, "_leggi_nodi_ingrediente", lambda: _grafo())
+    app = flask.Flask("famiglie_prova", root_path=RADICE, template_folder="templates")
+    app.register_blueprint(pf.bp_famiglia)
+    return app.test_client()
 
 
-def test_ingredienti_non_classificato():
-    disp, nomi = _ingredienti_di_famiglia(_grafo_finto(), SLUG_NON_CLASS)
-    assert disp == NON_CLASSIFICATO
-    assert nomi == ["bicarbonato", "sale"]
+def test_v1_famiglie(client):
+    d = client.get("/v1/famiglie").get_json()
+    assert d["totale_ingredienti"] == 8
+    assert d["totale_categorie"] == 6
+    assert d["in_altro"] == 1
+    assert sum(c["conteggio"] for c in d["categorie"]) == d["totale_ingredienti"]
+    nomi = json.dumps([c["nome"] for c in d["categorie"]]).lower()
+    for grezza in ("alcoholic beverage", "plant", "cereali", "animal product"):
+        assert '"%s"' % grezza not in nomi
+    assert "famiglie" not in d                       # niente più chiave botanica
 
 
-def test_ingredienti_famiglia_inesistente_vuota():
-    disp, nomi = _ingredienti_di_famiglia(_grafo_finto(), "rosaceae")
-    assert nomi == []
+def test_v1_famiglia_dettaglio_e_lingua(client):
+    d = client.get("/v1/famiglia/ortaggi?lang=es").get_json()
+    assert d["titolo"] == "Hortalizas" and d["conteggio"] == 2
+    assert {"nome": "pomodoro", "mostra": "tomate"} in d["ingredienti"]
+    assert client.get("/v1/famiglia/solanaceae").status_code == 404
 
 
-def test_ingredienti_dedup():
-    nodi = [_nodo("pomodoro", "Solanaceae"), _nodo("pomodoro", "Solanaceae")]
-    _, nomi = _ingredienti_di_famiglia(nodi, "solanaceae")
-    assert nomi == ["pomodoro"]
+def test_db_assente(monkeypatch, client):
+    monkeypatch.setattr(pf, "_leggi_nodi_ingrediente", lambda: None)
+    assert client.get("/v1/famiglie").get_json()["categorie"] == []
+
+
+def test_sql_esclude_solo_motore(monkeypatch):
+    """La SELECT vera porta la stessa clausola di /v1/copertura-stato."""
+    import routes.criteri as criteri
+    eseguite = []
+
+    class Cur:
+        def execute(self, sql, params=()):
+            eseguite.append(sql)
+        def fetchall(self):
+            return [("pomodoro", {"categoria": "ortaggio"})]
+        def close(self):
+            pass
+
+    class Conn:
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def cursor(self):
+            return Cur()
+
+    monkeypatch.setattr(criteri, "DATABASE_URL", "postgres://finto")
+    monkeypatch.setattr(pf, "connessione", lambda: Conn())
+    assert pf._leggi_nodi_ingrediente() == [("pomodoro", {"categoria": "ortaggio"})]
+    assert "(data->>'solo_motore') IS NULL" in eseguite[0]
+    assert eseguite[0].lstrip().upper().startswith("SELECT")
+
+
+# ── pagina ──────────────────────────────────────────────────────────────────────
+
+def test_pagina_nel_design_attuale_senza_gergo(client):
+    r = client.get("/famiglie")
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert "/static/matter3.css" in html and "matter2.css" not in html
+    assert "/static/i18n-nuovo.js" in html
+    assert 'name="robots"' not in html
+    assert """href="/lab/'+encodeURIComponent(i.nome)""" in html
+    basso = html.lower()
+    for gergo in ("botanica", "wikidata", "tassonomia", "solo_motore", "endpoint", "grafo", "/ingrediente/"):
+        assert gergo not in basso, gergo
+    for lingua in ("en:", "es:"):
+        assert lingua in html

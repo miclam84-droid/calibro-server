@@ -277,7 +277,7 @@ ECCEZIONI_AI = {
 }
 # Le rotte /admin/* sono strumenti di Michele protetti dalla chiave admin: possono chiamare l'AI,
 # ma DEVONO controllare la chiave (verificato sotto).
-CONTROLLO_ADMIN = re.compile(r"_admin_ok\(|_admin_autenticato\(|_admin\(request|_admin_solo_header\(|"
+CONTROLLO_ADMIN = re.compile(r"_admin_ok\(|_admin_autenticato\(|_admin\(request|_admin_solo_header\(|\badmin_ok\(|"
                              r"ADMIN_SECRET|_admin_chiave_ok\(")
 # Scritture nel grafo da GET pubbliche ammesse: rotte /v1/criteri/* (GET = prova a secco; scrivono
 # solo con ?conferma=applica E chiave admin, controllo verificato sotto).

@@ -970,7 +970,7 @@ window.I18N_DICT = {
     var rid = _ricDaURL();
     if (rid){
       messaggio(_L({it:"Riapro la ricetta dal Quaderno…", en:"Reopening the recipe from the Notebook…", es:"Reabriendo la receta del Cuaderno…"}), false);
-      fetch("/v1/quaderno2/" + encodeURIComponent(rid), {headers:{"Accept":"application/json","X-Device-Id":devId()}})
+      fetch("/v1/quaderno2/" + encodeURIComponent(rid), {headers:idH()})
         .then(function(r){ return r.json().catch(function(){ return {}; }); })
         .then(function(j){
           var rec = j && j.record;
@@ -1023,6 +1023,16 @@ window.I18N_DICT = {
       }
       return d;
     } catch(e){ return "anon"; }
+  }
+
+  // Identità delle chiamate al Quaderno (riapri ?ric=, salva): X-Device-Id sempre, X-Token se hai
+  // fatto l'accesso → da collegato è il Quaderno dell'ACCOUNT (PR quaderno-account). Senza il token
+  // «Riapri in Componi» di una ricetta dell'account non la troverebbe.
+  function idH(extra){
+    var h = { "Accept": "application/json", "X-Device-Id": devId() };
+    try { var tk = localStorage.getItem("matter_token"); if (tk) h["X-Token"] = tk; } catch(e){}
+    if (extra) for (var k in extra) h[k] = extra[k];
+    return h;
   }
 
   function conProfiloList(){ return componenti.filter(function(c){ return c.trovato; }); }
@@ -1296,7 +1306,7 @@ window.I18N_DICT = {
 
     fetch("/v1/quaderno2/salva", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Accept": "application/json", "X-Device-Id": devId() },
+      headers: idH({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload)
     })
     .then(function(r){

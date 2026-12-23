@@ -74,8 +74,8 @@ def test_admin_ok_confronto_secret(monkeypatch):
     app = flask.Flask(__name__)
     with app.test_request_context("/admin/x?s=sbagliato"):
         assert admin._admin_ok(flask.request) is False
-    with app.test_request_context("/admin/x?s=giusto"):
-        assert admin._admin_ok(flask.request) is True
+    with app.test_request_context("/admin/x?s=giusto"):     # C7: ?s= non autentica più
+        assert admin._admin_ok(flask.request) is False
     with app.test_request_context("/admin/x", headers={"X-Admin-Secret": "giusto"}):
         assert admin._admin_ok(flask.request) is True
 

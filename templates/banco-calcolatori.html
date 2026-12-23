@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Calcolatori per il banco: idratazione impasti, estrazione caffè, bilanciamento drink, food cost, conversioni. Numeri da formule verificate, non stimati dall'AI.">
+<meta name="description" content="Calcolatori per il banco: idratazione, estrazione del caffè, lievitazione e temperatura, vino, resa. Conti fatti con formule, e per ogni regola la sua fonte.">
 <title>Banco · Calcolatori · Matter Bench</title>
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
@@ -52,6 +52,8 @@
 :root[data-theme="dark"] .banco-nav a{background:rgba(127,212,196,.12); color:#7FD4C4}
 footer{margin-top:32px; padding-top:16px; border-top:1px solid var(--riga); font-size:12.5px; color:var(--ink-soft); line-height:1.6}
 footer b{color:var(--ink); font-weight:600}
+.regole-lista{margin:8px 0 0; padding-left:18px}
+.regole-lista li{margin:4px 0}
 .calc-grid{display:grid; grid-template-columns:repeat(2,1fr); gap:10px}
 .calc-chip{display:flex; flex-direction:column; gap:3px; text-align:left; font-family:var(--sans); color:var(--ink); background:var(--card); border:1px solid var(--card-border); border-radius:var(--r); padding:13px 15px; cursor:pointer; transition:border-color .15s}
 .calc-chip:hover{border-color:var(--ink-soft)}
@@ -91,9 +93,9 @@ footer b{color:var(--ink); font-weight:600}
     <a href="/banco/calcolatori" aria-current="page" data-i18n="nav_calcolatori">Calcolatori</a>
   </nav>
   <header class="hero">
-    <div class="kind" data-i18n="kind">Calcolatori · le formule del mestiere</div>
+    <div class="kind" data-i18n="kind">Calcolatori</div>
     <h1 data-i18n="h1">I conti del banco</h1>
-    <p class="regola" data-i18n-html="regola">Numeri <b>calcolati da formule verificate</b>, non stimati dall'AI. Scegli il calcolatore, metti i tuoi dati, e Matter ti dice il risultato, se sei dentro il bersaglio e la <b>leva d'azione</b> per correggere.</p>
+    <p class="regola" data-i18n-html="regola">Scegli il calcolo e metti i tuoi dati. Il conto lo fa una formula, non l'AI. Accanto al risultato trovi <b>da dove viene il numero</b>: una fonte, un modello o una stima di mestiere.</p>
   </header>
 
   <a href="/banco/profilo" style="display:block; margin:14px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
@@ -114,8 +116,9 @@ footer b{color:var(--ink); font-weight:600}
   <main id="out"></main>
   <div class="state" id="state" hidden></div>
 
-  <footer data-i18n-html="footer">
-    Stessi dati, stesso risultato: ogni calcolatore applica una formula di riferimento del mestiere (diluizione: Dave Arnold; estrazione: SCA; idratazione/Q10: Hamelman). Diluizione dei cocktail e food cost hanno le loro pagine: Banco cocktail e Menu.
+  <footer>
+    <p data-i18n-html="footer">Le regole dei calcoli, con la loro fonte. Sono le stesse in tutta l'app.</p>
+    <ul id="regole" class="regole-lista"></ul>
   </footer>
 </div>
 
@@ -132,17 +135,17 @@ window.I18N_DICT = {
   nav_creativita:{it:"Creatività", en:"Creativity", es:"Creatividad"},
   nav_panificazione:{it:"Panificazione", en:"Baking", es:"Panificación"},
   nav_calcolatori:{it:"Calcolatori", en:"Calculators", es:"Calculadoras"},
-  kind:{it:"Calcolatori · le formule del mestiere", en:"Calculators · the formulas of the trade", es:"Calculadoras · las fórmulas del oficio"},
+  kind:{it:"Calcolatori", en:"Calculators", es:"Calculadoras"},
   h1:{it:"I conti del banco", en:"The bench's numbers", es:"Los números de la mesa"},
   regola:{
-    it:"Numeri <b>calcolati da formule verificate</b>, non stimati dall'AI. Scegli il calcolatore, metti i tuoi dati, e Matter ti dice il risultato, se sei dentro il bersaglio e la <b>leva d'azione</b> per correggere.",
-    en:"Numbers <b>calculated from verified formulas</b>, not estimated by AI. Choose the calculator, enter your data, and Matter tells you the result, whether you're within the target, and the <b>action lever</b> to correct it.",
-    es:"Números <b>calculados con fórmulas verificadas</b>, no estimados por la IA. Elige la calculadora, introduce tus datos, y Matter te dice el resultado, si estás dentro del objetivo y la <b>palanca de acción</b> para corregir."
+    it:"Scegli il calcolo e metti i tuoi dati. Il conto lo fa una formula, non l'AI. Accanto al risultato trovi <b>da dove viene il numero</b>: una fonte, un modello o una stima di mestiere.",
+    en:"Pick a calculation and enter your figures. A formula does the maths, not AI. Next to the result you'll see <b>where the number comes from</b>: a source, a model or a craft estimate.",
+    es:"Elige el cálculo e introduce tus datos. La cuenta la hace una fórmula, no la IA. Junto al resultado verás <b>de dónde sale el número</b>: una fuente, un modelo o una estimación de oficio."
   },
   footer:{
-    it:"Stessi dati, stesso risultato: ogni calcolatore applica una formula di riferimento del mestiere (diluizione: Dave Arnold; estrazione: SCA; idratazione/Q10: Hamelman). Diluizione dei cocktail e food cost hanno le loro pagine: Banco cocktail e Menu.",
-    en:"Same inputs, same result: each calculator applies a reference formula of the trade (dilution: Dave Arnold; extraction: SCA; hydration/Q10: Hamelman). Cocktail dilution and food cost have their own pages: Banco cocktail and Menu.",
-    es:"Mismos datos, mismo resultado: cada calculadora aplica una fórmula de referencia del oficio (dilución: Dave Arnold; extracción: SCA; hidratación/Q10: Hamelman). La dilución de cócteles y el food cost tienen sus propias páginas: Banco cocktail y Menu."
+    it:"Le regole dei calcoli, con la loro fonte. Sono le stesse in tutta l'app.",
+    en:"The rules behind the calculations, with their source. They're the same across the app.",
+    es:"Las reglas de los cálculos, con su fuente. Son las mismas en toda la app."
   },
   c_profilo_lbl:{it:"Memoria del banco", en:"Bench memory", es:"Memoria de la mesa"},
   c_profilo_t:{it:"Il tuo Profilo Tecnico →", en:"Your Technical Profile →", es:"Tu Perfil Técnico →"},
@@ -177,30 +180,36 @@ const OPT_L = {
   champagne:        {it:'champagne',         en:'champagne',      es:'champagne'},
   secchiello:       {it:'secchiello',        en:'ice bucket',     es:'cubitera'},
   frigo:            {it:'frigo',             en:'fridge',         es:'nevera'},
-  abbattitore:      {it:'abbattitore',       en:'blast chiller',  es:'abatidor'}
+  abbattitore:      {it:'abbattitore',       en:'blast chiller',  es:'abatidor'},
+  filtro:           {it:'filtro',            en:'filter',         es:'filtro'},
+  espresso:         {it:'espresso',          en:'espresso',       es:'espresso'},
+  rettangolare:     {it:'rettangolare',      en:'rectangular',    es:'rectangular'},
+  tonda:            {it:'tonda',             en:'round',          es:'redondo'}
 };
 // Messaggi ed etichette fisse dell'interfaccia (stringhe JS)
 const LBL = {
   calcola:        {it:'Calcola',        en:'Calculate',   es:'Calcular'},
   calcolo:        {it:'Calcolo…',       en:'Calculating…',es:'Calculando…'},
   correggi:       {it:'Correggi i campi segnati: finché un valore non è chiaro non calcolo nulla.', en:'Fix the marked fields: nothing is calculated until every value is clear.', es:'Corrige los campos marcados: no calculo nada hasta que cada valor esté claro.'},
-  noResp:         {it:'Il motore non ha risposto. Riprova tra poco.', en:"The engine didn't respond. Try again shortly.", es:'El motor no respondió. Inténtalo de nuevo en un momento.'},
-  noReach:        {it:'Non riesco a raggiungere il motore. Riprova.', en:"I can't reach the engine. Try again.", es:'No puedo alcanzar el motor. Inténtalo de nuevo.'},
-  risposto:       {it:'Il motore ha risposto: ', en:'The engine responded: ', es:'El motor respondió: '},
+  noResp:         {it:'Il calcolo non è riuscito. Riprova tra poco.', en:"The calculation didn't go through. Try again shortly.", es:'El cálculo no se completó. Inténtalo de nuevo en un momento.'},
+  noReach:        {it:'Connessione assente. Riprova.', en:'No connection. Try again.', es:'Sin conexión. Inténtalo de nuevo.'},
+  risposto:       {it:'Non posso calcolare: ', en:"I can't calculate: ", es:'No puedo calcular: '},
   noVal:          {it:'Nessun valore.', en:'No value.',   es:'Ningún valor.'},
-  mirino:         {it:'Mirino',         en:'Gauge',       es:'Indicador'},
-  dentro:         {it:'Dentro il bersaglio', en:'Within target', es:'Dentro del objetivo'},
-  fuori:          {it:'Fuori bersaglio',en:'Off target',  es:'Fuera del objetivo'},
+  mirino:         {it:'Dove sei',       en:'Where you are', es:'Dónde estás'},
+  dentro:         {it:'Dentro la finestra', en:'Inside the window', es:'Dentro de la ventana'},
+  fuori:          {it:'Fuori dalla finestra', en:'Outside the window', es:'Fuera de la ventana'},
   finestra:       {it:'finestra',       en:'window',      es:'ventana'},
-  interpretazione:{it:'Interpretazione.', en:'Interpretation.', es:'Interpretación.'},
-  leva:           {it:"Leva d'azione.", en:'Action lever.', es:'Palanca de acción.'},
+  interpretazione:{it:'In breve.', en:'In short.', es:'En breve.'},
+  leva:           {it:'Cosa fare.', en:'What to do.', es:'Qué hacer.'},
+  fonte:          {it:'Da dove viene il numero.', en:'Where the number comes from.', es:'De dónde sale el número.'},
   perche:         {it:'Chiedi a Matter perché', en:'Ask Matter why', es:'Pregunta a Matter por qué'},
   percheNota:     {it:'La domanda arriva in Chiedi con i tuoi dati: la puoi modificare prima di inviarla.', en:'The question opens in Ask with your figures: you can edit it before sending.', es:'La pregunta llega a Pregunta con tus datos: puedes modificarla antes de enviarla.'},
   valore:         {it:'valore', en:'value', es:'valor'},
   pq1:            {it:'Ho usato il calcolatore', en:'I used the calculator', es:'Usé la calculadora'},
   pq2:            {it:'Dati:', en:'Inputs:', es:'Datos:'},
   pq3:            {it:'Risultato:', en:'Result:', es:'Resultado:'},
-  pq4:            {it:'Perché esce questo risultato e cosa cambia al banco?', en:'Why this result, and what does it change at the bench?', es:'¿Por qué sale este resultado y qué cambia en la barra?'}
+  pq4:            {it:'Perché esce questo risultato e cosa cambia al banco?', en:'Why this result, and what does it change at the bench?', es:'¿Por qué sale este resultado y qué cambia en la barra?'},
+  avviso:         {it:'Ricontrolla.', en:'Double-check.', es:'Revisa.'}
 };
 const PERCHE = new Set(['bilanciamento_sour','idratazione_pane','estrazione_caffe']);
 
@@ -208,8 +217,13 @@ const CALC = [
  {id:'idratazione_pane', nome:{it:'Idratazione impasto', en:'Dough hydration', es:'Hidratación de masa'}, disc:'Panificazione', campi:[
    {k:'farina_g',l:{it:'Farina',en:'Flour',es:'Harina'},u:'g',d:1000},{k:'acqua_g',l:{it:'Acqua',en:'Water',es:'Agua'},u:'g',d:650}]},
  {id:'conversione_teglie', nome:{it:'Conversione teglie', en:'Pan conversion', es:'Conversión de moldes'}, disc:'Panificazione', campi:[
-   {k:'base1_cm',l:{it:'Base teglia attuale',en:'Current pan base',es:'Base del molde actual'},u:'cm',d:30},{k:'alt1_cm',l:{it:'Altezza teglia attuale',en:'Current pan height',es:'Alto del molde actual'},u:'cm',d:40},
-   {k:'base2_cm',l:{it:'Base teglia nuova',en:'New pan base',es:'Base del molde nuevo'},u:'cm',d:20},{k:'alt2_cm',l:{it:'Altezza teglia nuova',en:'New pan height',es:'Alto del molde nuevo'},u:'cm',d:30}]},
+   // CAL16: anche teglie tonde; «altezza» era ambiguo (sembrava il bordo): sono i due lati
+   {k:'forma1',l:{it:'Teglia attuale: forma',en:'Current pan: shape',es:'Molde actual: forma'},opts:['rettangolare','tonda'],d:'rettangolare'},
+   {k:'base1_cm',l:{it:'Teglia attuale: lato (o diametro, se tonda)',en:'Current pan: side (or diameter, if round)',es:'Molde actual: lado (o diámetro, si es redondo)'},u:'cm',d:30},
+   {k:'alt1_cm',l:{it:'Teglia attuale: altro lato (vuoto se tonda)',en:'Current pan: other side (empty if round)',es:'Molde actual: otro lado (vacío si es redondo)'},u:'cm',d:40,vuoto:true},
+   {k:'forma2',l:{it:'Teglia nuova: forma',en:'New pan: shape',es:'Molde nuevo: forma'},opts:['rettangolare','tonda'],d:'rettangolare'},
+   {k:'base2_cm',l:{it:'Teglia nuova: lato (o diametro, se tonda)',en:'New pan: side (or diameter, if round)',es:'Molde nuevo: lado (o diámetro, si es redondo)'},u:'cm',d:20},
+   {k:'alt2_cm',l:{it:'Teglia nuova: altro lato (vuoto se tonda)',en:'New pan: other side (empty if round)',es:'Molde nuevo: otro lado (vacío si es redondo)'},u:'cm',d:30,vuoto:true}]},
  {id:'bilanciamento_sour', nome:{it:'Bilanciamento sour', en:'Sour balancing', es:'Equilibrio del sour'}, disc:'Bar', campi:[
    {k:'spirit_vol',l:{it:'Distillato',en:'Spirit',es:'Destilado'},u:'ml',d:50},{k:'spirit_abv',l:{it:'Gradazione distillato',en:'Spirit strength',es:'Graduación del destilado'},u:'%',d:40},
    {k:'agrume_vol',l:{it:'Agrume',en:'Citrus',es:'Cítrico'},u:'ml',d:25},{k:'agrume_acid_perc',l:{it:'Acidità agrume',en:'Citrus acidity',es:'Acidez del cítrico'},u:'%',d:6},
@@ -217,9 +231,10 @@ const CALC = [
  {id:'pareggia_acidita', nome:{it:'Pareggia acidità', en:'Match acidity', es:'Igualar acidez'}, disc:'Bar', campi:[
    {k:'vol_ml',l:{it:'Volume',en:'Volume',es:'Volumen'},u:'ml',d:100},{k:'acido_cur_perc',l:{it:'Acidità attuale',en:'Current acidity',es:'Acidez actual'},u:'%',d:6},{k:'acido_tgt_perc',l:{it:'Acidità voluta',en:'Target acidity',es:'Acidez deseada'},u:'%',d:5}]},
  {id:'estrazione_caffe', nome:{it:'Estrazione caffè', en:'Coffee extraction', es:'Extracción de café'}, disc:'Caffè', campi:[
+   {k:'metodo',l:{it:'Metodo',en:'Method',es:'Método'},opts:['filtro','espresso'],d:'filtro'},
    {k:'dose_g',l:{it:'Dose macinato',en:'Ground dose',es:'Dosis de molido'},u:'g',d:18},{k:'bevanda_g',l:{it:'Bevanda in tazza',en:'Beverage in cup',es:'Bebida en taza'},u:'g',d:288},{k:'tds_perc',l:{it:'TDS misurato',en:'Measured TDS',es:'TDS medido'},u:'%',d:1.3}]},
- {id:'q10_fermentazione', nome:{it:'Q10 fermentazione', en:'Q10 fermentation', es:'Fermentación Q10'}, disc:'Trasversale', campi:[
-   {k:'tempo_base_h',l:{it:'Tempo di riferimento',en:'Reference time',es:'Tiempo de referencia'},u:'h',d:8},{k:'temp_ref_c',l:{it:'Temp di riferimento',en:'Reference temp',es:'Temp de referencia'},u:'°C',d:22},{k:'temp_reale_c',l:{it:'Temp reale',en:'Actual temp',es:'Temp real'},u:'°C',d:26}]},
+ {id:'q10_fermentazione', nome:{it:'Lievitazione e temperatura', en:'Rising time and temperature', es:'Fermentación y temperatura'}, disc:'Panificazione', campi:[
+   {k:'tempo_base_h',l:{it:'Quanto lievita di solito',en:'Usual rising time',es:'Tiempo habitual de fermentación'},u:'h',d:8},{k:'temp_ref_c',l:{it:'A che temperatura',en:'At what temperature',es:'A qué temperatura'},u:'°C',d:22},{k:'temp_reale_c',l:{it:'Temperatura di oggi',en:"Today's temperature",es:'Temperatura de hoy'},u:'°C',d:26}]},
  {id:'temperatura_servizio_vino', nome:{it:'Temperatura servizio vino', en:'Wine serving temperature', es:'Temperatura de servicio del vino'}, disc:'Vino', campi:[
    {k:'tipo_vino',l:{it:'Tipo di vino',en:'Wine type',es:'Tipo de vino'},opts:['rosso_strutturato','rosso_giovane','bianco','rosato','bollicina','dolce','champagne'],d:'bianco'},
    {k:'temp_attuale_c',l:{it:'Temperatura attuale',en:'Current temperature',es:'Temperatura actual'},u:'°C',d:20},
@@ -229,17 +244,41 @@ const CALC = [
  {id:'resa_calo_peso', nome:{it:'Resa e calo peso', en:'Yield and weight loss', es:'Rendimiento y merma'}, disc:'Cucina', campi:[
    {k:'peso_crudo_g',l:{it:'Peso crudo',en:'Raw weight',es:'Peso crudo'},u:'g',d:1000},{k:'costo_kg',l:{it:'Costo',en:'Cost',es:'Costo'},u:'€/kg',d:12},{k:'calo_perc',l:{it:'Calo in cottura',en:'Cooking loss',es:'Merma en cocción'},u:'%',d:25}]},
 ];
-const SKIP = new Set(['calcolo','fenomeno_id','interpretazione','leva_azione','spiegazione','bersaglio_min','bersaglio_max','scala_min','scala_max','valore_corrente','unita_mirino','dentro_bersaglio','errore']);
+const SKIP = new Set(['calcolo','fenomeno_id','interpretazione','leva_azione','spiegazione','bersaglio_min','bersaglio_max','scala_min','scala_max','valore_corrente','unita_mirino','dentro_bersaglio','errore','fonte','nota','valido','avvisi','lingua']);
 const _ACR = {abv:'ABV', tds:'TDS', ph:'pH', q10:'Q10'};
 const _UNIT = {g:'g', kg:'kg', ml:'ml', cl:'cl', cm:'cm', c:'°C', h:'h'};
 const ETICH_OUT = {
   abv_potenziale_perc:{it:'Grado potenziale (% vol)', en:'Potential strength (% vol)', es:'Grado potencial (% vol)'},
-  efficienza:{it:'Efficienza (ABV per °Bx)', en:'Efficiency (ABV per °Bx)', es:'Eficiencia (ABV por °Bx)'},
+  zuccheri_g_l:{it:'Zuccheri nel mosto (g/l)', en:'Sugars in the must (g/l)', es:'Azúcares en el mosto (g/l)'},
+  zucchero_g_100ml:{it:'Zucchero nel bicchiere (g/100 ml)', en:'Sugar in the glass (g/100 ml)', es:'Azúcar en el vaso (g/100 ml)'},
+  acidita_finale_perc:{it:'Acido nel bicchiere (g/100 ml)', en:'Acid in the glass (g/100 ml)', es:'Ácido en el vaso (g/100 ml)'},
+  abv_finale_perc:{it:'Alcol nel bicchiere (% vol)', en:'Alcohol in the glass (% ABV)', es:'Alcohol en el vaso (% vol)'},
+  vol_finale_ml:{it:'Volume finale (ml)', en:'Final volume (ml)', es:'Volumen final (ml)'},
+  diluizione_perc:{it:'Diluizione usata (%)', en:'Dilution used (%)', es:'Dilución usada (%)'},
+  coefficiente:{it:'Coefficiente', en:'Factor', es:'Coeficiente'},
+  area_partenza_cm2:{it:'Area teglia attuale (cm²)', en:'Current pan area (cm²)', es:'Área del molde actual (cm²)'},
+  area_arrivo_cm2:{it:'Area teglia nuova (cm²)', en:'New pan area (cm²)', es:'Área del molde nuevo (cm²)'},
+  peso_finito_g:{it:'Peso finito (g)', en:'Finished weight (g)', es:'Peso terminado (g)'},
+  peso_crudo_g:{it:'Peso crudo (g)', en:'Raw weight (g)', es:'Peso crudo (g)'},
+  calo_perc:{it:'Calo (%)', en:'Loss (%)', es:'Merma (%)'},
+  idratazione_perc:{it:'Idratazione (%)', en:'Hydration (%)', es:'Hidratación (%)'},
+  acido_citrico_g:{it:'Acido citrico da aggiungere (g)', en:'Citric acid to add (g)', es:'Ácido cítrico que añadir (g)'},
+  tipo_vino:{it:'Tipo di vino', en:'Wine type', es:'Tipo de vino'},
   costo_g_crudo:{it:'Costo al grammo (crudo)', en:'Cost per gram (raw)', es:'Costo por gramo (crudo)'},
   costo_g_finito:{it:'Costo al grammo (finito)', en:'Cost per gram (finished)', es:'Costo por gramo (terminado)'},
   costo_totale:{it:'Costo totale (€)', en:'Total cost (€)', es:'Costo total (€)'},
   temp_target_c:{it:'Temperatura di servizio (°C)', en:'Serving temperature (°C)', es:'Temperatura de servicio (°C)'},
-  temp_attuale_c:{it:'Temperatura attuale (°C)', en:'Current temperature (°C)', es:'Temperatura actual (°C)'}
+  temp_attuale_c:{it:'Temperatura attuale (°C)', en:'Current temperature (°C)', es:'Temperatura actual (°C)'},
+  tempo_base_h:{it:'Tempo di solito (h)', en:'Usual time (h)', es:'Tiempo habitual (h)'},
+  temp_ref_c:{it:'A che temperatura (°C)', en:'At what temperature (°C)', es:'A qué temperatura (°C)'},
+  temp_reale_c:{it:'Temperatura di oggi (°C)', en:"Today's temperature (°C)", es:'Temperatura de hoy (°C)'},
+  tempo_previsto_h:{it:'Tempo previsto (h)', en:'Expected time (h)', es:'Tiempo previsto (h)'},
+  direzione:{it:'Rispetto al solito', en:'Compared with usual', es:'Respecto a lo habitual'},
+  fascia:{it:'Fascia', en:'Band', es:'Franja'},
+  ey_perc:{it:'Resa di estrazione (%)', en:'Extraction yield (%)', es:'Rendimiento de extracción (%)'},
+  ratio:{it:'Rapporto', en:'Ratio', es:'Proporción'},
+  metodo:{it:'Metodo', en:'Method', es:'Método'},
+  minuti:{it:'Minuti (stima)', en:'Minutes (estimate)', es:'Minutos (estimación)'}
 };
 function umana(k){
   if(ETICH_OUT[k]) return _L(ETICH_OUT[k]);
@@ -267,7 +306,7 @@ function disegnaForm(c, vals){
   $form.innerHTML = c.campi.map(f=>{
     const lab = esc(_L(f.l));
     if(f.opts) return `<div class="field"><label>${lab}</label><div class="inp"><select data-k="${f.k}">${f.opts.map(o=>`<option value="${o}"${o===f.d?' selected':''}>${esc(OPT_L[o]?_L(OPT_L[o]):o.replace(/_/g,' '))}</option>`).join('')}</select></div></div>`;
-    return `<div class="field"><label>${lab}</label><div class="inp"><input data-k="${f.k}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${f.d}">${f.u?`<span class="unit">${esc(f.u)}</span>`:''}</div></div>`;
+    return `<div class="field"><label>${lab}</label><div class="inp"><input data-k="${f.k}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${f.d}"${f.vuoto?' data-vuoto="ammesso"':''}>${f.u?`<span class="unit">${esc(f.u)}</span>`:''}</div></div>`;
   }).join('') + `<button type="submit" class="calc">${esc(_L(LBL.calcola))}</button>`;
   if(vals){ $form.querySelectorAll('[data-k]').forEach(el=>{ if(vals[el.dataset.k]!==undefined && vals[el.dataset.k]!=='') el.value=vals[el.dataset.k]; }); }
 }
@@ -282,7 +321,7 @@ function render(d){
   ultimoRisultato=d;
   if(d.errore){ $state.hidden=false; $state.className='state err'; $state.innerHTML=_L(LBL.risposto)+esc(d.errore); $out.innerHTML=''; return; }
   $state.hidden=true;
-  const righe = Object.entries(d).filter(([k,v])=>!SKIP.has(k) && (typeof v==='number'||typeof v==='string')).map(([k,v])=>`<div class="res-row"><span class="res-k">${esc(umana(k))}</span>${(function(){var _v=String(v==null?"":v),_m=_v.match(/^(.*?)\s*\(([^)]*)\)\s*$/),_a=_m?_m[1].trim():_v,_b=_m?_m[2].trim():"";return `<span class="res-vbox"><span class="res-v">${esc(_a)}</span>`+(_b?`<span class="res-sub">${esc(_b)}</span>`:"")+`</span>`;})()}</div>`).join('');
+  const righe = Object.entries(d).filter(([k,v])=>!SKIP.has(k) && (typeof v==='number'||typeof v==='string')).map(([k,v])=>[k, (typeof v==='string' && OPT_L[v]) ? _L(OPT_L[v]) : v]).map(([k,v])=>`<div class="res-row"><span class="res-k">${esc(umana(k))}</span>${(function(){var _v=String(v==null?"":v),_m=_v.match(/^(.*?)\s*\(([^)]*)\)\s*$/),_a=_m?_m[1].trim():_v,_b=_m?_m[2].trim():"";return `<span class="res-vbox"><span class="res-v">${esc(_a)}</span>`+(_b?`<span class="res-sub">${esc(_b)}</span>`:"")+`</span>`;})()}</div>`).join('');
   let mir='';
   if(d.dentro_bersaglio!==undefined && d.valore_corrente!==undefined){
     const smin=d.scala_min, smax=d.scala_max, bmin=d.bersaglio_min, bmax=d.bersaglio_max, v=d.valore_corrente, ok=d.dentro_bersaglio;
@@ -295,9 +334,12 @@ function render(d){
   $out.innerHTML = `<section class="section">
     ${mir}
     <div class="res-card" style="margin-top:14px">${righe||`<p class="gloss">${esc(_L(LBL.noVal))}</p>`}</div>
+    ${(d.avvisi||[]).map(a=>`<p class="nota critico" role="status"><b>${esc(_L(LBL.avviso))}</b> ${esc(a)}</p>`).join('')}
     ${d.spiegazione?`<p class="nota">${esc(d.spiegazione)}</p>`:''}
     ${d.interpretazione?`<p class="nota"><b>${esc(_L(LBL.interpretazione))}</b> ${esc(d.interpretazione)}</p>`:''}
     ${d.leva_azione?`<p class="nota critico"><b>${esc(_L(LBL.leva))}</b> ${esc(d.leva_azione)}</p>`:''}
+    ${d.nota?`<p class="gloss" style="margin-top:10px">${esc(d.nota)}</p>`:''}
+    ${d.fonte?`<p class="gloss" style="margin-top:6px"><b>${esc(_L(LBL.fonte))}</b> ${esc(d.fonte)}</p>`:''}
     ${PERCHE.has(attivo&&attivo.id)?`<button type="button" class="calc perche-btn" id="perche-btn">${esc(_L(LBL.perche))}</button><p class="gloss perche-nota">${esc(_L(LBL.percheNota))}</p>`:''}
   </section>`;
   const pb=document.getElementById('perche-btn');
@@ -333,7 +375,7 @@ async function calcola(){
   Object.assign(parametri, letti.valori);
   $state.hidden=false; $state.className='state'; $state.innerHTML=esc(_L(LBL.calcolo)); $out.innerHTML='';
   try{
-    const r=await fetch('/calcola',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({calcolo:attivo.id,parametri})});
+    const r=await fetch('/calcola',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({calcolo:attivo.id,parametri,lang:(window._lang||'it')})});
     if(!r.ok){ const d=await r.json().catch(()=>({})); $state.className='state err'; $state.innerHTML=esc(d.errore||_L(LBL.noResp)); return; }
     render(await r.json());
   }catch(e){ $state.className='state err'; $state.innerHTML=esc(_L(LBL.noReach)); }
@@ -344,13 +386,23 @@ $form.addEventListener('submit', e=>{ e.preventDefault(); calcola(); });
 
 // al cambio lingua: ridisegna menu e, se un calcolatore è aperto, il form (conservando i valori) e l'ultimo risultato
 window.onI18nApply = function(){
-  menu();
+  menu(); disegnaRegole();
   if(attivo){
     const vals={}; $form.querySelectorAll('[data-k]').forEach(el=>{ vals[el.dataset.k]=el.value; });
     disegnaForm(attivo, vals);
-    if(ultimoRisultato) render(ultimoRisultato);
+    // i testi del risultato arrivano dal server nella lingua chiesta: si ricalcola, non si ridisegna
+    if(ultimoRisultato) calcola();
   }
 };
+
+// C3: le regole e le loro fonti arrivano dal server (regole_uniche.py), non sono copiate qui.
+let _regole=null;
+function disegnaRegole(){
+  const ul=document.getElementById('regole'); if(!ul||!_regole) return;
+  const ordine=['lievitazione','lievito','idratazione','caffe','vino','brix','sour','diluizione','teglie','food_cost','controlli'];
+  ul.innerHTML=ordine.filter(k=>_regole[k]).map(k=>`<li>${esc(_L(_regole[k]))}</li>`).join('');
+}
+fetch('/v1/regole-calcolo',{headers:{'Accept':'application/json'}}).then(r=>r.ok?r.json():null).then(d=>{ if(d){ _regole=d; disegnaRegole(); } }).catch(()=>{});
 
 menu();
 // FASE 1: apertura diretta dalla home (#c=<id>). L'hash non viene inviato al server.

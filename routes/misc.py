@@ -706,7 +706,7 @@ def abbina_esteso_genera(ingrediente):
     return jsonify(risultato)
 
 
-@bp.route("/admin/aggiungi-ingrediente/<ingrediente>", methods=["GET"])
+@bp.route("/admin/aggiungi-ingrediente/<ingrediente>", methods=["GET", "POST"])
 def admin_aggiungi_ingrediente(ingrediente):
     """Aggiunge un ingrediente NUOVO al grafo generando i suoi COMPOSTI aromatici (via AI, fatti
     chimici). Poi il grafo trova gli abbinamenti DA SOLO dai composti condivisi. Il modo GIUSTO."""
@@ -909,6 +909,15 @@ def libro_affiliato():
         return jsonify({"libro": None, "_err": str(e)[:80]}), 500
 
 
+@bp.route("/v1/regole-calcolo", methods=["GET"])
+def regole_calcolo_endpoint():
+    """C3: le regole dei calcolatori in chiaro, con la fonte, prese dall'unico modulo regole_uniche.
+    Le pagine le mostrano da qui: nessun numero di regola riscritto a mano nell'HTML. Niente AI, niente DB."""
+    from flask import jsonify
+    import regole_uniche
+    return jsonify(regole_uniche.descrizione_pubblica())
+
+
 @bp.route("/v1/motore/panificazione", methods=["POST"])
 def motore_panificazione_endpoint():
     """MOTORE OPERATIVO Panificazione Pro: dato l'obiettivo, progetta il processo completo.
@@ -919,19 +928,27 @@ def motore_panificazione_endpoint():
         from motore_panificazione import progetta
         r = progetta(
             tipo=d.get("tipo", "pizza_napoletana"),
-            n_panetti=int(d.get("n_panetti", 6)),
-            peso_panetto=int(d.get("peso_panetto", 280)),
+            # CAL10: niente int()/float() qui (int troncava 6,5 panetti in 6): li controlla il motore.
+            n_panetti=d.get("n_panetti", 6),
+            peso_panetto=d.get("peso_panetto", 280),
             metodo=d.get("metodo", "diretto"),
             idratazione=d.get("idratazione"),
-            temp_ambiente=float(d.get("temp_ambiente", 22)),
-            temp_farina=float(d.get("temp_farina", 20)),
-            ore_lievitazione=float(d.get("ore_lievitazione", 8)),
+            temp_ambiente=d.get("temp_ambiente", 22),
+            temp_farina=d.get("temp_farina", 20),
+            ore_lievitazione=d.get("ore_lievitazione", 8),
             ora_sfornata=d.get("ora_sfornata", "20:00"),
             temp_finale_voluta=d.get("temp_finale_voluta"),
             lang=d.get("lang", "it"),
             adesso=d.get("adesso"),   # ora locale del telefono (PR planner, CAL03)
         )
-        return jsonify(r)
+        # un valore fuori limite o non numerico (CAL10) è un errore di chi chiama, non del server
+        return jsonify(r), (400 if r.get("errore") else 200)
+    except (TypeError, ValueError):
+        # giro 2: un dato non numerico non è un errore del server
+        _m = {"it": "Valori non numerici: controlla panetti, peso, temperature e ore.",
+              "en": "Non-numeric values: check dough balls, weight, temperatures and hours.",
+              "es": "Valores no numéricos: revisa bollos, peso, temperaturas y horas."}
+        return jsonify({"errore": _m.get((d or {}).get("lang"), _m["it"])}), 400
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 
@@ -944,11 +961,9 @@ def motore_sbalzo_endpoint():
     try:
         d = request.get_json(force=True) or {}
         from motore_panificazione import ricalcola_sbalzo
-        return jsonify(ricalcola_sbalzo(
-            float(d.get("temp_originale", 22)),
-            float(d.get("temp_nuova", 22)),
-            float(d.get("ore_rimanenti", 8))
-        ))
+        # giro 2: i valori passano al motore così come arrivano; un dato non numerico -> 400 con messaggio
+        r = ricalcola_sbalzo(d.get("temp_originale", 22), d.get("temp_nuova", 22), d.get("ore_rimanenti", 8))
+        return jsonify(r), (400 if r.get("errore") else 200)
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 
@@ -970,9 +985,10 @@ def motore_cocktail_endpoint():
     try:
         d = request.get_json(force=True) or {}
         from motore_cocktail import progetta_cocktail
-        return jsonify(progetta_cocktail(int(d.get("volume_finale_ml",90)), float(d.get("gradazione_voluta",22)),
-                                         d.get("tecnica","stirred"), float(d.get("gradazione_ingredienti",40)),
-                                         lang=d.get("lang","it")))
+        # CAL10: i valori passano com'erano (niente int() che tronca 90,5 in 90): li controlla il motore.
+        return jsonify(progetta_cocktail(d.get("volume_finale_ml", 90), d.get("gradazione_voluta", 22),
+                                         d.get("tecnica", "stirred"), d.get("gradazione_ingredienti", 40),
+                                         lang=d.get("lang", "it")))
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 
@@ -1078,6 +1094,11 @@ def scheda_ingrediente(ingrediente_id):
             return jsonify({"errore": "ingrediente non trovato"}), 404
         nid = _c(r,"id",0); nome = _c(r,"name",1); data = _c(r,"data",2)
         dd = data if isinstance(data, dict) else (_j.loads(data) if data else {})
+        try:   # categoria di cucina pulita per la riga sotto il nome (la grezza resta in "categoria")
+            from categorie_cucina import categoria_cucina_info
+            cat_cucina = categoria_cucina_info((nome, dd))
+        except Exception:
+            cat_cucina = None
         prop = dd.get("proprieta", {})
         # varieta' figlie (stesso genitore o categoria)
         cat = dd.get("categoria")
@@ -1178,6 +1199,7 @@ def scheda_ingrediente(ingrediente_id):
             "caratteristica": car_out,
             "uso_tipico": uso_out,
             "categoria": cat,
+            "categoria_cucina": cat_cucina,
             "origine": dd.get("origine",""),
             "proprieta_principali": prop_alte,
             "dialoga_con": dialoga,

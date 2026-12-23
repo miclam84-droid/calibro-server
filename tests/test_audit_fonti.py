@@ -240,7 +240,7 @@ def test_endpoint_con_segreto_e_connessione_finta(monkeypatch):
         yield _FakeConn(rows)
 
     monkeypatch.setattr(af, "connessione", _fake_conn)
-    resp = _app().get("/admin/audit-fonti?s=topolino")
+    resp = _app().get("/admin/audit-fonti", headers={"X-Admin-Secret": "topolino"})
     assert resp.status_code == 200
     body = resp.get_json()
     assert body["totale_esaminati"] == 2

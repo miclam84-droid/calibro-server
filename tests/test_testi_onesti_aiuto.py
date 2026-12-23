@@ -6,7 +6,7 @@ b) I composti aromatici in comune descrivono una somiglianza chimica, non provan
 from js_funzioni import esegui, estrai_funzione, leggi
 
 HELP = leggi("templates/help.html")
-LAB = leggi("templates/laboratorio.html")
+LAB = leggi("templates/lab-esperimento.html")   # il vecchio laboratorio.html è stato unificato qui (22/12)
 HOME = leggi("templates/home-nuova.html")
 
 
@@ -49,7 +49,7 @@ CAUSA = [
     # help.html a1 (HTML + dizionario)
     "il motivo, non un'opinione", "il motivo, non un\\'opinione",
     "the reason, not an opinion", "el motivo, no una opinión",
-    # laboratorio.html footer (HTML + dizionario)
+    # vecchio footer di laboratorio.html (HTML + dizionario): non deve tornare nella pagina unica
     "nasce dai composti in comune", "comes from the compounds in common",
     "nace de los compuestos en común",
     # home-nuova.html d_analizza
@@ -72,7 +72,7 @@ def test_help_a1_somiglianza_chimica_it_en_es():
 def test_laboratorio_footer_testo_approvato_it_en_es():
     it = ("La condivisione di composti aromatici descrive una somiglianza chimica tra ingredienti. "
           "Non dimostra, da sola, che il loro abbinamento sia gradevole o gastronomicamente riuscito.")
-    assert LAB.count(it) == 2   # HTML statico + dizionario
+    assert LAB.count(it) == 1   # 22/12: dizionario del confronto nella pagina unica /lab (prima HTML + dizionario)
     assert ("Sharing aroma compounds describes a chemical similarity between ingredients. It does not "
             "prove, on its own, that their pairing is pleasant or gastronomically successful.") in LAB
     assert ("Compartir compuestos aromáticos describe una similitud química entre ingredientes. No "

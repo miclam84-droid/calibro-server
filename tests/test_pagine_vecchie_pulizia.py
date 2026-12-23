@@ -39,7 +39,8 @@ def test_build_html_non_e_piu_pubblica(client):
 
 
 def test_build_resta_solo_per_admin(client):
-    assert client.get("/admin/build").status_code == 403
+    r = client.get("/admin/build")   # C7: senza sessione rimanda al modulo di accesso
+    assert r.status_code == 302 and r.headers["Location"].startswith("/admin/accesso?prossima=")
     r = client.get("/admin/build", headers={"X-Admin-Secret": "chiave-di-prova"})
     assert r.status_code == 200
     assert b"Build Dataset Ingredienti" in r.data
@@ -170,8 +171,10 @@ def test_elenco_scienza_legge_q_dall_indirizzo():
 
 # ── /famiglie ───────────────────────────────────────────────────────────────────
 
-def test_famiglie_non_indicizzata_e_senza_link():
-    assert '<meta name="robots" content="noindex">' in leggi("templates/famiglie.html")
+def test_famiglie_senza_link_dalle_altre_pagine():
+    # PR famiglie-cucina (22-12): la pagina ora ha contenuto vero (categorie di cucina),
+    # quindi niente più noindex; l'ingresso dalla home lo decide Michele: nessun link.
+    assert 'name="robots"' not in leggi("templates/famiglie.html")
     for cartella in ("templates", "static"):
         for nome in os.listdir(os.path.join(RADICE, cartella)):
             if nome.endswith((".html", ".js")) and nome != "famiglie.html":

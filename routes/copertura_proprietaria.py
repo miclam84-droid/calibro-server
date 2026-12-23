@@ -9,7 +9,7 @@
 # Gli "scoperti" sono il bersaglio delle prossime ondate: ingredienti gia'
 # serviti dall'app ma ancora dipendenti da Ahn.
 #
-# Uso:  /admin/copertura-proprietaria?s=SECRET
+# Uso:  /admin/copertura-proprietaria
 #       &dominio=bar|cucina   (filtro opzionale)
 #       &min_composti=3       (solo nodi con almeno N composti; default 1)
 # ============================================================

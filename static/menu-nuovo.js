@@ -44,6 +44,15 @@
     try { var tk = localStorage.getItem("matter_token"); if (tk) h["X-Token"] = tk; } catch (e) {}
     return h;
   }
+  /* Quaderno sull'account (PR quaderno-account): le preparazioni salvate (lista, dettaglio) e il
+     food cost col TUO listino si leggono con la stessa identità del Quaderno: X-Device-Id sempre,
+     X-Token se hai fatto l'accesso. Senza token, da collegato, la lista resterebbe vuota e il
+     food cost perderebbe i tuoi prezzi (spostati sull'account all'accesso). */
+  function hdrQuaderno(extra) {
+    var h = hdrId(extra);
+    h["Accept"] = h["Accept"] || "application/json";
+    return h;
+  }
   /* G1: se il token salvato non vale più (scaduto), le rotte dei menu rispondono 401
      {codice:"sessione_scaduta"} e NON ripiegano sul dispositivo. Qui si spiega e si
      rimanda al login già esistente (pagina /account) in una nuova scheda, cosi' la carta
@@ -186,7 +195,7 @@
     if (btn) { btn.disabled = true; btn.textContent = L({ it: "aggiungo…", en: "adding…", es: "añadiendo…" }); }
     // best-effort: leggo i componenti della preparazione per dedurre gli allergeni lato backend
     fetch("/v1/quaderno2/" + encodeURIComponent(p.id), {
-      headers: { "Accept": "application/json", "X-Device-Id": devId() }
+      headers: hdrQuaderno()
     })
       .then(function (r) { return r.ok ? r.json() : null; })
       .catch(function () { return null; })
@@ -476,7 +485,7 @@
   }
   function caricaDisponibili() {
     mostraDispStato(L({ it: "Carico le tue preparazioni salvate…", en: "Loading your saved preparations…", es: "Cargando tus preparaciones guardadas…" }));
-    fetch("/v1/quaderno2/lista", { headers: { "Accept": "application/json", "X-Device-Id": devId() } })
+    fetch("/v1/quaderno2/lista", { headers: hdrQuaderno() })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, body: d }; }); })
       .then(function (res) {
         var d = res.body || {};
@@ -799,8 +808,11 @@
     return ({ food: "cucina", pizze: "bakery", drink: "bar", vini: "cucina" })[stato.tipoUI] || "cucina";
   }
   function strumOut() { return $("strum-out"); }
-  function strumPost(path, body) {
-    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Device-Id": devId() }, body: JSON.stringify(body) })
+  function strumPost(path, body, conQuaderno) {
+    // conQuaderno: la chiamata legge il TUO listino (food cost) → identità del Quaderno, col token
+    var h = conQuaderno ? hdrQuaderno({ "Content-Type": "application/json" })
+                        : { "Content-Type": "application/json", "X-Device-Id": devId() };
+    return fetch(path, { method: "POST", headers: h, body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }); });
   }
 
@@ -950,7 +962,7 @@
     if (strumDisc() === "bar") { strumDrinkCost(); return; }
     out.innerHTML = '<div class="strum-box"><div class="strum-lab">◇ ' + L({ it: "Food cost della carta", en: "Card food cost", es: "Food cost de la carta" }) + '</div><div class="strum-fonte" id="strum-fc-body">' + L({ it: "Calcolo…", en: "Computing…", es: "Calculando…" }) + "</div></div>";
     var payload = voci.map(function (v) { return { nome: v.nome, ingredienti: v.ingredienti || [] }; });
-    strumPost("/v1/menu/food-cost", { voci: payload }).then(function (j) {
+    strumPost("/v1/menu/food-cost", { voci: payload }, true).then(function (j) {
       var body = $("strum-fc-body"); if (!body) return;
       var vv = (j && j.voci) || [];
       var rows = vv.map(function (x) {

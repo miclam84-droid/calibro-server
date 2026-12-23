@@ -1640,13 +1640,19 @@ const App=(()=>{
     aggiornFoodCostBak([{n:'farina',vol:flour},{n:'acqua',vol:water}]);
   }
   function calcQ10(){
+    // C3 (CAL04): nessuna formula qui. La regola è una sola, sul server (regole_uniche.py):
+    // si chiede a /calcola, come fanno tutte le pagine. Fuori 12-32 °C il server non dà numeri.
     const tBase=+$('bk-t-base').value||0;
     const tRef=+$('bk-t-ref').value||24;
     const tReal=+$('bk-t-real').value||18;
     if(!tBase){$('bk-q10-out').innerHTML='';return;}
-    const tNew=tBase*Math.pow(2,(tRef-tReal)/8);
-    const dir=tReal<tRef?_t('ct_q10_freddo'):_t('ct_q10_caldo');
-    $('bk-q10-out').innerHTML=`${_t('ct_q10_out')} <b style="color:var(--e700)">${tNew.toFixed(1)} h</b> · ${dir}`;
+    fetch('/calcola',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({calcolo:'q10_fermentazione',parametri:{tempo_base_h:tBase,temp_ref_c:tRef,temp_reale_c:tReal}})})
+      .then(r=>r.json()).then(d=>{
+        if(d.tempo_previsto_h==null){$('bk-q10-out').textContent=d.spiegazione||d.errore||'';return;}
+        const dir=tReal<tRef?_t('ct_q10_freddo'):_t('ct_q10_caldo');
+        $('bk-q10-out').innerHTML=`${_t('ct_q10_out')} <b style="color:var(--e700)">${Number(d.tempo_previsto_h).toFixed(1)} h</b> · ${dir}`;
+      }).catch(()=>{$('bk-q10-out').innerHTML='';});
   }
   function calcPH(){
     const ph=+$('bk-ph').value||0;
@@ -2717,7 +2723,7 @@ var ONB4_STATIONS = [
   { id:'forno', disc:'panificazione', t:'In un forno o pizzeria', d:'Impasti, pane, pizza',
     prob:'Perché due impasti identici lievitano in modo diverso?', probSub:'Stessa farina. Stessa acqua. Cambia una variabile nascosta.',
     wowH:'Perché la lievitazione cambia', target:'24', unit:'°C temperatura finale impasto', measUnit:'°C', measLab:'Temperatura del tuo impasto',
-    chat:[['Problema','Temperatura finale impasto fuori target.'],['Perché','La fermentazione raddoppia ogni ~10°C. Bastano 2°C per cambiare i tempi.'],['__t__',''],['Azione','Calcola la temperatura dell\'acqua per centrare i 24°C.']] },
+    chat:[['Problema','Temperatura finale impasto fuori target.'],['Perché','La temperatura dell\'impasto decide la velocità della lievitazione. Bastano 2°C per cambiare i tempi.'],['__t__',''],['Azione','Calcola la temperatura dell\'acqua per centrare i 24°C.']] },
   { id:'cucina', disc:'cucina', t:'In cucina', d:'Piatti, salse, cotture',
     prob:'Perché una carbonara impazzisce?', probSub:'Non è la panna. È temperatura.',
     wowH:'Perché la carbonara impazzisce', target:'65', unit:'°C coagulazione ovoproteina', measUnit:'°C', measLab:'Temperatura della tua crema',

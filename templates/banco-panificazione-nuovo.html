@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Banco · Panificazione — Matter Bench</title>
-<meta name="description" content="Dall'ora di sfornata, a ritroso: dosi, lievito sulla temperatura e tabella di marcia. Metodo Hamelman (×3 ogni 9 °C).">
+<meta name="description" content="Dall'ora di sfornata, a ritroso: dosi, lievito secondo la temperatura e tabella di marcia, con la regola di lievitazione unica di Matter.">
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
@@ -91,7 +91,7 @@
   <header style="margin-top:22px">
     <span class="eyebrow" data-i18n="eyebrow_head">Panificazione · progetta dall'obiettivo</span>
     <h1 style="margin-top:4px" data-i18n="h1">Dall'ora di sfornata, a ritroso</h1>
-    <p class="regola" data-i18n-html="lede">Dimmi <b>cosa vuoi e a che ora</b>. Matter calcola dosi, lievito sulla temperatura e la <b>tabella di marcia</b>: a che ora impastare per sfornare in orario. Il lievito segue la regola di Hamelman (×3 ogni 9&nbsp;°C), non un numero fisso.</p>
+    <p class="regola" data-i18n-html="lede">Dimmi <b>cosa vuoi e a che ora</b>. Matter calcola dosi, lievito secondo la temperatura e la <b>tabella di marcia</b>: a che ora impastare per sfornare in orario.</p>
   </header>
 
   <form id="form" class="banco-form" autocomplete="off">
@@ -136,8 +136,9 @@
   <div id="out"></div>
   <div class="state" id="state" hidden></div>
 
-  <footer data-i18n-html="footer">
-    <b>Metodo: Jeffrey Hamelman — <i>Bread</i>.</b> Il lievito è calcolato sulla temperatura e sulle ore volute (×3 ogni 9&nbsp;°C): più caldo, meno lievito. La temperatura dell'acqua serve a centrare l'impasto finale. Gli orari della marcia sono un piano di partenza — se al banco la temperatura sbalza, i tempi vanno ricalibrati.
+  <footer>
+    <p data-i18n-html="footer">Gli orari sono un piano di partenza: l'impasto resta il giudice. La temperatura dell'acqua serve ad arrivare alla temperatura finale dell'impasto.</p>
+    <ul id="regole" style="margin:8px 0 0;padding-left:18px"></ul>
   </footer>
 </main>
 
@@ -152,7 +153,7 @@ window.I18N_DICT = {
   nav_calcolatori: {it:"Calcolatori", en:"Calculators", es:"Calculadoras"},
   eyebrow_head:    {it:"Panificazione · progetta dall'obiettivo", en:"Bread baking · plan from the goal", es:"Panificación · planifica desde el objetivo"},
   h1:              {it:"Dall'ora di sfornata, a ritroso", en:"From the bake-out time, backwards", es:"Desde la hora de horneado, hacia atrás"},
-  lede:            {it:"Dimmi <b>cosa vuoi e a che ora</b>. Matter calcola dosi, lievito sulla temperatura e la <b>tabella di marcia</b>: a che ora impastare per sfornare in orario. Il lievito segue la regola di Hamelman (×3 ogni 9&nbsp;°C), non un numero fisso.", en:"Tell me <b>what you want and when</b>. Matter works out the doses, the yeast from the temperature and the <b>timeline</b>: what time to mix so you bake on schedule. The yeast follows Hamelman's rule (×3 every 9&nbsp;°C), not a fixed number.", es:"Dime <b>qué quieres y a qué hora</b>. Matter calcula las dosis, la levadura según la temperatura y la <b>hoja de ruta</b>: a qué hora amasar para hornear a tiempo. La levadura sigue la regla de Hamelman (×3 cada 9&nbsp;°C), no un número fijo."},
+  lede:            {it:"Dimmi <b>cosa vuoi e a che ora</b>. Matter calcola dosi, lievito secondo la temperatura e la <b>tabella di marcia</b>: a che ora impastare per sfornare in orario.", en:"Tell me <b>what you want and when</b>. Matter works out the doses, the yeast for the temperature and the <b>timeline</b>: what time to mix so you bake on schedule.", es:"Dime <b>qué quieres y a qué hora</b>. Matter calcula las dosis, la levadura según la temperatura y la <b>hoja de ruta</b>: a qué hora amasar para hornear a tiempo."},
   grp_cosa:        {it:"Il prodotto", en:"The product", es:"El producto"},
   grp_dosi:        {it:"Dosi", en:"Amounts", es:"Dosis"},
   grp_ambiente:    {it:"Ambiente e tempi", en:"Environment & timing", es:"Ambiente y tiempos"},
@@ -175,7 +176,7 @@ window.I18N_DICT = {
   sb_lbl_temp:     {it:"Nuova temperatura", en:"New temperature", es:"Nueva temperatura"},
   sb_lbl_ore:      {it:"Ore che ti restano", en:"Hours you have left", es:"Horas que te quedan"},
   sb_btn:          {it:"Ricalcola i tempi", en:"Recompute the timing", es:"Recalcular los tiempos"},
-  footer:          {it:"<b>Metodo: Jeffrey Hamelman — <i>Bread</i>.</b> Il lievito è calcolato sulla temperatura e sulle ore volute (×3 ogni 9&nbsp;°C): più caldo, meno lievito. La temperatura dell'acqua serve a centrare l'impasto finale. Gli orari della marcia sono un piano di partenza — se al banco la temperatura sbalza, i tempi vanno ricalibrati.", en:"<b>Method: Jeffrey Hamelman — <i>Bread</i>.</b> The yeast is worked out from the temperature and the hours you want (×3 every 9&nbsp;°C): warmer means less yeast. The water temperature is there to hit the final dough temperature. The schedule times are a starting plan — if the temperature swings at the bench, the times need recalibrating.", es:"<b>Método: Jeffrey Hamelman — <i>Bread</i>.</b> La levadura se calcula según la temperatura y las horas deseadas (×3 cada 9&nbsp;°C): más calor, menos levadura. La temperatura del agua sirve para acertar la temperatura final de la masa. Los horarios de la hoja de ruta son un plan de partida — si en la mesa la temperatura varía, los tiempos se recalibran."}
+  footer:          {it:"Gli orari sono un piano di partenza: l'impasto resta il giudice. La temperatura dell'acqua serve ad arrivare alla temperatura finale dell'impasto.", en:"The times are a starting plan: the dough is still the judge. The water temperature is there to reach the final dough temperature.", es:"Los horarios son un plan de partida: la masa sigue siendo el juez. La temperatura del agua sirve para llegar a la temperatura final de la masa."}
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
@@ -191,7 +192,7 @@ const KEY = new Set(['IMPASTO FINALE','SFORNA','START BIGA','START POOLISH','IMP
 
 function render(d){
   ultimoD = d;
-  if(d.errore){ setState(_L({it:'Il motore ha risposto con un errore: ', en:'The engine returned an error: ', es:'El motor respondió con un error: '})+esc(d.errore), true); $out.innerHTML=''; return; }
+  if(d.errore){ setState(_L({it:'Non posso calcolare: ', en:"I can't calculate: ", es:'No puedo calcular: '})+esc(d.errore), true); $out.innerHTML=''; return; }
   $state.hidden = true;
   const o = d.dosi || {};
   const olio = (o.olio!=null && o.olio!==0) ? riga(_L({it:'Olio', en:'Oil', es:'Aceite'}), o.olio+' g') : '';
@@ -201,11 +202,11 @@ function render(d){
       <div class="res-card">
         ${riga(_L({it:'Farina nel prefermento', en:'Flour in the preferment', es:'Harina en el prefermento'}), pre.farina+' g')}
         ${riga(_L({it:'Acqua nel prefermento', en:'Water in the preferment', es:'Agua en el prefermento'}), pre.acqua+' g')}
-        ${pre.lievito ? riga(_L({it:'Lievito nel prefermento', en:'Yeast in the preferment', es:'Levadura en el prefermento'}), pre.lievito+' g') : ''}
+        ${pre.lievito ? riga(_L({it:'Lievito nel prefermento', en:'Yeast in the preferment', es:'Levadura en el prefermento'}), pre.lievito+' g'+(pre.lievito_pct!=null?` · ${pre.lievito_pct}%`:'')) : ''}
         ${pre.tempo ? riga(_L({it:'Riposo', en:'Rest', es:'Reposo'}), pre.tempo) : ''}
         ${riga(_L({it:'Farina nell\'impasto finale', en:'Flour in the final dough', es:'Harina en la masa final'}), pre.farina_impasto_finale+' g')}
         ${riga(_L({it:'Acqua nell\'impasto finale', en:'Water in the final dough', es:'Agua en la masa final'}), pre.acqua_impasto_finale+' g')}
-      </div></div>` : '';
+      </div>${pre.lievito_nota?`<p class="gloss" style="margin-top:8px">${esc(pre.lievito_nota)}</p>`:''}</div>` : '';
   const march = (d.timeline||[]).map(t=>{
     const k = KEY.has(String(t.fase||'').toUpperCase()) ? ' key' : '';
     return `<div class="tap${k}"><span class="tap-ora">${esc(t.ora||'')}</span><span class="tap-b"><div class="tap-fase">${esc(t.fase||'')}</div>${t.nota?`<div class="tap-nota">${esc(t.nota)}</div>`:''}</span></div>`;
@@ -219,12 +220,14 @@ function render(d){
         ${riga(_L({it:'Acqua', en:'Water', es:'Agua'}), (o.acqua??'—')+' g')}
         ${riga(_L({it:'Sale', en:'Salt', es:'Sal'}), (o.sale??'—')+' g')}
         ${olio}
-        ${riga(_L({it:'Lievito fresco', en:'Fresh yeast', es:'Levadura fresca'}), (o.lievito_fresco??'—')+' g'+(o.lievito_pct!=null?` · ${o.lievito_pct}%`:''))}
+        ${riga(_L({it:'Lievito fresco', en:'Fresh yeast', es:'Levadura fresca'}), o.lievito_fresco!=null ? (o.lievito_fresco+' g'+(o.lievito_pct!=null?` · ${o.lievito_pct}%`:'')) : _L({it:'da decidere al banco', en:'decide at the bench', es:'a decidir en la mesa'}))}
       </div>
       <div class="acqua">
         <div class="n">${d.temperatura_acqua!=null ? d.temperatura_acqua+'°C' : '—'}</div>
         <div class="l">${_L({it:'Temperatura dell\'acqua, per arrivare a ', en:'Water temperature, to reach ', es:'Temperatura del agua, para llegar a '})}${d.temp_finale_impasto!=null?d.temp_finale_impasto:'—'}${_L({it:'°C di impasto finale.', en:'°C of final dough.', es:'°C de masa final.'})}</div>
       </div>
+      ${d.temperatura_acqua_nota?`<p class="gloss" style="margin-top:8px">${esc(d.temperatura_acqua_nota)}</p>`:''}
+      ${d.fonte_parametri?`<p class="gloss" style="margin-top:6px">${esc(d.fonte_parametri)}</p>`:''}
       ${preHtml}
       <div class="sechead" style="margin-top:22px"><h2>${_L({it:'Tabella di marcia', en:'Timeline', es:'Hoja de ruta'})}</h2><p>${_L({it:'Dall\'ora di sfornata, a ritroso: quando fare cosa.', en:'From the bake-out time, backwards: when to do what.', es:'Desde la hora de horneado, hacia atrás: cuándo hacer qué.'})}</p></div>
       ${d.avviso_orario?`<p class="nota" role="status"><b>${_L({it:'Attenzione all\'orario.', en:'Mind the time.', es:'Atención al horario.'})}</b> ${esc(d.avviso_orario)}</p>`:''}
@@ -264,10 +267,20 @@ async function calcolaSbalzo(tempOriginale){
     var d = await r.json().catch(function(){ return {}; });
     if(!r.ok || d.errore){ out.innerHTML='<p class="gloss">'+_L({it:'Non riesco a ricalcolare adesso.', en:"I can't recompute right now.", es:'No puedo recalcular ahora.'})+'</p>'; return; }
     renderSbalzo(d, oreRim, out);
-  }catch(e){ out.innerHTML='<p class="gloss">'+_L({it:'Motore non raggiungibile ora.', en:'Engine not reachable now.', es:'Motor no disponible ahora.'})+'</p>'; }
+  }catch(e){ out.innerHTML='<p class="gloss">'+_L({it:'Connessione assente. Riprova.', en:'No connection. Try again.', es:'Sin conexión. Inténtalo de nuevo.'})+'</p>'; }
 }
 
 function renderSbalzo(d, oreInserite, out){
+  if(d.valido === false || d.ore_rimanenti_ricalcolate == null){
+    // l'intervallo di validità arriva dal server (regole_uniche), non è scritto qui
+    var c = (_regole && _regole.costanti) || {};
+    var iv = (c.lievitazione_valida_da_c!=null && c.lievitazione_valida_a_c!=null) ? (c.lievitazione_valida_da_c+'–'+c.lievitazione_valida_a_c+' °C') : '';
+    out.innerHTML = '<p class="nota" role="status"><b>'+_L({it:'Niente numero.', en:'No number.', es:'Ningún número.'})+'</b> '+
+      (iv ? _L({it:'Fuori da ', en:'Outside ', es:'Fuera de '})+iv+_L({it:' la regola della lievitazione non regge.', en:' the rising rule doesn\'t hold.', es:' la regla de la fermentación no vale.'})
+          : _L({it:'A questa temperatura la regola della lievitazione non regge.', en:'At this temperature the rising rule doesn\'t hold.', es:'A esta temperatura la regla de la fermentación no vale.'}))+
+      ' '+_L({it:'Guarda l\'impasto (il raddoppio), non l\'orologio.', en:'Watch the dough (the rise), not the clock.', es:'Mira la masa (el crecimiento), no el reloj.'})+'</p>';
+    return;
+  }
   var pct = +d.variazione_velocita_pct || 0;
   var oreRic = (d.ore_rimanenti_ricalcolate!=null) ? +d.ore_rimanenti_ricalcolate : oreInserite;
   var accelera = pct >= 0;
@@ -284,7 +297,7 @@ function renderSbalzo(d, oreInserite, out){
     '<div class="acqua" style="margin-top:14px"><div class="n">'+ (Math.round(oreRic*10)/10) +' h</div>'+
     '<div class="l">'+_L({it:'di lievitazione rimasta, invece di ', en:'of rising left, instead of ', es:'de fermentación restante, en vez de '})+ (Math.round(oreInserite*10)/10) +' h.</div></div>'+
     '<p class="nota"><b>'+esc(velTxt + pctAbs + '%')+'.</b> '+esc(versoTxt)+'</p>'+
-    '<p class="gloss">'+_L({it:'Regola Q10 della fermentazione: la velocità cambia con la temperatura. Il numero è un orientamento — l\'impasto resta il giudice: guarda il raddoppio, non solo l\'orologio.', en:'Q10 rule of fermentation: the rate changes with temperature. The number is a guide — the dough is still the judge: watch the rise, not just the clock.', es:'Regla Q10 de la fermentación: la velocidad cambia con la temperatura. El número es una orientación — la masa sigue siendo el juez: mira el crecimiento, no solo el reloj.'})+'</p>';
+    '<p class="gloss">'+_L({it:'Stessa regola di tutta l\'app (vedi in fondo alla pagina). Il numero è un orientamento: l\'impasto resta il giudice, guarda il raddoppio e non solo l\'orologio.', en:'Same rule as the rest of the app (see the bottom of the page). The number is a guide: the dough is still the judge, watch the rise and not just the clock.', es:'La misma regla de toda la app (mira al final de la página). El número es una orientación: la masa sigue siendo el juez, mira el crecimiento y no solo el reloj.'})+'</p>';
 }
 
 async function calcola(){
@@ -308,15 +321,22 @@ async function calcola(){
   };
   try{
     const r = await fetch('/v1/motore/panificazione', {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body: JSON.stringify(body)});
-    if(!r.ok){ const d=await r.json().catch(()=>({})); setState(_L({it:'Il motore ha risposto con un errore (', en:'The engine returned an error (', es:'El motor respondió con un error ('})+r.status+'). '+esc(d.errore||_L({it:'Riprova.', en:'Try again.', es:'Inténtalo de nuevo.'})), true); return; }
+    if(!r.ok){ const d=await r.json().catch(()=>({})); setState(_L({it:'Il calcolo non è riuscito (', en:"The calculation didn't go through (", es:'El cálculo no se completó ('})+r.status+'). '+esc(d.errore||_L({it:'Riprova.', en:'Try again.', es:'Inténtalo de nuevo.'})), true); return; }
     render(await r.json());
-  }catch(e){ setState(_L({it:'Non riesco a raggiungere il motore adesso. Riprova tra poco.', en:"I can't reach the engine right now. Try again shortly.", es:'No puedo contactar con el motor ahora. Inténtalo de nuevo en un momento.'}), true); }
+  }catch(e){ setState(_L({it:'Connessione assente. Riprova tra poco.', en:'No connection. Try again shortly.', es:'Sin conexión. Inténtalo de nuevo en un momento.'}), true); }
 }
 document.getElementById('form').addEventListener('submit', e=>{ e.preventDefault(); calcola(); });
+// C3: le regole e le loro fonti dal server (regole_uniche.py), non copiate qui.
+var _regole = null;
+function disegnaRegole(){
+  var ul = document.getElementById('regole'); if(!ul || !_regole) return;
+  ul.innerHTML = ['lievitazione','lievito'].filter(function(k){ return _regole[k]; }).map(function(k){ return '<li>'+esc(_L(_regole[k]))+'</li>'; }).join('');
+}
+fetch('/v1/regole-calcolo',{headers:{'Accept':'application/json'}}).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){ if(d){ _regole=d; disegnaRegole(); } }).catch(function(){});
 // al cambio lingua rifaccio la chiamata: anche obiettivo/metodo/timeline/note sono localizzati lato
 // server, quindi un re-render coi dati vecchi non basta. Guardia per non raddoppiare il primo load.
 var _firstDone = false;
-window.onI18nApply = function(){ if(_firstDone){ calcola(); } };
+window.onI18nApply = function(){ disegnaRegole(); if(_firstDone){ calcola(); } };
 calcola().finally(function(){ _firstDone = true; });
 </script>
 <footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
