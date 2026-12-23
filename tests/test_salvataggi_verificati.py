@@ -11,7 +11,7 @@ Cosa resta garantito:
    e si rileggono col token (anche da un altro dispositivo); un altro utente non le vede.
 3. Quaderno: si salva, si rilegge, si archivia; un altro dispositivo non vede, non apre e non
    modifica gli appunti altrui. Con l'account (PR quaderno-account) il Quaderno passa sull'account
-   e si ritrova da un altro telefono (prima restava del DISPOSITIVO: proposta P1 di questa PR).
+   (col sì esplicito per le voci scritte prima senza accesso) e si ritrova da un altro telefono (prima restava del DISPOSITIVO: proposta P1 di questa PR).
 4. Cancella account: via le conversazioni, le misure e (PR quaderno-account) il Quaderno
    dell'account; i dati di un altro utente intatti.
 """
@@ -175,9 +175,13 @@ def test_quaderno_salva_rilegge_archivia_e_passa_sull_account(ambiente):
     assert c.post("/v1/quaderno2/%s/aggiorna" % rid, headers=_h(dev=DEV_B), json={"archiviato": True}).status_code == 404
     assert _titoli(c, _h(dev=DEV_A)) == ["Nota di A"]
 
-    # accesso (PR quaderno-account): gli appunti del dispositivo passano sull'account; le pagine,
-    # da collegato, mandano il token
+    # accesso (PR quaderno-account): gli appunti del dispositivo NON passano da soli (giro 2:
+    # telefono condiviso); passano col sì esplicito. Le pagine, da collegato, mandano il token.
     tok_a = _iscrivi(ambiente, "a@prova.local", "password-a-123", DEV_A)
+    assert _titoli(c, _h(dev=DEV_A, tok=tok_a)) == []
+    firma = c.get("/v1/quaderno2/dispositivo", headers=_h(dev=DEV_A, tok=tok_a)).get_json()["firma"]
+    r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(dev=DEV_A, tok=tok_a), json={"firma": firma})
+    assert r.get_json() == {"ok": True, "spostate": 1}
     _nota(c, _h(dev=DEV_A, tok=tok_a), "Nota scritta da collegato")
     assert sorted(_titoli(c, _h(dev=DEV_A, tok=tok_a))) == ["Nota di A", "Nota scritta da collegato"]
     assert _titoli(c, _h(dev=DEV_A)) == []          # senza token (dopo «Esci») non si vedono

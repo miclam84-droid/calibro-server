@@ -167,8 +167,8 @@ def _tabella_esiste(cur, nome):
 
 def merge_device_su_utente(device_id, user_id):
     """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince.
-    Sposta sull'account anche lo storico del banco (misure_banco) e il Quaderno (quaderno_record),
-    nella stessa transazione: o tutto o niente.
+    Sposta sull'account anche lo storico del banco (misure_banco), nella stessa transazione.
+    Il Quaderno no: passa sull'account solo con il sì dell'utente (routes/quaderno_unico.py).
 
     Usa una connessione SUA: va chiamata DOPO il commit della transazione che ha attivato
     l'account o creato la sessione (verifica email, login), altrimenti il primo controllo
@@ -205,16 +205,11 @@ def merge_device_su_utente(device_id, user_id):
         if _tabella_esiste(cur, "misure_banco"):
             cur.execute("""UPDATE misure_banco SET chiave_tipo='user', chiave=%s
                            WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
-        # QUADERNO SULL'ACCOUNT (PR quaderno-account): le voci scritte da anonimo su questo
-        # dispositivo (appunti, ricette, prezzi del listino, misure sensoriali, esperimenti…)
-        # passano sull'account. Stesso spostamento delle misure: nessuna copia, nessun conflitto
-        # (id primario invariato), idempotente (una seconda unione non trova più righe device).
-        # Le pagine del Quaderno, da collegato, leggono e scrivono col token: le voci spostate si
-        # ritrovano da ogni dispositivo dell'account; dopo «Esci» il dispositivo torna a vedere
-        # solo le sue voci anonime (nessuna, subito dopo l'unione).
-        if _tabella_esiste(cur, "quaderno_record"):
-            cur.execute("""UPDATE quaderno_record SET chiave_tipo='user', chiave=%s
-                           WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
+        # Il QUADERNO qui NON si sposta (revisore 23/12, PR #835 giro 2): su un telefono condiviso
+        # le voci anonime possono essere di un'altra persona. Passano sull'account solo con un sì
+        # esplicito: POST /v1/quaderno2/dispositivo/sposta (routes/quaderno_unico.py).
+        # NB: misure_banco e stato_fenomeni (sopra) si spostano ancora in automatico, come prima di
+        # questa PR: stesso problema, segnalato al revisore, da decidere a parte.
         # rimuovo le righe del device (ora fuse nell'account)
         cur.execute("DELETE FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s", (device_id,))
         conn.commit()

@@ -36,7 +36,7 @@ AIUTI = {
     "templates/componi-nuovo.html": ("idH(",),
     "templates/analizza.html": ("idH(",),
     "templates/esperimenti.html": ("H()",),
-    "templates/account-nuovo.html": ("{headers:h}",),   # solo la lettura per la conferma dello spostamento
+    "static/quaderno-sposta.js": ("intestazioni(",),   # domanda e «sì» dello spostamento (giro 2)
     "static/menu-nuovo.js": ("hdrQuaderno(",),
     "static/matter-planner.js": ("_plIdentita(",),
 }
@@ -130,6 +130,7 @@ def _casi():
     es = leggi("templates/esperimenti.html")
     mn = leggi("static/menu-nuovo.js")
     pl = leggi("static/matter-planner.js")
+    qs = leggi("static/quaderno-sposta.js")
     return [
         ("quaderno-nuovo#_h", "\n".join(estrai_funzione(q, x) for x in ("function _uuid(", "function _dev(", "function _h(")), "_h()"),
         ("lab-esperimento#_idH", "\n".join(estrai_funzione(lab, x) for x in ("function _uuid(", "function _devId(", "function _idH(")), "_idH()"),
@@ -138,6 +139,7 @@ def _casi():
         ("esperimenti#H", "\n".join(estrai_funzione(es, x) for x in ("function _uuid(", "function deviceId(", "function H(")), "H()"),
         ("menu-nuovo.js#hdrQuaderno", "\n".join(estrai_funzione(mn, x) for x in ("function devId(", "function hdrId(", "function hdrQuaderno(")), "hdrQuaderno()"),
         ("matter-planner.js#_plIdentita", estrai_funzione(pl, "function _plIdentita("), "_plIdentita({})"),
+        ("quaderno-sposta.js#intestazioni", "\n".join(estrai_funzione(qs, x) for x in ("function leggi(", "function intestazioni(")), "intestazioni()"),
     ]
 
 
@@ -163,3 +165,26 @@ def test_aiuto_col_token_ma_senza_device_non_usa_il_token_come_device(nome, codi
     h = _node({"matter_token": TOKEN}, codice, espr)
     assert h.get("X-Device-Id") != TOKEN, (nome, h)
     assert h.get("X-Token") == TOKEN, (nome, h)
+
+
+# ── giro 2 (revisore 23/12): lo spostamento è esplicito ────────────────────────
+
+def test_spostamento_solo_col_si_nelle_pagine():
+    qs = leggi("static/quaderno-sposta.js")
+    # l'unico POST di spostamento parte dal pulsante «Sì»; il «No» non chiama il server
+    assert qs.count("fetch(\"/v1/quaderno2/dispositivo/sposta\"") == 1
+    i = qs.index('si.addEventListener("click"')
+    assert qs.index("fetch(\"/v1/quaderno2/dispositivo/sposta\"") > i
+    no = estrai_funzione(qs[qs.index('no.addEventListener("click", function'):], "function")
+    assert "fetch" not in no and "segnaRifiuto" in no
+    assert "setItem(\"matter_device_id\"" not in qs and "setItem('matter_device_id'" not in qs   # non crea device_id
+    for testo in ("Sì, sono mie: spostale", "No, lasciale su questo telefono", "Yes, they're mine: move them",
+                  "No, leave them on this phone", "Sí, son mías: pásalas", "No, déjalas en este teléfono"):
+        assert testo in qs, testo
+    for f, slot in (("templates/account-nuovo.html", "acc-quaderno-sposta"), ("templates/quaderno-nuovo.html", "qd-sposta")):
+        t = leggi(f)
+        assert '<script src="/static/quaderno-sposta.js' in t and 'id="%s"' % slot in t, f
+        assert "MatterQuadernoSposta.monta(" in t, f
+    acc = leggi("templates/account-nuovo.html")
+    assert "{sempre:true}" in acc                  # su Account resta sempre la via per spostarle dopo
+    assert "sempre:true" not in leggi("templates/quaderno-nuovo.html")   # sul Quaderno un «no» basta

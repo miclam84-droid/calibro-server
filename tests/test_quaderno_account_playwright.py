@@ -8,9 +8,12 @@ Analizza: nessuna chiamata AI, nessuna rete esterna.
 
 Flussi:
 1. due telefoni, stesso account: stesso Quaderno (leggere, scrivere, archiviare);
-   anonimo → iscrizione: le voci del telefono passano sull'account, con la conferma visibile;
-   «Esci»: il telefono non mostra più il Quaderno; un altro account e un anonimo non vedono niente;
-2. accesso con password: conferma con il numero di voci spostate (appunti + listino);
+   anonimo → iscrizione: le voci del telefono NON passano da sole; il riquadro su /account chiede,
+   «Sì, sono mie» le sposta; «Esci»: il telefono non mostra più il Quaderno; un altro account e un
+   anonimo non vedono niente;
+2. telefono condiviso (giro 2, revisore 23/12): A scrive da anonimo, B accede → le voci non passano
+   a B; B dice «no» → restano sul telefono, la domanda non torna sul Quaderno ma resta su Account;
+   A accede e dice «sì» → passano ad A;
 3. dopo l'accesso, da un ALTRO telefono: Quaderno (food cost col tuo listino), «Riapri in Componi»,
    salva in Componi, «Porta nel Menu» e food cost del Menu, Planner (i tuoi prezzi presenti),
    Laboratorio (confronto salvato e riaperto), Analizza (salvata e riaperta); dopo «Esci» il
@@ -158,9 +161,15 @@ def _apri_voce(p, srv, titolo):
     p.wait_for_selector("#vista-dettaglio:not([hidden]) .res-head")
 
 
-def _esito_quaderno(p):
-    p.wait_for_selector("#acc-quaderno-esito:not([hidden])")
-    return p.inner_text("#acc-quaderno-esito")
+def _riquadro(p, sel="#acc-quaderno-sposta"):
+    p.wait_for_selector(sel + ":not([hidden]) #qd-sposta-t")
+    return p.inner_text(sel)
+
+
+def _si(p, sel="#acc-quaderno-sposta"):
+    p.click(sel + " #qd-sposta-si")
+    p.wait_for_selector(sel + " .qd-sposta-esito.ok")
+    return p.inner_text(sel + " .qd-sposta-esito")
 
 
 def _conta(srv, sql, params=()):
@@ -183,16 +192,22 @@ def test_due_telefoni_stesso_account_spostamento_esci_isolamento(browser, srv):
         # anonimo sul telefono 1
         _nuovo_appunto(p1, srv, "Appunto da anonimo", "scritto prima di iscrivermi")
         assert "Senza account resta solo su questo dispositivo" in p1.inner_text("#qd-dove")
-        # iscrizione dal telefono 1 (link di conferma): la voce passa sull'account, e la pagina lo dice
+        # iscrizione dal telefono 1 (link di conferma): la voce NON passa da sola; la pagina chiede
         _iscrivi(p1, srv, "uno@prova.local", "password-uno-1")
-        assert _esito_quaderno(p1) == "La voce del Quaderno salvata su questo telefono ora è sul tuo account."
+        r = _riquadro(p1)
+        assert "Su questo telefono c'è 1 voce del Quaderno scritta senza accesso. Vuoi spostarla sul tuo account?" in r
+        assert "Appunto da anonimo" in r and "Sì, sono mie: spostale" in r and "No, lasciale su questo telefono" in r
         sub = p1.inner_text("#acc-stato-sub")
         assert "Il tuo Quaderno è sull'account" in sub and "Dopo «Esci» questo telefono non li mostra più" in sub
+        assert _lista(p1, srv) == []                              # prima del sì l'account è vuoto
+        p1.goto(srv["base"] + "/account?lang=it")
+        assert _si(p1) == "Fatto: 1 voce spostata sul tuo account."
         assert _lista(p1, srv) == ["Appunto da anonimo"]
         _nuovo_appunto(p1, srv, "Scritto da collegato", "dal telefono 1")
         # telefono 2, stesso account: stesso Quaderno
         _accedi(p2, srv, "uno@prova.local", "password-uno-1")
-        assert p2.is_hidden("#acc-quaderno-esito")             # niente da spostare dal telefono 2
+        p2.wait_for_timeout(300)
+        assert p2.is_hidden("#acc-quaderno-sposta")            # niente da spostare dal telefono 2
         assert _lista(p2, srv) == ["Appunto da anonimo", "Scritto da collegato"]
         _apri_voce(p2, srv, "Appunto da anonimo")
         assert p2.inner_text(".qd-det-body") == "scritto prima di iscrivermi"
@@ -205,7 +220,8 @@ def test_due_telefoni_stesso_account_spostamento_esci_isolamento(browser, srv):
         assert _lista(p1, srv) == []
         # un altro account e un anonimo non vedono niente
         _iscrivi(p3, srv, "due@prova.local", "password-due-2")
-        assert p3.is_hidden("#acc-quaderno-esito")
+        p3.wait_for_timeout(300)
+        assert p3.is_hidden("#acc-quaderno-sposta")
         assert _lista(p3, srv) == []
         assert _lista(p4, srv) == []
         # rientro sul telefono 1: il Quaderno torna
@@ -218,30 +234,62 @@ def test_due_telefoni_stesso_account_spostamento_esci_isolamento(browser, srv):
             c.close()
 
 
-# ── 2. accesso con password: conferma con il numero delle voci ─────────────────
+# ── 2. telefono condiviso: le voci di A non passano a B ────────────────────────
 
-def test_accesso_con_password_sposta_appunti_e_listino_e_lo_dice(browser, srv):
-    ctx0, p0, _ = _telefono(browser, srv)
-    ctx1, p1, r1 = _telefono(browser, srv)
+def test_telefono_condiviso_a_scrive_b_accede_dice_no_a_accede_dice_si(browser, srv):
+    ctxa, pa, _ = _telefono(browser, srv)
+    ctxb, pb, _ = _telefono(browser, srv)
+    ctxx, px, rx = _telefono(browser, srv)        # il telefono condiviso
     try:
-        _iscrivi(p0, srv, "tre@prova.local", "password-tre-3")      # account creato altrove
-        _nuovo_appunto(p1, srv, "Nota A", "a")
-        _nuovo_appunto(p1, srv, "Nota B", "b")
-        _prezzo(p1, srv, "zucchero", "1,80")
-        _accedi(p1, srv, "tre@prova.local", "password-tre-3")
-        assert _esito_quaderno(p1) == "Le 3 voci del Quaderno salvate su questo telefono ora sono sul tuo account."
-        p1.click("#lang-switch")                                    # it → en: il testo segue la lingua
-        assert _esito_quaderno(p1) == "The 3 Notebook entries saved on this phone are now on your account."
-        p1.evaluate("localStorage.setItem('matter_lang','it')")
-        assert _lista(p1, srv) == ["Nota A", "Nota B"]
-        assert _lista(p0, srv) == ["Nota A", "Nota B"]              # anche sul telefono dell'iscrizione
-        uid = _conta(srv, "SELECT id FROM utenti WHERE email='tre@prova.local'")
+        _iscrivi(pa, srv, "anna@prova.local", "password-anna-1")
+        _iscrivi(pb, srv, "bruno@prova.local", "password-bruno-1")
+        # A, senza accesso, scrive sul telefono condiviso
+        _nuovo_appunto(px, srv, "Nota A", "a")
+        _nuovo_appunto(px, srv, "Nota B", "b")
+        _prezzo(px, srv, "zafferano", "5000")
+        # B accede dal telefono condiviso: gli viene CHIESTO, niente passa da solo
+        _accedi(px, srv, "bruno@prova.local", "password-bruno-1")
+        r = _riquadro(px)
+        assert "Su questo telefono ci sono 3 voci del Quaderno scritte senza accesso. Vuoi spostarle sul tuo account?" in r
+        assert "Nota A" in r and "Nota B" in r and "Prezzo: zafferano" in r
+        assert "potrebbero essere di un'altra persona" in r
+        assert _lista(px, srv) == []
+        # in inglese e spagnolo
+        for lang, frase in (("en", "This phone has 3 Notebook entries written without signing in."),
+                            ("es", "En este teléfono hay 3 entradas del Cuaderno escritas sin iniciar sesión.")):
+            px.goto(srv["base"] + "/account?lang=" + lang)
+            assert frase in _riquadro(px)
+        px.evaluate("localStorage.setItem('matter_lang','it')")
+        px.goto(srv["base"] + "/account?lang=it")
+        _riquadro(px)
+        px.click("#acc-quaderno-sposta #qd-sposta-no")
+        assert "Restano su questo telefono, senza account." in px.inner_text("#acc-quaderno-sposta")
+        # sul Quaderno la domanda non torna; su Account resta la via per spostarle dopo
+        assert _lista(px, srv) == [] and px.is_hidden("#qd-sposta")
+        px.goto(srv["base"] + "/account?lang=it")
+        r = _riquadro(px)
+        assert "Su questo telefono restano 3 voci del Quaderno scritte senza accesso." in r
+        assert px.is_visible("#qd-sposta-dopo")
+        assert _conta(srv, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='device' AND titolo IN "
+                           "('Nota A','Nota B','Prezzo: zafferano')") == 3
+        assert _lista(pb, srv) == []                                  # B, dal suo telefono: niente
+        # B esce: le voci sono ancora del telefono
+        _esci(px, srv)
+        assert _lista(px, srv) == ["Nota A", "Nota B"]
+        # A accede dal telefono condiviso: la domanda c'è (il «no» era di B) e A dice sì
+        _accedi(px, srv, "anna@prova.local", "password-anna-1")
+        assert "ci sono 3 voci" in _riquadro(px)
+        assert _si(px) == "Fatto: 3 voci spostate sul tuo account."
+        assert _lista(px, srv) == ["Nota A", "Nota B"]
+        assert _lista(pa, srv) == ["Nota A", "Nota B"]                # A le ritrova dal suo telefono
+        assert _lista(pb, srv) == []
+        uid = _conta(srv, "SELECT id FROM utenti WHERE email='anna@prova.local'")
         assert _conta(srv, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='user' AND chiave=%s",
                       (str(uid),)) == 3
-        assert r1["errori_js"] == [], r1["errori_js"]
+        assert rx["errori_js"] == [], rx["errori_js"]
     finally:
-        ctx0.close()
-        ctx1.close()
+        for c in (ctxa, ctxb, ctxx):
+            c.close()
 
 
 # ── 3. Planner, Menu, Componi, Lab, Analizza dopo l'accesso, da un altro telefono ─
@@ -277,7 +325,13 @@ def test_planner_menu_componi_lab_analizza_dopo_l_accesso(browser, srv):
         _prezzo(p1, srv, "riso", "4,00")
         assert _planner(p1, srv)["food_cost_piatti_prezzo_tuo"] > 0
         _iscrivi(p1, srv, "quattro@prova.local", "password-quattro-4")
-        assert "Le 2 voci del Quaderno" in _esito_quaderno(p1)
+        # al ritorno sul Quaderno il riquadro chiede; col sì la lista si ricarica con le voci
+        _lista(p1, srv)
+        assert "ci sono 2 voci" in _riquadro(p1, "#qd-sposta")
+        assert _si(p1, "#qd-sposta") == "Fatto: 2 voci spostate sul tuo account."
+        p1.wait_for_function("document.querySelectorAll('.qd-item').length === 1")
+        assert _lista(p1, srv) == ["Risotto di prova"]
+        assert p1.is_hidden("#qd-sposta")
 
         # telefono 2, stesso account
         _accedi(p2, srv, "quattro@prova.local", "password-quattro-4")
@@ -351,6 +405,7 @@ def test_cancellazione_account_toglie_il_quaderno(browser, srv):
     try:
         _nuovo_appunto(p1, srv, "Da cancellare", "x")
         _iscrivi(p1, srv, "cinque@prova.local", "password-cinque-5")
+        _si(p1)
         _nuovo_appunto(p1, srv, "Anche questo", "y")
         uid = _conta(srv, "SELECT id FROM utenti WHERE email='cinque@prova.local'")
         assert _conta(srv, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='user' AND chiave=%s", (str(uid),)) == 2
