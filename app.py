@@ -5,7 +5,11 @@
 # Flask + grafo (Postgres su Railway / SQLite in locale) + Mistral via HTTP.
 # ============================================================
 import os, json, sqlite3, pathlib, difflib, uuid
+import mimetypes as _mimetypes
 from flask import Flask, request, jsonify, render_template
+# I font sono serviti da static/fonts/ (criterio C6): tipo MIME corretto anche dove il
+# Python dell'immagine non conosce ancora .woff2.
+_mimetypes.add_type("font/woff2", ".woff2")
 import motore as Motore
 
 # ── Sentry (monitoraggio errori) — init PRIMA di tutto il resto ──
@@ -229,8 +233,9 @@ def _oss_after(resp):
                 resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Admin-Secret'
     except Exception: pass
     # Header di sicurezza: prudenti, applicati a tutte le risposte, senza mai far fallire
-    # la risposta. NIENTE Content-Security-Policy bloccante (script inline, font Google,
-    # immagini Pexels/Pixabay/Cloudinary/Wikimedia romperebbero). Microfono e fotocamera
+    # la risposta. NIENTE Content-Security-Policy bloccante (script inline e immagini
+    # Pexels/Pixabay/Cloudinary/Wikimedia romperebbero). I font non c'entrano piu': dal
+    # 22/12 sono serviti da static/fonts/ (criterio C6), nessuna richiesta a Google Fonts. Microfono e fotocamera
     # restano a 'self' perche' STT vocale e Vision li usano.
     try:
         _sec = {

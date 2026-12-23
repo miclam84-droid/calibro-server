@@ -133,7 +133,9 @@ def test_stile_intestazione_e_piede_delle_pagine_buone(risposte, pagina):
     assert r.headers["Content-Type"] == "text/html; charset=utf-8"
     html = r.get_data(as_text=True)
     assert '<link rel="stylesheet" href="/static/matter3.css?v=5">' in html
-    assert "family=Hanken+Grotesk" in html and "Schibsted+Grotesk" in html
+    # font del sistema di design (Hanken/Schibsted Grotesk) serviti dal nostro server (criterio C6)
+    assert '<link rel="stylesheet" href="/static/fonts/fonts.css">' in html
+    assert "fonts.googleapis.com" not in html and "fonts.gstatic.com" not in html
     for vecchio in ("Georgia", "Times", "#FAF6EE", "font-family:sans-serif"):
         assert vecchio not in html, (pagina, vecchio)
     assert re.search(r'<header class="topbar">\s*<div class="topbar-in">\s*<a class="wm" href="/nuovo"'

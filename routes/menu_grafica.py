@@ -273,16 +273,19 @@ def _segno_voce(v, d):
 # ============================================================
 # Coppie font curate (token identità). Ogni impianto ha una coppia di default;
 # l'utente può sceglierne un'altra e la carta si rifà il carattere.
+# Font serviti dal nostro server (criterio di lancio C6: nessuna richiesta a Google prima
+# del consenso). Ogni CSS in static/fonts/carta/ dichiara gli stessi pesi che prima si
+# chiedevano a Google Fonts per quella coppia.
 # ============================================================
-_LINK_CLASSICA = "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Hanken+Grotesk:wght@400;500;600&display=swap"
-_LINK_GRAZIA = "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500;600&display=swap"
-_LINK_MODERNA = "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap"
-_LINK_ESPRESSIVA = "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Hanken+Grotesk:wght@400;500;600&display=swap"
-_LINK_OSTERIA = "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&display=swap"
-_LINK_GRIGLIA = "https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap"
-_LINK_SPACEMONO = "https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap"
+_LINK_CLASSICA = "/static/fonts/carta/classica.css"
+_LINK_GRAZIA = "/static/fonts/carta/grazia.css"
+_LINK_MODERNA = "/static/fonts/carta/moderna.css"
+_LINK_ESPRESSIVA = "/static/fonts/carta/espressiva.css"
+_LINK_OSTERIA = "/static/fonts/carta/osteria.css"
+_LINK_GRIGLIA = "/static/fonts/carta/griglia.css"
+_LINK_SPACEMONO = "/static/fonts/carta/spacemono.css"
 
-# preset -> (link google, font display, font testo)
+# preset -> (css dei font, font display, font testo)
 _FONT_PRESETS = {
     "classica":   (_LINK_CLASSICA,   "'Fraunces',Georgia,serif",        "'Hanken Grotesk',system-ui,sans-serif"),
     "grazia":     (_LINK_GRAZIA,     "'Playfair Display',Georgia,serif", "'Inter',system-ui,sans-serif"),
@@ -341,7 +344,6 @@ def _essenziale(d):
     foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="{flink}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
@@ -418,7 +420,6 @@ def _osteria(d):
     foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="{flink}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
@@ -531,7 +532,6 @@ def _rivista(d):
     foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="{flink}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
@@ -612,7 +612,6 @@ def _griglia(d):
     foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="{flink}" rel="stylesheet"><link href="{_LINK_SPACEMONO}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
@@ -695,7 +694,6 @@ def _scena(d):
     foot_txt = _esc(d.get("footer")) if d.get("footer") else "Creato con Matter"
     return f'''<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{_esc(d.get("titolo","Menu"))}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="{flink}" rel="stylesheet">
 <style>
   @page {{ size:A4; margin:16mm; }}
