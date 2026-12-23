@@ -10,7 +10,9 @@
 #
 # SOLA LETTURA: un solo SELECT sui nodi, nessuna scrittura, nessuna AI, nessuna rete.
 # Esclusi: i nodi tecnici solo_motore (voci del flavor network) e le voci che non
-# sono alimenti (categorie_cucina.NON_ALIMENTI).
+# sono alimenti (categorie_cucina.NON_ALIMENTI); nascosti, non cancellati, le famiglie e i
+# generi botanici, le razze di api e le essenze da profumeria
+# (categorie_cucina.NASCOSTI_DALLE_CATEGORIE, regola di Michele 23-12).
 # Le funzioni pure (_righe_ingredienti, _aggrega_categorie, _ingredienti_di_categoria)
 # lavorano su nodi (nome, data) finti nei test: niente DB.
 # ============================================================
@@ -21,7 +23,7 @@ from flask import Blueprint, render_template, make_response, jsonify, request
 from db import connessione
 from categorie_cucina import (
     ALTRO, CATEGORIE, categoria_cucina, categoria_da_etichetta, e_non_alimento,
-    nome_categoria,
+    e_nascosto_dalle_categorie, nome_categoria,
 )
 
 bp_famiglia = Blueprint("pagina_famiglia", __name__)
@@ -59,7 +61,8 @@ def _e_solo_motore(dd):
 def _righe_ingredienti(nodi):
     """nodi: iterabile di (nome, data). Ritorna un dict {nome minuscolo: riga} con UNA riga
     per ingrediente consultabile: {nome, categoria, data}.
-    - salta i nodi solo_motore e le voci non alimentari;
+    - salta i nodi solo_motore, le voci non alimentari e quelle nascoste dalle categorie
+      (famiglie e generi botanici, razze di api, essenze da profumeria);
     - due nodi con lo stesso nome (Ingrediente + Prodotto) contano una volta sola: vince
       quello con una categoria vera rispetto ad «Altro», poi il primo incontrato.
     Così i conteggi e gli elenchi tornano sempre uguali."""
@@ -68,7 +71,7 @@ def _righe_ingredienti(nodi):
         if not isinstance(nome, str) or not nome.strip():
             continue
         dd = _data_dict(data)
-        if _e_solo_motore(dd) or e_non_alimento((nome, dd)):
+        if _e_solo_motore(dd) or e_non_alimento((nome, dd)) or e_nascosto_dalle_categorie((nome, dd)):
             continue
         slug = categoria_cucina((nome, dd))
         k = nome.strip().lower()

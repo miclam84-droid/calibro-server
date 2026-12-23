@@ -41,7 +41,7 @@ def client(monkeypatch):
     g = _Grafo([
         ("ing-whisky", "whisky", {"categoria": "alcoholic beverage"}),
         ("ing-caffe", "Caffè Bolivia", {"categoria": "cereali"}),
-        ("ahn_buchu", "buchu", {"categoria": "plant"}),
+        ("ahn_spike", "spike", {"categoria": "plant"}),
     ])
     monkeypatch.setattr(db, "carica_grafo", lambda: g)
     return app.test_client()
@@ -54,8 +54,8 @@ def test_api_scheda_porta_la_categoria_pulita(client):
                                      "en": "Alcoholic drinks", "es": "Bebidas alcohólicas"}
     d = client.get("/v1/ingrediente/Caffè Bolivia").get_json()
     assert d["categoria_cucina"]["slug"] == "caffe_te"
-    d = client.get("/v1/ingrediente/buchu").get_json()
-    assert d["categoria_cucina"] is None                   # dubbio -> nessuna riga
+    d = client.get("/v1/ingrediente/spike").get_json()
+    assert d["categoria_cucina"] is None                   # ambiguo -> nessuna riga
 
 
 def test_la_riga_lab_cat_usa_solo_la_categoria_pulita():

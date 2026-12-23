@@ -31,7 +31,7 @@ def _grafo():
         ("bell_pepper", {"categoria": "vegetable", "solo_motore": True}),   # tecnico: fuori
         ("black_pepper", {"categoria": "spice", "solo_motore": False}),    # valorizzato anche false: fuori
         ("feces", {"categoria": "animal product"}),                    # non alimento: fuori
-        ("buchu", {"categoria": "plant"}),                             # dubbio -> Altro
+        ("spike", {"categoria": "plant"}),                             # ambiguo -> Altro (regola 3, 23-12)
         ("", {"categoria": "ortaggio"}),                               # senza nome: fuori
     ]
 
@@ -40,7 +40,7 @@ def test_solo_motore_e_non_alimenti_esclusi():
     nomi = {r["nome"] for r in pf._righe_ingredienti(_grafo()).values()}
     assert "bell_pepper" not in nomi and "black_pepper" not in nomi
     assert "feces" not in nomi
-    assert "buchu" in nomi
+    assert "spike" in nomi
 
 
 def test_conteggi_tornano_con_gli_elenchi():

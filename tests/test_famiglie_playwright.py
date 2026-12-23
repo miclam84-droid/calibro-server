@@ -29,7 +29,7 @@ NODI = [
     (LUNGO, {"categoria": "burro"}),
     ("Pecora Villnösser Brillenschaf", {"categoria": "razza ovina"}),
     ("bell_pepper", {"categoria": "vegetable", "solo_motore": True}),
-    ("buchu", {"categoria": "plant"}),
+    ("spike", {"categoria": "plant"}),
 ]
 LAB_API = {
     "/v1/ingrediente/whisky": {"nome": "whisky", "categoria": "alcoholic beverage",

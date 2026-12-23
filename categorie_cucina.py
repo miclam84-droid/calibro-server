@@ -22,6 +22,9 @@
 #
 # Tutto è deterministico: nessuna AI, nessuna rete, nessun DB. I casi dubbi non si
 # decidono qui: finiscono in «altro» e in un elenco per Michele.
+# I primi 88 casi dubbi li ha decisi Michele il 23-12 (regola sotto ECCEZIONI_NOME e
+# NASCOSTI_DALLE_CATEGORIE): nomi di famiglie e generi botanici, razze di api ed essenze
+# da profumeria non vanno in nessuna categoria (nascosti dalla vista, non cancellati).
 # ============================================================
 import json
 import re
@@ -199,7 +202,59 @@ ECCEZIONI_NOME = {
     "zucchero": "zuccheri", "pecorino": "latte_formaggi", "ricotta": "latte_formaggi",
     "gorgonzola": "latte_formaggi", "taleggio": "latte_formaggi",
     "miso": "condimenti", "ginepro": "erbe_spezie", "bacche di ginepro": "erbe_spezie",
+    # Casi dubbi decisi da Michele (23-12), regola 2: uso di cucina chiaro -> la categoria
+    # dove lo usa un cuoco. Una riga ciascuno.
+    "buchu": "erbe_spezie",           # foglie aromatiche: tisane e liquori
+    "ribes": "frutta",                # in italiano è il frutto, non solo il genere
+    "bachang": "frutta",              # mango selvatico del Sud-est asiatico
+    "calamus": "erbe_spezie",         # radice aromatica di amari e bitter
+    "boldo": "erbe_spezie",           # foglie da tisana e per insaporire
+    "rapeseed": "grassi_oli",         # colza: in cucina si usa come olio
+    "yeast": "cereali",               # lievito: impasti, con farine e pane
+    "orris": "erbe_spezie",           # radice di iris, botanica del gin
+    "neroli": "erbe_spezie",          # aroma di fiori d'arancio in pasticceria e liquori
+    "horseradish": "erbe_spezie",     # rafano, grattugiato come spezia
+    "imperatoria": "erbe_spezie",     # radice amara di liquori e amari
+    "kumazasa": "erbe_spezie",        # foglie di bambù per tè e per avvolgere
+    "starch": "cereali",              # amido (maizena, fecola), con le farine
+    "sassafras": "erbe_spezie",       # foglie in polvere (filé) della cucina cajun
+    "cascarilla": "erbe_spezie",      # corteccia amara dei bitter
+    # Casi dubbi decisi da Michele (23-12), regola 4: reparto incerto -> il reparto più
+    # usato in cucina.
+    "acido citrico": "condimenti",                    # acidulante, come aceto e limone
+    "liquirizia di calabria": "erbe_spezie",          # radice in polvere o estratto, aroma
+    "angelica": "erbe_spezie",                        # erba aromatica, non ortaggio
+    "enset": "cereali",                               # si mangia fermentato (kocho) come pane
+    "saxon village preserves": "zuccheri",            # confetture e sciroppi di frutta
+    "acqua di fiori di arancio amaro": "erbe_spezie", # aroma per dolci, come la vaniglia
+    "brovadar di moggio udinese": "ortaggi",          # rape nelle vinacce, verdura di contorno
+    "pestith": "ortaggi",                             # conserva di rapa e verza
+    "peperoncino": "erbe_spezie",                     # in cucina è una spezia
+    "zenzero": "erbe_spezie",                         # in cucina è una spezia
 }
+
+# ─────────────────────────────────────────────────────────────────────────────
+# NASCOSTI DALLA VISTA PER CATEGORIE (regola 1 di Michele, 23-12)
+# Non sono ingredienti di cucina: non vanno in nessuna categoria e la pagina Famiglie
+# non li mostra. NON si cancellano: i nodi restano nel grafo e i nomi delle famiglie
+# botaniche serviranno a una futura vista botanica. Voce per voce, nomi normalizzati.
+# ─────────────────────────────────────────────────────────────────────────────
+FAMIGLIE_E_GENERI_BOTANICI = {
+    # famiglie
+    "saxifragaceae", "umbelliferae", "rutaceae", "solanaceae", "graminaceae",
+    "zingiberaceae", "lauraceae", "geraniaceae", "labiatae", "rosaceae",
+    "cupressaceae", "caprifoliaceae", "verbenaceae", "pinaceae", "compositae",
+    # generi (rhizopus è un genere di muffe: quella del tempeh)
+    "cinnamomum", "michelia", "brassica", "prunus", "vitis", "larix", "chenopodium",
+    "capsicum", "callitris", "orthodon", "rhizopus", "artemisia",
+}
+RAZZE_DI_API = {"swiss black bee", "belgian black bee", "macedonian honeybee"}
+ESSENZE_NON_DI_CUCINA = {
+    "petitgrain", "agarwood", "benzoin", "farnesol", "storax", "copaiba", "labdanum",
+    "jonquil", "cabreuva", "palmarosa", "wallflower", "hinoki", "cajeput", "vetiver",
+    "sandalwood", "ambrette", "cypress",
+}
+NASCOSTI_DALLE_CATEGORIE = FAMIGLIE_E_GENERI_BOTANICI | RAZZE_DI_API | ESSENZE_NON_DI_CUCINA
 
 # Nomi che non sono alimenti (voci della rete aromatica Ahn: odori, non ingredienti).
 # Non hanno una categoria di cucina e la pagina Famiglie non li mostra.
@@ -302,6 +357,13 @@ def e_non_alimento(nodo):
     return _norm(nome) in NON_ALIMENTI
 
 
+def e_nascosto_dalle_categorie(nodo):
+    """True per famiglie e generi botanici, razze di api ed essenze da profumeria
+    (NASCOSTI_DALLE_CATEGORIE): fuori dalla vista per categorie, ma non cancellati."""
+    nome, _ = _scomponi(nodo)
+    return _norm(nome) in NASCOSTI_DALLE_CATEGORIE
+
+
 def _da_regole_nome(nome_n, da_tabella):
     parole = nome_n.split(" ")
     if not parole or not parole[0]:
@@ -319,10 +381,11 @@ def _da_regole_nome(nome_n, da_tabella):
 def categoria_cucina(nodo):
     """Lo slug della categoria di cucina di un nodo ingrediente (una chiave di CATEGORIE).
     Ordine: eccezioni per nome -> regole sulla prima parola -> tabella etichette -> «altro».
-    Le voci non alimentari ritornano «altro». Deterministica, nessun DB."""
+    Le voci non alimentari e quelle nascoste dalle categorie ritornano «altro».
+    Deterministica, nessun DB."""
     nome, data = _scomponi(nodo)
     nome_n = _norm(nome)
-    if nome_n in NON_ALIMENTI:
+    if nome_n in NON_ALIMENTI or nome_n in NASCOSTI_DALLE_CATEGORIE:
         return ALTRO
     if nome_n in ECCEZIONI_NOME:
         return ECCEZIONI_NOME[nome_n]
