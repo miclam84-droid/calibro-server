@@ -231,7 +231,9 @@ def _contesto_memoria_utente(device_id):
 # chat era generica. Testo compatto, da collega esperto, con i numeri chiave del mestiere.
 _KNOWLEDGE_MODULES = {
     "bar": (
-        "GUIDA BAR (usa se pertinente): diluizione mescolato ~22-25%, shakerato ~25-30%; "
+        "GUIDA BAR (usa se pertinente): non esiste una diluizione ideale unica, dipende dalla "
+        "gradazione di partenza e dalla tecnica (i riferimenti orientativi per tecnica sono nel "
+        "calcolatore Cocktail, senza fonte verificata: non presentarli come regola); "
         "un sour equilibrato sta su 2:1:1 (distillato:acido:dolce) da tarare sul pH reale del "
         "lime (varia lotto per lotto); la carbonatazione regge meglio a freddo (0-4°C) e sotto "
         "pressione; il fat-washing lega gli aromi liposolubili e si separa in congelatore; "

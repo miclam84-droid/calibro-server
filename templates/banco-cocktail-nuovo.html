@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Banco · Cocktail — Matter Bench</title>
-<meta name="description" content="Progetta il drink dall'obiettivo: volume e gradazione nel bicchiere, Matter dà le proporzioni. Diluizione dalla tecnica, metodo Dave Arnold.">
+<meta name="description" content="Progetta il drink dall'obiettivo: volume e gradazione nel bicchiere, Matter dà le proporzioni. Diluizione per tecnica come riferimento orientativo.">
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
@@ -98,8 +98,9 @@
   <div id="out"></div>
   <div class="state" id="state" hidden></div>
 
-  <footer data-i18n-html="footer">
-    <b>Metodo: Dave Arnold — <i>Liquid Intelligence</i>.</b> La diluizione dipende dalla tecnica e dalla superficie del ghiaccio, non dal tempo. I valori sono un punto di partenza calcolato: il banco (il tuo assaggio) resta il giudice.
+  <footer>
+    <p data-i18n-html="footer">I conti (alcol, volumi, acqua) sono esatti. La diluizione per tecnica è un riferimento orientativo: il tuo assaggio resta il giudice.</p>
+    <ul id="regole" style="margin:8px 0 0;padding-left:18px"></ul>
   </footer>
 </main>
 
@@ -123,7 +124,7 @@ window.I18N_DICT = {
   tec_built:   {it:"Costruito nel bicchiere", en:"Built in the glass", es:"Construido en el vaso"},
   lbl_gradi:   {it:"Gradazione dei distillati", en:"Spirits strength", es:"Graduación de los destilados"},
   btn_calcola: {it:"Calcola", en:"Calculate", es:"Calcular"},
-  footer:      {it:"<b>Metodo: Dave Arnold — <i>Liquid Intelligence</i>.</b> La diluizione dipende dalla tecnica e dalla superficie del ghiaccio, non dal tempo. I valori sono un punto di partenza calcolato: il banco (il tuo assaggio) resta il giudice.", en:"<b>Method: Dave Arnold — <i>Liquid Intelligence</i>.</b> Dilution depends on the technique and the ice surface, not on time. The values are a calculated starting point: the bench (your own tasting) remains the judge.", es:"<b>Método: Dave Arnold — <i>Liquid Intelligence</i>.</b> La dilución depende de la técnica y de la superficie del hielo, no del tiempo. Los valores son un punto de partida calculado: la mesa (tu propia cata) sigue siendo el juez."}
+  footer:      {it:"I conti (alcol, volumi, acqua) sono esatti. La diluizione per tecnica è un riferimento orientativo: il tuo assaggio resta il giudice.", en:"The maths (alcohol, volumes, water) is exact. Dilution per technique is a rough reference: your own tasting is still the judge.", es:"Las cuentas (alcohol, volúmenes, agua) son exactas. La dilución por técnica es una referencia orientativa: tu cata sigue siendo el juez."}
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
@@ -139,7 +140,7 @@ function riga(k,v){ v=String(v==null?"":v); var m=v.match(/^(.*?)\s*\(([^)]*)\)\
 
 function render(d){
   redraw = function(){ render(d); };
-  if(d.errore){ setState(_L({it:"Il motore ha risposto con un errore: ", en:"The engine replied with an error: ", es:"El motor respondió con un error: "})+esc(d.errore), true); $out.innerHTML=''; return; }
+  if(d.errore){ setState(_L({it:"Non posso calcolare: ", en:"I can't calculate: ", es:"No puedo calcular: "})+esc(d.errore), true); $out.innerHTML=''; return; }
   $state.hidden = true;
   const p = d.proporzioni || {}, t = d.tecnica || {};
   $out.innerHTML = `
@@ -199,16 +200,23 @@ async function calcola(){
   };
   try{
     const r = await fetch('/v1/motore/cocktail', {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body: JSON.stringify(body)});
-    if(!r.ok){ const st=r.status; redraw=function(){ setState(_L({it:"Il motore ha risposto con un errore (", en:"The engine replied with an error (", es:"El motor respondió con un error ("})+st+_L({it:"). Riprova.", en:"). Try again.", es:"). Inténtalo de nuevo."}), true); }; redraw(); return; }
+    if(!r.ok){ const st=r.status; redraw=function(){ setState(_L({it:"Il calcolo non è riuscito (", en:"The calculation didn't go through (", es:"El cálculo no se completó ("})+st+_L({it:"). Riprova.", en:"). Try again.", es:"). Inténtalo de nuevo."}), true); }; redraw(); return; }
     render(await r.json());
-  }catch(e){ redraw=function(){ setState(_L({it:"Non riesco a raggiungere il motore adesso. Riprova tra poco.", en:"I can't reach the engine right now. Try again shortly.", es:"No puedo acceder al motor ahora. Inténtalo de nuevo en un momento."}), true); }; redraw(); }
+  }catch(e){ redraw=function(){ setState(_L({it:"Connessione assente. Riprova tra poco.", en:"No connection. Try again shortly.", es:"Sin conexión. Inténtalo de nuevo en un momento."}), true); }; redraw(); }
 }
 
 // al cambio lingua rifaccio la chiamata: anche i VALORI/note del motore sono localizzati lato server,
 // quindi non basta un re-render con i dati vecchi — serve rifetchare. Guardia per non raddoppiare il
 // primo caricamento (ci pensa la calcola() in fondo).
 var _firstDone = false;
-window.onI18nApply = function(){ if(_firstDone){ calcola(); } };
+// C3: la tabella di diluizione e il suo stato (orientativo) dal server (regole_uniche.py).
+var _regole = null;
+function disegnaRegole(){
+  var ul = document.getElementById('regole'); if(!ul || !_regole || !_regole.diluizione) return;
+  ul.innerHTML = '<li>'+esc(_L(_regole.diluizione))+'</li>';
+}
+fetch('/v1/regole-calcolo',{headers:{'Accept':'application/json'}}).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){ if(d){ _regole=d; disegnaRegole(); } }).catch(function(){});
+window.onI18nApply = function(){ disegnaRegole(); if(_firstDone){ calcola(); } };
 
 document.getElementById('form').addEventListener('submit', e=>{ e.preventDefault(); calcola(); });
 calcola().finally(function(){ _firstDone = true; });

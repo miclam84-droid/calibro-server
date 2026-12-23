@@ -908,7 +908,7 @@ def lievitazione_meteo():
     """Misura attiva automatica: adatta i tempi di lievitazione al meteo reale.
     GET  ?lat=&lon=&tempo_base=4
     POST {lat, lon, tempo_base}
-    Usa Open-Meteo (temp+umidità) + Q10 (cinetica fermentazione)."""
+    Usa Open-Meteo (temp+umidità) + la regola unica temperatura -> tempo (regole_uniche, CTMI 12-32 °C)."""
     if request.method == "POST":
         body = request.json or {}
         lat = body.get("lat"); lon = body.get("lon")

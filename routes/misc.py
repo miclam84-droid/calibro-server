@@ -909,6 +909,15 @@ def libro_affiliato():
         return jsonify({"libro": None, "_err": str(e)[:80]}), 500
 
 
+@bp.route("/v1/regole-calcolo", methods=["GET"])
+def regole_calcolo_endpoint():
+    """C3: le regole dei calcolatori in chiaro, con la fonte, prese dall'unico modulo regole_uniche.
+    Le pagine le mostrano da qui: nessun numero di regola riscritto a mano nell'HTML. Niente AI, niente DB."""
+    from flask import jsonify
+    import regole_uniche
+    return jsonify(regole_uniche.descrizione_pubblica())
+
+
 @bp.route("/v1/motore/panificazione", methods=["POST"])
 def motore_panificazione_endpoint():
     """MOTORE OPERATIVO Panificazione Pro: dato l'obiettivo, progetta il processo completo.
