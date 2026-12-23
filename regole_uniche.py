@@ -640,10 +640,21 @@ def temp_acqua(temp_finale_voluta, temp_farina, temp_ambiente, temp_prefermento=
 #   Controllo: destrosio (DE 100) → 190 e zucchero invertito (M 180) → 190, come nella tabella.
 # LIMITI: approssimazione da soluzione diluita, sulla sostanza secca. Il POD (dolcezza) non si ricava
 #   così: resta una STIMA DI MESTIERE non verificata.
+# APPROSSIMAZIONE INDICATIVA (integrazione finale del revisore): il DE misura il POTERE RIDUCENTE, non la
+#   massa molecolare media. «M ≈ 180,16 × 100 / DE» vale solo se ogni molecola ha una estremità riducente e
+#   nient'altro riduce; due sciroppi con lo stesso DE possono avere composizioni zuccherine diverse e PAC
+#   diversi. Il PAC dal solo DE NON è quindi dimostrato: servirebbe la composizione zuccherina (scheda del
+#   produttore). Lo stesso vale per il miele trattato come zucchero invertito (composizione variabile).
+NOTA_PAC_APPROSSIMATO = ("PAC indicativo, non dimostrato: il DE misura il potere riducente, non la massa molecolare "
+                         "media, quindi dal solo DE il PAC è un'approssimazione; per un valore affidabile serve la "
+                         "composizione zuccherina dello sciroppo (scheda del produttore).")
+NOTA_PAC_MIELE = ("PAC indicativo: il miele è trattato come zucchero invertito sul secco, ma la sua composizione "
+                  "(fruttosio, glucosio, altri zuccheri, acqua) varia da miele a miele.")
 M_SACCAROSIO, M_DESTROSIO = 342.30, 180.16
 
 
 def pac_glucosio(de):
+    """PAC INDICATIVO di uno sciroppo di glucosio dal solo DE (approssimazione, vedi NOTA_PAC_APPROSSIMATO)."""
     return round(100 * M_SACCAROSIO * float(de) / (M_DESTROSIO * 100), 1)
 
 

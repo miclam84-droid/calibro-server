@@ -37,17 +37,18 @@ ZUCCHERI = {
     "destrosio": {"pac": round(100 * R.M_SACCAROSIO / R.M_DESTROSIO), "pod": 70,
                   "provenienza": {"pac": DERIVAZIONE, "pod": NON_VERIFICATO}},
     "sciroppo_glucosio": {"pac": R.pac_glucosio(DE_GLUCOSIO), "pod": 50, "de": DE_GLUCOSIO,
-                          "provenienza": {"pac": DERIVAZIONE + " (DE 40 dichiarato)", "pod": NON_VERIFICATO},
-                          "nota": "PAC derivato dal modello colligativo (1,90 × DE, con DE 40 dichiarato); "
-                                  "POD 50: valore non verificato, non consolidato"},
+                          "provenienza": {"pac": DERIVAZIONE + ", approssimazione indicativa dal solo DE (DE 40 dichiarato)",
+                                          "pod": NON_VERIFICATO},
+                          "nota": "PAC 76 dal modello colligativo (1,90 × DE, DE 40): " + R.NOTA_PAC_APPROSSIMATO
+                                  + " POD 50: valore non verificato, non consolidato"},
     # zucchero invertito = glucosio + fruttosio, M media 180: stesso PAC del destrosio
     "zucchero_invertito": {"pac": round(100 * R.M_SACCAROSIO / R.M_DESTROSIO), "pod": 130,
                            "provenienza": {"pac": DERIVAZIONE, "pod": NON_VERIFICATO}},
     # miele trattato come zucchero invertito sulla sostanza secca: il miele vero ha acqua e altri zuccheri
     "miele": {"pac": round(100 * R.M_SACCAROSIO / R.M_DESTROSIO), "pod": 130,
-              "provenienza": {"pac": DERIVAZIONE + " (come zucchero invertito, sul secco)", "pod": NON_VERIFICATO},
-              "nota": "PAC come zucchero invertito sul secco (il miele contiene anche acqua e altri zuccheri); "
-                      "POD 130: valore non verificato"},
+              "provenienza": {"pac": DERIVAZIONE + ", approssimazione indicativa (come zucchero invertito, sul secco)",
+                              "pod": NON_VERIFICATO},
+              "nota": R.NOTA_PAC_MIELE + " POD 130: valore non verificato"},
 }
 
 # mix zuccheri di default: regola classica del gelato alla crema (saccarosio + destrosio per alzare il PAC)

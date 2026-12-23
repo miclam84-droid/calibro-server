@@ -40,7 +40,8 @@ def _dose_num(x):
 
 
 _T24 = _RU.T_RIFERIMENTO_C
-_STIMA = "lievito fresco; stima di mestiere della regola unica di Matter, da tarare al banco"
+_STIMA = ("lievito fresco; stima di mestiere della regola unica di Matter (modello operativo di riferimento: "
+          "crescita del lievito, non gas nell'impasto), da tarare al banco")
 METODI_LIEVITAZIONE = {
     "diretta":     {"tempo": f"2-4h a temperatura ambiente ({_T24:g}°C)",
                     "lievito": f"{_intervallo([(4, _T24)], [(2, _T24)])} {_STIMA}",
@@ -86,7 +87,8 @@ FORMULE_PANE = {
                                      "sulla farina: conversione derivata)"),
                          "nota": ("Lievitazione 2h in massa + 4-6h in panetti da 180-250g, impasto a "
                                   f"{_RU.NAPOLETANA_STG['temp_impasto_c']:g}°C. Forno circa 485°C, 60-90s. "
-                                  "Disciplinare STG, Reg. UE 97/2010.")},
+                                  "Valori di riferimento del disciplinare STG (Reg. UE 97/2010) per questi parametri, "
+                                  "non una certificazione di conformità della pizza.")},
     "pizza romana":  {"formula": "farina 100%, acqua 70-80%, olio 2-3%, sale 2%, lievito", "nota": "Alta idratazione, tonda sottile e croccante o in teglia. Lievitazione lunga."},
     "pizza in teglia": {"formula": "farina W300+ 100%, acqua 75-85%, olio 3%, sale 2.5%, lievito 0.3%", "nota": "Alta idratazione, lievitazione 24-48h freddo. Alveolatura aperta, croccante sotto."},
     "michetta":      {"formula": "farina forte 100%, acqua 48-52%, sale 2%, malto, lievito", "nota": "Rosetta lombarda: impasto duro, cava dentro. Lavorazione a stampo/soffiata."},
