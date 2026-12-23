@@ -109,6 +109,9 @@
     <h1 style="margin-top:4px" id="h-titolo" data-i18n="qd_nome">Quaderno</h1>
     <p class="lede" id="h-regola" data-i18n-html="lede"><b>Un solo archivio.</b> Ogni cosa che salvi — un appunto, una misura, una ricetta — resta qui, riapribile e tua.</p>
     <div class="srcline"><span class="dot"></span><span id="src" data-i18n="src">Archivio unico, sempre aggiornato.</span></div>
+    <!-- C9 (verifica da utente 23/12): le pagine del Quaderno salvano col solo X-Device-Id, quindi
+         l'archivio è del dispositivo anche con l'account. Va detto, non promesso il contrario. -->
+    <p class="lede" id="qd-dove" data-i18n-html="dove" style="font-size:13.5px;margin-top:12px"><b>Dove sta il Quaderno.</b> Per ora è salvato solo su questo dispositivo, anche se hai un account: su un altro telefono non lo ritrovi e, se cancelli i dati del browser, non lo ritrovi più.</p>
   </header>
 
   <!-- VISTA: LISTA -->
@@ -190,6 +193,7 @@
 window.I18N_TITLE = {it:"Quaderno — Matter Bench", en:"Quaderno — Matter Bench", es:"Quaderno — Matter Bench"};
 window.I18N_DICT = {
   qd_nome:      {it:"Quaderno", en:"Notebook", es:"Cuaderno"},
+  dove:         {it:"<b>Dove sta il Quaderno.</b> Per ora è salvato solo su questo dispositivo, anche se hai un account: su un altro telefono non lo ritrovi e, se cancelli i dati del browser, non lo ritrovi più.", en:"<b>Where your Notebook lives.</b> For now it is saved only on this device, even if you have an account: you won't find it on another phone, and if you clear the browser data you won't find it again.", es:"<b>Dónde está tu Cuaderno.</b> Por ahora se guarda solo en este dispositivo, aunque tengas una cuenta: no lo encontrarás en otro teléfono y, si borras los datos del navegador, ya no lo encontrarás."},
   eyebrow:      {it:"La tua memoria del mestiere", en:"Your memory of the craft", es:"Tu memoria del oficio"},
   lede:         {it:"<b>Un solo archivio.</b> Ogni cosa che salvi — un appunto, una misura, una ricetta — resta qui, riapribile e tua.", en:"<b>One single archive.</b> Everything you save — a note, a measurement, a recipe — stays here, reopenable and yours.", es:"<b>Un solo archivo.</b> Todo lo que guardas — una nota, una medida, una receta — se queda aquí, reabrible y tuyo."},
   src:          {it:"Archivio unico, sempre aggiornato.", en:"A single archive, always up to date.", es:"Un archivo único, siempre actualizado."},

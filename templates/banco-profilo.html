@@ -94,7 +94,7 @@
         </div>
         <div class="pattern hidden" id="pattern"></div>
       </div>
-      <p class="conserva"><span class="mk misurato mk--sm"></span><span data-i18n="conserva">Ogni misura entra nel Quaderno col suo contesto: è la tua, non una stima.</span></p>
+      <p class="conserva"><span class="mk misurato mk--sm"></span><span id="conserva-txt">Ogni misura resta nella tua Memoria del banco col suo contesto: è la tua, non una stima.</span></p>
     </div>
   </div>
 
@@ -132,7 +132,6 @@ window.I18N_DICT = {
   l_ric:       {it:"Ricetta o contesto <span style=\"color:var(--dfaint)\">(facoltativo)</span>", en:"Recipe or context <span style=\"color:var(--dfaint)\">(optional)</span>", es:"Receta o contexto <span style=\"color:var(--dfaint)\">(opcional)</span>"},
   ph_ric:      {it:"es. Sour classico", en:"e.g. Classic sour", es:"p. ej. sour clásico"},
   btn_registra:{it:"Registra al banco", en:"Record at the bench", es:"Registra en la mesa"},
-  conserva:    {it:"Ogni misura entra nel Quaderno col suo contesto: è la tua, non una stima.", en:"Every measurement enters the Notebook with its context: it's yours, not an estimate.", es:"Cada medida entra en el Cuaderno con su contexto: es la tuya, no una estimación."},
   prof_h2:     {it:"Il tuo profilo", en:"Your profile", es:"Tu perfil"},
   prof_hint:   {it:"I fenomeni con tre o più misure.", en:"Phenomena with three or more measurements.", es:"Los fenómenos con tres o más medidas."}
 };
@@ -154,7 +153,12 @@ function deviceId(){
     return d;
   }catch(e){ if(!window._volId) window._volId=_uuid(); return window._volId; }
 }
-function H(){ return {'X-Device-Id': deviceId(), 'Content-Type':'application/json', 'Accept':'application/json'}; }
+// Con un account le misure stanno sull'account: all'accesso quelle del dispositivo ci passano
+// (routes/stato.merge_device_su_utente), quindi la pagina deve leggerle e scriverle con il token.
+// Senza token, dopo l'accesso la Memoria del banco risultava vuota (verifica da utente C9, 23/12).
+function H(){ var h={'X-Device-Id': deviceId(), 'Content-Type':'application/json', 'Accept':'application/json'};
+  try{ var t=localStorage.getItem('matter_token'); if(t) h['X-Token']=t; }catch(e){}
+  return h; }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 
 var $fen=document.getElementById('fen'), $val=document.getElementById('val'), $uni=document.getElementById('uni'),
@@ -225,7 +229,21 @@ function salva(){
 $salva.addEventListener('click', salva);
 $val.addEventListener('keydown', function(e){ if(e.key==='Enter') salva(); });
 // al cambio lingua ridisegna anche le card già caricate
-window.onI18nApply = function(){ try{ caricaProfilo(); }catch(e){} };
+// DOVE finisce la misura (verifica da utente C9, 23/12): prima diceva che finiva nel Quaderno, ma le
+// misure del banco non compaiono nel Quaderno; e da anonimi nessuno diceva che restano sul telefono.
+function dove(){
+  var el=document.getElementById('conserva-txt'); if(!el) return;
+  var tok=''; try{ tok=localStorage.getItem('matter_token')||''; }catch(e){}
+  el.innerHTML = tok
+    ? _L({it:"Ogni misura resta nella tua Memoria del banco col suo contesto, salvata sul tuo account: la ritrovi accedendo da qualsiasi dispositivo.",
+          en:"Every measurement stays in your Bench memory with its context, saved on your account: you'll find it signing in from any device.",
+          es:"Cada medida se queda en tu Memoria de la mesa con su contexto, guardada en tu cuenta: la encuentras entrando desde cualquier dispositivo."})
+    : _L({it:"Ogni misura resta nella tua Memoria del banco col suo contesto. Senza account è salvata solo su questo dispositivo: <a href=\"/account\">accedi o crea un account</a> e le misure passano sul tuo account.",
+          en:"Every measurement stays in your Bench memory with its context. Without an account it is saved only on this device: <a href=\"/account\">sign in or create an account</a> and your measurements move to your account.",
+          es:"Cada medida se queda en tu Memoria de la mesa con su contexto. Sin cuenta se guarda solo en este dispositivo: <a href=\"/account\">entra o crea una cuenta</a> y las medidas pasan a tu cuenta."});
+}
+window.onI18nApply = function(){ try{ caricaProfilo(); dove(); }catch(e){} };
+dove();
 caricaProfilo();
 </script>
 <footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
