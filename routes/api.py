@@ -908,7 +908,7 @@ def lievitazione_meteo():
     """Misura attiva automatica: adatta i tempi di lievitazione al meteo reale.
     GET  ?lat=&lon=&tempo_base=4
     POST {lat, lon, tempo_base}
-    Usa Open-Meteo (temp+umidità) + Q10 (cinetica fermentazione)."""
+    Usa Open-Meteo (temp+umidità) + la regola unica temperatura -> tempo (regole_uniche, CTMI 12-32 °C)."""
     if request.method == "POST":
         body = request.json or {}
         lat = body.get("lat"); lon = body.get("lon")
@@ -924,6 +924,10 @@ def lievitazione_meteo():
         lat = float(lat); lon = float(lon); tempo_base = float(tempo_base)
     except (TypeError, ValueError):
         return jsonify({"errore": "lat/lon/tempo_base non validi"}), 400
+    import math as _math
+    # C3 giro 2: validazione PRIMA del modello (NaN, infinito, tempo non positivo -> messaggio, nessun numero)
+    if not all(_math.isfinite(x) for x in (lat, lon, tempo_base)) or tempo_base <= 0:
+        return jsonify({"errore": "lat/lon devono essere numeri e il tempo base un numero maggiore di zero"}), 400
     try:
         from meteo_lievitazione import adatta_lievitazione
         risultato = adatta_lievitazione(lat, lon, tempo_base_ore=tempo_base, lang=lang)

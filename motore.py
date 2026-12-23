@@ -2,13 +2,19 @@
 motore.py — calcoli esatti per Calibro.
 Viene chiamato da app.py quando Sonnet rileva che la domanda richiede un numero calcolato.
 Nessuna dipendenza esterna. Ogni funzione restituisce un dict con risultato + spiegazione.
+Le regole e le costanti (lievitazione, idratazione, diluizione, caffè, vino) NON stanno qui:
+vengono tutte da regole_uniche.py, l'unica fonte (criterio di lancio C3).
 """
+import math
+
+import regole_uniche as R
 
 
 def diluizione(ingredienti: list, dil_perc: float) -> dict:
     """
     ingredienti: [{"nome": str, "vol_ml": float, "abv_perc": float}, ...]
-    dil_perc: percentuale di diluizione attesa (22 mescolato, 27 shakerato)
+    dil_perc: percentuale di diluizione (acqua di fusione / volume iniziale). I riferimenti
+    orientativi per tecnica stanno in regole_uniche.DILUIZIONE_TECNICA (CAL07).
     """
     vol0 = sum(i["vol_ml"] for i in ingredienti)
     etanolo = sum(i["vol_ml"] * i["abv_perc"] / 100 for i in ingredienti)
@@ -34,8 +40,11 @@ def diluizione(ingredienti: list, dil_perc: float) -> dict:
 
 
 def bilanciamento_sour(spirit_vol, spirit_abv, agrume_vol, agrume_acid_perc,
-                        sciroppo_vol, sciroppo_brix, dil_perc=25) -> dict:
-    """Bilancia un sour e dice se è in equilibrio."""
+                        sciroppo_vol, sciroppo_brix, dil_perc=None) -> dict:
+    """Bilancia un sour e dice se è in equilibrio.
+    CAL07: la diluizione predefinita è quella dello shakerato della tabella unica, non un 25% a parte."""
+    if dil_perc is None:
+        dil_perc = R.diluizione_tecnica("shaken")
     sub = spirit_vol + agrume_vol + sciroppo_vol
     acqua = sub * dil_perc / 100
     vf = sub + acqua
@@ -96,82 +105,130 @@ def idratazione_pane(farina_g=None, acqua_g=None, peso_totale=None, idratazione=
     if farina_g <= 0:
         return {"errore": "farina zero"}
     idr = acqua_g / farina_g * 100
-    if idr < 60:
-        zona = "molto bassa — pane compatto, crosta dura (crackers, pane di semola)"
-    elif idr < 65:
-        zona = "bassa — pizza napoletana (60-65%), ciabatta compatta"
-    elif idr == 65:
-        zona = "limite superiore pizza napoletana / standard pane comune e baguette (65-72%)"
-    elif idr < 72:
-        zona = "standard — pane comune, baguette (65-72%)"
-    elif idr < 80:
-        zona = "alta — ciabatta, focaccia, pizza romana (72-80%)"
-    else:
-        zona = "molto alta — pastella, pane in cassetta (>80%)"
+    # CAL06: UN solo giudizio, da UNA sola scala (regole_uniche.FASCE_IDRATAZIONE), fasce chiuse a
+    # sinistra: niente uguale esatto, niente prodotti d'esempio senza fonte, niente «bersaglio».
+    fascia = R.fascia_idratazione(round(idr, 1))
+    interp = f"Idratazione {fascia} ({idr:.1f}%)."
     return {
         "calcolo": "idratazione_pane",
         "farina_g": farina_g,
         "acqua_g": acqua_g,
         "idratazione_perc": round(idr, 1),
-        "zona": zona,
-        "spiegazione": f"Idratazione {idr:.1f}% ({acqua_g:.0f}g acqua su {farina_g:.0f}g farina). Zona: {zona}."
+        "fascia": fascia,
+        "interpretazione": interp,
+        "nota": R.NOTA_IDRATAZIONE,
+        "fonte": "Conto: acqua / farina × 100. Fasce: stima di mestiere.",
+        "spiegazione": f"Idratazione {idr:.1f}% ({acqua_g:.0f}g acqua su {farina_g:.0f}g farina).",
     }
 
 
 def q10_fermentazione(tempo_base_h, temp_ref_c, temp_reale_c) -> dict:
-    """Calcola il tempo di fermentazione corretto per Q10 (~2 ogni 8°C)."""
-    if tempo_base_h <= 0:
-        return {"errore": "tempo base zero"}
-    t_new = tempo_base_h * (2 ** ((temp_ref_c - temp_reale_c) / 8))
-    delta = temp_reale_c - temp_ref_c
-    if delta > 0:
-        direzione = f"{abs(delta):.0f}°C più caldo del riferimento — fermentazione accelerata"
-    elif delta < 0:
-        direzione = f"{abs(delta):.0f}°C più freddo del riferimento — fermentazione rallentata"
-    else:
-        direzione = "stessa temperatura di riferimento"
-    return {
+    """Stesso impasto, altra temperatura: quanto dura la lievitazione.
+    CAL04: UNA sola regola per tutta l'app, regole_uniche.tempo_lievitazione (modello CTMI con i
+    parametri del lievito di Salvadó 2011), valida tra 12 e 32 °C; fuori nessun numero.
+    (Il nome resta q10_fermentazione per compatibilità con la chat e le pagine.)"""
+    try:
+        tempo_base_h = float(tempo_base_h); temp_ref_c = float(temp_ref_c); temp_reale_c = float(temp_reale_c)
+    except (TypeError, ValueError):
+        return {"errore": "tempo e temperature devono essere numeri"}
+    # C3 giro 2: validazione PRIMA del modello: NaN e infinito non arrivano mai al CTMI
+    if not all(math.isfinite(x) for x in (tempo_base_h, temp_ref_c, temp_reale_c)):
+        return {"errore": "tempo e temperature devono essere numeri finiti"}
+    if not tempo_base_h > 0:
+        return {"errore": "il tempo base deve essere maggiore di zero"}
+    r = R.tempo_lievitazione(tempo_base_h, temp_ref_c, temp_reale_c)
+    out = {
         "calcolo": "q10_fermentazione",
         "tempo_base_h": tempo_base_h,
         "temp_ref_c": temp_ref_c,
         "temp_reale_c": temp_reale_c,
+        "valido": r["valido"],
+        "fonte": R.FONTE_CTMI,
+        "nota": r["nota"],
+    }
+    if not r["valido"]:
+        out["tempo_previsto_h"] = None
+        out["spiegazione"] = r["nota"]
+        return out
+    t_new = r["tempo_h"]
+    delta = temp_reale_c - temp_ref_c
+    if delta > 0:
+        direzione = f"{abs(delta):.0f}°C più caldo del riferimento — lievitazione più veloce"
+    elif delta < 0:
+        direzione = f"{abs(delta):.0f}°C più freddo del riferimento — lievitazione più lenta"
+    else:
+        direzione = "stessa temperatura di riferimento"
+    out.update({
         "tempo_previsto_h": round(t_new, 1),
         "direzione": direzione,
         "spiegazione": (
-            f"A {temp_reale_c}°C ({direzione}), il tempo di fermentazione previsto è "
-            f"{t_new:.1f}h invece di {tempo_base_h:.1f}h a {temp_ref_c}°C."
-        )
-    }
+            f"A {R.num_it(temp_reale_c)}°C ({direzione}), la lievitazione dura circa "
+            f"{R.num_it(round(t_new, 1))} h invece di {R.num_it(tempo_base_h)} h a {R.num_it(temp_ref_c)}°C."
+        ),
+    })
+    return out
 
 
-def estrazione_caffe(dose_g, bevanda_g, tds_perc) -> dict:
-    """Calcola EY% e diagnostica estrazione."""
+def estrazione_caffe(dose_g, bevanda_g, tds_perc, metodo="filtro") -> dict:
+    """Resa di estrazione (EY%) e UN solo giudizio con UNA sola leva.
+    CAL08: soglie dallo standard SCA (Coffee Standards §5.1, p. 13): resa 18-22%; TDS 1,15-1,35%
+    solo per il FILTRO. Per l'espresso lo standard non dà una soglia di forza: non la giudichiamo.
+    Rapporto: sempre caffè : bevanda in tazza (scritto nell'etichetta)."""
+    dose_g = float(dose_g); bevanda_g = float(bevanda_g); tds_perc = float(tds_perc)
+    metodo = "espresso" if str(metodo or "").strip().lower() == "espresso" else "filtro"
     if dose_g <= 0:
         return {"errore": "dose zero"}
     ey = bevanda_g * tds_perc / dose_g
-    # diagnostica a 4 quadranti
-    if ey < 18 and tds_perc < 7:
-        diag = "sottoestratto e debole — macinatura più fine o più dose"
-    elif ey < 18 and tds_perc >= 7:
-        diag = "sottoestratto ma concentrato — macinatura più fine, meno dose"
-    elif ey > 22 and tds_perc < 7:
-        diag = "sovrestratto e debole — macinatura più grossa, più dose"
-    elif ey > 22 and tds_perc >= 7:
-        diag = "sovrestratto e concentrato — macinatura più grossa o meno tempo"
+    ratio = bevanda_g / dose_g
+    if ey < R.EY_MIN:
+        resa = "sotto"
+    elif ey <= R.EY_MAX:
+        resa = "dentro"
     else:
-        diag = "nella zona di equilibrio (EY 18-22%)"
-    ratio = bevanda_g / dose_g if dose_g else 0
+        resa = "sopra"
+    if metodo == "filtro":
+        if tds_perc < R.TDS_FILTRO_MIN:
+            forza = "debole"
+        elif tds_perc <= R.TDS_FILTRO_MAX:
+            forza = "nel box"
+        else:
+            forza = "forte"
+        # Brewing Control Chart: la macinatura sposta la resa, il rapporto sposta la forza.
+        tabella = {
+            ("sotto", "debole"):  ("Sottoestratto e debole.", "Macina più fine: sale la resa e sale anche la forza."),
+            ("sotto", "nel box"): ("Sottoestratto, forza nel box SCA.", "Macina più fine."),
+            ("sotto", "forte"):   ("Sottoestratto ma forte.", "Macina più fine e usa più acqua per lo stesso caffè."),
+            ("dentro", "debole"): ("Resa giusta, tazza debole.", "Usa più caffè per la stessa acqua."),
+            ("dentro", "nel box"): ("Dentro il Golden Cup SCA: resa e forza giuste.", "Mantieni i parametri e ripeti identico."),
+            ("dentro", "forte"):  ("Resa giusta, tazza forte.", "Usa più acqua per lo stesso caffè."),
+            ("sopra", "debole"):  ("Sovraestratto e debole.", "Macina più grosso e usa più caffè per la stessa acqua."),
+            ("sopra", "nel box"): ("Sovraestratto, forza nel box SCA.", "Macina più grosso."),
+            ("sopra", "forte"):   ("Sovraestratto e forte.", "Macina più grosso e usa più acqua per lo stesso caffè."),
+        }
+        interp, leva = tabella[(resa, forza)]
+        fonte = (f"{R.FONTE_SCA}: resa {R.num_it(R.EY_MIN)}–{R.num_it(R.EY_MAX)}%, TDS filtro "
+                 f"{R.num_it(R.TDS_FILTRO_MIN)}–{R.num_it(R.TDS_FILTRO_MAX)}%.")
+    else:
+        tabella = {
+            "sotto": ("Sottoestratto.", "Macina più fine."),
+            "dentro": (f"Resa nella finestra {R.num_it(R.EY_MIN)}–{R.num_it(R.EY_MAX)}%.", "Mantieni i parametri e ripeti identico."),
+            "sopra": ("Sovraestratto.", "Macina più grosso."),
+        }
+        interp, leva = tabella[resa]
+        fonte = (f"{R.FONTE_SCA}: la finestra di resa {R.num_it(R.EY_MIN)}–{R.num_it(R.EY_MAX)}% è lo standard del filtro, "
+                 "per l'espresso è un riferimento. La forza dell'espresso non ha una soglia standard: giudicala in tazza.")
     return {
         "calcolo": "estrazione_caffe",
+        "metodo": metodo,
         "dose_g": dose_g,
         "bevanda_g": bevanda_g,
         "tds_perc": tds_perc,
         "ey_perc": round(ey, 1),
-        "ratio": f"1:{ratio:.1f}",
-        "diagnostica": diag,
-        "spiegazione": (
-            f"EY {ey:.1f}% con TDS {tds_perc}% su ratio 1:{ratio:.1f}. {diag.capitalize()}."
-        )
+        "ratio": f"1:{ratio:.1f} (caffè : bevanda in tazza)",
+        "interpretazione": interp,
+        "leva_azione": leva,
+        "fonte": fonte,
+        "spiegazione": f"Resa di estrazione {ey:.1f}% con TDS {tds_perc:g}% e rapporto 1:{ratio:.1f}.",
     }
 
 
@@ -327,9 +384,11 @@ def food_cost_piatto(ingredienti: list, prezzo_vendita=None) -> dict:
 
 
 def temperatura_servizio_vino(tipo_vino, temp_attuale_c, metodo="secchiello"):
-    """VINO SALA — minuti per portare il vino alla temperatura di servizio ideale.
-    tipo_vino: rosso_strutturato/rosso_giovane/bianco/rosato/bollicina/dolce.
-    metodo: 'secchiello' (acqua+ghiaccio+sale, ~1°C/min) o 'frigo' (~0.33°C/min) o 'abbattitore' (~2°C/min)."""
+    """VINO SALA — quanto manca alla temperatura di servizio.
+    CAL05: (a) per scaldare nessuna velocità «del metodo» (il metodo serve a raffreddare);
+    (b) il confronto è temperatura attuale contro obiettivo, non obiettivo contro se stesso;
+    (c) temperature fuori da −5…40 °C rifiutate con un messaggio. Minuti: stima di mestiere
+    (regole_uniche.VELOCITA_RAFFREDDAMENTO); in frigo nessun minuto, è un ordine di ore."""
     target = {
         "rosso_strutturato": 18, "rosso_giovane": 15, "bianco": 10,
         "rosato": 9, "bollicina": 7, "dolce": 8, "champagne": 7,
@@ -339,26 +398,40 @@ def temperatura_servizio_vino(tipo_vino, temp_attuale_c, metodo="secchiello"):
         t_att = float(str(temp_attuale_c).replace(",", "."))
     except Exception:
         return {"errore": "temperatura attuale non valida"}
+    if not (R.TEMP_VINO_MIN_C <= t_att <= R.TEMP_VINO_MAX_C):
+        return {"errore": f"temperatura fuori scala: accetto da {R.TEMP_VINO_MIN_C:g} a {R.TEMP_VINO_MAX_C:g} °C"}
+    metodo = metodo if metodo in R.VELOCITA_RAFFREDDAMENTO else "secchiello"
     delta = t_att - t_target  # se positivo va raffreddato
-    rate = {"secchiello": 1.0, "frigo": 0.33, "abbattitore": 2.0}.get(metodo, 1.0)
-    minuti = round(abs(delta) / rate) if rate else 0
-    if abs(delta) < 0.6:
-        interp = f"Il vino è già in temperatura ({t_att:.0f}°C ≈ target {t_target}°C)."
+    tolleranza = 1.0          # convenzione di Matter: entro 1 °C dall'obiettivo è «in temperatura»
+    minuti = None
+    if abs(delta) <= tolleranza:
+        interp = f"Il vino è già in temperatura ({t_att:.0f}°C, obiettivo {t_target}°C)."
         leva = "Servi subito."
     elif delta > 0:
-        interp = f"Da raffreddare: {t_att:.0f}°C → {t_target}°C (target). Servono ~{minuti} min in {metodo}."
-        leva = f"Metti la bottiglia in {metodo} per ~{minuti} minuti, poi verifica."
+        rate = R.VELOCITA_RAFFREDDAMENTO.get(metodo)
+        if rate:
+            minuti = round(delta / rate)
+            interp = f"Da raffreddare: {t_att:.0f}°C → {t_target}°C. In {metodo}, circa {minuti} min (stima)."
+            leva = f"Metti la bottiglia in {metodo} per circa {minuti} minuti, poi controlla col termometro."
+        else:
+            interp = f"Da raffreddare: {t_att:.0f}°C → {t_target}°C. In frigo ci vogliono ore, non minuti."
+            leva = "Se hai fretta usa il secchiello con acqua e ghiaccio; altrimenti controlla col termometro."
     else:
-        interp = f"Troppo freddo: {t_att:.0f}°C → {t_target}°C. Lascia salire ~{minuti} min a temperatura ambiente."
-        leva = f"Tira fuori la bottiglia ~{minuti} min prima del servizio."
+        interp = f"Troppo freddo: {t_att:.0f}°C → {t_target}°C. Lascia salire a temperatura ambiente."
+        leva = "Tira fuori la bottiglia prima del servizio e controlla col termometro: il tempo dipende dalla stanza."
     return {
         "calcolo": "temperatura_servizio_vino",
         "tipo_vino": tipo_vino, "temp_attuale_c": t_att,
         "temp_target_c": t_target, "metodo": metodo, "minuti": minuti,
         "interpretazione": interp, "leva_azione": leva,
         "fenomeno_id": "fen-ossidazione",
-        "spiegazione": (f"Ogni vino ha una finestra di servizio: {t_target}°C per {tipo_vino}. "
-                        f"In {metodo} il vino cambia ~{rate}°C/min."),
+        "nota": R.NOTA_VINO,
+        "fonte": "Minuti: stima di mestiere, senza misure pubblicate.",
+        "spiegazione": f"Temperatura di servizio per {tipo_vino}: {t_target}°C.",
+        # confronto attuale contro obiettivo (CAL05 b)
+        "bersaglio_min": t_target - tolleranza, "bersaglio_max": t_target + tolleranza,
+        "scala_min": 0, "scala_max": 30, "valore_corrente": t_att, "unita_mirino": "°C",
+        "dentro_bersaglio": abs(delta) <= tolleranza,
     }
 
 
@@ -464,57 +537,25 @@ def _interpreta(nome, r):
         return r
     try:
         if nome == "diluizione":
-            v = r.get("diluizione_perc", 0)
-            abv = r.get("abv_finale_perc", 0)
-            if v < 18:
-                r["interpretazione"] = f"Sotto-diluito ({v}%): il drink risulta forte e caldo, gli aromi non si sono aperti."
-                r["leva_azione"] = "Aumenta la mescolata (o lo shake) di 5-8 secondi con ghiaccio asciutto."
-            elif v <= 25:
-                r["interpretazione"] = f"Diluizione corretta ({v}%): bilanciamento nella finestra ideale, grado finale {abv:.0f}%."
-                r["leva_azione"] = "Mantieni la tecnica. Servi subito ben freddo."
-            elif v <= 30:
-                r["interpretazione"] = f"Diluizione elevata ({v}%): adatta allo shakerato, attenzione a non spegnere il drink."
-                r["leva_azione"] = "Se lo vuoi più deciso, riduci il tempo di shake o la quantità di ghiaccio."
-            else:
-                r["interpretazione"] = f"Troppo diluito ({v}%): il drink risulta acquoso e piatto."
-                r["leva_azione"] = "Riduci nettamente tempo di agitazione e ghiaccio, o rifai il drink."
+            # CAL07: nessun giudizio a soglie («corretta», «troppo diluito»): non esiste una diluizione
+            # ideale unica. Solo i conti e la nota sulla tabella orientativa.
+            r["nota"] = R.NOTA_DILUIZIONE
+            r["fonte"] = R.FONTE_DILUIZIONE_PRINCIPIO + " (principio, non i numeri)"
             r["fenomeno_id"] = "fen-diluizione"
         elif nome == "idratazione_pane":
-            idr = r.get("idratazione_perc", 0)
-            if idr < 55:
-                r["interpretazione"] = f"Impasto asciutto ({idr}%): maglia più tenace, mollica compatta."
-                r["leva_azione"] = "Per una mollica più alveolata aumenta l'acqua verso il 65-70%."
-            elif idr <= 75:
-                r["interpretazione"] = f"Idratazione media-alta ({idr}%): buon equilibrio maglia/alveolatura."
-                r["leva_azione"] = "Cura la temperatura finale impasto (24-26°C) e le pieghe."
-            else:
-                r["interpretazione"] = f"Idratazione alta ({idr}%): mollica aperta ma impasto difficile da gestire."
-                r["leva_azione"] = "Serve farina forte (W alto) e tecnica delle pieghe per reggere l'acqua."
             r["fenomeno_id"] = "fen-idratazione"
         elif nome == "estrazione_caffe":
-            ey = r.get("extraction_yield_perc") or r.get("ey_perc")
-            if ey is not None:
-                if ey < 18:
-                    r["interpretazione"] = f"Sotto-estratto ({ey}%): acido, aspro, corto in bocca."
-                    r["leva_azione"] = "Macina più fine, o allunga il tempo/aumenta la dose acqua."
-                elif ey <= 22:
-                    r["interpretazione"] = f"Estrazione nella finestra ideale ({ey}%): dolcezza ed equilibrio."
-                    r["leva_azione"] = "Mantieni i parametri. Ripeti identico."
-                else:
-                    r["interpretazione"] = f"Sovra-estratto ({ey}%): amaro, secco, astringente."
-                    r["leva_azione"] = "Macina più grosso, o riduci tempo/temperatura."
-                r["fenomeno_id"] = "fen-estrazione-caffe"
+            r["fenomeno_id"] = "fen-estrazione-caffe"
     except Exception:
         pass
     # FRONTEND #1 — campi per l'ago-Mirino: bersaglio, scala, valore corrente, unità.
     try:
+        # CAL06/CAL07: niente finestra per idratazione e diluizione (non c'è un valore giusto per
+        # tutti). CAL05: il vino porta la sua finestra (attuale contro obiettivo) dalla funzione.
         _RANGE = {
-            "diluizione":       ("diluizione_perc", 18, 25, 0, 40, "%"),
-            "idratazione_pane": ("idratazione_perc", 55, 75, 40, 100, "%"),
-            "estrazione_caffe": ("ey_perc", 18, 22, 14, 26, "%"),
+            "estrazione_caffe": ("ey_perc", R.EY_MIN, R.EY_MAX, 14, 26, "%"),
             "food_cost_piatto": ("food_cost_perc", 25, 33, 0, 60, "%"),
             "brix_to_abv":      ("abv_potenziale_perc", 10, 14, 5, 20, "% vol"),
-            "temperatura_servizio_vino": ("temp_target_c", 6, 18, 4, 22, "°C"),
         }
         if nome in _RANGE:
             _campo, _bmin, _bmax, _smin, _smax, _uni = _RANGE[nome]
@@ -556,6 +597,8 @@ def _normalizza_parametri(nome, parametri):
                             "prezzo": "prezzo_vendita", "prezzo_menu": "prezzo_vendita"},
         "diluizione": {"dil": "dil_perc", "diluizione": "dil_perc", "diluizione_perc": "dil_perc",
                       "ingr": "ingredienti"},
+        "q10_fermentazione": {"tempo_base": "tempo_base_h", "temp_ref": "temp_ref_c", "temp_reale": "temp_reale_c",
+                              "ore": "tempo_base_h", "temp_base": "temp_ref_c", "temp_nuova": "temp_reale_c"},
         "temperatura_servizio_vino": {"tipo": "tipo_vino", "vino": "tipo_vino", "temp": "temp_attuale_c",
                                      "temperatura": "temp_attuale_c", "temp_attuale": "temp_attuale_c"},
         "brix_to_abv": {"gradi_brix": "brix", "zucchero": "brix"},

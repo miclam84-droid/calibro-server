@@ -464,7 +464,9 @@ def genera_ricetta(db, richiesta, disciplina="cucina", lang="it"):
             elif any(w in _nome_l for w in ("gelato", "sorbetto")):
                 _defaults = {"mantecatura": "-8 a -10°C", "zuccheri": "16-22%", "servizio": "-12 a -14°C"}
             elif _disc == "bar" or any(w in _nome_l for w in ("cocktail", "drink", "sour", "negroni")):
-                _defaults = {"diluizione": "20-25%", "temperatura servizio": "4-6°C"}
+                # CAL07: nessuna diluizione «di categoria» (era 20-25%, in contrasto con la tabella unica
+                # per tecnica): non esiste una diluizione ideale unica.
+                _defaults = {"temperatura servizio": "4-6°C"}
             elif _disc == "caffetteria" or any(w in _nome_l for w in ("espresso", "caffè", "caffe", "cappuccino")):
                 _defaults = {"dose": "18-20g", "estrazione": "25-30s", "temperatura acqua": "90-96°C"}
             elif _disc == "gelateria" or any(w in _nome_l for w in ("gelato", "sorbetto")):

@@ -1,27 +1,30 @@
 # motore_cocktail.py - MOTORE OPERATIVO Cocktail Pro.
 # Parte dall'obiettivo (drink, gradazione voluta), calcola diluizione + ghiaccio + tecnica.
-# Basato su Dave Arnold (Liquid Intelligence): la diluizione dipende dalla tecnica, non dal tempo.
+# Diluizione per tecnica: dalla tabella UNICA regole_uniche.DILUIZIONE_TECNICA (CAL07), riferimento
+# orientativo senza fonte verificata e senza attribuzione ad autori (registro 14/12).
 # Output localizzato: it (default), en, es. Le etichette del frontend restano in _L; qui si traducono
 # i VALORI e le note generati dal motore, che prima restavano in italiano anche a UI inglese/spagnola.
 
-# diluizione per tecnica (% acqua aggiunta al drink finale) - Dave Arnold
+import regole_uniche as R
+
+# diluizione per tecnica (% acqua di fusione sul volume prima del ghiaccio): dalla tabella unica
 TECNICHE = {
-    "stirred": {"diluizione": 22,
+    "stirred": {"diluizione": R.diluizione_tecnica("stirred"),
                 "nome": {"it": "Miscelato", "en": "Stirred", "es": "Removido"},
                 "quando": {"it": "drink alcolici puliti (Martini, Negroni, Manhattan)",
                            "en": "clean spirit-forward drinks (Martini, Negroni, Manhattan)",
                            "es": "tragos espirituosos limpios (Martini, Negroni, Manhattan)"}},
-    "shaken": {"diluizione": 38,
+    "shaken": {"diluizione": R.diluizione_tecnica("shaken"),
                "nome": {"it": "Shakerato", "en": "Shaken", "es": "Batido"},
                "quando": {"it": "drink con agrumi/albume/sciroppi (Daiquiri, Sour)",
                           "en": "drinks with citrus/egg white/syrups (Daiquiri, Sour)",
                           "es": "tragos con cítricos/clara/jarabes (Daiquiri, Sour)"}},
-    "thrown": {"diluizione": 30,
+    "thrown": {"diluizione": R.diluizione_tecnica("thrown"),
                "nome": {"it": "Lanciato", "en": "Thrown", "es": "Lanzado"},
                "quando": {"it": "via di mezzo, aera senza schiuma (Bloody Mary)",
                           "en": "a middle ground, aerates without foam (Bloody Mary)",
                           "es": "término medio, airea sin espuma (Bloody Mary)"}},
-    "built": {"diluizione": 15,
+    "built": {"diluizione": R.diluizione_tecnica("built"),
               "nome": {"it": "Costruito nel bicchiere", "en": "Built in the glass", "es": "Construido en el vaso"},
               "quando": {"it": "highball con soda (Gin Tonic)",
                          "en": "highballs with soda (Gin & Tonic)",
@@ -51,9 +54,9 @@ STR = {
     "ghiaccio": {"it": "Cubi grandi e freddi (-18°C) per stirred: diluiscono meno e più lento. Ghiaccio piccolo/umido = diluizione incontrollata.",
                  "en": "Large, cold cubes (-18°C) for stirred: they dilute less and more slowly. Small/wet ice = uncontrolled dilution.",
                  "es": "Cubos grandes y fríos (-18°C) para stirred: diluyen menos y más lento. Hielo pequeño/húmedo = dilución incontrolada."},
-    "note": {"it": "La diluizione ({dil}%) viene dalla TECNICA e dalla superficie del ghiaccio, non dal tempo. Shakerato diluisce di più (ghiaccio frantumato = più superficie).",
-             "en": "Dilution ({dil}%) comes from the TECHNIQUE and the ice surface, not from time. Shaking dilutes more (crushed ice = more surface).",
-             "es": "La dilución ({dil}%) viene de la TÉCNICA y de la superficie del hielo, no del tiempo. Batir diluye más (hielo triturado = más superficie)."},
+    "note": {"it": "Diluizione {dil}%: riferimento orientativo per questa tecnica, senza fonte verificata. Non esiste una diluizione ideale unica: dipende dalla gradazione di partenza e dalla tecnica. Assaggia e misura.",
+             "en": "Dilution {dil}%: a rough reference for this technique, with no verified source. There is no single ideal dilution: it depends on the starting strength and the technique. Taste and measure.",
+             "es": "Dilución {dil}%: referencia orientativa para esta técnica, sin fuente verificada. No existe una dilución ideal única: depende de la graduación de partida y de la técnica. Prueba y mide."},
     "punto_critico": {"it": "La gradazione finale dipende dalla diluizione. Stesso drink, tecnica diversa = drink diverso.",
                       "en": "The final strength depends on dilution. Same drink, different technique = different drink.",
                       "es": "La graduación final depende de la dilución. Mismo trago, técnica distinta = trago distinto."},
@@ -101,7 +104,7 @@ def progetta_cocktail(volume_finale_ml=90, gradazione_voluta=22, tecnica="stirre
     altri_ingredienti = volume_pre_dil - parte_alcolica
     # Gradazione massima pratica con questo distillato e questa tecnica (oltre, il target e' irraggiungibile).
     gradazione_max = round(gradazione_ingredienti / (1 + dil/100), 1)
-    # Conservazione dell'alcol (Dave Arnold): la diluizione aggiunge SOLO acqua, l'alcol puro e' invariato.
+    # Conservazione dell'alcol: la diluizione aggiunge SOLO acqua, l'alcol puro e' invariato.
     gradazione_pre_dil = round(alcol_ml / volume_pre_dil * 100, 1) if volume_pre_dil else 0.0
 
     g = _num(gradazione_voluta); G = _num(gradazione_ingredienti)

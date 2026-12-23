@@ -1,18 +1,18 @@
 # ============================================================
 # meteo_lievitazione.py — Misura attiva AUTOMATICA per la panificazione.
 # Data la posizione dell'utente, prende temp+umidità reali da Open-Meteo
-# e adatta i tempi di lievitazione con la fisica del Q10 (cinetica fermentazione).
-# Fondato su fisica nota (Q10), non su diagnosi da validare.
+# e adatta i tempi di lievitazione con la regola UNICA di Matter (regole_uniche.tempo_lievitazione,
+# modello CTMI, valido tra 12 e 32 °C). Prima qui c'era un Q10 fisso tutto suo (CAL04): tolto.
 # ============================================================
 import urllib.request
 import json as _j
 
+import regole_uniche as R
+
 OPENMETEO = "https://api.open-meteo.com/v1/forecast"
 
-# Q10 della fermentazione dei lieviti: ~2 nel range operativo (ogni +10°C ~raddoppia)
-Q10 = 2.0
-# temperatura standard di riferimento per i tempi-base delle ricette
-T_RIFERIMENTO = 24.0
+# temperatura di riferimento per i tempi-base delle ricette: la stessa del modulo unico
+T_RIFERIMENTO = R.T_RIFERIMENTO_C
 
 
 def _meteo_corrente(lat, lon):
@@ -90,9 +90,31 @@ def adatta_lievitazione(lat, lon, tempo_base_ore=4.0, t_riferimento=T_RIFERIMENT
     T = float(meteo["temp"])
     umidita = meteo.get("umidita")
 
-    # Q10: tempo(T) = tempo_base * Q10^((T_rif - T)/10)
-    fattore = Q10 ** ((t_riferimento - T) / 10.0)
-    tempo_adattato = tempo_base_ore * fattore
+    # regola unica (CAL04): stesso impasto, altra temperatura -> altro tempo; fuori 12-32 °C nessun numero
+    _r = R.tempo_lievitazione(tempo_base_ore, t_riferimento, T)
+    FOND = {
+        "it": f"Adattamento con la regola unica di Matter: {R.FONTE_CTMI}. Vale tra 12 e 32 °C. {R.NOTA_ORIENTAMENTO}",
+        "en": "Adjustment with Matter's single rule: CTMI model (Rosso et al., 1993) with baker's yeast parameters from Salvadó et al., Appl. Environ. Microbiol. 77 (2011), table 3. Valid from 12 to 32 °C. It's a guide: the dough is still the judge (watch the rise).",
+        "es": "Ajuste con la regla única de Matter: modelo CTMI (Rosso y otros, 1993) con los parámetros de la levadura de Salvadó y otros, Appl. Environ. Microbiol. 77 (2011), tabla 3. Vale entre 12 y 32 °C. Es una orientación: la masa sigue siendo el juez (mira el crecimiento).",
+    }.get(lang, None) or f"Adattamento con la regola unica di Matter: {R.FONTE_CTMI}."
+    if not _r["valido"]:
+        FUORI = {
+            "it": f"Oggi da te ci sono {T:.0f}°C: fuori da 12–32 °C la regola non regge, quindi niente numero. Guarda l'impasto (il raddoppio), non l'orologio.",
+            "en": f"It's {T:.0f}°C where you are: outside 12–32 °C the rule doesn't hold, so no number. Watch the dough (the rise), not the clock.",
+            "es": f"Hoy tienes {T:.0f}°C: fuera de 12–32 °C la regla no vale, así que ningún número. Mira la masa (el crecimiento), no el reloj.",
+        }.get(lang) or f"{T:.0f}°C: fuori da 12–32 °C, niente numero."
+        return {
+            "meteo": {"temperatura": round(T, 1), "umidita": umidita, "posizione": {"lat": lat, "lon": lon}},
+            "riferimento": {"temperatura": t_riferimento, "tempo_base_ore": tempo_base_ore,
+                            "tempo_base_label": _fmt_ore(tempo_base_ore)},
+            "risultato": {"tempo_adattato_ore": None, "tempo_adattato_label": "—", "fattore": None,
+                          "variazione_pct": None, "direzione": None, "valido": False},
+            "verdetto": FUORI,
+            "nota_umidita": _nota_umidita(umidita, lang),
+            "fondamento": FOND,
+        }
+    tempo_adattato = _r["tempo_h"]
+    fattore = tempo_adattato / tempo_base_ore if tempo_base_ore else 1.0
     delta_pct = (fattore - 1.0) * 100.0
 
     tb = _fmt_ore(tempo_base_ore)
@@ -131,12 +153,6 @@ def adatta_lievitazione(lat, lon, tempo_base_ore=4.0, t_riferimento=T_RIFERIMENT
     else:
         direzione, verdetto = VERD["lenta"]
 
-    FOND = {
-        "it": "Adattamento basato sulla cinetica di fermentazione (Q10≈2) e sulla temperatura/umidità reali della tua zona.",
-        "en": "Adjustment based on fermentation kinetics (Q10≈2) and the real temperature/humidity of your area.",
-        "es": "Ajuste basado en la cinética de fermentación (Q10≈2) y la temperatura/humedad reales de tu zona.",
-    }.get(lang, None) or "Adattamento basato sulla cinetica di fermentazione (Q10≈2)."
-
     return {
         "meteo": {
             "temperatura": round(T, 1),
@@ -154,6 +170,7 @@ def adatta_lievitazione(lat, lon, tempo_base_ore=4.0, t_riferimento=T_RIFERIMENT
             "fattore": round(fattore, 2),
             "variazione_pct": round(delta_pct, 0),
             "direzione": direzione,
+            "valido": True,
         },
         "verdetto": verdetto,
         "nota_umidita": _nota_umidita(umidita, lang),
