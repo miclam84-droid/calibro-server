@@ -292,6 +292,32 @@ def test_telefono_condiviso_a_scrive_b_accede_dice_no_a_accede_dice_si(browser, 
             c.close()
 
 
+# ── 2b. giro 3: voce nata tra l'anteprima e il sì ─────────────────────────────
+
+def test_voce_nata_dopo_l_anteprima_non_si_sposta_e_la_domanda_torna_solo_per_lei(browser, srv):
+    ctx, p, reg = _telefono(browser, srv)
+    try:
+        _nuovo_appunto(p, srv, "Vista nell'anteprima", "a")
+        _iscrivi(p, srv, "sei@prova.local", "password-sei-6")
+        assert "c'è 1 voce" in _riquadro(p) and "Vista nell'anteprima" in _riquadro(p)
+        # mentre il riquadro è aperto, un'altra scheda dello stesso telefono scrive da anonima
+        p.evaluate("""() => fetch('/v1/quaderno2/salva', {method:'POST', headers:{'Content-Type':'application/json',
+            'X-Device-Id': localStorage.getItem('matter_device_id')}, body: JSON.stringify({porta:'quaderno',
+            funzione:'appunto', tipo:'nota', titolo:"Nata dopo l'anteprima", stato_input:{}, stato_output:{testo:'b'}})})
+            .then(r => r.json())""")
+        assert _si(p) == "Fatto: 1 voce spostata sul tuo account."
+        # la domanda si ripresenta, solo per la voce nuova
+        p.wait_for_selector("#acc-quaderno-sposta #qd-sposta-t")
+        r = p.inner_text("#acc-quaderno-sposta")
+        assert "c'è 1 voce" in r and "Nata dopo l'anteprima" in r and "Vista nell'anteprima" not in r
+        assert _lista(p, srv) == ["Vista nell'anteprima"]
+        assert _conta(srv, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='device' "
+                           "AND titolo='Nata dopo l''anteprima'") == 1
+        assert reg["errori_js"] == [], reg["errori_js"]
+    finally:
+        ctx.close()
+
+
 # ── 3. Planner, Menu, Componi, Lab, Analizza dopo l'accesso, da un altro telefono ─
 
 COMPOSER = {"porta": "laboratorio", "funzione": "composer", "tipo": "ricetta", "titolo": "Risotto di prova",

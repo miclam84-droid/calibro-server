@@ -175,6 +175,8 @@ def test_spostamento_solo_col_si_nelle_pagine():
     assert qs.count("fetch(\"/v1/quaderno2/dispositivo/sposta\"") == 1
     i = qs.index('si.addEventListener("click"')
     assert qs.index("fetch(\"/v1/quaderno2/dispositivo/sposta\"") > i
+    # giro 3: il «sì» manda gli id esatti dell'anteprima, non la firma
+    assert "body: JSON.stringify({ ids: d.ids || [] })" in qs and "{ firma: d.firma }" not in qs
     no = estrai_funzione(qs[qs.index('no.addEventListener("click", function'):], "function")
     assert "fetch" not in no and "segnaRifiuto" in no
     assert "setItem(\"matter_device_id\"" not in qs and "setItem('matter_device_id'" not in qs   # non crea device_id

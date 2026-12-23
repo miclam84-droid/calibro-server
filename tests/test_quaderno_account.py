@@ -93,12 +93,17 @@ def _dispositivo(c, dev, tok):
     return r.get_json()
 
 
-def _si(c, dev, tok, firma=None, **altro):
-    """Il «Sì, sono mie: spostale» della pagina: firma = quella che la pagina ha mostrato."""
-    if firma is None:
-        firma = _dispositivo(c, dev, tok)["firma"]
+def _si(c, dev, tok, ids=None, **altro):
+    """Il «Sì, sono mie: spostale» della pagina: ids = quelli dell'anteprima mostrata."""
+    if ids is None:
+        ids = _dispositivo(c, dev, tok)["ids"]
     h = dict(_h(dev, tok), **altro.get("headers", {}))
-    return c.post("/v1/quaderno2/dispositivo/sposta", headers=h, json={"firma": firma})
+    return c.post("/v1/quaderno2/dispositivo/sposta", headers=h, json={"ids": ids})
+
+
+def _esito(r):
+    j = r.get_json()
+    return {k: j[k] for k in ("ok", "spostate") if k in j}
 
 
 def _conta(amb, sql, params=()):
@@ -154,7 +159,7 @@ def test_all_accesso_niente_si_sposta_da_solo_poi_col_si_tutto_insieme(amb):
     assert {v["titolo"] for v in d["voci"]} >= {"Anonima 1", "Anonima 2", "Prezzo: burro"}
     # «Sì, sono mie»: stesse righe (stessi id), ora dell'account
     r = _si(c, DEV_A, tok)
-    assert r.status_code == 200 and r.get_json() == {"ok": True, "spostate": 5}
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "spostate": 5, "restanti": 0}
     ids_dopo = sorted(x["id"] for x in c.get("/v1/quaderno2/lista", headers=_h(DEV_A, tok)).get_json()["record"])
     assert ids_dopo == ids_prima
     assert _titoli(c, _h(DEV_A)) == []
@@ -180,7 +185,7 @@ def test_telefono_condiviso_le_voci_di_a_non_passano_a_b(amb):
     assert _conta(amb, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='device' AND chiave=%s", (DEV_X,)) == 2
     # B esce; A accede dallo stesso telefono e dice sì
     tok_a = _accedi(amb, "a@prova.local", "password-a-123", DEV_X)
-    assert _si(c, DEV_X, tok_a).get_json() == {"ok": True, "spostate": 2}
+    assert _esito(_si(c, DEV_X, tok_a)) == {"ok": True, "spostate": 2}
     assert _titoli(c, _h(DEV_X, tok_a)) == ["Prezzo: zafferano", "Ricetta segreta di A"]
     tok_b2 = _accedi(amb, "b@prova.local", "password-b-123", DEV_B)
     assert _titoli(c, _h(DEV_B, tok_b2)) == [] and _titoli(c, _h(DEV_X, tok_b)) == []
@@ -191,20 +196,63 @@ def test_sposta_e_idempotente_e_chiede_di_nuovo_per_voci_nuove(amb):
     c = amb["c"]
     tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
     _nota(c, _h(DEV_A), "Prima")
-    f1 = _dispositivo(c, DEV_A, tok)["firma"]
-    assert _si(c, DEV_A, tok, f1).get_json() == {"ok": True, "spostate": 1}
+    d1 = _dispositivo(c, DEV_A, tok)
+    assert _si(c, DEV_A, tok, d1["ids"]).get_json() == {"ok": True, "spostate": 1, "restanti": 0}
     # ripetuto (doppio clic, rete che riprova): niente doppioni, niente errore
-    assert _si(c, DEV_A, tok, f1).get_json() == {"ok": True, "spostate": 0}
+    assert _si(c, DEV_A, tok, d1["ids"]).get_json() == {"ok": True, "spostate": 0, "restanti": 0}
     assert _conta(amb, "SELECT count(*) FROM quaderno_record") == 1
     # una voce nuova scritta da anonimo: nuova domanda, nuova firma (un «no» di prima non vale)
     _nota(c, _h(DEV_A), "Dopo l'uscita, da anonimo")
     d = _dispositivo(c, DEV_A, tok)
-    assert d["n"] == 1 and d["firma"] != f1
-    # il sì su una firma vecchia (voci cambiate nel frattempo) non sposta niente: 409 + stato nuovo
-    r = _si(c, DEV_A, tok, "firma-vecchia")
-    assert r.status_code == 409 and r.get_json()["codice"] == "voci_cambiate" and r.get_json()["firma"] == d["firma"]
-    assert _titoli(c, _h(DEV_A, tok)) == ["Prima"]
-    assert _si(c, DEV_A, tok, d["firma"]).get_json() == {"ok": True, "spostate": 1}
+    assert d["n"] == 1 and d["firma"] != d1["firma"]
+    assert _esito(_si(c, DEV_A, tok, d["ids"])) == {"ok": True, "spostate": 1}
+
+
+def test_voce_creata_tra_anteprima_e_si_resta_sul_telefono(amb):
+    """Giro 3 (revisore 23/12): si spostano SOLO gli id dell'anteprima confermata. Una voce
+    anonima nata dopo l'anteprima resta sul telefono e la domanda si rifà solo per lei."""
+    c = amb["c"]
+    tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
+    _nota(c, _h(DEV_A), "Vista nell'anteprima")
+    anteprima = _dispositivo(c, DEV_A, tok)
+    assert anteprima["n"] == 1
+    nuova = _nota(c, _h(DEV_A), "Nata dopo l'anteprima")        # un'altra scheda, un altro utente…
+    r = _si(c, DEV_A, tok, anteprima["ids"])
+    assert r.get_json() == {"ok": True, "spostate": 1, "restanti": 1}
+    assert _titoli(c, _h(DEV_A, tok)) == ["Vista nell'anteprima"]
+    assert _titoli(c, _h(DEV_A)) == ["Nata dopo l'anteprima"]
+    d = _dispositivo(c, DEV_A, tok)
+    assert d["n"] == 1 and d["ids"] == [nuova]                     # la domanda solo per lei
+
+
+@pytest.mark.parametrize("caso", ["altro_dispositivo", "di_un_altro_account", "inesistente"])
+def test_id_non_anonimo_di_questo_telefono_rifiuta_tutto(amb, caso):
+    c = amb["c"]
+    tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
+    tok_b = _iscrivi(amb, "b@prova.local", "password-b-123", DEV_B)
+    _nota(c, _h(DEV_A), "Mia, anonima")
+    validi = _dispositivo(c, DEV_A, tok)["ids"]
+    estraneo = {"altro_dispositivo": lambda: _nota(c, _h(DEV_A2), "Di un altro telefono"),
+                "di_un_altro_account": lambda: _nota(c, _h(DEV_B, tok_b), "Di B"),
+                "inesistente": lambda: "qr-" + "0" * 24}[caso]()
+    r = _si(c, DEV_A, tok, validi + [estraneo])
+    assert r.status_code == 409 and r.get_json()["codice"] == "voci_non_valide"
+    # niente spostato, nemmeno la voce valida; l'estranea è dov'era
+    assert _titoli(c, _h(DEV_A, tok)) == [] and _titoli(c, _h(DEV_A)) == ["Mia, anonima"]
+    if caso == "altro_dispositivo":
+        assert _titoli(c, _h(DEV_A2)) == ["Di un altro telefono"]
+    if caso == "di_un_altro_account":
+        assert _titoli(c, _h(DEV_B, tok_b)) == ["Di B"]
+
+
+def test_ids_malformati(amb):
+    c = amb["c"]
+    tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
+    _nota(c, _h(DEV_A), "x")
+    for corpo in ({}, {"ids": []}, {"ids": "qr-1"}, {"ids": [1, 2]}, {"firma": "vecchio formato"}):
+        r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(DEV_A, tok), json=corpo)
+        assert r.status_code == 400, corpo
+    assert _conta(amb, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='device'") == 1
 
 
 def test_sposta_protetto(amb):
@@ -212,18 +260,18 @@ def test_sposta_protetto(amb):
     c = amb["c"]
     tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
     _nota(c, _h(DEV_A), "Anonima")
-    firma = _dispositivo(c, DEV_A, tok)["firma"]
-    r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(DEV_A), json={"firma": firma, "token": tok})
+    ids = _dispositivo(c, DEV_A, tok)["ids"]
+    r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(DEV_A), json={"ids": ids, "token": tok})
     assert r.status_code == 401                                    # token nel corpo: no
-    r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(DEV_A, tok), data="firma=" + firma,
+    r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(DEV_A, tok), data="ids=" + ids[0],
                content_type="application/x-www-form-urlencoded")
     assert r.status_code == 415                                    # modulo HTML da un altro sito: no
-    r = _si(c, DEV_A, tok, firma, headers={"Origin": "https://sito-altrui.example"})
+    r = _si(c, DEV_A, tok, ids, headers={"Origin": "https://sito-altrui.example"})
     assert r.status_code == 403
     assert c.get("/v1/quaderno2/dispositivo", headers=_h(DEV_A)).status_code == 401
     assert _conta(amb, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='device'") == 1
-    r = _si(c, DEV_A, tok, firma, headers={"Origin": "http://localhost"})
-    assert r.get_json() == {"ok": True, "spostate": 1}
+    r = _si(c, DEV_A, tok, ids, headers={"Origin": "http://localhost"})
+    assert _esito(r) == {"ok": True, "spostate": 1}
 
 
 def test_unione_al_login_non_tocca_il_quaderno_anche_senza_misure_banco(amb):
@@ -243,17 +291,39 @@ def test_sposta_fallito_non_perde_niente(amb, monkeypatch):
     c = amb["c"]
     tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
     _nota(c, _h(DEV_A), "Da non perdere")
-    firma = _dispositivo(c, DEV_A, tok)["firma"]
-    originale = quaderno_unico._voci_dispositivo
+    ids = _dispositivo(c, DEV_A, tok)["ids"]
+    originale = quaderno_unico._conn
 
-    def esplode(cur, dev):
-        originale(cur, dev)
-        raise RuntimeError("errore simulato del database")
-    monkeypatch.setattr(quaderno_unico, "_voci_dispositivo", esplode)
-    assert _si(c, DEV_A, tok, firma).status_code == 500
-    monkeypatch.setattr(quaderno_unico, "_voci_dispositivo", originale)
+    class _Cur:                                 # l'UPDATE dello spostamento fallisce
+        def __init__(self, cur):
+            self._c = cur
+
+        def execute(self, sql, params=None):
+            if sql.lstrip().startswith("UPDATE quaderno_record"):
+                raise RuntimeError("errore simulato del database")
+            return self._c.execute(sql, params)
+
+        def __getattr__(self, nome):
+            return getattr(self._c, nome)
+
+    class _Conn:
+        def __init__(self, conn):
+            self._k = conn
+
+        def cursor(self):
+            return _Cur(self._k.cursor())
+
+        def __getattr__(self, nome):
+            return getattr(self._k, nome)
+
+    def conn_che_fallisce():
+        conn, pooled = originale()
+        return _Conn(conn), pooled
+    monkeypatch.setattr(quaderno_unico, "_conn", conn_che_fallisce)
+    assert _si(c, DEV_A, tok, ids).status_code == 500
+    monkeypatch.setattr(quaderno_unico, "_conn", originale)
     assert _titoli(c, _h(DEV_A)) == ["Da non perdere"] and _titoli(c, _h(DEV_A, tok)) == []
-    assert _si(c, DEV_A, tok, firma).get_json() == {"ok": True, "spostate": 1}
+    assert _esito(_si(c, DEV_A, tok, ids)) == {"ok": True, "spostate": 1}
 
 
 # ── 2b. chi era GIÀ collegato prima di questa PR ────────────────────────────────
@@ -283,14 +353,14 @@ def test_sposta_non_scrive_su_un_account_cancellato(amb, monkeypatch):
     tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_B)
     uid = _conta(amb, "SELECT id FROM utenti WHERE email='a@prova.local'")
     _nota(c, _h(DEV_A), "Anonima")
-    firma = _dispositivo(c, DEV_A, tok)["firma"]
+    ids = _dispositivo(c, DEV_A, tok)["ids"]
     r = c.delete("/v1/auth/cancella-account", json={"password": "password-a-123"},
                  headers={"Authorization": "Bearer " + tok})
     assert r.status_code == 200
-    assert _si(c, DEV_A, tok, firma).status_code == 401              # token non più valido
+    assert _si(c, DEV_A, tok, ids).status_code == 401              # token non più valido
     # corsa: token verificato un attimo PRIMA della cancellazione → il blocco dell'account ferma tutto
     monkeypatch.setattr(auth, "_utente_da_token", lambda t: uid)
-    r = _si(c, DEV_A, tok, firma)
+    r = _si(c, DEV_A, tok, ids)
     assert r.status_code == 401 and r.get_json()["codice"] == "account_non_attivo"
     assert _titoli(c, _h(DEV_A)) == ["Anonima"]
     assert _conta(amb, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='user'") == 0

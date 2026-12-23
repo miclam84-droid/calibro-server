@@ -179,9 +179,9 @@ def test_quaderno_salva_rilegge_archivia_e_passa_sull_account(ambiente):
     # telefono condiviso); passano col sì esplicito. Le pagine, da collegato, mandano il token.
     tok_a = _iscrivi(ambiente, "a@prova.local", "password-a-123", DEV_A)
     assert _titoli(c, _h(dev=DEV_A, tok=tok_a)) == []
-    firma = c.get("/v1/quaderno2/dispositivo", headers=_h(dev=DEV_A, tok=tok_a)).get_json()["firma"]
-    r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(dev=DEV_A, tok=tok_a), json={"firma": firma})
-    assert r.get_json() == {"ok": True, "spostate": 1}
+    ids = c.get("/v1/quaderno2/dispositivo", headers=_h(dev=DEV_A, tok=tok_a)).get_json()["ids"]
+    r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(dev=DEV_A, tok=tok_a), json={"ids": ids})
+    assert r.get_json() == {"ok": True, "spostate": 1, "restanti": 0}
     _nota(c, _h(dev=DEV_A, tok=tok_a), "Nota scritta da collegato")
     assert sorted(_titoli(c, _h(dev=DEV_A, tok=tok_a))) == ["Nota di A", "Nota scritta da collegato"]
     assert _titoli(c, _h(dev=DEV_A)) == []          # senza token (dopo «Esci») non si vedono
