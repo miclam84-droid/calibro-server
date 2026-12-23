@@ -403,14 +403,22 @@ def _gate_trial_chat(token_sess, device_id, ip):
         _oggi = "ts >= date_trunc('day', now() AT TIME ZONE 'Europe/Rome') AT TIME ZONE 'Europe/Rome'"
         _ip_h = _impronta_ip_trial()
 
-        def _conta(sql, valore):
-            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE {sql} AND {_oggi}", (valore,))
+        def _conta(sql, *valori):
+            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE {sql} AND {_oggi}", valori)
             rt = cur_t.fetchone()
             return int(rt[0]) if rt and rt[0] else 0
 
         motivo = None
         if user_id_t:
-            n_chat = _conta("user_id=%s", user_id_t)
+            # PR chiedi-token: collegato e gratuito = le 3 domande sono UNA quota condivisa tra
+            # l'account e il dispositivo da cui chiede. Si contano le righe di oggi dell'account
+            # (da qualunque telefono) PIÙ quelle di questo dispositivo (anche anonime). Così
+            # alternare anonimo/collegato (o più account gratuiti) sullo stesso telefono non
+            # azzera il conto: 3 da anonimo e poi l'accesso → già esaurite.
+            if device_id:
+                n_chat = _conta("(user_id=%s OR device_id=%s)", user_id_t, device_id)
+            else:
+                n_chat = _conta("user_id=%s", user_id_t)
             if n_chat >= _TRIAL_LIMITE:
                 motivo = "utente"
         elif device_id:
@@ -824,7 +832,12 @@ def chiedi():
             if h.get('q') and h.get('r'):
                 history_msgs.append({"role": "user", "content": h['q']})
                 history_msgs.append({"role": "assistant", "content": h['r']})
-    risposta = chiedi_mistral(prompt, history=history_msgs)
+    # Modello del PIANO (PR chiedi-token), come /chiedi/stream: Pro → Sonnet, tutti gli altri
+    # (gratuito, anonimo, piano non verificabile) → Haiku. Prima questo percorso (il ripiego
+    # della pagina Chiedi quando lo streaming non parte) usava Sonnet per chiunque.
+    import ai_gateway as _GWc
+    _mod_chiedi = _GWc._MODEL_SONNET if (trial_info or {}).get("piano") == "pro" else _GWc._MODEL_HAIKU
+    risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi)
     # log_evento ritorna l'id della riga inserita (RETURNING id) — fix log_id bug
     log_id = log_evento("risposta", domanda,
                fenomeni=[f["name"] for f in contesto["fenomeni"]],

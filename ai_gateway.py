@@ -510,10 +510,12 @@ def _serve_tool(prompt):
     return any(s in p for s in segnali)
 
 
-def route_chat(prompt, tools=None, history=None):
+def route_chat(prompt, tools=None, history=None, modello=None):
     """
     Route principale per la chat F&B.
     Provider: Claude Sonnet 4.6 con tool-calling → fallback Mistral.
+    modello (PR chiedi-token): il modello Anthropic del PIANO di chi chiede (Pro → Sonnet,
+    gratuito → Haiku). None = come prima (Sonnet), per i chiamanti che non riguardano un piano.
     Gestisce automaticamente il ciclo tool_use → tool_result → risposta finale.
 
     Args:
@@ -551,10 +553,11 @@ def route_chat(prompt, tools=None, history=None):
             return _sanitize(out)
         print("[GW] GPT vuoto su domanda semplice → provo Sonnet", flush=True)
 
-    # Tentativo 1: Sonnet con tool-calling (domande operative o fallback)
+    _mod = modello or _MODEL_SONNET
+    # Tentativo 1: Sonnet (o il modello del piano) con tool-calling (domande operative o fallback)
     try:
         data, _ = _anthropic_call(
-            _MODEL_SONNET, messages,
+            _mod, messages,
             max_tokens=1500, temperature=0,
             tools=tools, system=_system_cache
         )
@@ -585,7 +588,7 @@ def route_chat(prompt, tools=None, history=None):
                 {"role": "user", "content": tool_results}
             ]
             data2, _ = _anthropic_call(
-                _MODEL_SONNET, messages2,
+                _mod, messages2,
                 max_tokens=1500, temperature=0, system=_system_cache
             )
             out = "".join(

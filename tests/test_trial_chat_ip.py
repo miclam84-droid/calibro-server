@@ -35,7 +35,9 @@ class _FintoCursore:
             return
         if s.startswith("SELECT COUNT(*) FROM trial_chat"):
             righe = self.db["righe"]
-            if "WHERE user_id=%s" in s:
+            if "WHERE (user_id=%s OR device_id=%s)" in s:   # PR chiedi-token: quota account+dispositivo
+                n = sum(1 for r in righe if r["user_id"] == params[0] or r["device_id"] == params[1])
+            elif "WHERE user_id=%s" in s:
                 n = sum(1 for r in righe if r["user_id"] == params[0])
             elif "WHERE device_id=%s" in s:
                 n = sum(1 for r in righe if r["device_id"] == params[0])

@@ -338,6 +338,16 @@ window.I18N_DICT = {
     }
     return id;
   }
+  // Identità delle domande (PR chiedi-token), come le pagine del Quaderno dopo la #835:
+  // X-Device-Id sempre, X-Token se hai fatto l'accesso. Col token il server riconosce
+  // l'account: listino tuo nel food cost, modello del tuo piano, quota gratuita dell'account.
+  // Token scaduto o non valido: il server ti tratta come anonimo (per dispositivo), senza errori.
+  function idH(extra){
+    var h = { "X-Device-Id": devId() };
+    try{ var tk = localStorage.getItem("matter_token"); if(tk) h["X-Token"] = tk; }catch(e){}
+    if(extra) for(var k in extra) h[k] = extra[k];
+    return h;
+  }
 
   function scrollGiu(){ lista.scrollTop = lista.scrollHeight; }
 
@@ -812,7 +822,7 @@ window.I18N_DICT = {
 
     fetch("/chiedi/stream?lang=" + encodeURIComponent(payload.lang), {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Device-Id": devId() },
+      headers: idH({ "Content-Type": "application/json" }),
       body: JSON.stringify({ domanda: domanda, history: payload.history }),
       signal: ctrl ? ctrl.signal : undefined
     }).then(function(resp){
@@ -918,7 +928,7 @@ window.I18N_DICT = {
     var pensa = mostraPensa();
     fetch("/chiedi", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Device-Id": devId() },
+      headers: idH({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload)
     }).then(function(resp){
       return resp.json().then(function(dati){
