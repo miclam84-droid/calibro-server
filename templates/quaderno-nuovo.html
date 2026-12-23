@@ -248,8 +248,8 @@ var esc = function(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c
 var _ETICH_FUNZIONE = {
   'appunto':             {it:"Appunto", en:"Note", es:"Nota"},
   'scheda_ingrediente':  {it:"Scheda ingrediente", en:"Ingredient card", es:"Ficha de ingrediente"},
-  'laboratorio_perche':  {it:"Perché funziona", en:"Why it works", es:"Por qué funciona"},
-  'laboratorio_sostituisci': {it:"Sostituzioni", en:"Substitutions", es:"Sustituciones"},
+  'laboratorio_perche':  {it:"Molecole in comune", en:"Shared molecules", es:"Moléculas en común"},
+  'laboratorio_sostituisci': {it:"Vicini per aroma", en:"Aroma neighbours", es:"Vecinos por aroma"},
   'laboratorio_confronta':   {it:"Confronto", en:"Comparison", es:"Comparación"},
   'composer':            {it:"Composizione", en:"Composition", es:"Composición"},
   'esperimento':         {it:"Esperimento al banco", en:"Bench experiment", es:"Experimento en la mesa"},
@@ -381,6 +381,56 @@ function analisiDa(rec){
   if(o && typeof o==='object' && typeof o.analisi==='string' && o.analisi.trim()) return o.analisi;
   return null;
 }
+// VECCHIO LABORATORIO (/laboratorio, unificato in /lab/<ingrediente> il 22/12): le voci salvate
+// con laboratorio_perche / _confronta / _sostituisci si rileggono qui (solo dati salvati, niente
+// rete) e si riaprono nella pagina unica: /lab/<a>?con=<b> rifà il confronto, senza AI.
+function _labLista(arr){
+  arr = (Array.isArray(arr)?arr:[]).filter(Boolean).map(function(x){ return esc(String(x)); });
+  return arr.length ? arr.join(', ') : '—';
+}
+function labDa(rec){
+  var fn = rec && rec.funzione;
+  if(fn!=='laboratorio_perche' && fn!=='laboratorio_confronta' && fn!=='laboratorio_sostituisci') return null;
+  var si = rec.stato_input || {}, so = (rec.stato_output && typeof rec.stato_output==='object') ? rec.stato_output : {};
+  var righe = [], nota = '', href = null, testoLink = null;
+  if(fn==='laboratorio_sostituisci'){
+    var ing = si.ingrediente || so.ingrediente || '';
+    var nomi = (Array.isArray(so.sostituti)?so.sostituti:[]).map(function(s){ return s && s.ingrediente; });
+    righe.push('<b>'+_L({it:"Ingrediente", en:"Ingredient", es:"Ingrediente"})+'</b>'+esc(ing||'—'));
+    righe.push('<b>'+_L({it:"Vicini per molecole d'aroma", en:"Neighbours by aroma molecules", es:"Vecinos por moléculas de aroma"})+'</b>'+_labLista(nomi));
+    nota = (_L({it:"Lo strumento «Sostituisci» non c'è più: questi ingredienti hanno molecole d'aroma in comune, ma non fanno lo stesso lavoro in ricetta. Non usarli come sostituti senza provarli.",
+                   en:"The «Substitute» tool is gone: these ingredients share aroma molecules, but they don't do the same job in a recipe. Don't use them as substitutes without testing.",
+                   es:"La herramienta «Sustituir» ya no existe: estos ingredientes comparten moléculas de aroma, pero no hacen el mismo trabajo en una receta. No los uses como sustitutos sin probarlos."}));
+    if(ing){ href = '/lab/'+encodeURIComponent(ing); testoLink = _L({it:"Apri nel Laboratorio", en:"Open in the Lab", es:"Abrir en el Laboratorio"}); }
+  } else {
+    var a = si.a || so.a || '', b = si.b || so.b || '';
+    var comp = so.composti || so;   // perche: campi in cima; confronta: dentro «composti»
+    var n = (comp && comp.composti_condivisi!=null) ? comp.composti_condivisi : (comp && comp.condivisi!=null ? comp.condivisi : null);
+    if(so.condividono===false) n = 0;
+    righe.push('<b>'+_L({it:"Ingredienti", en:"Ingredients", es:"Ingredientes"})+'</b>'+esc(a||'—')+' · '+esc(b||'—'));
+    if(n!=null) righe.push('<b>'+_L({it:"Molecole d'aroma in comune", en:"Shared aroma molecules", es:"Moléculas de aroma en común"})+'</b>'+esc(String(n)));
+    var rare = (comp && (comp.composti_caratterizzanti || comp.condivisi_caratterizzanti)) || [];
+    if(rare.length) righe.push('<b>'+_L({it:"Le più rare in comune", en:"The rarest shared", es:"Las más raras en común"})+'</b>'+_labLista(rare));
+    var prof = Array.isArray(so.profilo_sensoriale) ? so.profilo_sensoriale : [];
+    if(prof.length){
+      righe.push('<b>'+_L({it:"Profilo di gusto", en:"Taste profile", es:"Perfil de sabor"})+'</b>'+prof.map(function(r){
+        function v(x, st){ return (x==null) ? '—' : (st ? '~'+esc(String(x)) : esc(String(x))); }
+        return esc(String(r.asse||''))+' '+v(r.a, r.a_stima)+' / '+v(r.b, r.b_stima);
+      }).join(' · '));
+    }
+    nota = (_L({it:"Molecole in comune vuol dire aroma imparentato, non che i due stiano bene insieme.",
+                   en:"Shared molecules mean a related aroma, not that the two go well together.",
+                   es:"Moléculas en común significa aroma emparentado, no que los dos combinen bien."}));
+    if(a){
+      href = '/lab/'+encodeURIComponent(a)+(b ? '?con='+encodeURIComponent(b) : '');
+      testoLink = _L({it:"Rifai il confronto nel Laboratorio", en:"Redo the comparison in the Lab", es:"Rehaz la comparación en el Laboratorio"});
+    }
+  }
+  var h = righe.map(function(r){ return '<div class="qd-det-note">'+r+'</div>'; }).join('');
+  if(nota) h += '<p class="gloss" style="margin-top:12px">'+nota+'</p>';
+  if(href) h += '<a class="qd-btn primary" id="qd-riapri-lab" style="display:inline-flex;align-items:center;margin-top:6px;text-decoration:none" href="'+href+'">'+testoLink+' →</a>';
+  return h;
+}
 function renderDettaglio(rec){
   var meta = [];
   if(rec.funzione) meta.push('<span class="qd-tag">'+esc(etichFunzione(rec.funzione))+'</span>');
@@ -390,6 +440,7 @@ function renderDettaglio(rec){
              '<div class="qd-item-m" style="margin-top:8px">'+meta.join('')+(dt?'<span>'+esc(dt)+'</span>':'')+'</div></div>';
   var testo = testoDa(rec);
   var analisi = analisiDa(rec);
+  var lab = (testo==null) ? labDa(rec) : null;
   if(testo!=null){
     html += '<div class="qd-det-body">'+esc(testo)+'</div>';
   }else if(analisi){
@@ -404,6 +455,8 @@ function renderDettaglio(rec){
     html += '<div class="qd-det-body" id="qd-analisi">'+esc(analisi)+'</div>';
     html += '<a class="qd-btn primary" id="qd-riapri-analizza" style="display:inline-flex;align-items:center;margin-top:6px;text-decoration:none" href="/analizza?ric='+encodeURIComponent(rec.id)+'">'+
       _L({it:"Riapri in Analizza", en:"Reopen in Analyse", es:"Reabrir en Analiza"})+' →</a>';
+  }else if(lab){
+    html += lab;
   }else{
     var fn = esc(etichFunzione(rec.funzione) || _L({it:"un’altra funzione", en:"another function", es:"otra función"}));
     html += '<p class="gloss" style="margin-top:14px">'+_L({
@@ -419,7 +472,7 @@ function renderDettaglio(rec){
   // offri di riaprirlo nel laboratorio da cui arriva. Rende vera la frase "si riapre nella
   // funzione che l'ha creato". Solo se l'origine c'è davvero: niente link morti.
   var _orig = rec.stato_input && (rec.stato_input.ingrediente || rec.stato_input.nome);
-  if(_orig){
+  if(_orig && !lab){
     html += '<a class="qd-btn primary" style="display:inline-flex;align-items:center;margin-top:18px;text-decoration:none" href="/lab/'+encodeURIComponent(_orig)+'">'+
       _L({it:"Apri nel laboratorio", en:"Open in the lab", es:"Abrir en el laboratorio"})+' →</a>';
   }

@@ -165,7 +165,8 @@ def test_famiglie_e_pesi_di_fonts_css():
 def test_pagine_con_link_locale():
     """Le pagine che prima linkavano Google ora linkano fonts.css (o lo importano dal CSS)."""
     assert '@import url("fonts/fonts.css")' in leggi("static/matter-v5.css")
-    for nome in ("account-nuovo.html", "impara.html", "help.html", "tassonomia.html", "laboratorio.html"):
+    # laboratorio.html non c'è più: unificato in /lab con la #830 (decisione di Michele 22/12)
+    for nome in ("account-nuovo.html", "impara.html", "help.html", "tassonomia.html"):
         assert '<link rel="stylesheet" href="/static/fonts/fonts.css">' in leggi("templates/" + nome), nome
     for mod in ("routes/legal.py", "routes/protocollo.py", "routes/scheda_gusto.py"):
         assert "/static/fonts/fonts.css" in leggi(mod), mod

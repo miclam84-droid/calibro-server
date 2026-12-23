@@ -21,7 +21,7 @@ import pytest
 from js_funzioni import RADICE, leggi
 
 SENZA_PIE = ["esperimenti.html", "causa-nuovo.html", "foto-nuovo.html", "quaderno-nuovo.html",
-             "banco-conversioni.html", "banco-profilo.html", "analizza.html", "laboratorio.html"]
+             "banco-conversioni.html", "banco-profilo.html", "analizza.html"]   # laboratorio.html tolto 22/12: unificato in /lab
 
 
 def _home():
@@ -55,11 +55,12 @@ def test_home_etichette_nelle_tre_lingue():
 # ── /laboratorio ───────────────────────────────────────────────────────────────
 
 def test_laboratorio_etichetta_non_e_analizza():
-    t = leggi("templates/laboratorio.html")
-    testa = t[t.index("<body>"):t.index("<h1")]
-    assert ">Analizza<" not in testa, testa
-    assert 'data-i18n="bar">Laboratorio<' in testa
-    assert re.search(r"bar:\s*\{it:\"Laboratorio\", en:\"Lab\", es:\"Laboratorio\"\}", t)
+    # 22/12: /laboratorio non è più una pagina, reindirizza alla pagina unica /lab/<ingrediente>,
+    # che in testa dice «Laboratorio» (IT/EN/ES) e mai «Analizza».
+    assert not os.path.exists(os.path.join(RADICE, "templates", "laboratorio.html"))
+    t = leggi("templates/lab-esperimento.html")
+    assert ">Analizza<" not in t
+    assert '_L({it:"Laboratorio",en:"Lab",es:"Laboratorio"})' in t
 
 
 # ── intestazione e piè di pagina (statico) ─────────────────────────────────────
@@ -101,7 +102,7 @@ PAGINE = ["landing.html", "home-nuova.html", "chat-nuovo.html", "esperimenti.htm
           "quaderno-nuovo.html", "account-nuovo.html", "help.html",  # (community-nuova.html tolta 22/12: Vetrina rimossa)
           "banco-calcolatori.html", "banco-cocktail-nuovo.html", "banco-panificazione-nuovo.html",
           "creativita-bar-nuovo.html", "banco-conversioni.html", "banco-profilo.html", "scienza.html",
-          "biodiversita-nuovo.html", "analizza.html", "laboratorio.html"]
+          "biodiversita-nuovo.html", "analizza.html"]
 
 MISURA = """(tema) => {
   document.documentElement.setAttribute('data-theme', tema);

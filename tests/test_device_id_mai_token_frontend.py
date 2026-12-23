@@ -78,8 +78,8 @@ def _casi():
     q = leggi("templates/quaderno-nuovo.html")
     casi.append(("templates/quaderno-nuovo.html#_dev",
                  estrai_funzione(q, "function _uuid(") + "\n" + estrai_funzione(q, "function _dev("), "_dev()"))
-    lab = leggi("templates/laboratorio.html")
-    casi.append(("templates/laboratorio.html#_devId",
+    lab = leggi("templates/lab-esperimento.html")   # laboratorio.html unificato qui (22/12)
+    casi.append(("templates/lab-esperimento.html#_devId",
                  estrai_funzione(lab, "function _uuid(") + "\n" + estrai_funzione(lab, "function _devId("),
                  "_devId()"))
     mb = leggi("templates/menu-builder-nuovo.html")

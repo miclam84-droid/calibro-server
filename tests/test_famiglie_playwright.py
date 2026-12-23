@@ -148,7 +148,7 @@ def test_scheda_mostra_la_categoria_pulita(browser, server):
     try:
         pg.goto(server + "/lab/whisky")
         pg.wait_for_selector(".lab-cat")
-        assert pg.inner_text(".lab-cat") == "Bevande alcoliche"
+        assert pg.inner_text(".lab-cat") == "Laboratorio · Bevande alcoliche"   # con la #830: parola in testa + categoria pulita
         assert "alcoholic" not in pg.inner_text("body").lower()
         _nessuno_scroll(pg)
     finally:

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ nome_vista or ingrediente }} — Laboratorio — Matter Bench</title>
-<meta name="description" content="Il banco di lavoro di {{ nome_vista or ingrediente }}: profilo sensoriale ancorato ai composti, aromi, cosa gli somiglia, con cosa si abbina e cosa farci — la scienza del mestiere, con la fonte di ogni dato.">
+<meta name="description" content="Il laboratorio di {{ nome_vista or ingrediente }}: profilo sensoriale ancorato ai composti, aromi, con cosa si abbina, il confronto con un altro ingrediente e cosa farci — la scienza del mestiere, con la fonte di ogni dato.">
 <meta name="robots" content="index,follow">
 <meta property="og:title" content="{{ nome_vista or ingrediente }} — Laboratorio — Matter Bench">
 <meta property="og:description" content="Profilo sensoriale, aromi e abbinamenti di {{ nome_vista or ingrediente }}, ancorati ai composti reali.">
@@ -159,7 +159,7 @@
   .aroma-car{margin-top:13px; font-size:13.5px; color:var(--ink)}
   .aroma-car-lab{font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:700; color:var(--soft); margin-right:7px}
 
-  /* ---- "Cosa gli somiglia": vicini per composti condivisi (motore grafo) ---- */
+  /* ---- card di un ingrediente vicino (usate da «Con cosa si abbina») ---- */
   .sost-list{display:grid; gap:10px; margin-top:16px}
   .sost-card{display:block; text-decoration:none; color:var(--ink); background:var(--panel);
     border:1px solid var(--rule); border-radius:13px; padding:14px 16px; transition:border-color .15s}
@@ -181,10 +181,6 @@
   .tw-arrow{color:var(--soft); font-weight:700}
   .tw-go{font:inherit; font-weight:600; font-size:14px; color:#fff; background:var(--verde); border:0; border-radius:10px; padding:10px 16px; cursor:pointer; flex:0 0 auto}
   .tw-go:disabled{opacity:.5; cursor:default}
-  .tw-sugg{display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; align-items:baseline}
-  .tw-sugg-lab{font-size:12px; color:var(--faint); margin-right:2px}
-  .tw-chip{font:inherit; font-size:13px; font-weight:600; color:var(--verde-testo); background:var(--verde-tint); border:1px solid var(--rule); border-radius:999px; padding:4px 11px; cursor:pointer; text-transform:capitalize}
-  .tw-chip:hover{border-color:var(--verde-testo)}
   .tw-out{margin-top:14px}
   .tw-delta{display:grid; grid-template-columns:1fr auto; gap:5px 12px; font-size:13.5px; padding:7px 0; border-bottom:1px solid var(--rule)}
   .tw-delta .dim{font-weight:600; color:var(--ink); text-transform:capitalize}
@@ -211,6 +207,28 @@
     border:1px solid var(--rule); border-radius:10px; padding:9px 12px; margin-top:4px; flex-basis:100%}
   .mis-anc b{color:var(--ink)} .mis-anc .cosa{color:var(--ink); display:block; margin-bottom:3px}
   .aroma-cat{margin-top:12px; font-size:12.5px; color:var(--soft); line-height:1.5}
+
+  /* ---- Confronta (dal vecchio /laboratorio, unificato qui il 22/12) ---- */
+  .cf-form{display:flex; flex-wrap:wrap; gap:9px; align-items:center; margin-top:14px}
+  .cf-form .tw-in{flex:1 1 60%}
+  .cf-out{margin-top:16px}
+  .cf-card{background:var(--panel); border:1px solid var(--rule); border-radius:14px; padding:16px 16px 14px}
+  .cf-tit{font-family:var(--display); font-weight:700; font-size:17px; line-height:1.2; text-transform:capitalize; overflow-wrap:anywhere}
+  .cf-h{font-size:12.5px; font-weight:700; letter-spacing:.02em; color:var(--verde-testo); margin:16px 0 8px}
+  .cf-tab{width:100%; border-collapse:collapse; font-size:14px; table-layout:fixed}
+  .cf-tab th{font-size:11.5px; font-weight:700; color:var(--soft); text-align:right; padding:0 0 6px; overflow-wrap:anywhere; text-transform:capitalize}
+  .cf-tab th:first-child{text-align:left; width:38%}
+  .cf-tab td{padding:7px 0; border-top:1px solid var(--rule-2); text-align:right; font-variant-numeric:tabular-nums}
+  .cf-tab td:first-child{text-align:left; color:var(--ink); font-weight:600}
+  .cf-tab td.est{color:var(--soft); font-style:italic}
+  .cf-mol{display:flex; flex-wrap:wrap; gap:7px}
+  .cf-chip{font-size:13px; color:var(--ink); background:var(--paper); border:1px solid var(--rule); border-radius:999px; padding:4px 11px; max-width:100%; overflow-wrap:anywhere}
+  .cf-chip small{font-size:11.5px; color:var(--faint); margin-left:5px}
+  .cf-n{font-weight:600; color:var(--ink)}
+  .cf-nota{font-size:12.5px; color:var(--soft); line-height:1.5; margin-top:12px}
+  .cf-salva{display:inline-flex; margin-top:14px; font:inherit; font-weight:600; font-size:13.5px; color:var(--verde-testo);
+    background:transparent; border:1px solid var(--rule); border-radius:11px; padding:9px 14px; cursor:pointer}
+  .cf-salva[disabled]{cursor:default; opacity:.8}
 </style>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0E5A4F">
@@ -223,7 +241,7 @@
 </div>
 
 <main class="m-wrap" id="wrap">
-  <div id="vista-lista"><div class="loading" data-i18n="loading">Apro il banco di lavoro…</div></div>
+  <div id="vista-lista"><div class="loading" data-i18n="loading">Apro il laboratorio…</div></div>
   <div id="vista-det" style="display:none"></div>
 </main>
 
@@ -235,7 +253,7 @@
   var _L = window._L || function(o){ return (o && o.it) || ""; };
   window.I18N_DICT = {
     cerca:   {it:"← cerca", en:"← search", es:"← buscar"},
-    loading: {it:"Apro il banco di lavoro…", en:"Opening the workbench…", es:"Abriendo el banco de trabajo…"}
+    loading: {it:"Apro il laboratorio…", en:"Opening the lab…", es:"Abriendo el laboratorio…"}
   };
   // stato per ri-disegnare al cambio lingua (le etichette sono costruite in JS, non statiche)
   var _STATO = {ingr:null, gusto:null, esps:null, detId:null};
@@ -283,6 +301,14 @@
     var n=(nome||"").toLowerCase().trim();
     var fem = /a$/.test(n) || _FEMM[n]===1;
     return fem ? {il:"La", del:"della"} : {il:"Il", del:"del"};
+  }
+  // Articolo + nome, con l'elisione davanti a vocale e «lo» davanti a s+consonante o z
+  // (prima: «del uovo», «Il uovo è protagonista»). Plurali non gestiti, come prima.
+  function _conArt(nome, forma){
+    var n=(nome||"").toLowerCase().trim(), a=_art(n);
+    if(/^[aeiouàèéìòù]/.test(n)) return (forma==="il"?"L'":"dell'")+n;
+    if(a.del==="del" && /^(s[^aeiouàèéìòù]|z|gn|ps|x|y)/.test(n)) return (forma==="il"?"Lo ":"dello ")+n;
+    return (forma==="il"?a.il:a.del)+" "+n;
   }
   // identità per-dispositivo (stessa chiave di Banco/Quaderno/Scheda: Mirino e Memoria la condividono)
   function _uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
@@ -447,52 +473,174 @@
     return h;
   }
 
-  // SOSTITUTI (recupero funzione sepolta, revisore #2): i vicini per composti aromatici
-  // condivisi dal motore grafo /v1/laboratorio/sostituisci (stesso ranking IDF di "criteri").
-  // A lettura, nessuna scrittura. Onesto quando manca: mostra il perché del vuoto, non lo nasconde.
-  // Fetch diretta (non getJSON) per leggere il corpo anche sul 404 (ingrediente non nel grafo).
-  function caricaSostituti(nome){
-    var slot=el("sostituti-slot"); if(!slot||!nome) return;
-    fetch("/v1/laboratorio/sostituisci/"+encodeURIComponent(nome))
-      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j||{}}; }); })
-      .then(function(res){
-        var d=res.j, lista=(d&&d.sostituti)||[];
-        var h='<section class="lab-sec"><h2>'+_L({it:"Cosa gli somiglia",en:"What resembles it",es:"Qué se le parece"})+'</h2>';
-        h+='<p class="sub">'+_L({
-            it:"Se ti manca, questi gli somigliano di più per aroma — le prime da provare. Hanno molecole in comune, non per forza lo stesso ruolo in piatto: lo dice il banco.",
-            en:"If you're out of it, these are closest by aroma — the first to try. They share molecules, not necessarily the same role in a dish: the bench decides.",
-            es:"Si te falta, estos son los más cercanos por aroma — los primeros que probar. Comparten moléculas, no necesariamente el mismo papel en el plato: lo dice la mesa."})+'</p>';
-        if(!lista.length){
-          var msg = (d && d.non_riconosciuto)
-            ? _L({it:"Non ho ancora un profilo di composti per questo ingrediente, quindi non propongo vicini per aroma. Se è un ingrediente vero che manca, scrivimelo in chat.",en:"I don't yet have a compound profile for this ingredient, so I don't propose aroma neighbours. If it's a real ingredient that's missing, tell me in chat.",es:"Aún no tengo un perfil de compuestos para este ingrediente, así que no propongo vecinos por aroma. Si es un ingrediente real que falta, dímelo en el chat."})
-            : _L({it:"Nessuno abbastanza vicino per molecole in comune, nei dati di Matter.",en:"No one close enough by shared molecules in Matter's data.",es:"Nadie lo bastante cercano por moléculas en común, en los datos de Matter."});
-          h+='<p class="sub" style="margin-top:14px">'+esc(msg)+'</p></section>';
-          slot.innerHTML=h; return;
-        }
-        h+='<div class="sost-list">';
-        lista.slice(0,6).forEach(function(s){
-          var rb=(s.robustezza||"debole").toLowerCase();
-          var rbLab = rb==="marcato"?_L({it:"match marcato",en:"strong match",es:"coincidencia marcada"})
-                    : rb==="moderato"?_L({it:"match moderato",en:"moderate match",es:"coincidencia moderada"})
-                    : _L({it:"match debole",en:"weak match",es:"coincidencia débil"});
-          var cond=s.composti_condivisi||0;
-          var condLab=_L({it:cond+" molecole in comune",en:cond+" shared molecules",es:cond+" moléculas en común"});
-          var car=(s.composti_caratterizzanti||[]).slice(0,3).map(esc).join(", ");
-          var firmaLab=_L({it:"firma",en:"signature",es:"firma"});
-          h+='<a class="sost-card" href="/lab/'+encodeURIComponent(s.ingrediente)+'">';
-          h+='<div class="sost-top"><span class="sost-nome">'+esc(s.ingrediente)+'</span><span class="sost-rb sost-rb--'+rb+'">'+rbLab+'</span></div>';
-          h+='<div class="sost-ev">'+esc(condLab)+(car?(' · '+firmaLab+': '+car):'')+'</div>';
-          h+='</a>';
-        });
-        h+='</div>';
-        h+='<p class="sub" style="margin-top:14px; font-size:13px">'+_L({
-            it:"Vicinanza = composti aromatici condivisi reali, pesati per rarità (fonte: grafo Matter). Il «match» dice quanto è solida la sovrapposizione, non che il sostituto renda uguale in ricetta.",
-            en:"Proximity = real shared aroma compounds, weighted by rarity (source: Matter graph). The “match” says how solid the overlap is, not that the substitute behaves the same in a recipe.",
-            es:"Cercanía = compuestos aromáticos compartidos reales, ponderados por rareza (fuente: grafo Matter). El «match» dice cuán sólido es el solapamiento, no que el sustituto se comporte igual en receta."})+'</p>';
-        h+='</section>';
-        slot.innerHTML=h;
-      })
-      .catch(function(){ /* rete giù: nessuna sezione rotta, resta vuoto */ });
+  // CONFRONTA (dal vecchio /laboratorio, pagina unica 22/12). Il secondo ingrediente lo scrivi tu.
+  // Due letture GET senza AI: /v1/profilo-gusto/<b> (stessa fonte del profilo qui sopra, con la
+  // stessa regola: numero solo se derivato da fonte, fascia basso/medio/alto se è una stima) e
+  // /v1/laboratorio/confronta/<a>/<b> (molecole d'aroma in comune e distinte, dal grafo).
+  // Cosa NON entra, e perché (vedi il testo per il revisore):
+  // - «Sostituisci»: vicini per molecole in comune => uovo -> vongola, pomodoro -> tè. Le molecole
+  //   d'aroma non dicono la FUNZIONE in ricetta (legare, montare, emulsionare, dare acidità).
+  // - «Perché funziona» (vecchio titolo): i suoi dati (molecole in comune, le più rare) sono qui dentro; il titolo
+  //   presentava le molecole come la causa di un buon abbinamento e la sua banda Alta/Media
+  //   usava soglie diverse dalle affinità marcata/moderata/debole della stessa pagina.
+  var _CF = {a:null, b:null, prof:null, comp:null, err:null, auto:false};
+  var _CF_T = {
+    h:      {it:"Confrontalo con un altro ingrediente",en:"Compare it with another ingredient",es:"Compáralo con otro ingrediente"},
+    sub:    {it:"Scrivi un secondo ingrediente: vedi i due profili di gusto affiancati e le molecole d'aroma che hanno in comune. Non è un elenco di sostituti: due ingredienti con lo stesso aroma possono fare un lavoro diverso in ricetta.",
+             en:"Type a second ingredient: see the two taste profiles side by side and the aroma molecules they share. It isn't a list of substitutes: two ingredients with the same aroma can do a different job in a recipe.",
+             es:"Escribe un segundo ingrediente: verás los dos perfiles de sabor lado a lado y las moléculas de aroma que comparten. No es una lista de sustitutos: dos ingredientes con el mismo aroma pueden hacer un trabajo distinto en una receta."},
+    ph:     {it:"Un altro ingrediente (es. basilico)",en:"Another ingredient (e.g. basil)",es:"Otro ingrediente (ej. albahaca)"},
+    aria:   {it:"Secondo ingrediente da confrontare",en:"Second ingredient to compare",es:"Segundo ingrediente para comparar"},
+    btn:    {it:"Confronta",en:"Compare",es:"Comparar"},
+    vuoto:  {it:"Scrivi un ingrediente da confrontare.",en:"Type an ingredient to compare.",es:"Escribe un ingrediente para comparar."},
+    calc:   {it:"Confronto…",en:"Comparing…",es:"Comparando…"},
+    rete:   {it:"Non riesco a confrontarli adesso. Riprova tra poco.",en:"I can't compare them right now. Try again shortly.",es:"No puedo compararlos ahora. Inténtalo en un momento."},
+    stesso: {it:"È lo stesso ingrediente: scegline un altro.",en:"It's the same ingredient: pick another one.",es:"Es el mismo ingrediente: elige otro."},
+    gusto:  {it:"Profilo di gusto (0–10)",en:"Taste profile (0–10)",es:"Perfil de sabor (0–10)"},
+    asse:   {it:"Gusto",en:"Taste",es:"Sabor"},
+    noprof: {it:"Nessuno dei due ha ancora un profilo di gusto nei dati di Matter.",en:"Neither has a taste profile in Matter's data yet.",es:"Ninguno de los dos tiene aún un perfil de sabor en los datos de Matter."},
+    stima:  {it:"In corsivo le stime (fascia, non numero): da verificare al banco. I numeri vengono dalla composizione.",en:"Estimates in italics (a band, not a number): to check at the bench. Numbers come from composition.",es:"En cursiva las estimaciones (franja, no número): por verificar en la mesa. Los números vienen de la composición."},
+    aromi:  {it:"Molecole d'aroma",en:"Aroma molecules",es:"Moléculas de aroma"},
+    comune: {it:"in comune",en:"shared",es:"en común"},
+    rare:   {it:"Le più rare tra quelle in comune:",en:"The rarest of the shared ones:",es:"Las más raras de las compartidas:"},
+    solo:   {it:"Solo in",en:"Only in",es:"Solo en"},
+    nessuna:{it:"Nessuna molecola d'aroma in comune nei dati di Matter.",en:"No shared aroma molecules in Matter's data.",es:"Ninguna molécula de aroma en común en los datos de Matter."},
+    nomol:  {it:"non ha ancora un profilo di molecole d'aroma nei dati di Matter.",en:"doesn't have an aroma-molecule profile in Matter's data yet.",es:"aún no tiene un perfil de moléculas de aroma en los datos de Matter."},
+    // testo approvato dal revisore il 19/12 per il vecchio Laboratorio (test_testi_onesti_aiuto)
+    fonte:  {it:"La condivisione di composti aromatici descrive una somiglianza chimica tra ingredienti. Non dimostra, da sola, che il loro abbinamento sia gradevole o gastronomicamente riuscito. Molecole dalla rete dei sapori (Ahn et al. 2011) nel grafo Matter; rare = presenti in pochi ingredienti.",
+             en:"Sharing aroma compounds describes a chemical similarity between ingredients. It does not prove, on its own, that their pairing is pleasant or gastronomically successful. Molecules from the flavour network (Ahn et al. 2011) in the Matter graph; rare = found in few ingredients.",
+             es:"Compartir compuestos aromáticos describe una similitud química entre ingredientes. No demuestra, por sí solo, que su combinación sea agradable o gastronómicamente acertada. Moléculas de la red de sabores (Ahn et al. 2011) en el grafo Matter; raras = presentes en pocos ingredientes."},
+    salva:  {it:"＋ Salva nel Quaderno",en:"＋ Save to the Quaderno",es:"＋ Guardar en el Quaderno"},
+    salvo:  {it:"Salvo…",en:"Saving…",es:"Guardando…"},
+    salvato:{it:"Salvato nel Quaderno ✓",en:"Saved to the Quaderno ✓",es:"Guardado en el Quaderno ✓"},
+    nonsalv:{it:"Non salvato — riprova",en:"Not saved — try again",es:"No guardado — inténtalo de nuevo"}
+  };
+  // valori di un asse come li mostra il profilo qui sopra: numero se derivato, fascia se stima
+  function _cfValore(pr, meta, k){
+    if(!pr || pr[k]==null) return {t:"—", est:false, v:null};
+    var v=parseFloat(String(pr[k]).replace(",","."));
+    if(isNaN(v) || (k==="termico" ? v===0 : v<=0)) return {t:"—", est:false, v:null};
+    var fb=fonteBreve((meta||{})[k]), est=!fb || fb.stim;
+    var t = est ? _L(v>=7?_FASCIA.alto:(v>3?_FASCIA.medio:_FASCIA.basso)) : String(pr[k]);
+    return {t:t, est:est, v:v};
+  }
+  function _cfAssi(ga, gb){
+    var pa=(ga&&ga.proprieta)||{}, pb=(gb&&gb.proprieta)||{}, ma=(ga&&ga.proprieta_meta)||{}, mb=(gb&&gb.proprieta_meta)||{};
+    var righe=[];
+    Object.keys(ASSE_LABEL).forEach(function(k){
+      var a=_cfValore(pa,ma,k), b=_cfValore(pb,mb,k);
+      if(a.v==null && b.v==null) return;
+      righe.push({asse:k, a:a, b:b, m:Math.max(a.v==null?-99:a.v, b.v==null?-99:b.v)});
+    });
+    righe.sort(function(x,y){ return y.m-x.m; });
+    return righe;
+  }
+  // la nota che senti, se la molecola è tra gli aromi noti di questo ingrediente (/v1/composti)
+  function _cfNorm(s){ return String(s||"").toLowerCase().replace(/[^a-z0-9]+/g,""); }
+  function _cfChip(nomeMol){
+    var nota="", comp=(COMPOSTI&&COMPOSTI.composti)||[], k=_cfNorm(nomeMol);
+    for(var i=0;i<comp.length;i++){ var c=comp[i]; if(c && c.aroma && _cfNorm(c.nome||c.name)===k){ nota=c.aroma; break; } }
+    return '<span class="cf-chip">'+(nota?esc(nota)+'<small>'+esc(nomeMol)+'</small>':esc(nomeMol))+'</span>';
+  }
+  function _cfChips(arr){ arr=(arr||[]).filter(Boolean); return arr.length?'<div class="cf-mol">'+arr.slice(0,8).map(_cfChip).join('')+'</div>':''; }
+
+  function montaConfronto(nome){
+    var slot=el("confronta-slot"); if(!slot) return;
+    var h='<h2>'+_L(_CF_T.h)+'</h2><p class="sub">'+_L(_CF_T.sub)+'</p>';
+    h+='<form class="cf-form" id="cf-form" autocomplete="off">';
+    h+='<input class="tw-in" id="cf-b" type="text" placeholder="'+esc(_L(_CF_T.ph))+'" aria-label="'+esc(_L(_CF_T.aria))+'" value="'+esc(_CF.b||"")+'">';
+    h+='<button type="submit" class="tw-go" id="cf-go">'+_L(_CF_T.btn)+'</button></form>';
+    h+='<div class="cf-out" id="cf-out" aria-live="polite"></div>';
+    slot.innerHTML=h;
+    el("cf-form").addEventListener("submit", function(e){ e.preventDefault(); confronta(nome, el("cf-b").value); });
+    if(_CF.prof || _CF.err){ renderConfronto(); return; }
+    // ?con=<ingrediente>: arriva dal Quaderno o da /laboratorio/<a>/<b>. Solo letture GET.
+    if(!_CF.auto){
+      _CF.auto=true;
+      var q=null; try{ q=new URLSearchParams(location.search).get("con"); }catch(e){}
+      if(q && q.trim()){ el("cf-b").value=q.trim(); confronta(nome, q.trim()); }
+    }
+  }
+  function confronta(nome, b){
+    var out=el("cf-out"); b=(b||"").trim();
+    if(!b){ _CF.prof=null; _CF.err=null; if(out) out.innerHTML='<p class="sub">'+_L(_CF_T.vuoto)+'</p>'; return; }
+    _CF.a=nome; _CF.b=b; _CF.prof=null; _CF.comp=null; _CF.err=null;
+    if(out) out.innerHTML='<p class="sub">'+_L(_CF_T.calc)+'</p>';
+    var urlComp="/v1/laboratorio/confronta/"+encodeURIComponent(nome)+"/"+encodeURIComponent(b);
+    Promise.all([
+      getJSON("/v1/profilo-gusto/"+encodeURIComponent(b)+"?lang="+(window._lang||"it")),
+      // fetch diretta: sul 404 il corpo dice quale ingrediente manca
+      (FIX && FIX[urlComp]!==undefined) ? Promise.resolve({st:200, j:FIX[urlComp]})
+        : fetch(urlComp).then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ return {st:r.status, j:j||{}}; }); })
+    ]).then(function(res){
+      if(_CF.b!==b) return;   // nel frattempo è partito un altro confronto
+      _CF.prof=res[0]||{}; _CF.comp=res[1];
+      renderConfronto();
+    }).catch(function(){ if(_CF.b!==b) return; _CF.err="rete"; renderConfronto(); });
+  }
+  function renderConfronto(){
+    var out=el("cf-out"); if(!out) return;
+    if(_CF.err){ out.innerHTML='<p class="sub">'+_L(_CF_T.rete)+'</p>'; return; }
+    var a=_CF.a, b=_CF.b, cr=_CF.comp||{st:0,j:{}}, d=cr.j||{};
+    if(d.nodi && d.nodi.a && d.nodi.a===d.nodi.b){ out.innerHTML='<p class="sub">'+_L(_CF_T.stesso)+'</p>'; return; }
+    var nb=(_CF.prof&&_CF.prof.nome)||d.b||b;
+    var h='<div class="cf-card"><div class="cf-tit">'+esc(a)+' · '+esc(nb)+'</div>';
+    // 1) profilo di gusto affiancato
+    var righe=_cfAssi(_STATO.gusto, _CF.prof);
+    h+='<div class="cf-h">'+_L(_CF_T.gusto)+'</div>';
+    if(!righe.length){ h+='<p class="sub" style="margin-top:0">'+_L(_CF_T.noprof)+'</p>'; }
+    else {
+      h+='<table class="cf-tab"><thead><tr><th>'+_L(_CF_T.asse)+'</th><th>'+esc(a)+'</th><th>'+esc(nb)+'</th></tr></thead><tbody>';
+      righe.forEach(function(r){
+        h+='<tr><td>'+esc(_L(ASSE_LABEL[r.asse]))+'</td><td'+(r.a.est?' class="est"':'')+'>'+esc(r.a.t)+'</td><td'+(r.b.est?' class="est"':'')+'>'+esc(r.b.t)+'</td></tr>';
+      });
+      h+='</tbody></table>';
+      if(righe.some(function(r){ return r.a.est||r.b.est; })) h+='<p class="cf-nota">'+_L(_CF_T.stima)+'</p>';
+    }
+    // 2) molecole d'aroma
+    h+='<div class="cf-h">'+_L(_CF_T.aromi)+'</div>';
+    var c=d.composti||null;
+    if(d.non_riconosciuto){
+      h+='<p class="sub" style="margin-top:0"><b>'+esc((d.non_riconosciuto||[]).join(", "))+'</b> '+_L(_CF_T.nomol)+'</p>';
+    } else if(!c){
+      h+='<p class="sub" style="margin-top:0">'+_L(_CF_T.rete)+'</p>';
+    } else if(!c.condivisi){
+      h+='<p class="sub" style="margin-top:0">'+_L(_CF_T.nessuna)+'</p>';
+    } else {
+      h+='<p class="sub" style="margin-top:0"><span class="cf-n">'+esc(String(c.condivisi))+'</span> '+_L(_CF_T.comune)+
+         ' · '+_L(_CF_T.solo)+' '+esc(a)+' <span class="cf-n">'+esc(String(c.solo_a||0))+'</span>'+
+         ' · '+_L(_CF_T.solo)+' '+esc(nb)+' <span class="cf-n">'+esc(String(c.solo_b||0))+'</span></p>';
+      h+='<p class="sub" style="margin:10px 0 8px">'+_L(_CF_T.rare)+'</p>'+_cfChips(c.condivisi_caratterizzanti);
+    }
+    if(c) h+='<p class="cf-nota">'+_L(_CF_T.fonte)+'</p>';
+    h+='</div>';
+    out.innerHTML=h;
+    if(c || righe.length){
+      var btn=document.createElement("button"); btn.type="button"; btn.className="cf-salva"; btn.id="cf-salva"; btn.textContent=_L(_CF_T.salva);
+      btn.addEventListener("click", function(){ salvaConfronto(btn, a, nb, righe, c); });
+      out.appendChild(btn);
+    }
+  }
+  // Salva nel Quaderno il confronto mostrato (stessa funzione del vecchio Laboratorio:
+  // laboratorio_confronta, stato_input {a,b}); il Quaderno lo riapre qui con ?con=.
+  function salvaConfronto(btn, a, b, righe, c){
+    btn.disabled=true; btn.textContent=_L(_CF_T.salvo);
+    var record={
+      porta:"laboratorio", funzione:"laboratorio_confronta", tipo:"calcolo",
+      titolo:"Confronto: "+cap(a)+" · "+cap(b),
+      stato_input:{a:a, b:b},
+      stato_output:{
+        a:a, b:b,
+        profilo_sensoriale:righe.map(function(r){ return {asse:r.asse, a:r.a.v, b:r.b.v, a_stima:r.a.est, b_stima:r.b.est}; }),
+        composti: c ? {condivisi:c.condivisi||0, condivisi_caratterizzanti:(c.condivisi_caratterizzanti||[]).slice(0,8),
+                       solo_a:c.solo_a||0, solo_b:c.solo_b||0} : null
+      },
+      provenienza:{fonte:"grafo Matter", endpoint:"/v1/laboratorio/confronta"}
+    };
+    fetch("/v1/quaderno2/salva",{method:"POST",headers:{"Content-Type":"application/json","X-Device-Id":_devId()},body:JSON.stringify(record)})
+      .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ return r.ok && j && j.ok; }); })
+      .then(function(ok){ if(ok){ btn.textContent=_L(_CF_T.salvato); } else { btn.disabled=false; btn.textContent=_L(_CF_T.nonsalv); } })
+      .catch(function(){ btn.disabled=false; btn.textContent=_L(_CF_T.nonsalv); });
   }
 
   // ABBINAMENTI con EVIDENZA (redesign revisore #73): non più chip anonimi.
@@ -685,17 +833,18 @@
       if(v0) vLinea=esc(v0.caratteristica);
     }
     h+='<header class="lab-hero">';
-    if(ingr&&ingr.categoria_cucina) h+='<p class="lab-cat">'+esc(_L(ingr.categoria_cucina))+'</p>';   // categoria di cucina pulita (categorie_cucina.py), mai l'etichetta grezza
+    // «Laboratorio» in testa (pagina unica, 22/12) + categoria di cucina pulita (categorie_cucina.py), mai l'etichetta grezza
+    h+='<p class="lab-cat">'+_L({it:"Laboratorio",en:"Lab",es:"Laboratorio"})+((ingr&&ingr.categoria_cucina)?' · '+esc(_L(ingr.categoria_cucina)):'')+'</p>';
     h+='<h1 class="lab-h1">'+esc(nome)+'</h1>';
     if(vLinea) h+='<p class="lab-binom">'+vLinea+'</p>';
     h+='</header>';
     if((FOTO&&FOTO.url)&&FOTO.credito) h+='<p class="lab-credit">'+esc(FOTO.credito)+'</p>';
     var _nl=esc((nome||"").toLowerCase());
     h+='<p class="lab-intro">'+_L({
-        it:"Questo è il banco di lavoro "+_art(nome).del+" "+_nl+": gli esperimenti in cui entra e, dentro ognuno, cosa controlli e perché succede. ",
-        en:"This is the workbench for "+_nl+": the experiments it goes into and, inside each one, what you control and why it happens. ",
-        es:"Este es el banco de trabajo de "+_nl+": los experimentos en los que entra y, dentro de cada uno, qué controlas y por qué sucede. "
-      })+'<a href="/chiedi-nuovo?q='+encodeURIComponent(_L({it:"Parlami "+_art(nome).del+" "+_nl+": con cosa si abbina e come lo uso al banco?",en:"Tell me about "+_nl+": what it pairs with and how to use it at the bench?",es:"Háblame de "+_nl+": con qué marida y cómo lo uso en la mesa?"}))+'">'+_L({it:"Chiedi a Matter "+_nl+" →",en:"Ask Matter about "+_nl+" →",es:"Pregunta a Matter sobre "+_nl+" →"})+'</a></p>';
+        it:"Questo è il laboratorio "+esc(_conArt(nome,"del"))+": gli esperimenti in cui entra e, dentro ognuno, cosa controlli e perché succede. ",
+        en:"This is the lab for "+_nl+": the experiments it goes into and, inside each one, what you control and why it happens. ",
+        es:"Este es el laboratorio de "+_nl+": los experimentos en los que entra y, dentro de cada uno, qué controlas y por qué sucede. "
+      })+'<a href="/chiedi-nuovo?q='+encodeURIComponent(_L({it:"Parlami "+_conArt(nome,"del")+": con cosa si abbina e come lo uso al banco?",en:"Tell me about "+_nl+": what it pairs with and how to use it at the bench?",es:"Háblame de "+_nl+": con qué marida y cómo lo uso en la mesa?"}))+'">'+_L({it:"Chiedi a Matter "+esc(_conArt(nome,"del"))+" →",en:"Ask Matter about "+_nl+" →",es:"Pregunta a Matter sobre "+_nl+" →"})+'</a></p>';
 
     // SCHEDA CONOSCENZA: i dati che l'ingrediente HA comunque (biodiversità/atlante),
     // così la scheda non è mai un vicolo cieco anche senza profilo molecolare.
@@ -757,15 +906,16 @@
       h+='</section>';
     }
 
-    // "Cosa gli somiglia": riempito async da caricaSostituti() (motore grafo, a lettura).
-    h+='<div id="sostituti-slot"></div>';
+    // CONFRONTA con un altro ingrediente (dal vecchio /laboratorio). Al posto di «Cosa gli
+    // somiglia», tolto il 22/12: sostituti per molecole in comune => pomodoro -> orata, tè.
+    h+='<section class="lab-sec" id="confronta-slot"></section>';
 
     h+='<section class="lab-sec"><h2>'+_L({it:"Cosa ci fai",en:"What you do with it",es:"Qué haces con él"})+'</h2>';
     if(!esps||!esps.length){
       h+='<p class="sub">'+_L({it:"Qui non c'è ancora un esperimento. Quando ne arriva uno con una prova dietro, lo trovi qui.",en:"No experiment here yet. When one comes with proof behind it, you'll find it here.",es:"Aquí todavía no hay un experimento. Cuando llega uno con una prueba detrás, lo encuentras aquí."})+'</p>';
       var _domv=_L({it:'Cosa posso fare al banco con ',en:'What can I do at the bench with ',es:'Qué puedo hacer en la mesa con '})+(nome||ING)+'? '+_L({it:'Dammi un paio di preparazioni e il numero da controllare.',en:'Give me a couple of preparations and the number to check.',es:'Dame un par de preparaciones y el número por controlar.'});
       h+='<div class="lab-cta-row"><a class="m-btn lab-block-btn" href="/chiedi-nuovo?q='+encodeURIComponent(_domv)+'">'+_L({it:"Chiedi a Matter cosa farci →",en:"Ask Matter what to do with it →",es:"Pregunta a Matter qué hacer →"})+'</a></div>';
-      h+='</section>'; el("vista-lista").innerHTML=h; caricaAbbinamenti(nome); caricaSostituti(nome); caricaMisure(nome); return;
+      h+='</section>'; el("vista-lista").innerHTML=h; caricaAbbinamenti(nome); montaConfronto(nome); caricaMisure(nome); return;
     }
     h+='<p class="sub">'+_L({it:"Ogni ricetta è un esperimento, con il suo obiettivo e il numero da tenere d'occhio.",en:"Every recipe is an experiment, with its own goal and a number to keep an eye on.",es:"Cada receta es un experimento, con su objetivo y un número que vigilar."})+'</p>';
 
@@ -815,7 +965,7 @@
         +_L({it:'Mostra tutti',en:'Show all',es:'Mostrar todos'})+' ('+list.length+') →</button>';
     }
     var _nlp=(nome||"").toLowerCase();
-    h+=gruppo(_L({it:_art(nome).il+" "+_nlp+" è protagonista", en:cap(nome)+" is a protagonist", es:cap(nome)+" es protagonista"}), prota, false);
+    h+=gruppo(_L({it:_conArt(nome,"il")+" è protagonista", en:cap(nome)+" is a protagonist", es:cap(nome)+" es protagonista"}), prota, false);
     h+=gruppoCollas(_L({it:"Ci entra anche",en:"Also goes into",es:"También entra en"}), comp, true, 3, 'g-comp');
     if(cantiere.length){
       h+='<div class="lab-grp comp">'+_L({it:"Ancora in costruzione",en:"Still in progress",es:"Aún en construcción"})+'</div>';
@@ -827,7 +977,7 @@
     h+='</section>';
     el("vista-lista").innerHTML=h;
     caricaAbbinamenti(nome);
-    caricaSostituti(nome);
+    montaConfronto(nome);
     caricaMisure(nome);
     Array.prototype.forEach.call(document.querySelectorAll(".esp"),function(btn){
       btn.addEventListener("click",function(){ apriEsperimento(btn.getAttribute("data-id")); });
@@ -1054,9 +1204,9 @@
   }
 
   // TWIST dal canone: scegli un ingrediente della preparazione, sostituiscilo, e il motore
-  // /v1/twist mostra cosa cambia DAVVERO nel profilo (dai composti), non a sentimento. I
-  // suggerimenti per il sostituto vengono dai vicini per composti (/v1/laboratorio/sostituisci):
-  // ponte col blocco "Cosa gli somiglia". A lettura, nessuna scrittura.
+  // /v1/twist mostra cosa cambia DAVVERO nel profilo (dai composti), non a sentimento.
+  // Il sostituto lo scrive chi lavora al banco: i «vicini per aroma» suggeriti dal vecchio
+  // Sostituisci sono stati tolti (22/12) perché proponevano ingredienti senza la stessa funzione.
   var _ASSE_IT={dolce:{it:"dolce",en:"sweet",es:"dulce"},salato:{it:"salato",en:"salty",es:"salado"},acido:{it:"acido",en:"sour",es:"ácido"},amaro:{it:"amaro",en:"bitter",es:"amargo"},umami:{it:"umami",en:"umami",es:"umami"},grasso:{it:"grasso",en:"fat",es:"graso"},corposita:{it:"corposità",en:"body",es:"cuerpo"},croccante:{it:"croccante",en:"crunch",es:"crujiente"},astringente:{it:"astringente",en:"astringent",es:"astringente"},piccante:{it:"piccante",en:"pungent",es:"picante"},termico:{it:"termico",en:"thermal",es:"térmico"},aroma_fresco:{it:"aroma fresco",en:"fresh aroma",es:"aroma fresco"},aroma_caldo:{it:"aroma caldo",en:"warm aroma",es:"aroma cálido"},effervescenza:{it:"effervescenza",en:"effervescence",es:"efervescencia"},fermentato:{it:"fermentato",en:"fermented",es:"fermentado"},alcolico:{it:"alcolico",en:"alcoholic",es:"alcohólico"}};
   function innestaTwist(prep){
     var slot=el("twist-slot"); if(!slot) return;
@@ -1073,30 +1223,13 @@
     h+='<input class="tw-in" id="tw-con" placeholder="'+_L({it:"con cosa?",en:"with what?",es:"¿con qué?"})+'">';
     h+='<button class="tw-go" id="tw-go" disabled>'+_L({it:"Cosa cambia",en:"What changes",es:"Qué cambia"})+'</button>';
     h+='</div>';
-    h+='<div class="tw-sugg" id="tw-sugg" hidden></div>';
     h+='<div class="tw-out" id="tw-out"></div>';
     slot.innerHTML=h;
 
-    var sost=el("tw-sost"), con=el("tw-con"), go=el("tw-go"), sugg=el("tw-sugg"), out=el("tw-out");
+    var sost=el("tw-sost"), con=el("tw-con"), go=el("tw-go"), out=el("tw-out");
     function refreshGo(){ go.disabled=!(sost.value && (con.value||"").trim()); }
     con.addEventListener("input", refreshGo);
-    sost.addEventListener("change", function(){
-      refreshGo(); out.innerHTML=""; sugg.hidden=true; sugg.innerHTML="";
-      if(!sost.value) return;
-      // suggerimenti dal motore sostituti (vicini per composti) — il ponte
-      fetch("/v1/laboratorio/sostituisci/"+encodeURIComponent(sost.value))
-        .then(function(r){ return r.json(); })
-        .then(function(d){
-          var vic=((d&&d.sostituti)||[]).slice(0,5).map(function(s){return s.ingrediente;}).filter(Boolean);
-          if(!vic.length) return;
-          sugg.hidden=false;
-          sugg.innerHTML='<span class="tw-sugg-lab">'+_L({it:"vicini per aroma:",en:"aroma neighbours:",es:"vecinos por aroma:"})+'</span>'+
-            vic.map(function(v){ return '<button type="button" class="tw-chip" data-v="'+esc(v)+'">'+esc(v)+'</button>'; }).join('');
-          Array.prototype.forEach.call(sugg.querySelectorAll(".tw-chip"),function(ch){
-            ch.addEventListener("click",function(){ con.value=ch.getAttribute("data-v"); refreshGo(); });
-          });
-        }, function(){});
-    });
+    sost.addEventListener("change", function(){ refreshGo(); out.innerHTML=""; });
     go.addEventListener("click", function(){
       var s=sost.value, c=(con.value||"").trim(); if(!s||!c) return;
       out.innerHTML='<p class="sub">'+_L({it:"Calcolo…",en:"Computing…",es:"Calculando…"})+'</p>';
