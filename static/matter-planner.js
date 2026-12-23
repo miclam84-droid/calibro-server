@@ -1,6 +1,6 @@
 // ═══ MATTER-PLANNER.js — Planner Menu (5ª porta: PROGETTARE) ═══
 (function(){
-var _pl = { giorni:30, slot:['primo','secondo','contorno'], no_ripeti:5, mese:(new Date().getMonth()+1), budget:null, escludi:[], lock:{}, step:1, risposta:null };
+var _pl = { giorni:30, slot:['primo','secondo','contorno'], no_ripeti:5, mese:(new Date().getMonth()+1), budget:null, escludi:[], rigorosa:false, lock:{}, step:1, risposta:null };
 var _PORTATE = ['antipasto','primo','secondo','contorno','dolce','pane','drink'];
 var _MESI = ['','Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
 
@@ -21,6 +21,8 @@ function _plTestoChat(d){
   var testa='Ho progettato con il Planner un menu di '+_pl.giorni+' giorni, mese di partenza '+_MESI[_pl.mese]+', '
     + _pl.slot.length+' portate al giorno ('+_pl.slot.join(', ')+'), senza ripetere un piatto per '+_pl.no_ripeti+' giorni.';
   if(_pl.escludi.length) testa+=' Esclusi: '+_pl.escludi.join(', ')+'.';
+  var _ea=(d.meta_config||{}).esclusione_allergeni||{};
+  if(_ea.non_verificati && !_ea.modalita_rigorosa) testa+=' Alcuni piatti non sono verificati per gli allergeni esclusi.';
   if(a.food_cost_medio_giorno_eur!=null){
     var parz=(a.food_cost_piatti_parziali||0)+(a.food_cost_piatti_senza_prezzo||0);
     testa+=' Food cost medio stimato: '+_plEuro(a.food_cost_medio_giorno_eur)+' al giorno'+(parz?' (parziale: '+parz+' piatti senza tutti i prezzi)':'')+'.';
@@ -98,6 +100,7 @@ function _plStep2(){
     + '<div class="pl-inp-u"><input type="number" inputmode="decimal" id="pl-budget" placeholder="es. 6" value="'+(_pl.budget!=null?_pl.budget:'')+'"><span>€</span></div>'
     + '<div class="pl-lab">INGREDIENTI DA ESCLUDERE (opzionale)</div>'
     + '<input class="pl-inp" id="pl-escludi" placeholder="'+_t('ph_escludi')+'" value="'+_escV(_pl.escludi.join(', '))+'">'
+    + _plInterruttore()
     + '<button class="pl-progetta" onclick="_plGenera()">Progetta il menu →</button>';
 }
 window._plGenera=function(){
@@ -105,12 +108,14 @@ window._plGenera=function(){
   // (prima venivano azzerati: il menu rigenerato perdeva l'esclusione degli allergeni)
   var bv=document.getElementById('pl-budget'); if(bv) _pl.budget = bv.value?parseFloat(bv.value):null;
   var ev=document.getElementById('pl-escludi'); if(ev) _pl.escludi = ev.value?ev.value.split(',').map(function(x){return x.trim();}).filter(Boolean):[];
+  var rv=document.getElementById('pl-rigorosa'); if(rv) _pl.rigorosa = !!rv.checked;
   _pl.step=3;
   var b=document.getElementById('vista-body');
   if(b) b.innerHTML='<div class="pl-head pl-head3"><span class="pl-eyebrow">◎ IL CALENDARIO</span></div><div class="skel-card skeleton" style="height:300px;margin:16px"></div>';
   var body={ giorni:_pl.giorni, slot:_pl.slot, no_ripeti_giorni:_pl.no_ripeti, mese:_pl.mese };
   if(_pl.budget!=null) body.target_food_cost_giorno=_pl.budget;
   if(_pl.escludi.length) body.escludi_ingredienti=_pl.escludi;
+  body.modalita_rigorosa=!!_pl.rigorosa;
   if(Object.keys(_pl.lock).length) body.lock=_pl.lock;
   fetch('/v1/planner/genera',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(function(r){return r.json();})
@@ -118,24 +123,93 @@ window._plGenera=function(){
     .catch(function(){ _pl.risposta={errore:true}; _plReRender(); });
 };
 
+// Allergeni esclusi: testi in tre lingue (revisore 23/12). La pagina è in italiano; queste righe
+// seguono la lingua SCELTA dall'utente (?lang= o la chiave «matter_lang» di tutta l'app), altrimenti it.
+function _plLingua(){
+  var ok=['it','en','es'];
+  try{
+    var u=new URLSearchParams(location.search).get('lang'); if(ok.indexOf(u)>=0) return u;
+    var s=localStorage.getItem('matter_lang'); if(ok.indexOf(s)>=0) return s;
+  }catch(err){}
+  return 'it';
+}
+function _plN(n,uno,tanti){ return n===1?uno:n+' '+tanti; }
+var _PL_ALL_T={
+  it:{ titolo:'Allergeni esclusi', rigorosa_on:'modalità rigorosa',
+       interruttore:'Modalità rigorosa: togli anche i piatti non verificati',
+       interruttore_sub:'Spenta: i piatti con un allergene possibile o con dati insufficienti restano nel menu, segnati «non verificato».',
+       certi:function(n){ return n===1?'1 piatto escluso perché contiene un allergene escluso.':n+' piatti esclusi perché contengono un allergene escluso.'; },
+       nv:function(n,p,i,rig){ return _plN(n,'1 piatto non verificato','piatti non verificati')+' ('+p+' per possibile presenza, '+i+' per dati insufficienti): '
+            +(rig?'esclusi anche loro (modalità rigorosa).':'restano nel menu, segnati «non verificato».'); },
+       segno:'non verificato', possibile:'possibile', non_riconosciuto:'ingrediente non riconosciuto', composto:'prodotto composto',
+       solo_nome:'mancano gli ingredienti', altri:'altri',
+       nota:'Controllo basato sui dati disponibili: non garantisce l\'assenza di contaminazioni crociate. Non è una certificazione di sicurezza alimentare.' },
+  en:{ titolo:'Allergens excluded', rigorosa_on:'strict mode',
+       interruttore:'Strict mode: also remove dishes that are not verified',
+       interruttore_sub:'Off: dishes with a possible allergen or with insufficient data stay in the menu, marked «not verified».',
+       certi:function(n){ return n===1?'1 dish excluded because it contains an excluded allergen.':n+' dishes excluded because they contain an excluded allergen.'; },
+       nv:function(n,p,i,rig){ return _plN(n,'1 dish not verified','dishes not verified')+' ('+p+' possible presence, '+i+' insufficient data): '
+            +(rig?'excluded too (strict mode).':'they stay in the menu, marked «not verified».'); },
+       segno:'not verified', possibile:'possible', non_riconosciuto:'ingredient not recognised', composto:'compound product',
+       solo_nome:'ingredients missing', altri:'more',
+       nota:'Check based on the available data: it does not guarantee the absence of cross-contamination. It is not a food safety certification.' },
+  es:{ titolo:'Alérgenos excluidos', rigorosa_on:'modo estricto',
+       interruttore:'Modo estricto: quita también los platos no verificados',
+       interruttore_sub:'Desactivado: los platos con un alérgeno posible o con datos insuficientes se quedan en el menú, marcados «no verificado».',
+       certi:function(n){ return n===1?'1 plato excluido porque contiene un alérgeno excluido.':n+' platos excluidos porque contienen un alérgeno excluido.'; },
+       nv:function(n,p,i,rig){ return _plN(n,'1 plato no verificado','platos no verificados')+' ('+p+' por posible presencia, '+i+' por datos insuficientes): '
+            +(rig?'excluidos también (modo estricto).':'se quedan en el menú, marcados «no verificado».'); },
+       segno:'no verificado', possibile:'posible', non_riconosciuto:'ingrediente no reconocido', composto:'producto compuesto',
+       solo_nome:'faltan los ingredientes', altri:'más',
+       nota:'Control basado en los datos disponibles: no garantiza la ausencia de contaminación cruzada. No es una certificación de seguridad alimentaria.' }
+};
+window._PL_ALL_T=_PL_ALL_T;
+// motivo breve di un piatto non verificato: «possibile crostacei (surimi); ingrediente non riconosciuto: gochujang»
+function _plMotivoNv(v, L){
+  var T=_PL_ALL_T[L], pezzi=[];
+  if(!v) return '';
+  (v.possibili||[]).forEach(function(p){ pezzi.push(T.possibile+' '+String(p[L]||p.nome||'').toLowerCase()+' ('+p.termine+')'); });
+  var gruppi={};
+  (v.ingredienti||[]).forEach(function(i){ (gruppi[i.tipo]=gruppi[i.tipo]||[]).push(i.ingrediente); });
+  ['non_riconosciuto','composto','solo_nome'].forEach(function(k){
+    var g=gruppi[k]; if(!g) return;
+    if(k==='solo_nome'){ pezzi.push(T.solo_nome); return; }
+    pezzi.push(T[k]+': '+g.slice(0,2).join(', ')+(g.length>2?' (+'+(g.length-2)+' '+T.altri+')':''));
+  });
+  return pezzi.join('; ');
+}
+window._plMotivoNv=_plMotivoNv;
+function _plInterruttore(){
+  var T=_PL_ALL_T[_plLingua()];
+  return '<label class="pl-rigorosa"><input type="checkbox" id="pl-rigorosa"'+(_pl.rigorosa?' checked':'')+'>'
+    + '<span><span class="pl-rigorosa-t">'+T.interruttore+'</span><span class="pl-rigorosa-sub">'+T.interruttore_sub+'</span></span></label>';
+}
+
 // ── SCHERMATA 3: CALENDARIO ──
 function _plStep3(){
   var e=_escV, d=_pl.risposta;
   if(!d || d.errore) return '<div class="pl-head pl-head3"><span class="pl-eyebrow">◎ IL CALENDARIO</span></div><div class="vista-empty">Errore nella generazione. <button class="pl-btn" onclick="_plStep(2)">Torna alle regole</button></div>';
   var cal=d.calendario||[];
-  var ea=(d.meta_config||{}).esclusione_allergeni||{}, rigaAll='';
+  var ea=(d.meta_config||{}).esclusione_allergeni||{}, rigaAll='', L=_plLingua(), T=_PL_ALL_T[L];
   if(ea.allergeni && ea.allergeni.length){
-    var nEs=ea.piatti_esclusi||0;
-    rigaAll='<div class="pl-cal-allergeni" role="status">Allergeni esclusi ('+e(ea.allergeni.map(function(x){return x.nome.toLowerCase();}).join(', '))+'): '
-      + (nEs===1?'1 piatto tolto':nEs+' piatti tolti')+(ea.di_cui_nel_dubbio?', di cui '+ea.di_cui_nel_dubbio+' nel dubbio':'')
-      + '. Controlla sempre le etichette.</div>';
+    // tre stati (revisore 23/12): certo -> fuori; non verificato -> resta segnato (fuori solo in
+    // modalità rigorosa); il resto entra, senza nessuna etichetta positiva. La nota resta sempre accanto.
+    var nomiAll=ea.allergeni.map(function(x){ return String(x[L]||x.nome||'').toLowerCase(); }).join(', ');
+    rigaAll='<div class="pl-cal-allergeni" role="status" lang="'+L+'">'
+      + '<div class="pl-all-titolo">'+T.titolo+' ('+e(nomiAll)+')'+(ea.modalita_rigorosa?' · '+T.rigorosa_on:'')+'</div>'
+      + '<div class="pl-all-certi">'+T.certi(ea.esclusi_allergene_certo||0)+'</div>'
+      + '<div class="pl-all-nv">'+T.nv(ea.non_verificati||0, ea.non_verificati_per_possibile_presenza||0,
+                                       ea.non_verificati_per_dati_insufficienti||0, !!ea.modalita_rigorosa)+'</div>'
+      + '<div class="pl-all-nota">'+T.nota+'</div></div>';
   }
   var giorni=cal.map(function(g){
     // food cost REALE: null = nessun prezzo disponibile (dichiarato, non riempito); * = parziale
     var fcGiornoTxt=(g.food_cost_giorno!=null? '€'+g.food_cost_giorno+(g.food_cost_giorno_parziale?'*':'') : 'n.d.');
     var piatti=(g.slot_piatti||[]).map(function(sp){
       var fcP=(sp.food_cost_teorico!=null? '€'+sp.food_cost_teorico+(sp.food_cost_parziale?'*':'') : 'n.d.');
-      return '<div class="pl-piatto"><span class="pl-piatto-portata">'+e(sp.portata)+'</span><span class="pl-piatto-nome">'+e(sp.nome)+'</span><span class="pl-piatto-fc">'+fcP+'</span></div>';
+      var nv=(sp.allergeni_stato==='non_verificata')
+        ? '<div class="pl-nv"><span class="pl-nv-segno">'+T.segno+'</span> <span class="pl-nv-motivo">'+e(_plMotivoNv(sp.allergeni_verifica, L))+'</span></div>' : '';
+      return '<div class="pl-piatto'+(nv?' pl-piatto-nv':'')+'"><span class="pl-piatto-portata">'+e(sp.portata)+'</span><span class="pl-piatto-nome">'+e(sp.nome||'')+'</span><span class="pl-piatto-fc">'+fcP+'</span>'+nv+'</div>';
     }).join('');
     return '<div class="pl-giorno'+(g.sfora_budget?' sfora':'')+'">'
       + '<div class="pl-giorno-top"><span class="pl-giorno-n">Giorno '+g.giorno_index+'</span><span class="pl-giorno-fc'+(g.sfora_budget?' sfora':'')+'">'+fcGiornoTxt+'</span></div>'

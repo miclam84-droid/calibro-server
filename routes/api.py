@@ -4516,11 +4516,14 @@ def planner_genera():
     target_fc = d.get("target_food_cost_giorno")  # €/giorno max, opzionale
     escludi_ing = [str(x).lower().strip() for x in (d.get("escludi_ingredienti") or []) if str(x).strip()]
     # esclusioni (collaudo 22/12, P-2): le parole che nominano un allergene UE passano dal motore
-    # allergeni (ingredienti + nome, nel dubbio fuori); le altre restano confronto di testo.
-    from routes.planner_esclusioni import prepara as _esc_prepara, motivo_esclusione as _esc_motivo, \
-        nomi_allergeni as _esc_nomi
+    # allergeni (ingredienti + nome); le altre restano confronto di testo.
+    # Tre stati (revisore 23/12): allergene certo -> fuori; non verificato -> resta segnato (fuori
+    # solo con la modalità rigorosa, scelta dall'utente, spenta di default); il resto entra.
+    from routes.planner_esclusioni import prepara as _esc_prepara, valuta as _esc_valuta, \
+        nomi_allergeni as _esc_nomi, AVVERTENZA as _esc_avvertenza
     esc_allergeni, esc_testo = _esc_prepara(escludi_ing)
-    esclusi_conta = {"allergene": 0, "dubbio": 0, "testo": 0}
+    rigorosa = d.get("modalita_rigorosa") in (True, 1, "1", "true", "on")
+    esclusi_conta = {"allergene": 0, "testo": 0, "nv_possibile": 0, "nv_dati": 0, "valutati": 0}
     lock_scartati = 0
     # mese -> stagione
     STAG = {12: "inverno", 1: "inverno", 2: "inverno", 3: "primavera", 4: "primavera", 5: "primavera",
@@ -4553,12 +4556,18 @@ def planner_genera():
             lista = []
             for r in _cur.fetchall():
                 nomi = _nomi_ingredienti(r[2])
-                # esclusioni: allergeni col motore dell'app (nel dubbio fuori), il resto per testo
+                # esclusioni: allergeni col motore dell'app (tre stati), il resto per testo
+                _verifica = None
                 if esc_allergeni or esc_testo:
-                    _mot = _esc_motivo(r[1], nomi, esc_allergeni, esc_testo)
-                    if _mot:
-                        esclusi_conta[_mot] += 1
+                    esclusi_conta["valutati"] += 1
+                    _stato, _verifica = _esc_valuta(r[1], nomi, esc_allergeni, esc_testo)
+                    if _stato in ("allergene", "testo"):
+                        esclusi_conta[_stato] += 1
                         continue
+                    if _stato == "non_verificata":
+                        esclusi_conta["nv_possibile" if _verifica["causa"] == "possibile" else "nv_dati"] += 1
+                        if rigorosa:
+                            continue
                 # fuori stagione: contiene un ingrediente mappato e NON di stagione nel mese scelto
                 fuori = False
                 if _stag_fn:
@@ -4570,19 +4579,23 @@ def planner_genera():
                         except Exception:
                             pass
                 lista.append({"id": r[0], "nome": r[1], "fuori_stagione": fuori,
-                              "_ingr": r[2], "_porz": r[3]})
+                              "_ingr": r[2], "_porz": r[3], "_verifica": _verifica})
             piatti_per_portata[portata] = lista
         # piatti fissi (lock): con un'esclusione attiva passano lo stesso controllo; se non lo
-        # superano il fisso viene ignorato e lo slot si sceglie come gli altri
-        lock_vietati = set()
+        # superano il fisso viene ignorato e lo slot si sceglie come gli altri. Un fisso non
+        # verificato resta (segnato), tranne in modalità rigorosa.
+        lock_vietati, lock_verifica = set(), {}
         _lock_ids = sorted({str(v) for lg in (lock or {}).values() if isinstance(lg, dict) for v in lg.values()})
         if _lock_ids and (esc_allergeni or esc_testo):
             _cur.execute("SELECT id, nome, ingredienti FROM ricette WHERE id::text = ANY(%s)", (_lock_ids,))
             _trovati = set()
             for r in _cur.fetchall():
                 _trovati.add(str(r[0]))
-                if _esc_motivo(r[1], _nomi_ingredienti(r[2]), esc_allergeni, esc_testo):
+                _st, _ver = _esc_valuta(r[1], _nomi_ingredienti(r[2]), esc_allergeni, esc_testo)
+                if _st in ("allergene", "testo") or (_st == "non_verificata" and rigorosa):
                     lock_vietati.add(str(r[0]))
+                elif _st == "non_verificata":
+                    lock_verifica[str(r[0])] = _ver
             lock_vietati |= set(_lock_ids) - _trovati      # ricetta sconosciuta: non verificabile, fuori
         _cur.close(); _release_conn(_c)
         prezzi_cache = _carica_prezzi_cache()  # una query sola, poi lookup in-memory per ogni piatto
@@ -4600,8 +4613,12 @@ def planner_genera():
                 if portata in lg and str(lg[portata]) in lock_vietati:
                     lock_scartati += 1
                 elif portata in lg:
-                    slot_piatti.append({"slot_index": idx + 1, "portata": portata,
-                                        "ricetta_id": lg[portata], "locked": True})
+                    _sp_lock = {"slot_index": idx + 1, "portata": portata,
+                                "ricetta_id": lg[portata], "locked": True}
+                    if str(lg[portata]) in lock_verifica:
+                        _sp_lock["allergeni_stato"] = "non_verificata"
+                        _sp_lock["allergeni_verifica"] = lock_verifica[str(lg[portata])]
+                    slot_piatti.append(_sp_lock)
                     continue
                 # pesca un piatto non usato di recente
                 _pool = piatti_per_portata.get(portata, [])
@@ -4618,6 +4635,10 @@ def planner_genera():
                     usati_recenti[scelto["id"]] = g
                     sp = {"slot_index": idx + 1, "portata": portata,
                           "ricetta_id": scelto["id"], "nome": scelto["nome"]}
+                    if scelto.get("_verifica"):
+                        # non verificato per gli allergeni esclusi: resta, ma si vede (e perché)
+                        sp["allergeni_stato"] = "non_verificata"
+                        sp["allergeni_verifica"] = scelto["_verifica"]
                     # food cost REALE del piatto (grammature × prezzi, in-memory)
                     fc = _food_cost_da_ingredienti(scelto.get("_ingr"), scelto.get("_porz"), prezzi_cache, prezzi_utente)
                     if fc["costo_porzione"] is not None:
@@ -4658,6 +4679,7 @@ def planner_genera():
                          "ISMEA 2024-2025 (orientativi)") % (piatti_prezzo_tuo, piatti_con_costo)
         else:
             fonte_txt = "prezzi dai nodi del grafo + ISMEA 2024-2025 (orientativi), non del tuo fornitore"
+        _nv = esclusi_conta["nv_possibile"] + esclusi_conta["nv_dati"]
         return jsonify({
             "planner_id": f"plan_{oggi.isoformat()}_{random.randint(100,999)}",
             "meta_config": {"durata_giorni": giorni, "slot": slot, "stagione": stagione,
@@ -4665,11 +4687,20 @@ def planner_genera():
                             "stagione_applicata": bool(_stag_fn), "esclusi_ingredienti": escludi_ing,
                             "esclusione_allergeni": {
                                 "allergeni": _esc_nomi(esc_allergeni),
-                                "piatti_esclusi": esclusi_conta["allergene"] + esclusi_conta["dubbio"],
-                                "di_cui_nel_dubbio": esclusi_conta["dubbio"],
+                                "modalita_rigorosa": rigorosa,
+                                "piatti_valutati": esclusi_conta["valutati"],
+                                "esclusi_allergene_certo": esclusi_conta["allergene"],
+                                "non_verificati": _nv,
+                                "non_verificati_per_possibile_presenza": esclusi_conta["nv_possibile"],
+                                "non_verificati_per_dati_insufficienti": esclusi_conta["nv_dati"],
+                                "non_verificati_esclusi": _nv if rigorosa else 0,
+                                "piatti_esclusi": esclusi_conta["allergene"] + (_nv if rigorosa else 0),
                                 "fissi_ignorati": lock_scartati,
-                                "regola": "fuori i piatti con l'allergene, con l'allergene possibile "
-                                          "o con ingredienti che il motore non sa giudicare"},
+                                "regola": ("fuori i piatti con l'allergene certo; i non verificati (allergene "
+                                           "possibile o dati insufficienti) " +
+                                           ("fuori anche loro: modalità rigorosa" if rigorosa else
+                                            "restano, segnati «non verificato»")),
+                                "avvertenza": _esc_avvertenza},
                             "piatti_esclusi_per_testo": esclusi_conta["testo"]},
             "calendario": calendario,
             "analisi": {"n_piatti_totali": len(tutti_piatti),

@@ -8,15 +8,23 @@ Ora:
 - se una parola esclusa nomina uno dei 14 allergeni UE (es. «crostacei», «arachidi»,
   «frutta a guscio»), il piatto passa dal motore allergeni dell'app
   (routes/allergeni.py, analizza_allergeni: ingredienti E nome del piatto);
-- PRUDENZA: il piatto resta fuori se ha l'allergene (certo), se lo ha «possibile», oppure se il
-  motore segnala «informazione insufficiente» (un ingrediente che non sa giudicare);
+- TRE STATI per ogni piatto (revisore 23/12, verdetto su #824). Il motore NON cambia: cambia
+  solo come il Planner trasforma il suo risultato in una decisione.
+  1) ALLERGENE CERTO: un allergene escluso è tra quelli trovati dal motore -> il piatto esce;
+  2) NON VERIFICATO: il motore segnala quell'allergene come POSSIBILE, oppure «informazione
+     insufficiente» (ingrediente che non riconosce, prodotto composto) -> il piatto RESTA, ma
+     segnato «non verificato» con il motivo. Con la MODALITÀ RIGOROSA (scelta dall'utente,
+     spenta di default) esce anche lui;
+  3) NESSUN ALLERGENE INDIVIDUATO con dati sufficienti -> il piatto resta, senza mai dirlo
+     «sicuro»: il controllo usa solo i dati disponibili (niente contaminazioni crociate).
+  Prima (primo giro) anche gli stati 2 uscivano sempre: circa il 40 % delle ricette perse.
 - le altre parole (es. «maiale») restano un confronto di testo, ora anche sul nome del piatto e
   con singolare/plurale; i nomi di ingrediente vuoti sono ignorati.
 Deterministico, nessuna AI, nessuna query."""
 import re
 import unicodedata
 
-from routes.allergeni import ALLERGENI_UE, analizza_allergeni
+from routes.allergeni import ALLERGENI_UE, analizza_allergeni, _MOTIVO_COMPOSTO, _MOTIVO_SOLO_NOME
 
 # parola scritta nella pagina (già normalizzata) -> id allergene UE (Reg. UE 1169/2011, Allegato II)
 # 1 glutine, 2 crostacei, 3 uova, 4 pesce, 5 arachidi, 6 soia, 7 latte, 8 frutta a guscio,
@@ -37,9 +45,6 @@ TERMINI_ALLERGENE = {
     "lupini": 13, "lupino": 13,
     "molluschi": 14, "mollusco": 14,
 }
-
-_NOMI_IT = {a["id"]: a["it"] for a in ALLERGENI_UE}
-
 
 def _norm(testo):
     t = unicodedata.normalize("NFKC", str(testo or "")).lower().strip()
@@ -67,25 +72,64 @@ def prepara(escludi):
     return ids, testo
 
 
+_NOMI = {a["id"]: a for a in ALLERGENI_UE}
+
+# testo fisso del Planner (revisore 23/12): accanto a ogni esclusione di allergeni
+AVVERTENZA = ("Controllo basato sui dati disponibili: non garantisce l'assenza di contaminazioni "
+              "crociate. Non è una certificazione di sicurezza alimentare.")
+
+
 def nomi_allergeni(ids):
-    return [{"id": i, "nome": _NOMI_IT[i]} for i in sorted(ids)]
+    """Nome in italiano («nome», di sempre) più inglese e spagnolo per la pagina."""
+    return [{"id": i, "nome": _NOMI[i]["it"], "en": _NOMI[i]["en"], "es": _NOMI[i]["es"]}
+            for i in sorted(ids)]
 
 
-def motivo_esclusione(nome_piatto, nomi_ingredienti, ids_allergeni, termini_testo):
-    """None se il piatto può entrare; altrimenti 'allergene' | 'dubbio' | 'testo'.
-    'dubbio' = allergene possibile o informazione insufficiente: nel dubbio fuori."""
+def _tipo_insufficiente(motivo):
+    if motivo == _MOTIVO_COMPOSTO:
+        return "composto"
+    if motivo == _MOTIVO_SOLO_NOME:
+        return "solo_nome"
+    return "non_riconosciuto"
+
+
+def valuta(nome_piatto, nomi_ingredienti, ids_allergeni, termini_testo):
+    """Decisione del Planner su un piatto. Ritorna (stato, verifica):
+      ('allergene', None)  allergene escluso CERTO -> fuori;
+      ('testo', None)      contiene una parola esclusa che non è un allergene UE -> fuori;
+      ('non_verificata', {causa, possibili, ingredienti}) -> resta (fuori solo in modalità rigorosa);
+         causa «possibile» se un allergene escluso è possibile, altrimenti «dati_insufficienti»;
+      (None, None)         nessun allergene escluso individuato: resta (non vuol dire «sicuro»).
+    Usa analizza_allergeni così com'è (in italiano), senza regole nuove."""
     nomi = [n.strip() for n in (nomi_ingredienti or []) if n and str(n).strip()]
     nome_l = (nome_piatto or "").lower()
+    a = None
     if ids_allergeni:
         a = analizza_allergeni(nomi, nome_piatto or "")
         if set(a["allergeni"]) & ids_allergeni:
-            return "allergene"
-        if any(p["id"] in ids_allergeni for p in a["possibili"]) or a["informazione_insufficiente"]:
-            return "dubbio"
+            return "allergene", None
     if termini_testo:
         nomi_l = [n.lower() for n in nomi]
         for t in termini_testo:
             r = _radice(t)
             if r in nome_l or any(r in n or (len(n) >= 3 and n in t) for n in nomi_l):
-                return "testo"
-    return None
+                return "testo", None
+    if a is not None:
+        poss = [{"id": p["id"], "nome": _NOMI[p["id"]]["it"], "en": _NOMI[p["id"]]["en"],
+                 "es": _NOMI[p["id"]]["es"], "termine": p["termine"]}
+                for p in a["possibili"] if p["id"] in ids_allergeni]
+        ingr = [{"ingrediente": v["ingrediente"], "tipo": _tipo_insufficiente(v["motivo"])}
+                for v in a["informazione_insufficiente"]]
+        if poss or ingr:
+            return "non_verificata", {"causa": "possibile" if poss else "dati_insufficienti",
+                                      "possibili": poss, "ingredienti": ingr}
+    return None, None
+
+
+def motivo_esclusione(nome_piatto, nomi_ingredienti, ids_allergeni, termini_testo, rigorosa=False):
+    """Compatibilità: None se il piatto entra, altrimenti 'allergene' | 'testo' | 'non_verificata'
+    (quest'ultimo solo con rigorosa=True)."""
+    stato, _ = valuta(nome_piatto, nomi_ingredienti, ids_allergeni, termini_testo)
+    if stato == "non_verificata" and not rigorosa:
+        return None
+    return stato

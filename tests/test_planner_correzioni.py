@@ -8,8 +8,9 @@ Prima (master ec96cde):
   «Ceviche di gamberi» e «Jiaozi ai Gamberetti».
 - P-4: «Ottimizza con Matter» apriva la chat VUOTA (scriveva sessionStorage.matter_ctx, che la
   chat non legge).
-Dopo: mese e cursore arrivano al server; esclusione col motore allergeni (ingredienti + nome,
-nel dubbio fuori) e una riga col conteggio; «Ottimizza» porta il menu nel campo della chat
+Dopo: mese e cursore arrivano al server; esclusione col motore allergeni (ingredienti + nome) a
+tre stati (secondo giro, revisore 23/12: tests/test_planner_allergeni_tre_stati.py) e una riga
+col conteggio; «Ottimizza» porta il menu nel campo della chat
 (ponte chiedi-ponte.js, invia=false) senza inviarlo.
 Parte senza browser (sempre, anche in CI) + parte nel browser vero (Playwright, saltata senza
 Chromium). Dati FINTI scritti qui, nessun Postgres, nessuna rete, nessuna AI."""
@@ -133,8 +134,15 @@ def test_senza_esclusione_i_piatti_con_crostacei_ci_sono(client):
     assert {"Ceviche di gamberi", "Jiaozi ai Gamberetti", "Fritto misto", "Paella", "Bibimbap"} <= nomi
 
 
+CERTI = {"p-ceviche", "p-jiaozi", "s-fritto", "s-mazzancolle", "c-vuoto"}   # ingredienti o nome
+NON_VERIFICATI = {"p-paella": "possibile",            # «frutti di mare»: crostacei possibili
+                  "p-bibimbap": "dati_insufficienti",  # «gochujang» non riconosciuto
+                  "s-bisque": "dati_insufficienti"}    # «carapace» non riconosciuto
+
+
 @pytest.mark.parametrize("ripetizione", range(5))
 def test_crostacei_esclusi_davvero(client, ripetizione):
+    """Modalità normale (default): fuori i certi; i non verificati restano, segnati."""
     j = _genera(client, escludi_ingredienti=["crostacei"])
     piatti = _piatti(j)
     assert piatti, "il menu non deve restare vuoto: ci sono piatti senza crostacei"
@@ -143,29 +151,45 @@ def test_crostacei_esclusi_davvero(client, ripetizione):
         assert not re.search(r"gamber|mazzancoll|scamp|crostace", nome.lower()), nome
         assert not any(re.search(r"gamber|mazzancoll", i) for i in _ingr(rid)), nome
         a = analizza_allergeni(_ingr(rid), nome)
-        assert 2 not in a["allergeni"], nome                                 # certo
-        assert 2 not in [p["id"] for p in a["possibili"]], nome              # possibile
-        assert not a["informazione_insufficiente"], nome                     # nel dubbio fuori
+        assert 2 not in a["allergeni"], nome                                 # certo: mai nel menu
+        dubbio = 2 in [p["id"] for p in a["possibili"]] or bool(a["informazione_insufficiente"])
+        if dubbio:
+            assert sp["allergeni_stato"] == "non_verificata", nome
+            assert sp["allergeni_verifica"]["causa"] == NON_VERIFICATI[rid], nome
+        else:
+            assert "allergeni_stato" not in sp and "allergeni_verifica" not in sp, nome
     usati = {sp["ricetta_id"] for sp in piatti}
-    assert not usati & {"p-ceviche", "p-jiaozi", "p-paella", "p-bibimbap", "s-fritto", "s-mazzancolle",
-                        "s-bisque", "c-vuoto"}
-    assert usati <= {"p-pomodoro", "p-vongole", "s-pollo", "s-porchetta", "c-patate", "c-insalata"}
+    assert not usati & CERTI
     ea = j["meta_config"]["esclusione_allergeni"]
-    assert ea["allergeni"] == [{"id": 2, "nome": "Crostacei"}]
-    # certi: crostacei negli ingredienti o solo nel nome; dubbio: possibili o informazione insufficiente
-    certi = {"p-ceviche", "p-jiaozi", "s-fritto", "s-mazzancolle", "c-vuoto"}
-    dubbio = {"p-paella", "p-bibimbap", "s-bisque"}
-    assert ea["piatti_esclusi"] == len(certi | dubbio) and ea["di_cui_nel_dubbio"] == len(dubbio)
+    assert ea["allergeni"] == [{"id": 2, "nome": "Crostacei", "en": "Crustaceans", "es": "Crustáceos"}]
+    assert ea["modalita_rigorosa"] is False
+    assert ea["esclusi_allergene_certo"] == len(CERTI) == ea["piatti_esclusi"]
+    assert ea["non_verificati"] == 3 and ea["non_verificati_esclusi"] == 0
+    assert ea["non_verificati_per_possibile_presenza"] == 1
+    assert ea["non_verificati_per_dati_insufficienti"] == 2
 
 
-def test_informazione_insufficiente_esclusa():
-    from routes.planner_esclusioni import motivo_esclusione
-    assert motivo_esclusione("Bibimbap", _ingr("p-bibimbap"), {2}, []) == "dubbio"
-    assert motivo_esclusione("Paella", _ingr("p-paella"), {2}, []) == "dubbio"
+def test_crostacei_modalita_rigorosa(client):
+    j = _genera(client, escludi_ingredienti=["crostacei"], modalita_rigorosa=True)
+    usati = {sp["ricetta_id"] for sp in _piatti(j)}
+    assert usati and usati <= {"p-pomodoro", "p-vongole", "s-pollo", "s-porchetta", "c-patate", "c-insalata"}
+    assert not any(sp.get("allergeni_stato") for sp in _piatti(j))
+    ea = j["meta_config"]["esclusione_allergeni"]
+    assert ea["modalita_rigorosa"] is True
+    assert ea["non_verificati_esclusi"] == 3 and ea["piatti_esclusi"] == len(CERTI) + 3
+
+
+def test_informazione_insufficiente_resta_ma_non_verificata():
+    from routes.planner_esclusioni import motivo_esclusione, valuta
+    assert motivo_esclusione("Bibimbap", _ingr("p-bibimbap"), {2}, []) is None
+    assert motivo_esclusione("Bibimbap", _ingr("p-bibimbap"), {2}, [], rigorosa=True) == "non_verificata"
+    assert valuta("Paella", _ingr("p-paella"), {2}, [])[1]["causa"] == "possibile"
     assert motivo_esclusione("Jiaozi ai Gamberetti", _ingr("p-jiaozi"), {2}, []) == "allergene"
     assert motivo_esclusione("Pollo arrosto", _ingr("s-pollo"), {2}, []) is None
-    # piatto senza ingredienti: il motore non sa giudicare -> fuori
-    assert motivo_esclusione("Piatto misterioso", [], {5}, []) == "dubbio"
+    # piatto senza ingredienti: il motore non sa giudicare -> non verificato
+    stato, ver = valuta("Piatto misterioso", [], {5}, [])
+    assert stato == "non_verificata" and ver["ingredienti"] == [{"ingrediente": "Piatto misterioso",
+                                                                  "tipo": "solo_nome"}]
 
 
 def test_esclusione_di_testo_singolare_plurale_e_nome_vuoto():
@@ -233,8 +257,13 @@ def _risposta_finta():
     return {"planner_id": "plan_finto", "calendario": cal,
             "meta_config": {"durata_giorni": 30, "slot": ["primo", "secondo", "contorno"], "stagione": "estate",
                             "no_ripeti_giorni": 12, "esclusi_ingredienti": ["crostacei"],
-                            "esclusione_allergeni": {"allergeni": [{"id": 2, "nome": "Crostacei"}],
-                                                     "piatti_esclusi": 23, "di_cui_nel_dubbio": 9,
+                            "esclusione_allergeni": {"allergeni": [{"id": 2, "nome": "Crostacei",
+                                                                     "en": "Crustaceans", "es": "Crustáceos"}],
+                                                     "modalita_rigorosa": False, "esclusi_allergene_certo": 14,
+                                                     "non_verificati": 9,
+                                                     "non_verificati_per_possibile_presenza": 2,
+                                                     "non_verificati_per_dati_insufficienti": 7,
+                                                     "non_verificati_esclusi": 0, "piatti_esclusi": 14,
                                                      "fissi_ignorati": 0}},
             "analisi": {"n_piatti_totali": 90, "piatti_unici": 6, "food_cost_medio_giorno_eur": 3.75,
                         "food_cost_totale_periodo_eur": 112.5, "food_cost_piatti_con_prezzo": 90,
@@ -315,16 +344,17 @@ def test_mese_e_cursore_inviati_nessun_errore_js(browser, server):
     assert len(corpi) == 1
     assert corpi[0]["mese"] == 7 and corpi[0]["no_ripeti_giorni"] == 12, corpi[0]
     assert corpi[0]["escludi_ingredienti"] == ["crostacei"]
-    # una riga col numero dei piatti esclusi per gli allergeni
+    assert corpi[0]["modalita_rigorosa"] is False                  # interruttore spento di default
+    # il riquadro col numero dei piatti esclusi e non verificati
     riga = pg.inner_text(".pl-cal-allergeni")
-    assert "crostacei" in riga and "23 piatti tolti" in riga and "9 nel dubbio" in riga, riga
-    assert "\n" not in riga.strip()
+    assert "crostacei" in riga and "14 piatti esclusi" in riga and "9 piatti non verificati" in riga, riga
     # «↻ Rigenera» non perde mese, cursore né esclusioni
     pg.click(".pl-genera-btn")
     pg.wait_for_function("document.querySelectorAll('.pl-giorno').length > 0")
     assert len(corpi) == 2
     assert corpi[1]["mese"] == 7 and corpi[1]["no_ripeti_giorni"] == 12
     assert corpi[1]["escludi_ingredienti"] == ["crostacei"], corpi[1]
+    assert corpi[1]["modalita_rigorosa"] is False
     assert errori == [] and altre == []
     ctx.close()
 
