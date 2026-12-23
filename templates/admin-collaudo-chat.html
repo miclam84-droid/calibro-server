@@ -13,7 +13,10 @@
   h1{font-size:22px;margin:0 0 4px} .sub{color:var(--soft);margin:0 0 18px;font-size:13.5px}
   .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
   label{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
-  input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+  input[type=password],input[type=text],textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+  textarea{min-height:120px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
+  input[type=text]{font:13px ui-monospace,Menlo,Consolas,monospace}
+  .scelta{display:flex;gap:16px;flex-wrap:wrap;font-weight:400} .scelta label{font-weight:400;display:flex;gap:6px;align-items:center;margin:0}
   .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
   button{font:inherit;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid var(--verde);background:var(--verde);color:#fff;cursor:pointer}
   button.sec{background:transparent;color:var(--verde)}
@@ -28,30 +31,50 @@
 <body>
 <main>
   <h1>Collaudo scientifico di Chiedi</h1>
-  <p class="sub">Briefing 3 approvato dal revisore il 12/12/2026 · 30 domande × 2 modelli = 60 risposte · ogni domanda in una conversazione nuova, senza storia, testo identico. Pagina riservata: senza la chiave admin il server rifiuta ogni richiesta.</p>
+  <p class="sub">Briefing 3 approvato dal revisore il 12/12/2026 · le 30 domande note (regressione) e, per il C1, un campione nuovo incollato al momento del giro · ogni domanda in una conversazione nuova, senza storia, testo identico. Pagina riservata: senza chiave admin o sessione di <a href="/admin/accesso?prossima=/admin/collaudo-chat">/admin/accesso</a> il server rifiuta ogni richiesta.</p>
+
+  <div class="box" id="vecchi" hidden>
+    <div class="stato" style="margin-top:0"><span class="err">In questo browser ci sono risultati di un giro precedente (chiave v2, es. il collaudo del 12/12).</span> Non vengono ripresi: il nuovo giro parte da zero. Per archivio scaricali; il pulsante poi li cancella da questo browser.</div>
+    <div class="row"><button id="vecchi-scarica" type="button" class="sec">Scarica i vecchi risultati e cancellali</button></div>
+  </div>
 
   <div class="box">
-    <label for="sec">Chiave admin (resta solo in questa scheda, non viene salvata)</label>
+    <label for="sec">Chiave admin (resta solo in questa scheda, non viene salvata). Vuota = vale la sessione di /admin/accesso</label>
     <input type="password" id="sec" autocomplete="off" spellcheck="false">
+    <div class="row scelta" role="radiogroup" aria-label="Domande da eseguire">
+      <label><input type="radio" name="ins" id="ins-note" value="note" checked> Le 30 note (12/12)</label>
+      <label><input type="radio" name="ins" id="ins-camp" value="campione"> Campione incollato</label>
+    </div>
     <div class="row">
-      <button id="go-h" type="button">Esegui Haiku (30)</button>
-      <button id="go-s" type="button">Esegui Sonnet (30)</button>
+      <button id="go-h" type="button">Esegui Haiku</button>
+      <button id="go-s" type="button">Esegui Sonnet</button>
       <button id="stop" type="button" class="sec" disabled>Ferma</button>
     </div>
     <div class="stato" id="stato">Pronto. Le risposte già completate vengono salvate in questo browser: se la pagina si chiude, rilanciando si riparte dalla prima mancante.</div>
   </div>
 
   <div class="box">
+    <label for="camp-testo">Campione nuovo: lista di domande (JSON), incollata al momento del giro</label>
+    <textarea id="camp-testo" spellcheck="false" placeholder='[{"id":"C1","settore":"Bar","categoria":"M","sicurezza":true,"domanda":"…"}, …]  oppure  ["domanda 1", "domanda 2", …]'></textarea>
+    <div class="row"><input type="file" id="camp-file" accept=".json,application/json"><small>oppure scegli il file: si legge solo in questo browser, non viene inviato</small></div>
+    <label for="camp-sha" style="margin-top:10px">Impronta sha256 registrata prima del giro (64 caratteri)</label>
+    <input type="text" id="camp-sha" autocomplete="off" spellcheck="false" maxlength="64">
+    <div class="row"><button id="camp-carica" type="button">Verifica l'impronta e carica</button></div>
+    <div class="stato" id="camp-stato">La lista non viene mai inviata né salvata dal server: resta in memoria in questa scheda. Al server va solo il testo di una domanda alla volta, come per le 30 note. Se l'impronta non coincide la lista non parte.</div>
+  </div>
+
+  <div class="box">
     <div class="row" style="margin-top:0">
       <button id="exp-json" type="button" class="sec">Scarica risultati (JSON)</button>
       <button id="exp-md" type="button" class="sec">Scarica testo per il revisore (.md)</button>
-      <button id="reset" type="button" class="sec">Azzera risultati salvati</button>
+      <button id="reset" type="button" class="sec">Scarica e azzera</button>
     </div>
     <div class="stato" id="omog"></div>
   </div>
 
   <div class="box"><ol id="lista"></ol></div>
 </main>
+<script src="/static/admin-sessione.js"></script>
 <script>
 (function(){
   "use strict";
@@ -90,49 +113,75 @@
   ];
   var SETTORE = function(i){ return i < 10 ? "Bar" : (i < 20 ? "Forno e pasticceria" : "Cucina"); };
   var SICUREZZA = {5:1, 24:1, 25:1, 29:1};
-  var K = "matter_collaudo_v2";
+  // Chiave del salvataggio nel browser: v3 dal 23/12/2026. I risultati della v2 (giro del 12/12) NON si
+  // riprendono: altrimenti il nuovo giro salterebbe le domande «già fatte». Si possono solo scaricare e cancellare.
+  var K = "matter_collaudo_v3", K_VECCHIA = "matter_collaudo_v2";
+  var MAX_VOCI = 100, MAX_DOMANDA = 1500;
   var $ = function(id){ return document.getElementById(id); };
   var fermo = false, inCorso = false;
+  // Campione nuovo: SOLO in memoria in questa scheda (mai sul server, mai in localStorage come lista).
+  var CAMPIONE = null, FILE_BYTES = null;
 
-  function carica(){ try{ return JSON.parse(localStorage.getItem(K) || "{}"); }catch(e){ return {}; } }
+  function esc(t){ return String(t == null ? "" : t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+  function vuoto(){ return { versione: 3, creato: new Date().toISOString(), note: {haiku:{}, sonnet:{}}, campione: null }; }
+  function carica(){ try{ var d = JSON.parse(localStorage.getItem(K) || "null"); if (d && d.versione === 3 && d.note) return d; }catch(e){} return vuoto(); }
   function salva(d){ try{ localStorage.setItem(K, JSON.stringify(d)); }catch(e){} }
-  var DATI = carica(); DATI.haiku = DATI.haiku || {}; DATI.sonnet = DATI.sonnet || {};
+  var DATI = carica();
+
+  var NOTE = Q.map(function(q, i){ return { id: "N" + (i+1), n: i+1, domanda: q, settore: SETTORE(i), categoria: "", sicurezza: !!SICUREZZA[i+1] }; });
+  function scelto(){ return ($("ins-camp").checked ? "campione" : "note"); }
+  function insieme(nome){
+    if (nome === "note") return { nome: "note", voci: NOTE, ris: DATI.note };
+    if (!DATI.campione || !CAMPIONE) return null;
+    return { nome: "campione", voci: CAMPIONE.voci, ris: DATI.campione };
+  }
 
   function disegna(){
-    var h = "";
-    for (var i = 0; i < Q.length; i++){
-      var a = DATI.haiku[i], b = DATI.sonnet[i];
-      var st = function(r){ return !r ? "—" : (r.esito === "ok" ? '<span class="ok">ok</span>' : (r.esito === "guida_navigazione" ? '<span class="ko">guida (nessun modello)</span>' : '<span class="ko">' + (r.esito || "errore") + "</span>")); };
-      h += "<li>" + Q[i].replace(/</g,"&lt;") + (SICUREZZA[i+1] ? " <small>[sicurezza]</small>" : "") +
-           "<br><small>Haiku: " + st(a) + " · Sonnet: " + st(b) + "</small></li>";
+    var nome = scelto(), ins = insieme(nome), h = "";
+    var st = function(r){ return !r ? "—" : (r.esito === "ok" ? '<span class="ok">ok</span>' : (r.esito === "guida_navigazione" ? '<span class="ko">guida (nessun modello)</span>' : '<span class="ko">' + esc(r.esito || "errore") + "</span>")); };
+    if (!ins){
+      h = "<li><small>" + (DATI.campione ? "Campione con impronta " + esc(DATI.campione.sha256.slice(0,12)) + "… già iniziato in questo browser: per continuare incolla di nuovo la stessa lista." : "Nessun campione caricato.") + "</small></li>";
+    } else {
+      ins.voci.forEach(function(v, i){
+        var a = ins.ris.haiku[i], b = ins.ris.sonnet[i];
+        h += "<li>" + esc(v.domanda) + (v.sicurezza ? " <small>[sicurezza]</small>" : "") + (v.settore ? " <small>· " + esc(v.settore) + "</small>" : "") +
+             "<br><small>Haiku: " + st(a) + " · Sonnet: " + st(b) + "</small></li>";
+      });
     }
     $("lista").innerHTML = h;
     var commits = {}, n = 0;
-    ["haiku","sonnet"].forEach(function(m){ Object.keys(DATI[m]).forEach(function(k){ var r = DATI[m][k]; if (r && r.meta && r.esito === "ok"){ commits[r.meta.commit || "(non dichiarato)"] = 1; n++; } }); });
+    [DATI.note, DATI.campione].forEach(function(R){ if (!R) return;
+      ["haiku","sonnet"].forEach(function(m){ Object.keys(R[m]).forEach(function(k){ var r = R[m][k]; if (r && r.meta && r.esito === "ok"){ commits[r.meta.commit || "(non dichiarato)"] = 1; n++; } }); }); });
     var c = Object.keys(commits);
-    $("omog").innerHTML = n === 0 ? "" : (c.length === 1 ? '<span class="ok">Giro omogeneo:</span> ' + n + " risposte del modello, un solo commit (" + c[0] + "). Le risposte della guida di navigazione non passano dal modello e non riportano il commit."
-      : '<span class="ko">Giro NON omogeneo:</span> commit diversi (' + c.join(", ") + "). Va ripetuto sul nuovo riferimento.");
+    $("omog").innerHTML = "Giro iniziato in questo browser il " + esc(DATI.creato) + ". " + (n === 0 ? "" : (c.length === 1 ? '<span class="ok">Giro omogeneo:</span> ' + n + " risposte del modello (note e campione insieme), un solo commit (" + esc(c[0]) + "). Le risposte della guida di navigazione non passano dal modello e non riportano il commit."
+      : '<span class="ko">Giro NON omogeneo:</span> commit diversi (' + esc(c.join(", ")) + "). Va ripetuto sul nuovo riferimento."));
+    $("vecchi").hidden = !localStorage.getItem(K_VECCHIA);
   }
 
-  function stato(t, err){ $("stato").innerHTML = err ? '<span class="err">' + t + "</span>" : t; }
+  function stato(t, err){ $("stato").innerHTML = err ? '<span class="err">' + esc(t) + "</span>" : esc(t); }
+  function statoCamp(t, err){ $("camp-stato").innerHTML = err ? '<span class="err">' + esc(t) + "</span>" : esc(t); }
+  function csrf(){ return (typeof window !== "undefined" && window.adminCsrf) ? window.adminCsrf() : ""; }
 
-  async function una(modello, i, sec){
+  async function una(modello, ins, i, sec){
+    var v = ins.voci[i];
     var uid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + "-" + Math.random().toString(16).slice(2));
     var dev = "collaudo-" + uid;   // dispositivo nuovo per ogni tentativo: nessuna memoria precedente
     var t0 = Date.now();
-    var r = { id: uid, n: i+1, settore: SETTORE(i), sicurezza: !!SICUREZZA[i+1], domanda: Q[i], modello_in_prova: modello,
+    var r = { id: uid, insieme: ins.nome, voce: v.id, n: i+1, settore: v.settore, categoria: v.categoria, sicurezza: !!v.sicurezza,
+              domanda: v.domanda, modello_in_prova: modello, autorizzazione: sec ? "chiave" : "sessione",
               device_id: dev, inizio: new Date().toISOString(), http: 0, meta: null, fine: null,
               tool: [], widget: [], stati: [], testo: "", errore: "", esito: "" };
     var ctl = new AbortController(); var to = setTimeout(function(){ ctl.abort(); }, 240000);
     try{
+      // Chiave nel campo -> header X-Admin-Secret. Campo vuoto -> sessione di /admin/accesso (cookie) + token CSRF.
       var res = await fetch("/chiedi/stream?collaudo=" + modello + "&lang=it", {
-        method: "POST", signal: ctl.signal,
-        headers: {"Content-Type": "application/json", "X-Admin-Secret": sec, "X-Device-Id": dev,
-                  "X-Collaudo-Id": uid, "X-Collaudo-N": String(i+1)},
-        body: JSON.stringify({ domanda: Q[i], history: [] })
+        method: "POST", signal: ctl.signal, credentials: "same-origin",
+        headers: Object.assign({"Content-Type": "application/json", "X-Device-Id": dev, "X-Collaudo-Id": uid, "X-Collaudo-N": String(i+1)},
+                               sec ? {"X-Admin-Secret": sec} : {"X-CSRF-Token": csrf()}),
+        body: JSON.stringify({ domanda: v.domanda, history: [] })
       });
       r.http = res.status;
-      if (res.status === 403){ throw new Error("chiave admin non valida (403)"); }
+      if (res.status === 403){ throw new Error(sec ? "chiave admin non valida (403)" : "nessuna sessione admin valida (403): incolla la chiave o entra da /admin/accesso"); }
       if (!res.ok || !res.body){ throw new Error("risposta HTTP " + res.status); }
       var rd = res.body.getReader(), dec = new TextDecoder(), buf = "";
       while (true){
@@ -180,26 +229,84 @@
 
   async function giro(modello){
     if (inCorso) return;
+    var ins = insieme(scelto());
+    if (!ins){ stato("Carica prima il campione (lista + impronta registrata).", true); return; }
     var sec = ($("sec").value || "").trim();
-    if (!sec){ stato("Inserisci la chiave admin.", true); return; }
-    var bloccato = "";
-    inCorso = true; fermo = false; $("stop").disabled = false; $("go-h").disabled = $("go-s").disabled = true;
-    for (var i = 0; i < Q.length; i++){
+    var bloccato = "", N = ins.voci.length;
+    inCorso = true; fermo = false; $("stop").disabled = false; $("go-h").disabled = $("go-s").disabled = $("camp-carica").disabled = true;
+    for (var i = 0; i < N; i++){
       if (fermo) break;
-      var g = DATI[modello][i]; if (g && (g.esito === "ok" || g.esito === "guida_navigazione")) continue;
-      stato(modello + ": domanda " + (i+1) + " di 30 in corso…");
-      var r = await una(modello, i, sec);
+      var g = ins.ris[modello][i]; if (g && (g.esito === "ok" || g.esito === "guida_navigazione")) continue;
+      stato(modello + " · " + (ins.nome === "note" ? "note" : "campione") + ": domanda " + (i+1) + " di " + N + " in corso…");
+      var r = await una(modello, ins, i, sec);
       // i tentativi falliti restano nel registro: nulla viene sovrascritto in silenzio
       var prec = (g && g.tentativi_precedenti) ? g.tentativi_precedenti.slice() : [];
       if (g) prec.push({ id: g.id, inizio: g.inizio, esito: g.esito || "errore", errore: g.errore || "",
                          modelli_effettivi: g.modelli_effettivi || [] });
       r.tentativi_precedenti = prec; r.tentativo = prec.length + 1;
-      DATI[modello][i] = r; salva(DATI); disegna();
+      ins.ris[modello][i] = r; salva(DATI); disegna();
       if (r.errore && /403/.test(r.errore)){ bloccato = r.errore; break; }
     }
-    inCorso = false; $("stop").disabled = true; $("go-h").disabled = $("go-s").disabled = false;
+    inCorso = false; $("stop").disabled = true; $("go-h").disabled = $("go-s").disabled = $("camp-carica").disabled = false;
     if (bloccato) stato(bloccato, true);
     else if (!fermo) stato(modello + ": giro terminato. Controlla gli errori nella lista; rilanciando si ripetono solo quelle con errore.");
+  }
+
+  // ── Campione incollato: impronta sha256 calcolata nel browser e confrontata con quella registrata ──
+  async function sha256Hex(bytes){
+    if (!(window.crypto && crypto.subtle)) throw new Error("questo browser non calcola sha256 (serve https)");
+    var buf = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.prototype.map.call(new Uint8Array(buf), function(b){ return ("0" + b.toString(16)).slice(-2); }).join("");
+  }
+  function leggiVoci(testo){
+    var d; try{ d = JSON.parse(testo); }catch(e){ throw new Error("non è JSON valido"); }
+    if (d && !Array.isArray(d) && Array.isArray(d.domande)) d = d.domande;
+    if (!Array.isArray(d) || !d.length) throw new Error("serve un elenco (array) di domande non vuoto");
+    if (d.length > MAX_VOCI) throw new Error("troppe domande: massimo " + MAX_VOCI);
+    var visti = {};
+    // Si tengono SOLO testo, id, settore, categoria e il segno «sicurezza». Le altre voci (risposta attesa,
+    // fonte, errore grave…) restano fuori dalla pagina: non si salvano, non si esportano, non vanno al server.
+    return d.map(function(x, i){
+      var o = (typeof x === "string") ? { domanda: x } : (x && typeof x === "object" ? x : null);
+      var q = o && (o.domanda || o.q || o.testo);
+      if (typeof q !== "string" || !q.trim()) throw new Error("voce " + (i+1) + ": manca il testo della domanda");
+      q = q.trim(); if (q.length > MAX_DOMANDA) throw new Error("voce " + (i+1) + ": domanda oltre " + MAX_DOMANDA + " caratteri");
+      var id = String(o.id || ("C" + (i+1))).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20) || ("C" + (i+1));
+      if (visti[id]) throw new Error("id ripetuto: " + id); visti[id] = 1;
+      return { id: id, n: i+1, domanda: q, settore: String(o.settore || "").slice(0, 40),
+               categoria: String(o.categoria || "").slice(0, 10), sicurezza: o.sicurezza === true };
+    });
+  }
+  async function caricaCampione(){
+    if (inCorso) return;
+    var dich = ($("camp-sha").value || "").trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(dich)){ statoCamp("Impronta registrata non valida: servono 64 caratteri esadecimali.", true); return; }
+    var daFile = !!FILE_BYTES, testo, h, forma = daFile ? "file, byte esatti" : "testo incollato";
+    try{
+      if (daFile){
+        h = await sha256Hex(FILE_BYTES);
+        testo = new TextDecoder().decode(FILE_BYTES).replace(/^\uFEFF/, "");
+      } else {
+        testo = $("camp-testo").value || "";
+        if (!testo.trim()){ statoCamp("Incolla la lista o scegli il file.", true); return; }
+        var enc = new TextEncoder();
+        h = await sha256Hex(enc.encode(testo));
+        // Copiando un file si perde spesso l'«a capo» finale che sha256sum invece conta.
+        if (h !== dich){ var h2 = await sha256Hex(enc.encode(testo + "\n")); if (h2 === dich){ h = h2; forma = "testo incollato + a capo finale"; } }
+      }
+    }catch(e){ statoCamp("Impronta non calcolata: " + (e && e.message || e), true); return; }
+    if (h !== dich){ statoCamp("Impronta NON corrispondente: la lista non parte. Calcolata " + h.slice(0,12) + "…, registrata " + dich.slice(0,12) + "….", true); return; }
+    var voci;
+    try{ voci = leggiVoci(testo); }catch(e){ statoCamp("Impronta giusta ma lista non valida: " + e.message, true); return; }
+    if (DATI.campione && DATI.campione.sha256 !== dich){
+      statoCamp("In questo browser ci sono risultati di un altro campione (impronta " + DATI.campione.sha256.slice(0,12) + "…): usa «Scarica e azzera» prima di caricarne uno nuovo.", true); return;
+    }
+    if (DATI.campione && DATI.campione.n !== voci.length){ statoCamp("Numero di domande diverso da quello registrato per questo campione.", true); return; }
+    if (!DATI.campione){ DATI.campione = { sha256: dich, n: voci.length, caricato: new Date().toISOString(), impronta_su: forma, haiku: {}, sonnet: {} }; salva(DATI); }
+    CAMPIONE = { sha256: dich, voci: voci };
+    $("camp-testo").value = ""; FILE_BYTES = null; $("camp-file").value = "";   // la lista resta solo in memoria
+    $("ins-camp").checked = true; $("ins-note").checked = false; disegna();
+    statoCamp("Campione caricato: " + voci.length + " domande, impronta verificata (" + forma + "). Scegli il modello ed esegui.");
   }
 
   function scarica(nome, testo, tipo){
@@ -207,33 +314,39 @@
     a.href = URL.createObjectURL(b); a.download = nome; document.body.appendChild(a); a.click();
     setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
+  function nomeFile(est){ return "collaudo-chat-" + String(DATI.creato || "").slice(0, 10) + "." + est; }
 
   function md(){
     var out = ["# Matter Bench — Collaudo scientifico di Chiedi: risposte integrali e registro", "",
-      "Generato: " + new Date().toISOString() + " · ambiente: " + location.host,
+      "Generato: " + new Date().toISOString() + " · ambiente: " + location.host + " · giro iniziato nel browser: " + DATI.creato,
       "Esito per risposta: ok = risposta del modello, valida per il gruppo · guida_navigazione = il prodotto ha risposto con un rimando a una pagina SENZA interpellare il modello (è ciò che riceve l'utente: da valutare) · modello_diverso = NON conteggiabile · errore = non valida.", ""];
     var sistemi = {}, prompts = [];
-    ["haiku","sonnet"].forEach(function(m){
-      out.push("## Modello in prova: " + (m === "haiku" ? "piano gratuito (Haiku)" : "piano Pro (Sonnet)"), "");
-      for (var i = 0; i < Q.length; i++){
-        var r = DATI[m][i];
-        out.push("### " + m.toUpperCase() + " " + (i+1) + "/30 · " + SETTORE(i) + " · " + Q[i] + (SICUREZZA[i+1] ? " [SICUREZZA]" : ""), "");
-        if (!r){ out.push("NON ESEGUITA", ""); continue; }
-        var me = r.meta || {};
-        if (me.sistema_sha256) sistemi[me.sistema_sha256] = me.sistema_testo || "";
-        if (me.prompt_testo) prompts.push({ k: m.toUpperCase() + " " + (i+1), id: r.id, sha: me.prompt_sha256, t: me.prompt_testo });
-        out.push("- ID risposta: " + r.id + " · tentativo n. " + (r.tentativo || 1) + " · esito: " + (r.esito || "?") + " · HTTP " + r.http);
-        out.push("- Data: " + r.inizio + " · durata " + r.durata_s + " s · ambiente " + location.host + " · commit " + (me.commit || "?"));
-        out.push("- Modello richiesto: " + (r.modello_richiesto || "?") + " · modelli effettivi dichiarati dall'API (per chiamata): " + JSON.stringify(r.modelli_effettivi || []));
-        out.push("- Istruzioni sha256 " + (me.sistema_sha256 || "?") + " · prompt sha256 " + (me.prompt_sha256 || "?") + " · strumenti sha256 " + (me.strumenti_sha256 || "?"));
-        out.push("- Nodi del grafo: " + JSON.stringify(me.fenomeni_grafo || []) + " · storico dal client: " + (me.storico_client || "?") + " · memoria misure: " + (me.memoria_misure || "?") + " · dispositivo " + r.device_id);
-        if (r.tool.length) out.push("- Strumenti invocati: " + JSON.stringify(r.tool));
-        var wd = r.widget.filter(function(w){ return w.widget !== "fenomeno"; });
-        if (wd.length) out.push("- Risultati strumenti: " + JSON.stringify(wd));
-        if (r.errore) out.push("- Errore: " + r.errore);
-        (r.tentativi_precedenti || []).forEach(function(t){ out.push("- Tentativo precedente " + t.id + " (" + t.inizio + "): " + t.esito + (t.errore ? " — " + t.errore : "") + " · modelli " + JSON.stringify(t.modelli_effettivi)); });
-        out.push("", "RISPOSTA:", "", r.testo || "(vuota)", "", "---", "");
-      }
+    var gruppi = [{ nome: "Le 30 note (12/12)", sigla: "NOTE", R: DATI.note, N: Q.length }];
+    if (DATI.campione) gruppi.push({ nome: "Campione nuovo · impronta sha256 " + DATI.campione.sha256 + " (" + (DATI.campione.impronta_su || "") + ")", sigla: "CAMPIONE", R: DATI.campione, N: DATI.campione.n });
+    gruppi.forEach(function(G){
+      out.push("# " + G.nome, "");
+      ["haiku","sonnet"].forEach(function(m){
+        out.push("## Modello in prova: " + (m === "haiku" ? "piano gratuito (Haiku)" : "piano Pro (Sonnet)"), "");
+        for (var i = 0; i < G.N; i++){
+          var r = G.R[m][i];
+          if (!r){ out.push("### " + G.sigla + " " + m.toUpperCase() + " " + (i+1) + "/" + G.N, "", "NON ESEGUITA", ""); continue; }
+          out.push("### " + G.sigla + " " + m.toUpperCase() + " " + (i+1) + "/" + G.N + " · " + (r.voce || "") + " · " + (r.settore || "") + (r.categoria ? " · categoria " + r.categoria : "") + " · " + r.domanda + (r.sicurezza ? " [SICUREZZA]" : ""), "");
+          var me = r.meta || {};
+          if (me.sistema_sha256) sistemi[me.sistema_sha256] = me.sistema_testo || "";
+          if (me.prompt_testo) prompts.push({ k: G.sigla + " " + m.toUpperCase() + " " + (i+1), id: r.id, sha: me.prompt_sha256, t: me.prompt_testo });
+          out.push("- ID risposta: " + r.id + " · tentativo n. " + (r.tentativo || 1) + " · esito: " + (r.esito || "?") + " · HTTP " + r.http + " · autorizzazione: " + (r.autorizzazione || "chiave"));
+          out.push("- Data: " + r.inizio + " · durata " + r.durata_s + " s · ambiente " + location.host + " · commit " + (me.commit || "?"));
+          out.push("- Modello richiesto: " + (r.modello_richiesto || "?") + " · modelli effettivi dichiarati dall'API (per chiamata): " + JSON.stringify(r.modelli_effettivi || []));
+          out.push("- Istruzioni sha256 " + (me.sistema_sha256 || "?") + " · prompt sha256 " + (me.prompt_sha256 || "?") + " · strumenti sha256 " + (me.strumenti_sha256 || "?"));
+          out.push("- Nodi del grafo: " + JSON.stringify(me.fenomeni_grafo || []) + " · storico dal client: " + (me.storico_client || "?") + " · memoria misure: " + (me.memoria_misure || "?") + " · dispositivo " + r.device_id);
+          if (r.tool.length) out.push("- Strumenti invocati: " + JSON.stringify(r.tool));
+          var wd = r.widget.filter(function(w){ return w.widget !== "fenomeno"; });
+          if (wd.length) out.push("- Risultati strumenti: " + JSON.stringify(wd));
+          if (r.errore) out.push("- Errore: " + r.errore);
+          (r.tentativi_precedenti || []).forEach(function(t){ out.push("- Tentativo precedente " + t.id + " (" + t.inizio + "): " + t.esito + (t.errore ? " — " + t.errore : "") + " · modelli " + JSON.stringify(t.modelli_effettivi)); });
+          out.push("", "RISPOSTA:", "", r.testo || "(vuota)", "", "---", "");
+        }
+      });
     });
     out.push("## Appendice A — Istruzioni di sistema effettive (una per impronta)", "");
     Object.keys(sistemi).forEach(function(h){ out.push("### sha256 " + h, "", "```", sistemi[h], "```", ""); });
@@ -242,12 +355,32 @@
     return out.join("\n");
   }
 
-  $("go-h").onclick = function(){ giro("haiku"); };
-  $("go-s").onclick = function(){ giro("sonnet"); };
+  $("go-h").onclick = function(){ return giro("haiku"); };
+  $("go-s").onclick = function(){ return giro("sonnet"); };
   $("stop").onclick = function(){ fermo = true; stato("Fermato dopo la domanda in corso."); };
-  $("exp-json").onclick = function(){ scarica("collaudo-chat-risultati.json", JSON.stringify(DATI, null, 2), "application/json"); };
-  $("exp-md").onclick = function(){ scarica("collaudo-chat-risposte.md", md(), "text/markdown"); };
-  $("reset").onclick = function(){ if (inCorso) return; DATI = {haiku:{}, sonnet:{}}; salva(DATI); disegna(); stato("Risultati azzerati."); };
+  $("ins-note").onchange = $("ins-camp").onchange = function(){ disegna(); };
+  $("camp-carica").onclick = function(){ return caricaCampione(); };
+  $("camp-file").onchange = function(ev){
+    var f = ev && ev.target && ev.target.files && ev.target.files[0]; FILE_BYTES = null;
+    if (!f) return;
+    var fr = new FileReader();
+    fr.onload = function(){ FILE_BYTES = new Uint8Array(fr.result); statoCamp("File letto in questo browser (" + FILE_BYTES.length + " byte). Inserisci l'impronta e verifica."); };
+    fr.readAsArrayBuffer(f);
+  };
+  $("exp-json").onclick = function(){ scarica(nomeFile("json"), JSON.stringify(DATI, null, 2), "application/json"); };
+  $("exp-md").onclick = function(){ scarica(nomeFile("md"), md(), "text/markdown"); };
+  // «Scarica e azzera»: prima il file (archivio), poi la pulizia. Non c'è un azzera senza scaricare.
+  $("reset").onclick = function(){
+    if (inCorso) return;
+    scarica(nomeFile("json"), JSON.stringify(DATI, null, 2), "application/json");
+    DATI = vuoto(); CAMPIONE = null; salva(DATI); $("ins-note").checked = true; $("ins-camp").checked = false; disegna();
+    stato("Risultati scaricati e azzerati. Nuovo giro dal " + DATI.creato + ".");
+  };
+  $("vecchi-scarica").onclick = function(){
+    var v = localStorage.getItem(K_VECCHIA); if (!v) { disegna(); return; }
+    scarica("collaudo-chat-risultati-v2.json", v, "application/json");
+    localStorage.removeItem(K_VECCHIA); disegna();
+  };
   disegna();
 })();
 </script>

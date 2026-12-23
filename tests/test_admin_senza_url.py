@@ -32,7 +32,8 @@ SBAGLIATA = "chiave-sbagliata-C7-000000"
 _CHIAMA_CONTROLLO = re.compile(
     r"_admin_ok\(|_admin_autenticato\(|\badmin_ok\(|\bheader_ok\(|\b_auth\(\)|\b_admin\(req")
 # rotte di routes/criteri.py: la prova a secco è pubblica, la chiave serve per ?conferma=applica
-_QUERY_EXTRA = {"routes.criteri": "conferma=applica"}
+# /chiedi/stream (routes/chat.py) chiama il controllo solo in modalità collaudo (?collaudo=haiku|sonnet)
+_QUERY_EXTRA = {"routes.criteri": "conferma=applica", "routes.chat": "collaudo=haiku"}
 
 
 class DbTentativiFinto:
