@@ -116,7 +116,13 @@ _MAPPA = {
     # 14 molluschi
     14: ("cozz", "vongol", "ostric", "calamar", "seppi", "polpo", "polip", "moscardini", "lumache",
          "lumaca", "totan", "cannolicchi", "fasolar", "capesant", "capasant", "cappesant",
-         "cappasant", "escargot", "frutti di mare", "mollusch"),
+         "cappasant", "escargot", "frutti di mare", "mollusch",
+         # ramo allergeni-misti-mare: nomi di molluschi bivalvi che cominciano con radici di
+         # «senza allergeni» (tartufo, dattero) e prima risultavano riconosciuti senza allergeni:
+         # tartufo di mare = Venus verrucosa, dattero di mare = Lithophaga lithophaga (bivalvi).
+         # «frutto di mare» (singolare) come «frutti di mare».
+         "tartufi di mare", "tartufo di mare", "datteri di mare", "dattero di mare",
+         "frutto di mare"),
 }
 
 # Parole che valgono solo come PAROLA INTERA (o a inizio parola): a sottostringa darebbero
@@ -376,6 +382,99 @@ _ETICHETTE = {
     "ragubolognese": "ragù alla bolognese", "ragunapoletano": "ragù napoletano",
     "ragugenovese": "ragù alla genovese",
 }
+
+# ── INGREDIENTI GENERICI O MISTI (ramo allergeni-misti-mare, difetto del giro in produzione 23/12:
+# nel Planner rigoroso, escludendo i crostacei, restava «Brodetto all'anconetana» come verificato
+# perché «pesce misto 1 kg» dava solo Pesce). Un nome generico o misto NON dimostra l'assenza degli
+# allergeni che il misto può contenere: «non trovato» ≠ «verificato» (stesso principio della #831).
+# Pesce resta CERTO dove la parola «pesce» c'è (regola di sempre); crostacei e molluschi (e il pesce
+# dove non è nominato) diventano POSSIBILI. Nessun allergene certo nuovo, nessuno tolto, nessun
+# ingrediente diventa «riconosciuto»: le regole aggiungono solo possibili (_generici).
+# Dove si applicano:
+# - in un INGREDIENTE: sempre, tranne quando tra parentesi c'è la composizione esplicita e ogni voce
+#   è riconosciuta («pesce misto (gamberetti, calamari, alici)»: decidono le voci); «es.», «ecc.»,
+#   «tipo», «a scelta», «circa»… = elenco aperto, la regola vale;
+# - nel NOME del piatto: famiglia «mare» solo se gli ingredienti non nominano nessuna specie di mare
+#   (tolte le parole generiche: «pesce», «pesce misto», «frutti di mare»…): «Spaghetti allo scoglio»
+#   con aglio e prezzemolo → possibili; con «cozze, vongole» decidono gli ingredienti (il nome non
+#   prevale sulla composizione riconosciuta, revisore 23/12). Le altre famiglie dal nome solo se il
+#   piatto non ha ingredienti.
+_MOTIVO_MARE = {
+    2: ("nome generico o misto di mare: non dice quali specie contiene e può comprendere crostacei; "
+        "verificare la ricetta o il prodotto usato"),
+    14: ("nome generico o misto di mare: non dice quali specie contiene e può comprendere molluschi; "
+         "verificare la ricetta o il prodotto usato"),
+    4: ("nome generico o misto di mare: non dice quali specie contiene e può comprendere pesce; "
+        "verificare la ricetta o il prodotto usato"),
+}
+_MARE_CPM = tuple((i, _MOTIVO_MARE[i]) for i in (2, 4, 14))     # crostacei, pesce, molluschi
+_MARE_CM = tuple((i, _MOTIVO_MARE[i]) for i in (2, 14))         # crostacei, molluschi
+# (famiglia, regex sul testo normalizzato minuscolo, possibili). Il termine nel warning è il testo
+# trovato. Regole a liste POSITIVE: «ricci di mare» (echinodermi, non sono nell'Allegato II),
+# «cicale di mare» (già Crostacei certi), «acqua di mare» non sono toccati.
+_GENERICI = (
+    # pesce misto, misto mare, mix di pesce
+    ("mare", re.compile(r"\bpesc[ei]\s+mist[oi]\b|\bmist[oi]\s*(?:di\s+)?(?:mare|pesce|pesci)\b|"
+                        r"\bmix\s+(?:di\s+)?(?:mare|pesce)\b"), _MARE_CPM),
+    # pescato del giorno / locale / fresco (non «branzino appena pescato»: lì decide il branzino)
+    ("mare", re.compile(r"^\s*pescato\b|\bil\s+pescato\b|\bpescato\s+(?:del|della|di|locale|fresco|misto)\b"),
+     _MARE_CPM),
+    # zuppa, brodo, fumetto, fondo, sugo, crema, vellutata di pesce o di mare; fumetto da solo (in
+    # cucina = brodo di pesce)
+    ("mare", re.compile(r"\b(?:zupp[ae]|brod[oi]|fumett[oi]|fond[oi]|sugh?[oi]|ragù|crem[ae]|vellutat[ae])"
+                        r"\s+di\s+(?:pesce|pesci|mare)\b|"
+                        r"\bfumett[oi]\b(?!\s+di\s+(?:carne|verdur\w*|funghi|pollo|manzo|vitello))"),
+     _MARE_CPM),
+    # zuppe di pesce col loro nome. «brodetto» non nel senso romano: «abbacchio/agnello AL brodetto»,
+    # «brodetto pasquale» sono carne e uova
+    ("mare", re.compile(r"(?<!\bal )\bbrodett[oi]\b(?!\s+(?:pasquale|di\s+carne|d'agnello|di\s+agnello|"
+                        r"di\s+abbacchio))|\bcacciucc\w*|\bbouillabaisse\b|\bcioppino\b|\bcaldeirada\b|"
+                        r"\bzarzuela\b"), _MARE_CPM),
+    # paella (non la valenciana, di carne) e «a la marinera»
+    ("mare", re.compile(r"\bpaella\b(?!\s+(?:alla\s+)?valencian[ao])|\bmarinera\b"), _MARE_CPM),
+    # fritto misto senza specificazione (non piemontese/ascolano/di terra/di verdure), fritto o
+    # frittura di mare/di pesce/di paranza
+    ("mare", re.compile(r"\bfritt(?:o|i|ura|ure|urina)\s+mist[oaie]\b(?!\s+(?:alla\s+piemontese|piemontese|"
+                        r"all'ascolana|ascolan\w*|di\s+terra|di\s+verdur\w*|vegetal\w*|di\s+carne|dolce))|"
+                        r"\bfritt(?:o|i|ura|ure|urina)\s+(?:mist[oaie]\s+)?di\s+(?:mare|pesce|paranza)\b|"
+                        r"\bparanza\b"), _MARE_CPM),
+    # «… di mare» per piatti e preparazioni (insalata, antipasto, crudo, risotto, spaghetti…),
+    # «allo scoglio», «alla pescatora», «seafood»
+    ("mare", re.compile(r"\b(?:insalat|antipast|crud|carpacc|tartare|grigliat|tris|degustazion|risott|"
+                        r"spaghett|linguin|paccher|tagliolin|scialatiell|fregol|pasta|piatt|plateau|"
+                        r"tagliere|sapori)\w*\s+di\s+mare\b|\bscogli[oe]\b|\bpescator[ae]\b|\bseafood\b"),
+     _MARE_CPM),
+    # frutti di mare, fruits de mer, mariscos, bisque: molluschi e crostacei, non pesce («frutti di
+    # mare» aveva già Molluschi certi e Crostacei possibili: invariato)
+    ("mare", re.compile(r"\bfrutt[oi]\s+di\s+mare\b|\bfruits?\s+de\s+mer\b|\bmariscos?\b|\bbisque\b"),
+     _MARE_CM),
+    # frutta secca: le arachidi sono un allergene distinto (Allegato II, punto 5) e nei misti possono
+    # esserci; «frutta secca» nell'uso comune indica anche la frutta essiccata (uvetta, albicocche e
+    # fichi secchi), che l'app già considera con Solfiti certi quando è nominata
+    ("frutta_secca", re.compile(r"\bfrutta\s+secca\b|\bfrutti\s+secchi\b|\bnoci\s+mist\w*|"
+                                r"\bfrutta\s+a\s+guscio\s+mist\w*|\bmixed\s+nuts\b"),
+     ((5, "nome generico: un misto di frutta secca può comprendere arachidi, allergene distinto dalla "
+          "frutta a guscio; verificare la ricetta o l'etichetta"),
+      (12, "nome generico: «frutta secca» indica anche la frutta essiccata (uvetta, albicocche o fichi "
+           "secchi), che può essere trattata con solfiti; verificare la ricetta o l'etichetta"))),
+    # cereali senza nome: possono essere frumento, orzo, avena, segale, farro (Allegato II, punto 1)
+    ("cereali", re.compile(r"\bcereal[ie]\b(?!\s+senza\s+glutine)|\bmulticereal\w*"),
+     ((1, "nome generico: i cereali possono comprendere frumento, orzo, avena, segale o farro; "
+          "verificare la ricetta o l'etichetta"),)),
+    # semi misti: il sesamo (Allegato II, punto 11) è tra i semi più usati nei misti
+    ("semi", re.compile(r"\bsemi\s+mist\w*|\bmix\s+(?:di\s+)?semi\b|\bsemi\s+assortit\w*"),
+     ((11, "nome generico: un misto di semi può comprendere sesamo; verificare la ricetta o "
+           "l'etichetta"),)),
+)
+# parole generiche di mare (per decidere se gli ingredienti nominano una specie): le regole «mare»
+# sopra più «pesce/pesci» da soli (non «pesce spada», «pesce persico»…: sono specie)
+_RE_MARE_GENERICO = re.compile(
+    "|".join(rx.pattern for fam, rx, _v in _GENERICI if fam == "mare")
+    + r"|\bpesc[ei]\b(?!\s+(?:spada|persico|san\s+pietro|gatto|sciabola|serra|balestra|pilota|prete|lupo))")
+# elenco tra parentesi APERTO: non è la composizione
+_RE_PARENTESI = re.compile(r"\(([^)]*)\)")
+_RE_ELENCO_APERTO = re.compile(r"\b(?:es|ad\s+es|esempio|tipo|come|simil\w*|scelta|ecc|etc|vari[oe]?|"
+                               r"altr[oiae]|qualsiasi|stagione|disponibil\w*|circa|qb|q)\b")
 
 
 # AMBIGUI (revisore 19/12 notte): termini che in italiano possono voler dire allergeni DIVERSI.
@@ -745,6 +844,45 @@ _MOTIVI_TR = {
     "prodotto composto: molte miscele di curry contengono senape; verificare l'etichetta":
         ("compound product: many curry blends contain mustard; check the label",
          "producto compuesto: muchas mezclas de curry llevan mostaza; comprobar la etiqueta"),
+    # ramo allergeni-misti-mare (_GENERICI)
+    _MOTIVO_MARE[2]:
+        ("generic name or seafood mix: it does not say which species it contains and may include "
+         "crustaceans; check the recipe or the product used",
+         "nombre genérico o mezcla de mar: no dice qué especies lleva y puede incluir crustáceos; "
+         "comprobar la elaboración o el producto utilizado"),
+    _MOTIVO_MARE[14]:
+        ("generic name or seafood mix: it does not say which species it contains and may include "
+         "molluscs; check the recipe or the product used",
+         "nombre genérico o mezcla de mar: no dice qué especies lleva y puede incluir moluscos; "
+         "comprobar la elaboración o el producto utilizado"),
+    _MOTIVO_MARE[4]:
+        ("generic name or seafood mix: it does not say which species it contains and may include "
+         "fish; check the recipe or the product used",
+         "nombre genérico o mezcla de mar: no dice qué especies lleva y puede incluir pescado; "
+         "comprobar la elaboración o el producto utilizado"),
+    "nome generico: un misto di frutta secca può comprendere arachidi, allergene distinto dalla "
+    "frutta a guscio; verificare la ricetta o l'etichetta":
+        ("generic name: a mix of nuts may include peanuts, an allergen distinct from tree nuts; "
+         "check the recipe or the label",
+         "nombre genérico: una mezcla de frutos secos puede incluir cacahuetes, alérgeno distinto de "
+         "los frutos de cáscara; comprobar la elaboración o la etiqueta"),
+    "nome generico: «frutta secca» indica anche la frutta essiccata (uvetta, albicocche o fichi "
+    "secchi), che può essere trattata con solfiti; verificare la ricetta o l'etichetta":
+        ("generic name: in Italian «frutta secca» also means dried fruit (raisins, dried apricots or "
+         "figs), which may be treated with sulphites; check the recipe or the label",
+         "nombre genérico: en italiano «frutta secca» también indica la fruta desecada (pasas, "
+         "orejones o higos secos), que puede tratarse con sulfitos; comprobar la elaboración o la "
+         "etiqueta"),
+    "nome generico: i cereali possono comprendere frumento, orzo, avena, segale o farro; "
+    "verificare la ricetta o l'etichetta":
+        ("generic name: cereals may include wheat, barley, oats, rye or spelt; check the recipe or "
+         "the label",
+         "nombre genérico: los cereales pueden incluir trigo, cebada, avena, centeno o espelta; "
+         "comprobar la elaboración o la etiqueta"),
+    "nome generico: un misto di semi può comprendere sesamo; verificare la ricetta o l'etichetta":
+        ("generic name: a seed mix may include sesame; check the recipe or the label",
+         "nombre genérico: una mezcla de semillas puede incluir sésamo; comprobar la elaboración o "
+         "la etiqueta"),
     _MOTIVO_NOCCIOLINE:
         ("ambiguous term: specify peanuts or tree nuts",
          "término ambiguo: especificar cacahuetes o frutos de cáscara"),
@@ -930,6 +1068,46 @@ def _riconosciuto(nome):
     return any(resto.startswith(r) for r in _NOTI_SENZA_ALLERGENI)
 
 
+def _composizione_esplicita(nome):
+    """Vero se l'ingrediente ha tra parentesi un elenco CHIUSO di voci tutte riconosciute
+    («pesce misto (gamberetti, calamari, alici)»): allora decidono le voci, non la parola generica.
+    Falso per «(es. gamberi, merluzzo)», «(circa 1 kg)», o se una voce non è riconosciuta."""
+    m = _RE_PARENTESI.search((nome or "").lower())
+    if not m or _RE_ELENCO_APERTO.search(m.group(1)):
+        return False
+    voci = [v.strip() for v in re.split(r",|;|/|\s+(?:e|o|oppure)\s+", m.group(1)) if v.strip()]
+    return bool(voci) and all(_riconosciuto(v) for v in voci)
+
+
+def _generici(nome_piatto, nomi):
+    """Allergeni POSSIBILI da ingredienti generici o misti (_GENERICI): {id: (termine, motivo)}.
+    Non tocca certi né «riconosciuto»: aggiunge solo possibili."""
+    trovati = {}
+
+    def _aggiungi(testo, famiglie):
+        for fam, rx, voci in _GENERICI:
+            m = rx.search(testo) if fam in famiglie else None
+            if m:
+                for aid, motivo in voci:
+                    trovati.setdefault(aid, (m.group(0).strip(), motivo))
+
+    tutte = {fam for fam, _rx, _v in _GENERICI}
+    testi = [_normalizza(n)[0] for n in nomi]
+    for n, t in zip(nomi, testi):
+        if not _composizione_esplicita(n):
+            _aggiungi(t, tutte)
+    nome = _normalizza(nome_piatto or "")[0]
+    if nome.strip():
+        # il nome conta solo se gli ingredienti non nominano nessuna specie di mare. Le specie di un
+        # elenco APERTO tra parentesi («pesce crudo (es. branzino, gamberi)») sono esempi, non la
+        # composizione: non contano
+        def _senza_esempi(t):
+            return _RE_PARENTESI.sub(lambda m: " " if _RE_ELENCO_APERTO.search(m.group(1)) else m.group(0), t)
+        specie = any(_certi(_RE_MARE_GENERICO.sub(" ", _senza_esempi(t))) & {2, 4, 14} for t in testi)
+        _aggiungi(nome, tutte if not nomi else (set() if specie else {"mare"}))
+    return trovati
+
+
 def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
     """Deduzione allergeni in TRE categorie (revisore 19/12 notte):
       - allergeni: presenza CERTA (per definizione o per legge) — è la lista di sempre;
@@ -949,7 +1127,8 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
         certi.discard(1)
         if termine_pane:
             possibili[1] = (termine_pane, _MOTIVO_PANE_SG)
-    for aid, (termine, motivo) in list(ambigui.items()) + list(_possibili(testo).items()):
+    for aid, (termine, motivo) in (list(ambigui.items()) + list(_possibili(testo).items())
+                                   + list(_generici(nome_piatto, nomi).items())):
         if aid not in certi and aid not in possibili:
             possibili[aid] = (termine, motivo)
     insufficiente, visti = [], set()

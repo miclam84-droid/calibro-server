@@ -137,7 +137,9 @@ def test_senza_esclusione_i_piatti_con_crostacei_ci_sono(client):
 CERTI = {"p-ceviche", "p-jiaozi", "s-fritto", "s-mazzancolle", "c-vuoto"}   # ingredienti o nome
 NON_VERIFICATI = {"p-paella": "possibile",            # «frutti di mare»: crostacei possibili
                   "p-bibimbap": "dati_insufficienti",  # «zorbaflex» (inventato) non riconosciuto
-                  "s-bisque": "dati_insufficienti"}    # «carapace» non riconosciuto
+                  # ramo allergeni-misti-mare: «Vellutata di mare» senza specie negli ingredienti
+                  # («carapace» non riconosciuto) → crostacei POSSIBILI dal nome (prima: solo dati insufficienti)
+                  "s-bisque": "possibile"}
 
 
 @pytest.mark.parametrize("ripetizione", range(5))
@@ -165,8 +167,9 @@ def test_crostacei_esclusi_davvero(client, ripetizione):
     assert ea["modalita_rigorosa"] is False
     assert ea["esclusi_allergene_certo"] == len(CERTI) == ea["piatti_esclusi"]
     assert ea["non_verificati"] == 3 and ea["non_verificati_esclusi"] == 0
-    assert ea["non_verificati_per_possibile_presenza"] == 1
-    assert ea["non_verificati_per_dati_insufficienti"] == 2
+    # ramo allergeni-misti-mare: «Vellutata di mare» passa da dati insufficienti a possibile
+    assert ea["non_verificati_per_possibile_presenza"] == 2
+    assert ea["non_verificati_per_dati_insufficienti"] == 1
 
 
 def test_crostacei_modalita_rigorosa(client):
