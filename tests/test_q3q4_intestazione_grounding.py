@@ -112,3 +112,16 @@ def test_impronta_condivisa_con_lo_strumento_di_collaudo():
     t = _testo_per_impronta()
     assert not t.startswith("Data odierna")
     assert hashlib.sha256(t.encode("utf-8")).hexdigest() == IMPRONTA_Q3Q4
+
+
+# Orchestratore della pagina (adattatori.py, spento di default): ripete il blocco contesto di
+# /chiedi/stream e aveva ancora la vecchia intestazione. Ora usa la stessa costante.
+def test_orchestratore_stessa_intestazione(monkeypatch):
+    import adattatori
+    from db import carica_grafo
+    monkeypatch.setattr(ai, "_haiku_raw", lambda prompt, max_tokens=600: "")
+    out = adattatori.assembla_contesto_scienza(carica_grafo(), DOMANDA, "it", "")
+    assert out["grounding"] and out["grounding"][0].startswith(NOTA_NEGRONI)
+    assert ("\n\n" + INTESTAZIONE_ATTESA + "\n- " + NOTA_NEGRONI) in out["prompt"]
+    for parola in PAROLE_VECCHIE:
+        assert parola not in out["prompt"]

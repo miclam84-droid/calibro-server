@@ -83,6 +83,7 @@ def esegui():
     return jsonify({"config": {"commit": (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "")[:40],
                                "deploy": os.environ.get("RAILWAY_DEPLOYMENT_ID") or "",
                                "domande_sha256": sha, "varianti_sha256": C.VARIANTI_SHA256,
+                               "candidata_gia_in_uso": C.candidata_gia_in_uso(),
                                "modello": modello, "variante": variante, "ripetizioni": ripetizioni,
                                "orchestratore_pagina": os.environ.get("MATTER_ORCHESTRATORE_PAGINA", "off"),
                                "database": "sola lettura", "registro_costi": "non scritto"},
