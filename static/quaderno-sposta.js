@@ -128,6 +128,9 @@
     cambiate: function (g) { return g
       ? L({ it: "I dati di questo telefono sono cambiati: non ho spostato niente. Controlla di nuovo.", en: "This phone's data has changed: nothing was moved. Check again.", es: "Los datos de este teléfono han cambiado: no he pasado nada. Compruébalo de nuevo." })
       : L({ it: "Le voci di questo telefono sono cambiate: non ho spostato niente. Controlla di nuovo.", en: "This phone's entries have changed: nothing was moved. Check again.", es: "Las entradas de este teléfono han cambiado: no he pasado nada. Compruébalo de nuevo." }); },
+    riprova: function () { return L({ it: "Riprova: un altro dispositivo sta spostando gli stessi dati. Non ho spostato niente.",
+                                      en: "Try again: another device is moving the same data. Nothing was moved.",
+                                      es: "Inténtalo de nuevo: otro dispositivo está pasando los mismos datos. No he pasado nada." }); },
     errore: function (g) { return g
       ? L({ it: "Non sono riuscito a spostarli: restano su questo telefono. Riprova.", en: "I couldn't move them: they stay on this phone. Try again.", es: "No he podido pasarlos: se quedan en este teléfono. Inténtalo de nuevo." })
       : L({ it: "Non sono riuscito a spostarle: restano su questo telefono. Riprova.", en: "I couldn't move them: they stay on this phone. Try again.", es: "No he podido pasarlas: se quedan en este teléfono. Inténtalo de nuevo." }); }
@@ -210,6 +213,8 @@
             if (res.j.restanti > 0) ricarica(box, opz, fatto);
           } else if (res.status === 409 && res.j.codice === "voci_non_valide") {
             ricarica(box, opz, "", T.cambiate(g));
+          } else if (res.status === 409 && res.j.codice === "riprova") {
+            ricarica(box, opz, "", T.riprova());
           } else { si.disabled = false; no.disabled = false; dici(T.errore(g)); }
         })
         .catch(function () { si.disabled = false; no.disabled = false; dici(T.errore(g)); });

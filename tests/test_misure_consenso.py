@@ -334,3 +334,130 @@ def test_cancellazione_toglie_le_misure_spostate_e_lascia_quelle_rimaste_sul_tel
     r = _si(c, DEV_X, tok, _tutti(d))
     assert r.status_code == 401 and r.get_json()["codice"] == "account_non_attivo"
     assert _righe(amb, "misure_banco", "device", DEV_X) == 1 and _righe(amb, "misure_banco", "user", uid) == 0
+
+
+# ── 7. due «sì» simultanei dallo stesso account, da due telefoni, sullo stesso fenomeno ─
+
+def _pausa_dopo(quaderno_unico, monkeypatch, frammento, nome_thread, fermo, riparti):
+    """Il thread `nome_thread` si ferma DENTRO la sua transazione subito dopo l'istruzione che
+    contiene `frammento` (i lucchetti presi fin lì restano); gli altri thread passano."""
+    import threading
+    originale = quaderno_unico._conn
+
+    class _Cur:
+        def __init__(self, cur):
+            self._c = cur
+
+        def execute(self, sql, params=None):
+            r = self._c.execute(sql, params)
+            if threading.current_thread().name == nome_thread and frammento in sql:
+                fermo.set()
+                assert riparti.wait(10)
+            return r
+
+        def __getattr__(self, n):
+            return getattr(self._c, n)
+
+    class _Conn:
+        def __init__(self, k):
+            self._k = k
+
+        def cursor(self):
+            return _Cur(self._k.cursor())
+
+        def __getattr__(self, n):
+            return getattr(self._k, n)
+
+    def conn():
+        k, pooled = originale()
+        return _Conn(k), pooled
+    monkeypatch.setattr(quaderno_unico, "_conn", conn)
+
+
+@pytest.mark.parametrize("gia_sull_account", [False, True])
+def test_due_si_simultanei_stesso_fenomeno_nessun_500_nessun_dato_perso(amb, monkeypatch, gia_sull_account):
+    """Telefono 1 e telefono 2, stesso account, ognuno con lo stesso fenomeno anonimo. Il sì del
+    telefono 1 si ferma dopo aver letto (e bloccato) lo stato dell'account; parte il sì del
+    telefono 2. Prima: il secondo rinominava la sua riga sull'account e falliva sul vincolo
+    UNIQUE (chiave_tipo, chiave, fenomeno) → 500. Ora i due sì dello stesso account si mettono in
+    fila (lucchetto per account): il secondo aspetta, poi vede la riga del primo e la unisce."""
+    import threading
+    import routes.quaderno_unico as quaderno_unico
+    c = amb["c"]
+    tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
+    tok2 = _accedi(amb, "a@prova.local", "password-a-123", DEV_A2)
+    uid = _uid(amb, "a@prova.local")
+    if gia_sull_account:
+        _misura(c, _h(DEV_A, tok), "Acidità", 0.5)
+    _misura(c, _h(DEV_A), "Acidità", 1.0)
+    _misura(c, _h(DEV_A2), "Acidità", 2.0)
+    d1, d2 = _anteprima(c, DEV_A, tok), _anteprima(c, DEV_A2, tok2)
+    fermo, riparti = threading.Event(), threading.Event()
+    _pausa_dopo(quaderno_unico, monkeypatch, "WHERE chiave_tipo='user' AND chiave=%s AND fenomeno",
+                "si-1", fermo, riparti)
+    esiti = {}
+    t1 = threading.Thread(name="si-1", target=lambda: esiti.update(
+        uno=amb["app"].test_client().post("/v1/quaderno2/dispositivo/sposta", headers=_h(DEV_A, tok),
+                                           json={"ids": _tutti(d1)})))
+    t2 = threading.Thread(name="si-2", target=lambda: esiti.update(
+        due=amb["app"].test_client().post("/v1/quaderno2/dispositivo/sposta", headers=_h(DEV_A2, tok2),
+                                           json={"ids": _tutti(d2)})))
+    t1.start()
+    assert fermo.wait(10)
+    t2.start()
+    t2.join(1.5)
+    assert t2.is_alive(), "il secondo sì doveva aspettare il primo"
+    riparti.set()
+    t1.join(15); t2.join(15)
+    assert not t1.is_alive() and not t2.is_alive()
+    for k in ("uno", "due"):
+        r = esiti[k]
+        assert r.status_code == 200, (k, r.status_code, r.get_json())
+        assert r.get_json()["spostate_misure"] == 1 and r.get_json()["spostati_stati"] == 1
+    # nessun dato perso: le misure (storico) ci sono tutte; dello stato resta UNA riga, la più recente
+    attese = 3 if gia_sull_account else 2
+    assert _righe(amb, "misure_banco", "user", uid) == attese
+    assert _righe(amb, "misure_banco", "device", DEV_A) == 0 and _righe(amb, "misure_banco", "device", DEV_A2) == 0
+    assert _conta(amb, "SELECT count(*) FROM stato_fenomeni WHERE fenomeno='Acidità'") == 1
+    assert _stati(c, _h(DEV_A, tok)) == [("Acidità", "misurato", 2.0)]
+
+
+def test_conflitto_residuo_sul_vincolo_unico_da_409_riprova(amb, monkeypatch):
+    """Rete di sicurezza: se tra la lettura e lo spostamento lo STESSO account scrive lo stesso
+    fenomeno da un altro telefono (/v1/misura, fuori dal lucchetto del sì), lo spostamento urta il
+    vincolo unico. Risposta 409 «riprova», tutto annullato, niente perso; il sì ripetuto riesce."""
+    import threading
+    import routes.quaderno_unico as quaderno_unico
+    c = amb["c"]
+    tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
+    uid = _uid(amb, "a@prova.local")
+    _misura(c, _h(DEV_A), "Acidità", 1.0)
+    d = _anteprima(c, DEV_A, tok)
+    fermo, riparti = threading.Event(), threading.Event()
+    conn_vera = quaderno_unico._conn
+    _pausa_dopo(quaderno_unico, monkeypatch, "WHERE chiave_tipo='user' AND chiave=%s AND fenomeno",
+                "si-1", fermo, riparti)
+    esiti = {}
+    t = threading.Thread(name="si-1", target=lambda: esiti.update(r=amb["app"].test_client().post(
+        "/v1/quaderno2/dispositivo/sposta", headers=_h(DEV_A, tok), json={"ids": _tutti(d)})))
+    t.start()
+    assert fermo.wait(10)
+    # intanto l'account scrive lo stesso fenomeno da un altro telefono (commit). Scrittura diretta:
+    # /v1/banco/salva qui aspetterebbe la fine del sì (il suo CREATE INDEX IF NOT EXISTS vuole un
+    # lucchetto sulla tabella che il sì sta modificando), quindi non arriverebbe nel mezzo.
+    k = amb["nuova"]()
+    k.cursor().execute("INSERT INTO stato_fenomeni (chiave_tipo, chiave, fenomeno, stato, valore, quando) "
+                       "VALUES ('user', %s, 'Acidità', 'misurato', 5.0, NOW())", (uid,))
+    k.commit(); k.close()
+    riparti.set()
+    t.join(15)
+    r = esiti["r"]
+    assert r.status_code == 409 and r.get_json()["codice"] == "riprova", r.get_json()
+    assert "token" not in str(r.get_json()).lower()
+    assert _righe(amb, "misure_banco", "device", DEV_A) == 1 and _righe(amb, "stato_fenomeni", "device", DEV_A) == 1
+    monkeypatch.setattr(quaderno_unico, "_conn", conn_vera)
+    r = _si(c, DEV_A, tok, _tutti(d))
+    assert r.status_code == 200 and r.get_json()["spostate_misure"] == 1, r.get_json()
+    assert _righe(amb, "misure_banco", "user", uid) == 1
+    assert _conta(amb, "SELECT count(*) FROM stato_fenomeni WHERE fenomeno='Acidità'") == 1
+    assert _stati(c, _h(DEV_A, tok)) == [("Acidità", "misurato", 5.0)]     # vince la più recente

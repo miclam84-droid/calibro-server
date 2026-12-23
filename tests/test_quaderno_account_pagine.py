@@ -179,6 +179,12 @@ def test_spostamento_solo_col_si_nelle_pagine():
     # quelli della Memoria del banco e dello stato dei fenomeni, ids_banco)
     assert "body: JSON.stringify({ ids: (d.ids || []).concat(d.ids_banco || []) })" in qs
     assert "{ firma: d.firma }" not in qs
+    # due «sì» insieme dallo stesso account: il 409 «riprova» ricarica l'anteprima e lo dice (IT/EN/ES)
+    assert 'res.status === 409 && res.j.codice === "riprova"' in qs
+    for testo in ("Riprova: un altro dispositivo sta spostando gli stessi dati.",
+                  "Try again: another device is moving the same data.",
+                  "Inténtalo de nuevo: otro dispositivo está pasando los mismos datos."):
+        assert testo in qs, testo
     no = estrai_funzione(qs[qs.index('no.addEventListener("click", function'):], "function")
     assert "fetch" not in no and "segnaRifiuto" in no
     assert "setItem(\"matter_device_id\"" not in qs and "setItem('matter_device_id'" not in qs   # non crea device_id

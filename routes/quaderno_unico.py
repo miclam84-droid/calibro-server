@@ -405,6 +405,8 @@ def voci_dispositivo():
 
 
 _MAX_IDS = 5000
+# vincolo unico violato, serializzazione fallita, deadlock: conflitti con un'altra scrittura
+_CONFLITTI = ("23505", "40001", "40P01")
 
 
 def _dividi_ids(ids):
@@ -478,6 +480,12 @@ def sposta_voci_dispositivo():
         if esito:
             conn.rollback()
             return esito
+        # Due «sì» dello stesso account (da due telefoni) in fila, non insieme: senza questo
+        # lucchetto entrambi potevano non vedere lo stato dell'altro sull'account e il secondo
+        # urtava il vincolo UNIQUE (chiave_tipo, chiave, fenomeno) di stato_fenomeni → 500.
+        # Lucchetto di transazione (si scioglie da solo al commit o al rollback), preso PRIMA di
+        # ogni riga: ordine fisso, nessun deadlock fra due sì.
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("quaderno-sposta:" + str(uid),))
         esiste = {t: _esiste(cur, t) for t in ("quaderno_record", "misure_banco", "stato_fenomeni")}
         rifiutate = 0
         # 2-3. Quaderno
@@ -573,6 +581,12 @@ def sposta_voci_dispositivo():
             if conn: conn.rollback()
         except Exception:
             pass
+        if getattr(e, "pgcode", None) in _CONFLITTI:
+            # rete di sicurezza: lo stesso account ha scritto lo stesso fenomeno da un'altra parte
+            # proprio adesso (fuori dal lucchetto del sì). Tutto annullato, niente perso: si riprova.
+            return jsonify({"ok": False, "codice": "riprova",
+                            "nota": "un altro dispositivo sta spostando o scrivendo gli stessi dati: "
+                                    "niente spostato, riprova"}), 409
         return jsonify({"errore": str(e)[:160]}), 500
     finally:
         if conn: _chiudi(conn, pooled)
