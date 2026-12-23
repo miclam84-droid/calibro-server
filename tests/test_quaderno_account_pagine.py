@@ -39,6 +39,7 @@ AIUTI = {
     "static/quaderno-sposta.js": ("intestazioni(",),   # domanda e «sì» dello spostamento (giro 2)
     "static/menu-nuovo.js": ("hdrQuaderno(",),
     "static/matter-planner.js": ("_plIdentita(",),
+    "templates/banco-food-cost.html": ("H(",),          # PR food-cost-piatto: listino, salva, riapri
 }
 
 
@@ -131,7 +132,9 @@ def _casi():
     mn = leggi("static/menu-nuovo.js")
     pl = leggi("static/matter-planner.js")
     qs = leggi("static/quaderno-sposta.js")
+    fc = leggi("templates/banco-food-cost.html")
     return [
+        ("banco-food-cost#H", "\n".join(estrai_funzione(fc, x) for x in ("function _uuid(", "function devId(", "function token(", "function H(")), "H()"),
         ("quaderno-nuovo#_h", "\n".join(estrai_funzione(q, x) for x in ("function _uuid(", "function _dev(", "function _h(")), "_h()"),
         ("lab-esperimento#_idH", "\n".join(estrai_funzione(lab, x) for x in ("function _uuid(", "function _devId(", "function _idH(")), "_idH()"),
         ("componi-nuovo#idH", "\n".join(estrai_funzione(co, x) for x in ("function devId(", "function idH(")), "idH()"),

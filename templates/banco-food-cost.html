@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Food cost di un piatto: ingredienti, quantità e prezzi d'acquisto, scarto, porzioni e prezzo di vendita con l'IVA dichiarata. Costo a porzione, food cost % e margine, con le formule in chiaro.">
+<title>Banco · Food cost di un piatto · Matter Bench</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<script>
+  /* TEMA ADATTIVO: come le altre pagine del Banco (scuro 19->7). Prima del CSS, niente sfarfallio. */
+  (function(){try{
+    function _mtTema(){var hh=new Date().getHours();document.documentElement.setAttribute('data-theme',(hh>=19||hh<7)?'dark':'light');}
+    _mtTema();
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)_mtTema();});
+    window.addEventListener('pageshow',_mtTema);
+    setInterval(_mtTema,60000);
+  }catch(e){}})();
+</script>
+<link rel="stylesheet" href="/static/matter3.css?v=5">
+<style>
+:root{--card:var(--surface); --card-border:var(--riga); --green-action:var(--verde); --rule:var(--riga); --bg3:var(--panel)}
+.hero{margin-top:22px}
+.kind{font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)}
+.hero h1{font-family:var(--display); font-weight:800; font-size:30px; color:var(--ink); margin:4px 0 0}
+.regola{margin-top:10px; font-size:14px; color:var(--ink-soft); line-height:1.55}
+.regola b{color:var(--ink); font-weight:600}
+.indietro{display:inline-block; margin-top:14px; font-size:14px; font-weight:600; color:var(--verde-testo,#0E5A4F); text-decoration:none}
+.banco-nav{display:flex; gap:8px; margin-top:18px; flex-wrap:wrap}
+.banco-nav a{flex:1; min-width:120px; text-align:center; padding:10px 12px; border-radius:999px; font-weight:600; text-decoration:none; background:rgba(14,90,79,.08); color:#0E5A4F}
+.banco-nav a[aria-current=page]{font-weight:700; background:#0E5A4F; color:#EEF0EA}
+:root[data-theme="dark"] .banco-nav a{background:rgba(127,212,196,.12); color:#7FD4C4}
+:root[data-theme="dark"] .banco-nav a[aria-current=page]{background:#0E5A4F; color:#EEF0EA}
+:root[data-theme="dark"] .indietro{color:#7FD4C4}
+.blocco{margin-top:20px}
+.blocco-t{font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft); margin:0 0 8px}
+.field{margin-top:10px}
+.field label,.lab{display:block; font-size:13px; font-weight:600; color:var(--ink-soft); margin-bottom:5px}
+.inp{display:flex; align-items:center; background:var(--surface); border:1px solid var(--riga); border-radius:var(--r-sm); box-shadow:var(--shadow-sm); overflow:hidden; flex-wrap:wrap}
+.inp input,.inp select{flex:1; min-width:0; font-family:var(--sans); font-size:16px; color:var(--ink); background:transparent; border:0; padding:12px 14px; font-variant-numeric:tabular-nums}
+.inp select{flex:0 0 auto; padding-right:8px; font-weight:600; color:var(--ink-soft)}
+.inp input:focus,.inp select:focus{outline:2px solid var(--verde); outline-offset:-2px}
+.inp .unit{flex:0 0 auto; padding:0 14px; font-size:13px; color:var(--ink-soft); font-weight:600}
+.riga{background:var(--card); border:1px solid var(--card-border); border-radius:var(--r); padding:12px 14px 14px; margin-top:10px}
+.riga-top{display:flex; justify-content:space-between; align-items:center; gap:8px}
+.riga-n{font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--ink-soft)}
+.riga-x{font:600 13px var(--sans); color:var(--ink-soft); background:transparent; border:1px solid var(--riga); border-radius:999px; padding:6px 12px; cursor:pointer}
+.due{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px}
+.due .field{min-width:0}
+.due .inp input{padding:12px 10px}
+.due .inp .unit{padding:0 10px}
+.chip-listino{display:inline-block; margin-top:6px; font-size:12px; font-weight:600; color:var(--verde-testo,#0E5A4F); background:rgba(14,90,79,.08); border-radius:999px; padding:3px 10px}
+.chip-listino[hidden]{display:none}
+:root[data-theme="dark"] .chip-listino{color:#7FD4C4; background:rgba(127,212,196,.12)}
+.agg{margin-top:10px; width:100%; font:700 14px var(--sans); color:var(--ink); background:transparent; border:1px dashed var(--ink-soft); border-radius:var(--r-sm); padding:12px; cursor:pointer}
+.calc{margin-top:18px; width:100%; font-family:var(--sans); font-weight:700; font-size:15px; color:#fff; background:var(--verde); border:0; border-radius:var(--r-sm); padding:14px; cursor:pointer}
+.calc.sec{background:transparent; color:var(--ink); border:1px solid var(--ink-soft)}
+.gloss{font-size:13px; color:var(--ink-soft); line-height:1.5}
+.nota{margin-top:12px; font-size:13px; color:var(--ink-soft); line-height:1.55}
+.nota b{color:var(--ink); font-weight:600}
+.nota.critico b{color:var(--oxblood)}
+.state{margin-top:18px; padding:14px 16px; border-radius:var(--r); background:var(--panel); border:1px solid var(--riga); font-size:14px; color:var(--ink)}
+.state.err{border-color:var(--oxblood); color:var(--oxblood)}
+.state a{color:inherit; font-weight:700}
+.res-card{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r); box-shadow:var(--shadow); padding:2px 16px; margin-top:14px}
+.res-row{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:12px 0; border-bottom:1px solid var(--riga)}
+.res-row:last-child{border-bottom:0}
+.res-k{color:var(--ink-soft)} .res-v{font-weight:600; font-variant-numeric:tabular-nums; text-align:right}
+.res-big .res-v{font-family:var(--display); font-size:22px; font-weight:800}
+.res-sub{display:block; font-weight:400; font-size:12.5px; color:var(--ink-soft); text-align:right; margin-top:2px}
+.parz{margin-top:14px; padding:12px 14px; border-radius:var(--r); border:1px solid #b06a2c; color:var(--ink); font-size:14px; line-height:1.5}
+.parz b{color:#b06a2c}
+.mir{margin-top:14px; background:var(--card); border:1px solid var(--card-border); border-radius:var(--r); box-shadow:var(--shadow); padding:14px 16px}
+.mir-top{display:flex; justify-content:space-between; align-items:baseline}
+.mir-val{font-family:var(--display); font-weight:800; font-size:26px; font-variant-numeric:tabular-nums}
+.mir-val.ok{color:var(--green-action)} .mir-val.no{color:#b06a2c}
+.mir-track{position:relative; height:10px; border-radius:999px; background:var(--rule); margin-top:12px}
+.mir-band{position:absolute; top:0; height:100%; background:var(--tint); border-radius:999px}
+.mir-dot{position:absolute; top:-3px; width:16px; height:16px; border-radius:50%; background:var(--green-action); transform:translateX(-50%); box-shadow:0 0 0 3px var(--bg3)}
+.mir-dot.no{background:#b06a2c}
+.righe-out{margin-top:14px}
+.ro{display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--riga); font-size:14px}
+.ro:last-child{border-bottom:0}
+.ro .m{color:#b06a2c; font-weight:600}
+.formule{margin-top:16px; font-size:13px; color:var(--ink-soft); line-height:1.6}
+.formule summary{cursor:pointer; font-weight:600; color:var(--ink)}
+.formule code{font-family:var(--sans); font-weight:600; color:var(--ink)}
+footer.pie{margin-top:28px; padding-top:16px; border-top:1px solid var(--riga); font-size:12.5px; color:var(--ink-soft); line-height:1.6}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="Matter Bench — home"><span>Matter</span><span class="bench">Bench</span></a>
+    <span class="eyebrow" data-i18n="eyebrow_top">Banco · Food cost</span>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="banco-nav" aria-label="Sezioni del Banco" data-i18n-aria="nav_sezioni">
+    <a href="/banco/cocktail" data-i18n="nav_cocktail">Cocktail</a>
+    <a href="/banco/creativita" data-i18n="nav_creativita">Creatività</a>
+    <a href="/banco/panificazione" data-i18n="nav_panificazione">Panificazione</a>
+    <a href="/banco/calcolatori" aria-current="page" data-i18n="nav_calcolatori">Calcolatori</a>
+  </nav>
+  <a class="indietro" href="/banco/calcolatori" data-i18n="indietro">← Tutti i calcolatori</a>
+  <header class="hero">
+    <div class="kind" data-i18n="kind">Calcolatori · Cucina</div>
+    <h1 data-i18n="h1">Food cost di un piatto</h1>
+    <p class="regola" data-i18n-html="regola">Metti gli ingredienti con la quantità che usi e il prezzo a cui li compri. Il conto lo fa una formula, non l'AI. <b>Nessun prezzo inventato</b>: una riga senza prezzo resta fuori e il totale lo dice.</p>
+  </header>
+
+  <form id="form" autocomplete="off" novalidate>
+    <div class="field">
+      <label for="piatto" data-i18n="l_piatto">Nome del piatto (facoltativo)</label>
+      <div class="inp"><input id="piatto" type="text" maxlength="120" data-i18n-ph="ph_piatto" placeholder="es. Spaghetti al pomodoro"></div>
+    </div>
+
+    <section class="blocco" aria-labelledby="t-ingr">
+      <h2 class="blocco-t" id="t-ingr" data-i18n="t_ingr">Ingredienti</h2>
+      <p class="gloss" id="listino-info" hidden></p>
+      <div id="righe"></div>
+      <button type="button" class="agg" id="agg" data-i18n="agg">+ Aggiungi ingrediente</button>
+    </section>
+
+    <section class="blocco" aria-labelledby="t-vendita">
+      <h2 class="blocco-t" id="t-vendita" data-i18n="t_vendita">Porzioni e prezzo</h2>
+      <div class="field">
+        <label for="porzioni" data-i18n="l_porzioni">Porzioni che escono con queste quantità</label>
+        <div class="inp"><input id="porzioni" data-k="porzioni" type="text" inputmode="decimal" value="1"></div>
+      </div>
+      <div class="field">
+        <label for="prezzo_vendita" data-i18n="l_pv">Prezzo di vendita a porzione (facoltativo)</label>
+        <div class="inp"><input id="prezzo_vendita" data-k="prezzo_vendita" type="text" inputmode="decimal" data-vuoto="ammesso" value=""><span class="unit">€</span></div>
+      </div>
+      <div class="due">
+        <div class="field">
+          <label for="iva_inclusa" data-i18n="l_iva">Il prezzo è</label>
+          <div class="inp"><select id="iva_inclusa" style="flex:1">
+            <option value="si" data-i18n="iva_si">IVA inclusa</option>
+            <option value="no" data-i18n="iva_no">IVA esclusa</option>
+          </select></div>
+        </div>
+        <div class="field" id="campo-iva">
+          <label for="iva_perc" data-i18n="l_iva_perc">Aliquota IVA</label>
+          <div class="inp"><input id="iva_perc" data-k="iva_perc" type="text" inputmode="decimal" value="10"><span class="unit">%</span></div>
+        </div>
+      </div>
+      <p class="gloss" id="iva-fonte" style="margin-top:6px" data-i18n="iva_fonte">10% è l'aliquota della somministrazione di alimenti e bevande (DPR 633/1972, Tabella A, parte III, n. 121). Se il tuo caso è diverso, cambiala.</p>
+    </section>
+
+    <button type="submit" class="calc" id="calcola" data-i18n="calcola">Calcola</button>
+  </form>
+
+  <div class="state" id="state" hidden></div>
+  <main id="out"></main>
+
+  <details class="formule">
+    <summary data-i18n="f_t">Le formule, in chiaro</summary>
+    <p data-i18n-html="f_1"><code>costo riga = quantità ÷ (1 − scarto%) × prezzo</code> — €/kg e €/l lavorano sui grammi o ml ÷ 1000, €/pezzo sui pezzi. Lo scarto è la parte che compri e butti (bucce, ossa, pulizia): per usare 100 g con il 20% di scarto ne compri 125 g.</p>
+    <p data-i18n-html="f_2"><code>costo a porzione = somma delle righe ÷ porzioni</code></p>
+    <p data-i18n-html="f_3"><code>prezzo senza IVA = prezzo ÷ (1 + IVA%)</code> se il prezzo è IVA inclusa. Costi e prezzo si confrontano entrambi senza IVA (convenzione dichiarata): metti i prezzi d'acquisto senza IVA.</p>
+    <p data-i18n-html="f_4"><code>food cost % = costo a porzione ÷ prezzo senza IVA × 100</code> · <code>margine = prezzo senza IVA − costo a porzione</code></p>
+    <p data-i18n-html="f_5">Arrotondamento alla fine (metà in su): euro a 2 decimali, percentuale a 1. Le soglie 30% e 35% sono un riferimento operativo (stima di mestiere, senza fonte con pagina), non una regola: cambiano col tipo di locale.</p>
+  </details>
+
+  <footer class="pie">
+    <p data-i18n-html="pie">I prezzi li metti tu. Se nel <a href="/quaderno">Quaderno</a> hai un listino, Matter propone quei prezzi dove il nome corrisponde: puoi cambiarli. I liquidi in ml vanno con il prezzo €/l: niente conversioni di densità nascoste.</p>
+  </footer>
+</div>
+
+<script>
+window.I18N_TITLE = {
+  it:"Banco · Food cost di un piatto · Matter Bench",
+  en:"Banco · Dish food cost · Matter Bench",
+  es:"Banco · Food cost de un plato · Matter Bench"
+};
+window.I18N_DICT = {
+  eyebrow_top:{it:"Banco · Food cost", en:"Banco · Food cost", es:"Banco · Food cost"},
+  nav_sezioni:{it:"Sezioni del Banco", en:"Banco sections", es:"Secciones del Banco"},
+  nav_cocktail:{it:"Cocktail", en:"Cocktail", es:"Cóctel"},
+  nav_creativita:{it:"Creatività", en:"Creativity", es:"Creatividad"},
+  nav_panificazione:{it:"Panificazione", en:"Baking", es:"Panificación"},
+  nav_calcolatori:{it:"Calcolatori", en:"Calculators", es:"Calculadoras"},
+  indietro:{it:"← Tutti i calcolatori", en:"← All calculators", es:"← Todas las calculadoras"},
+  kind:{it:"Calcolatori · Cucina", en:"Calculators · Kitchen", es:"Calculadoras · Cocina"},
+  h1:{it:"Food cost di un piatto", en:"Dish food cost", es:"Food cost de un plato"},
+  regola:{
+    it:"Metti gli ingredienti con la quantità che usi e il prezzo a cui li compri. Il conto lo fa una formula, non l'AI. <b>Nessun prezzo inventato</b>: una riga senza prezzo resta fuori e il totale lo dice.",
+    en:"Enter the ingredients with the amount you use and the price you buy them at. A formula does the maths, not AI. <b>No made-up prices</b>: a line without a price stays out and the total says so.",
+    es:"Pon los ingredientes con la cantidad que usas y el precio al que los compras. La cuenta la hace una fórmula, no la IA. <b>Ningún precio inventado</b>: una línea sin precio queda fuera y el total lo dice."
+  },
+  l_piatto:{it:"Nome del piatto (facoltativo)", en:"Dish name (optional)", es:"Nombre del plato (opcional)"},
+  ph_piatto:{it:"es. Spaghetti al pomodoro", en:"e.g. Spaghetti with tomato", es:"p. ej. Espaguetis con tomate"},
+  t_ingr:{it:"Ingredienti", en:"Ingredients", es:"Ingredientes"},
+  agg:{it:"+ Aggiungi ingrediente", en:"+ Add ingredient", es:"+ Añadir ingrediente"},
+  t_vendita:{it:"Porzioni e prezzo", en:"Portions and price", es:"Porciones y precio"},
+  l_porzioni:{it:"Porzioni che escono con queste quantità", en:"Portions these amounts make", es:"Porciones que salen con estas cantidades"},
+  l_pv:{it:"Prezzo di vendita a porzione (facoltativo)", en:"Selling price per portion (optional)", es:"Precio de venta por porción (opcional)"},
+  l_iva:{it:"Il prezzo è", en:"The price is", es:"El precio es"},
+  iva_si:{it:"IVA inclusa", en:"VAT included", es:"IVA incluido"},
+  iva_no:{it:"IVA esclusa", en:"VAT excluded", es:"IVA excluido"},
+  l_iva_perc:{it:"Aliquota IVA", en:"VAT rate", es:"Tipo de IVA"},
+  iva_fonte:{it:"10% è l'aliquota della somministrazione di alimenti e bevande (DPR 633/1972, Tabella A, parte III, n. 121). Se il tuo caso è diverso, cambiala.",
+             en:"10% is the Italian rate for serving food and drink (DPR 633/1972, Table A, part III, no. 121). If your case is different, change it.",
+             es:"10% es el tipo italiano del servicio de comidas y bebidas (DPR 633/1972, Tabla A, parte III, n. 121). Si tu caso es distinto, cámbialo."},
+  calcola:{it:"Calcola", en:"Calculate", es:"Calcular"},
+  f_t:{it:"Le formule, in chiaro", en:"The formulas, in plain sight", es:"Las fórmulas, a la vista"},
+  f_1:{it:"<code>costo riga = quantità ÷ (1 − scarto%) × prezzo</code> — €/kg e €/l lavorano sui grammi o ml ÷ 1000, €/pezzo sui pezzi. Lo scarto è la parte che compri e butti (bucce, ossa, pulizia): per usare 100 g con il 20% di scarto ne compri 125 g.",
+       en:"<code>line cost = amount ÷ (1 − waste%) × price</code> — €/kg and €/l work on grams or ml ÷ 1000, €/piece on pieces. Waste is the part you buy and throw away (peel, bones, trimming): to use 100 g with 20% waste you buy 125 g.",
+       es:"<code>costo línea = cantidad ÷ (1 − desperdicio%) × precio</code> — €/kg y €/l trabajan sobre gramos o ml ÷ 1000, €/pieza sobre piezas. El desperdicio es la parte que compras y tiras (pieles, huesos, limpieza): para usar 100 g con un 20% de desperdicio compras 125 g."},
+  f_2:{it:"<code>costo a porzione = somma delle righe ÷ porzioni</code>", en:"<code>cost per portion = sum of the lines ÷ portions</code>", es:"<code>costo por porción = suma de las líneas ÷ porciones</code>"},
+  f_3:{it:"<code>prezzo senza IVA = prezzo ÷ (1 + IVA%)</code> se il prezzo è IVA inclusa. Costi e prezzo si confrontano entrambi senza IVA (convenzione dichiarata): metti i prezzi d'acquisto senza IVA.",
+       en:"<code>price without VAT = price ÷ (1 + VAT%)</code> if the price includes VAT. Costs and price are both compared without VAT (a declared convention): enter purchase prices without VAT.",
+       es:"<code>precio sin IVA = precio ÷ (1 + IVA%)</code> si el precio incluye IVA. Costos y precio se comparan ambos sin IVA (convención declarada): pon los precios de compra sin IVA."},
+  f_4:{it:"<code>food cost % = costo a porzione ÷ prezzo senza IVA × 100</code> · <code>margine = prezzo senza IVA − costo a porzione</code>",
+       en:"<code>food cost % = cost per portion ÷ price without VAT × 100</code> · <code>margin = price without VAT − cost per portion</code>",
+       es:"<code>food cost % = costo por porción ÷ precio sin IVA × 100</code> · <code>margen = precio sin IVA − costo por porción</code>"},
+  f_5:{it:"Arrotondamento alla fine (metà in su): euro a 2 decimali, percentuale a 1. Le soglie 30% e 35% sono un riferimento operativo (stima di mestiere, senza fonte con pagina), non una regola: cambiano col tipo di locale.",
+       en:"Rounding at the end (half up): euros to 2 decimals, percentage to 1. The 30% and 35% thresholds are an operational reference (a craft estimate, no page-cited source), not a rule: they change with the kind of venue.",
+       es:"Redondeo al final (mitad hacia arriba): euros a 2 decimales, porcentaje a 1. Los umbrales del 30% y 35% son una referencia operativa (estimación de oficio, sin fuente con página), no una regla: cambian según el tipo de local."},
+  pie:{it:"I prezzi li metti tu. Se nel <a href=\"/quaderno\">Quaderno</a> hai un listino, Matter propone quei prezzi dove il nome corrisponde: puoi cambiarli. I liquidi in ml vanno con il prezzo €/l: niente conversioni di densità nascoste.",
+       en:"You enter the prices. If you have a price list in the <a href=\"/quaderno\">Quaderno</a>, Matter suggests those prices where the name matches: you can change them. Liquids in ml go with the €/l price: no hidden density conversions.",
+       es:"Los precios los pones tú. Si en el <a href=\"/quaderno\">Quaderno</a> tienes una lista de precios, Matter propone esos precios donde el nombre coincide: puedes cambiarlos. Los líquidos en ml van con el precio €/l: ninguna conversión de densidad oculta."}
+};
+</script>
+<script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/numero.js?v=1"></script>
+<script>
+(function(){
+var esc = function(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+var $ = function(id){ return document.getElementById(id); };
+var T = {
+  riga:{it:"Ingrediente", en:"Ingredient", es:"Ingrediente"},
+  togli:{it:"Togli", en:"Remove", es:"Quitar"},
+  nome:{it:"Nome", en:"Name", es:"Nombre"},
+  phNome:{it:"es. spaghetti", en:"e.g. spaghetti", es:"p. ej. espaguetis"},
+  qta:{it:"Quantità usata", en:"Amount used", es:"Cantidad usada"},
+  prezzo:{it:"Prezzo d'acquisto", en:"Purchase price", es:"Precio de compra"},
+  scarto:{it:"Scarto (facolt.)", en:"Waste (optional)", es:"Desperdicio (opc.)"},
+  ukg:{it:"€/kg", en:"€/kg", es:"€/kg"}, ul:{it:"€/l", en:"€/l", es:"€/l"}, upz:{it:"€/pezzo", en:"€/piece", es:"€/pieza"},
+  qg:{it:"g", en:"g", es:"g"}, qml:{it:"ml", en:"ml", es:"ml"}, qpz:{it:"pezzi", en:"pieces", es:"piezas"},
+  dalListino:{it:"dal tuo listino", en:"from your price list", es:"de tu lista de precios"},
+  listinoSi:{it:"Prezzi nel tuo listino: {n}. Li propongo dove il nome corrisponde; puoi cambiarli.", en:"Prices in your price list: {n}. I suggest them where the name matches; you can change them.", es:"Precios en tu lista: {n}. Los propongo donde el nombre coincide; puedes cambiarlos."},
+  correggi:{it:"Correggi i campi segnati: finché un valore non è chiaro non calcolo nulla.", en:"Fix the marked fields: nothing is calculated until every value is clear.", es:"Corrige los campos marcados: no calculo nada hasta que cada valor esté claro."},
+  vuoto:{it:"Scrivi almeno un ingrediente.", en:"Enter at least one ingredient.", es:"Escribe al menos un ingrediente."},
+  calcolo:{it:"Calcolo…", en:"Calculating…", es:"Calculando…"},
+  noResp:{it:"Il calcolo non è riuscito. Riprova tra poco.", en:"The calculation didn't go through. Try again shortly.", es:"El cálculo no se completó. Inténtalo de nuevo en un momento."},
+  noReach:{it:"Connessione assente. Riprova.", en:"No connection. Try again.", es:"Sin conexión. Inténtalo de nuevo."},
+  risposto:{it:"Non posso calcolare: ", en:"I can't calculate: ", es:"No puedo calcular: "},
+  costoPorz:{it:"Costo a porzione", en:"Cost per portion", es:"Costo por porción"},
+  costoTot:{it:"Costo ingredienti (tutte le porzioni)", en:"Ingredient cost (all portions)", es:"Costo de ingredientes (todas las porciones)"},
+  porz:{it:"porzioni", en:"portions", es:"porciones"},
+  pvLordo:{it:"Prezzo di vendita", en:"Selling price", es:"Precio de venta"},
+  pvNetto:{it:"Prezzo senza IVA", en:"Price without VAT", es:"Precio sin IVA"},
+  ivaIncl:{it:"IVA {i}% inclusa", en:"VAT {i}% included", es:"IVA {i}% incluido"},
+  ivaEscl:{it:"IVA esclusa", en:"VAT excluded", es:"IVA excluido"},
+  fc:{it:"Food cost", en:"Food cost", es:"Food cost"},
+  fcMin:{it:"Food cost (almeno)", en:"Food cost (at least)", es:"Food cost (al menos)"},
+  marg:{it:"Margine a porzione", en:"Margin per portion", es:"Margen por porción"},
+  margMax:{it:"Margine a porzione (al massimo)", en:"Margin per portion (at most)", es:"Margen por porción (como máximo)"},
+  margSub:{it:"prezzo senza IVA − costo", en:"price without VAT − cost", es:"precio sin IVA − costo"},
+  senzaPv:{it:"Metti il prezzo di vendita per avere food cost % e margine.", en:"Enter the selling price to get food cost % and margin.", es:"Pon el precio de venta para obtener food cost % y margen."},
+  parz:{it:"<b>Totale parziale.</b> Righe senza prezzo o quantità, non contate: {n} su {m}. Il costo vero è più alto.", en:"<b>Partial total.</b> Lines without a price or amount, not counted: {n} of {m}. The real cost is higher.", es:"<b>Total parcial.</b> Líneas sin precio o cantidad, no contadas: {n} de {m}. El costo real es más alto."},
+  righeT:{it:"Riga per riga", en:"Line by line", es:"Línea por línea"},
+  mancaP:{it:"prezzo mancante", en:"price missing", es:"falta el precio"},
+  mancaQ:{it:"quantità mancante", en:"amount missing", es:"falta la cantidad"},
+  compri:{it:"compri {q}", en:"you buy {q}", es:"compras {q}"},
+  mirino:{it:"Dove sei", en:"Where you are", es:"Dónde estás"},
+  dentro:{it:"Sotto la soglia alta di riferimento", en:"Below the upper reference threshold", es:"Por debajo del umbral alto de referencia"},
+  fuori:{it:"Dalla soglia alta di riferimento in su", en:"At or above the upper reference threshold", es:"Desde el umbral alto de referencia"},
+  rif:{it:"riferimento operativo, non una regola", en:"operational reference, not a rule", es:"referencia operativa, no una regla"},
+  inBreve:{it:"In breve.", en:"In short.", es:"En breve."},
+  cosaFare:{it:"Cosa fare.", en:"What to do.", es:"Qué hacer."},
+  daDove:{it:"Da dove viene il numero.", en:"Where the number comes from.", es:"De dónde sale el número."},
+  salva:{it:"Salva nel Quaderno", en:"Save to the Quaderno", es:"Guardar en el Quaderno"},
+  salvo:{it:"Salvo…", en:"Saving…", es:"Guardando…"},
+  salvatoAcc:{it:"✓ Salvato nel Quaderno, sul tuo account. <a href=\"/quaderno\">Apri il Quaderno →</a>", en:"✓ Saved to the Quaderno, on your account. <a href=\"/quaderno\">Open the Quaderno →</a>", es:"✓ Guardado en el Quaderno, en tu cuenta. <a href=\"/quaderno\">Abrir el Quaderno →</a>"},
+  salvatoDisp:{it:"✓ Salvato nel Quaderno di questo telefono (senza account resta qui). <a href=\"/quaderno\">Apri il Quaderno →</a>", en:"✓ Saved to this phone's Quaderno (without an account it stays here). <a href=\"/quaderno\">Open the Quaderno →</a>", es:"✓ Guardado en el Quaderno de este teléfono (sin cuenta se queda aquí). <a href=\"/quaderno\">Abrir el Quaderno →</a>"},
+  nonSalvato:{it:"Non salvato: ", en:"Not saved: ", es:"No guardado: "},
+  nonSalvatoRete:{it:"Non salvato: il server non è raggiungibile ora. Nessun dato è stato scritto.", en:"Not saved: the server is unreachable now. No data was written.", es:"No guardado: el servidor no está disponible ahora. No se escribió ningún dato."},
+  titolo:{it:"Food cost · ", en:"Food cost · ", es:"Food cost · "},
+  senzaNome:{it:"piatto senza nome", en:"unnamed dish", es:"plato sin nombre"},
+  riaperto:{it:"Riaperto dal Quaderno: puoi cambiare i dati e ricalcolare.", en:"Reopened from the Quaderno: you can change the figures and recalculate.", es:"Reabierto desde el Quaderno: puedes cambiar los datos y recalcular."},
+  daMenu:{it:"Righe portate dal Menu: controlla le quantità e metti i prezzi che mancano.", en:"Lines brought over from the Menu: check the amounts and fill in the missing prices.", es:"Líneas traídas del Menú: revisa las cantidades y pon los precios que faltan."},
+  nonTrovato:{it:"Questo calcolo non è nel tuo Quaderno (o è di un altro dispositivo o account).", en:"This calculation isn't in your Quaderno (or belongs to another device or account).", es:"Este cálculo no está en tu Quaderno (o es de otro dispositivo o cuenta)."}
+};
+// numero → testo per un campo: virgola in IT/ES; mai esattamente 3 decimali («4,125» sarebbe ambiguo
+// per numero.js, che lo rifiuta): si aggiunge uno zero («4,1250»), stesso valore.
+function fmtIn(x){
+  if(x==null || x==='') return '';
+  var s = String(Number(x));
+  if(!isFinite(Number(x))) return '';
+  var m = s.match(/\.(\d+)$/); if(m && m[1].length===3) s += '0';
+  return (window._lang==='en') ? s : s.replace('.', ',');
+}
+function L(o, kv){ var t = (window._L ? window._L(o) : o.it); if(kv) for(var k in kv) t = t.split('{'+k+'}').join(kv[k]); return t; }
+
+// ── identità del Quaderno (come le altre pagine dopo la PR quaderno-account) ──
+function _uuid(){ try{ if(crypto.randomUUID) return crypto.randomUUID(); }catch(e){} return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);}); }
+function devId(){ try{ var d=localStorage.getItem('matter_device_id'); if(!d||!/^[0-9a-fA-F-]{36}$/.test(d)){ d=_uuid(); localStorage.setItem('matter_device_id',d); } return d; }catch(e){ if(!window._fcDev) window._fcDev=_uuid(); return window._fcDev; } }
+function token(){ try{ return localStorage.getItem('matter_token') || ''; }catch(e){ return ''; } }
+function H(extra){ var h={'Accept':'application/json','X-Device-Id':devId()}; var tk=token(); if(tk) h['X-Token']=tk; if(extra) for(var k in extra) h[k]=extra[k]; return h; }
+
+// ── listino: {nome_norm: {prezzo_kg, fornitore, data}} — stessa ricerca del backend (_match_sub) ──
+var LISTINO = {};
+function norm(s){ return String(s||'').trim().toLowerCase(); }
+function cercaListino(nome){
+  var n = norm(nome); if(!n) return null;
+  if(LISTINO[n]) return LISTINO[n];
+  var best=null, bl=0;
+  for(var k in LISTINO){ if((n.indexOf(k)>=0 || k.indexOf(n)>=0) && k.length>bl){ best=LISTINO[k]; bl=k.length; } }
+  return best;
+}
+
+// ── righe ──
+var $righe = $('righe'), seq = 0;
+function unitaQ(u){ return u==='l' ? L(T.qml) : (u==='pz' ? L(T.qpz) : L(T.qg)); }
+function nuovaRiga(v){
+  v = v || {};
+  var id = ++seq, u = (v.unita_prezzo==='l'||v.unita_prezzo==='pz') ? v.unita_prezzo : 'kg';
+  var d = document.createElement('div');
+  d.className = 'riga'; d.dataset.id = id;
+  d.innerHTML =
+    '<div class="riga-top"><span class="riga-n"></span><button type="button" class="riga-x"></button></div>'+
+    '<div class="field"><label class="lab" for="n'+id+'"></label><div class="inp"><input id="n'+id+'" class="r-nome" type="text" maxlength="80"></div></div>'+
+    '<div class="due"><div class="field"><label class="lab" for="q'+id+'"></label><div class="inp"><input id="q'+id+'" class="r-q" data-k="q'+id+'" type="text" inputmode="decimal" data-vuoto="ammesso"><span class="unit r-uq"></span></div></div>'+
+    '<div class="field"><label class="lab" for="s'+id+'"></label><div class="inp"><input id="s'+id+'" class="r-s" data-k="s'+id+'" type="text" inputmode="decimal" data-vuoto="ammesso"><span class="unit">%</span></div></div></div>'+
+    '<div class="field"><label class="lab" for="p'+id+'"></label><div class="inp"><input id="p'+id+'" class="r-p" data-k="p'+id+'" type="text" inputmode="decimal" data-vuoto="ammesso">'+
+      '<select class="r-u" aria-label="unit"><option value="kg"></option><option value="l"></option><option value="pz"></option></select></div><span class="chip-listino" hidden></span></div>';
+  $righe.appendChild(d);
+  d.querySelector('.r-nome').value = v.nome || '';
+  d.querySelector('.r-q').value = fmtIn(v.quantita);
+  d.querySelector('.r-p').value = fmtIn(v.prezzo);
+  d.querySelector('.r-s').value = (Number(v.scarto_perc) ? fmtIn(v.scarto_perc) : '');
+  d.querySelector('.r-u').value = u;
+  if(v.fonte_prezzo==='listino') segnaListino(d, v.listino_info || null);
+  d.querySelector('.riga-x').addEventListener('click', function(){ d.remove(); if(!$righe.children.length) nuovaRiga(); etichette(); });
+  d.querySelector('.r-u').addEventListener('change', function(){ etichette(); togliListino(d); proponiDaListino(d); });
+  d.querySelector('.r-p').addEventListener('input', function(){ togliListino(d); });
+  d.querySelector('.r-nome').addEventListener('change', function(){ proponiDaListino(d); });
+  etichette();
+  return d;
+}
+function segnaListino(d, info){
+  d.dataset.fonte = 'listino';
+  var c = d.querySelector('.chip-listino'); c.hidden = false;
+  c.textContent = L(T.dalListino) + (info && info.fornitore ? ' · ' + info.fornitore : '');
+}
+function togliListino(d){ if(d.dataset.fonte==='listino'){ delete d.dataset.fonte; d.querySelector('.chip-listino').hidden = true; } }
+// il listino è in €/kg: si propone solo su una riga €/kg con il prezzo ancora vuoto
+function proponiDaListino(d){
+  if(d.querySelector('.r-u').value !== 'kg') return;
+  var p = d.querySelector('.r-p'); if(p.value.trim() !== '') return;
+  var hit = cercaListino(d.querySelector('.r-nome').value); if(!hit) return;
+  p.value = fmtIn(hit.prezzo_kg);
+  segnaListino(d, hit);
+}
+function etichette(){
+  Array.prototype.forEach.call($righe.children, function(d, i){
+    d.querySelector('.riga-n').textContent = L(T.riga) + ' ' + (i+1);
+    var x = d.querySelector('.riga-x'); x.textContent = L(T.togli); x.setAttribute('aria-label', L(T.togli) + ' ' + L(T.riga).toLowerCase() + ' ' + (i+1));
+    var labs = d.querySelectorAll('label.lab');
+    labs[0].textContent = L(T.nome); labs[1].textContent = L(T.qta); labs[2].textContent = L(T.scarto); labs[3].textContent = L(T.prezzo);
+    d.querySelector('.r-nome').placeholder = L(T.phNome);
+    var u = d.querySelector('.r-u');
+    u.options[0].textContent = L(T.ukg); u.options[1].textContent = L(T.ul); u.options[2].textContent = L(T.upz);
+    u.setAttribute('aria-label', L(T.prezzo) + ' — ' + L({it:"unità", en:"unit", es:"unidad"}));
+    d.querySelector('.r-uq').textContent = unitaQ(u.value);
+    if(d.dataset.fonte==='listino') d.querySelector('.chip-listino').textContent = L(T.dalListino);
+  });
+}
+$('agg').addEventListener('click', function(){ var d = nuovaRiga(); try{ d.querySelector('.r-nome').focus(); }catch(e){} });
+$('iva_inclusa').addEventListener('change', function(){ var si = this.value==='si'; $('campo-iva').style.visibility = si ? 'visible' : 'hidden'; });
+
+// ── lettura e calcolo ──
+var ultimo = null;   // {parametri, risultato, righe_ui}
+function stato(html, err){ var s=$('state'); s.hidden=false; s.className='state'+(err?' err':''); s.innerHTML=html; }
+function leggiForm(){
+  var ok = true, righe = [];
+  var campi = [];
+  Array.prototype.forEach.call($righe.children, function(d){
+    var nome = d.querySelector('.r-nome').value.trim();
+    var q = MatterNumero.campo(d.querySelector('.r-q')), p = MatterNumero.campo(d.querySelector('.r-p')), s = MatterNumero.campo(d.querySelector('.r-s'));
+    if(!q.ok || !p.ok || !s.ok){ ok = false; return; }
+    if(!nome && q.valore==null && p.valore==null) return;   // riga vuota: ignorata
+    righe.push({nome: nome || '?', quantita: q.valore, prezzo: p.valore, unita_prezzo: d.querySelector('.r-u').value,
+                scarto_perc: s.valore, fonte_prezzo: (p.valore!=null ? (d.dataset.fonte==='listino' ? 'listino' : 'tuo') : null)});
+  });
+  var porz = MatterNumero.campo($('porzioni')), pv = MatterNumero.campo($('prezzo_vendita'));
+  var ivaSi = $('iva_inclusa').value === 'si';
+  var iva = ivaSi ? MatterNumero.campo($('iva_perc')) : {ok:true, valore:null};
+  if(!ivaSi) MatterNumero.pulisci($('iva_perc'));
+  if(!porz.ok || !pv.ok || !iva.ok) ok = false;
+  if(!ok) return {ok:false};
+  return {ok:true, righe:righe, parametri:{
+    ingredienti: righe.map(function(r){ return {nome:r.nome, quantita:r.quantita, prezzo:r.prezzo, unita_prezzo:r.unita_prezzo, scarto_perc:r.scarto_perc}; }),
+    porzioni: porz.valore, prezzo_vendita: pv.valore,
+    iva_inclusa: pv.valore!=null ? ivaSi : null, iva_perc: (pv.valore!=null && ivaSi) ? iva.valore : null
+  }};
+}
+async function calcola(){
+  var f = leggiForm();
+  $('out').innerHTML = '';
+  if(!f.ok){ ultimo=null; stato(esc(L(T.correggi)), true); return; }
+  if(!f.righe.length){ ultimo=null; stato(esc(L(T.vuoto)), true); return; }
+  stato(esc(L(T.calcolo)), false);
+  try{
+    var r = await fetch('/calcola', {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'},
+                        body: JSON.stringify({calcolo:'food_cost_piatto', parametri:f.parametri, lang:(window._lang||'it')})});
+    var d = await r.json().catch(function(){ return {}; });
+    if(!r.ok && !d.errore){ stato(esc(L(T.noResp)), true); return; }
+    if(d.errore){ ultimo=null; stato(esc(L(T.risposto)) + esc(d.errore), true); return; }
+    $('state').hidden = true;
+    ultimo = {parametri:f.parametri, righe:f.righe, risultato:d};
+    render(d);
+  }catch(e){ stato(esc(L(T.noReach)), true); }
+}
+function eur(x, riga){ if(x==null) return '—'; var n = Number(x); var s = (riga && n>0 && n<0.01) ? n.toFixed(3) : n.toFixed(2); return '€ ' + ((window._lang==='en') ? s : s.replace('.', ',')); }
+function num(x, dec){ var s = Number(x).toFixed(dec); s = s.replace(/\.0+$/, ''); return (window._lang==='en') ? s : s.replace('.', ','); }
+function riga(k, v, sub, big){ return '<div class="res-row'+(big?' res-big':'')+'"><span class="res-k">'+esc(k)+'</span><span class="res-v">'+v+(sub?'<span class="res-sub">'+esc(sub)+'</span>':'')+'</span></div>'; }
+function render(d){
+  var h = '';
+  var fc = (d.food_cost_perc!=null) ? d.food_cost_perc : null;
+  if(fc!=null && d.valore_corrente!=null){
+    var smin=d.scala_min, smax=d.scala_max, bmax=d.bersaglio_max, ok=d.dentro_bersaglio;
+    var pct=function(x){ return Math.max(0,Math.min(100,(x-smin)/(smax-smin)*100)); };
+    h += '<div class="mir" id="fc-mirino"><div class="mir-top"><span class="res-k">'+esc(L(T.mirino))+'</span><span class="mir-val '+(ok?'ok':'no')+'">'+num(fc,1)+'%</span></div>'+
+         '<div class="mir-track"><span class="mir-band" style="left:'+pct(d.bersaglio_min)+'%;width:'+(pct(bmax)-pct(d.bersaglio_min))+'%"></span><span class="mir-dot '+(ok?'':'no')+'" style="left:'+pct(fc)+'%"></span></div>'+
+         '<p class="gloss" style="margin-top:8px">'+esc(ok?L(T.dentro):L(T.fuori))+' ('+num(bmax,0)+'%) · '+esc(L(T.rif))+'</p></div>';
+  }
+  if(d.parziale){
+    var n = (d.ingredienti_senza_prezzo||0)+(d.ingredienti_senza_quantita||0);
+    h += '<div class="parz" id="fc-parziale" role="status">'+L(T.parz,{n:n, m:d.righe_totali})+'</div>';
+  }
+  var rows = '';
+  rows += riga(L(T.costoPorz), eur(d.costo_porzione), null, true);
+  if(d.porzioni && Number(d.porzioni)!==1) rows += riga(L(T.costoTot), eur(d.costo_totale), num(d.porzioni,2)+' '+L(T.porz));
+  if(d.prezzo_vendita!=null){
+    rows += riga(L(T.pvLordo), eur(d.prezzo_vendita), d.iva_inclusa ? L(T.ivaIncl,{i:num(d.iva_perc,2)}) : L(T.ivaEscl));
+    if(d.iva_inclusa) rows += riga(L(T.pvNetto), eur(d.prezzo_netto));
+    if(fc!=null) rows += riga(L(T.fc), num(fc,1)+'%', null, true);
+    else if(d.food_cost_perc_minimo!=null) rows += riga(L(T.fcMin), num(d.food_cost_perc_minimo,1)+'%', null, true);
+    if(d.margine_lordo!=null) rows += riga(L(T.marg), eur(d.margine_lordo), L(T.margSub), true);
+    else if(d.margine_massimo!=null) rows += riga(L(T.margMax), eur(d.margine_massimo), L(T.margSub));
+  }
+  h += '<div class="res-card" id="fc-risultato">'+rows+'</div>';
+  if(d.prezzo_vendita==null) h += '<p class="nota">'+esc(L(T.senzaPv))+'</p>';
+  // riga per riga
+  var ro = (d.voci||[]).map(function(v){
+    var u = v.unita_prezzo==='l' ? L(T.qml) : (v.unita_prezzo==='pz' ? L(T.qpz) : L(T.qg));
+    var q = (v.quantita!=null) ? num(v.quantita,2)+' '+u : '';
+    var dx;
+    if(v.costo!=null){ dx = eur(v.costo, true); if(v.quantita_acquistata!=null) dx += '<span class="res-sub">'+esc(L(T.compri,{q:num(v.quantita_acquistata,1)+' '+u}))+'</span>'; }
+    else dx = '<span class="m">'+esc(v.mancante==='quantita' ? L(T.mancaQ) : L(T.mancaP))+'</span>';
+    return '<div class="ro"><span>'+esc(v.nome)+(q?' · '+esc(q):'')+'</span><span class="res-v">'+dx+'</span></div>';
+  }).join('');
+  h += '<div class="righe-out res-card" id="fc-righe" style="padding:4px 16px"><p class="blocco-t" style="margin:10px 0 2px">'+esc(L(T.righeT))+'</p>'+ro+'</div>';
+  if(d.interpretazione) h += '<p class="nota"><b>'+esc(L(T.inBreve))+'</b> '+esc(d.interpretazione)+'</p>';
+  if(d.leva_azione) h += '<p class="nota critico"><b>'+esc(L(T.cosaFare))+'</b> '+esc(d.leva_azione)+'</p>';
+  if(d.spiegazione) h += '<p class="gloss" style="margin-top:10px">'+esc(d.spiegazione)+'</p>';
+  if(d.nota) h += '<p class="gloss" style="margin-top:6px">'+esc(d.nota)+'</p>';
+  if(d.fonte) h += '<p class="gloss" style="margin-top:6px"><b>'+esc(L(T.daDove))+'</b> '+esc(d.fonte)+'</p>';
+  h += '<button type="button" class="calc sec" id="salva">'+esc(L(T.salva))+'</button><div class="state" id="salva-esito" hidden></div>';
+  $('out').innerHTML = h;
+  $('salva').addEventListener('click', salva);
+}
+
+// ── salvataggio nel Quaderno (stesso archivio e stessa identità degli altri strumenti) ──
+function salva(){
+  if(!ultimo) return;
+  var btn = $('salva'), es = $('salva-esito');
+  btn.disabled = true; btn.textContent = L(T.salvo);
+  var piatto = $('piatto').value.trim();
+  var d = ultimo.risultato;
+  var body = {
+    porta:'banco', funzione:'food_cost_piatto', tipo:'calcolo', lingua:(window._lang||'it'),
+    titolo: L(T.titolo) + (piatto || L(T.senzaNome)),
+    stato_input: {piatto: piatto, righe: ultimo.righe, porzioni: ultimo.parametri.porzioni,
+                  prezzo_vendita: ultimo.parametri.prezzo_vendita, iva_inclusa: ultimo.parametri.iva_inclusa,
+                  iva_perc: ultimo.parametri.iva_perc},
+    stato_output: {costo_totale:d.costo_totale, costo_porzione:d.costo_porzione, porzioni:d.porzioni,
+                   prezzo_netto:(d.prezzo_netto!=null?d.prezzo_netto:null), food_cost_perc:(d.food_cost_perc!=null?d.food_cost_perc:null),
+                   food_cost_perc_minimo:(d.food_cost_perc_minimo!=null?d.food_cost_perc_minimo:null),
+                   margine_lordo:(d.margine_lordo!=null?d.margine_lordo:null), parziale:!!d.parziale,
+                   righe_contate:d.righe_contate, righe_totali:d.righe_totali, voci:d.voci},
+    provenienza: {motore:'motore.food_cost_piatto', formule:'regole_uniche, sezione M (food cost)',
+                  prezzi:'inseriti dall\'utente o dal suo listino (righe.fonte_prezzo)', stato_dato:(d.parziale?'parziale':'completo')}
+  };
+  fetch('/v1/quaderno2/salva', {method:'POST', headers:H({'Content-Type':'application/json'}), body:JSON.stringify(body)})
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {ok:r.ok, j:j}; }); })
+    .then(function(x){
+      es.hidden = false;
+      if(x.ok && x.j && x.j.ok !== false && x.j.id){
+        es.className = 'state'; es.innerHTML = token() ? L(T.salvatoAcc) : L(T.salvatoDisp);
+        btn.textContent = L(T.salva);
+      } else {
+        es.className = 'state err'; es.textContent = L(T.nonSalvato) + ((x.j && (x.j.errore || x.j.messaggio)) || '—');
+        btn.disabled = false; btn.textContent = L(T.salva);
+      }
+    })
+    .catch(function(){ es.hidden=false; es.className='state err'; es.textContent=L(T.nonSalvatoRete); btn.disabled=false; btn.textContent=L(T.salva); });
+}
+
+$('form').addEventListener('submit', function(e){ e.preventDefault(); calcola(); });
+
+// ── apertura: ?ric=<id> (dal Quaderno) · #d=<json> (dal Menu, righe precompilate; l'hash non va al server) ──
+function riempi(si){
+  $righe.innerHTML = '';
+  (si.righe || []).forEach(function(r){ nuovaRiga(r); });
+  if(!$righe.children.length) nuovaRiga();
+  if(si.piatto) $('piatto').value = si.piatto;
+  if(si.porzioni) $('porzioni').value = fmtIn(si.porzioni);
+  if(si.prezzo_vendita!=null && si.prezzo_vendita!=='') $('prezzo_vendita').value = fmtIn(si.prezzo_vendita);
+  if(si.iva_inclusa===false){ $('iva_inclusa').value='no'; $('campo-iva').style.visibility='hidden'; }
+  if(si.iva_perc!=null) $('iva_perc').value = fmtIn(si.iva_perc);
+}
+function daHash(){
+  var m = (location.hash||'').match(/^#d=(.+)$/); if(!m) return null;
+  try{ var o = JSON.parse(decodeURIComponent(m[1])); return (o && typeof o==='object') ? o : null; }catch(e){ return null; }
+}
+function caricaListino(){
+  return fetch('/v1/listino', {headers:H()}).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+    LISTINO = {};
+    ((j && j.voci) || []).forEach(function(v){ if(v && v.ingrediente && v.prezzo_kg>0) LISTINO[norm(v.ingrediente)] = v; });
+    var n = Object.keys(LISTINO).length, info = $('listino-info');
+    if(n){ info.hidden = false; info.textContent = L(T.listinoSi,{n:n}); }
+  }).catch(function(){});
+}
+function avvio(){
+  var ric = new URLSearchParams(location.search).get('ric');
+  var hd = daHash();
+  var p = caricaListino();
+  if(ric){
+    fetch('/v1/quaderno2/'+encodeURIComponent(ric), {headers:H()}).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      var rec = j && j.record;
+      if(rec && rec.funzione==='food_cost_piatto' && rec.stato_input){ riempi(rec.stato_input); stato(esc(L(T.riaperto)), false); }
+      else { nuovaRiga(); stato(esc(L(T.nonTrovato)), true); }
+    }).catch(function(){ nuovaRiga(); stato(esc(L(T.noReach)), true); });
+    return;
+  }
+  if(hd && Array.isArray(hd.r)){
+    riempi({piatto: hd.n || '', porzioni: hd.p || 1, prezzo_vendita: (hd.pv!=null ? hd.pv : null),
+            righe: hd.r.slice(0,40).map(function(x){ return {nome:String(x.n||'').slice(0,80), quantita:(x.q!=null?x.q:null), unita_prezzo:x.u}; })});
+    stato(esc(L(T.daMenu)), false);
+    p.then(function(){ Array.prototype.forEach.call($righe.children, proponiDaListino); });
+    return;
+  }
+  nuovaRiga(); nuovaRiga();
+  p.then(function(){ Array.prototype.forEach.call($righe.children, proponiDaListino); });
+}
+window.onI18nApply = function(){
+  etichette();
+  if(ultimo) calcola();   // i testi del risultato arrivano dal server nella lingua chiesta
+};
+avvio();
+})();
+</script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
+</body>
+</html>
