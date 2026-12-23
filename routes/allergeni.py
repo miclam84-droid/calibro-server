@@ -173,19 +173,28 @@ _RE_PASTA_NON_GRANO = (
     r"cacao|riso|mais|ceci|lenticch|"
     r"peperon|miso|soia|gamber|pomodor|wasabi|tamarind|zenzer|aglio|achiote|vanigli|sardin|"
     r"harissa|tahin)")
-_RE_FF_NON_RICONOSCE = frozenset((_RE_PASTA_CURRY, _RE_PASTA_NON_GRANO))
+# #831, quarto commit: «zucchero semolato» (zucchero a grana media) NON è semola di grano: la
+# regola a sottostringa «semola» lo prendeva per Glutine certo. «semola» (anche «di grano duro»,
+# «rimacinata») e «semolino» restano Glutine. Sola correzione del falso positivo: «semolato» da solo
+# non diventa «riconosciuto» (decide quello che resta, es. «zucchero»).
+_RE_SEMOLATO = r"\bsemolat[oaie]\b"
+_RE_FF_NON_RICONOSCE = frozenset((_RE_PASTA_CURRY, _RE_PASTA_NON_GRANO, _RE_SEMOLATO))
 _RE_FALSE_FRIEND = (
     (r"\b(?:latte|burro)\s+(?:di\s+|d')(?=" + _VEGETALI + r")", " "),
     (r"\blatte\s+vegetale", " bevanda vegetale"),
     ((r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?=riso|mais|ceci|mandorl|cocco|castagn|"
       r"grano saraceno|lupin|canapa|tapioca|patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|"
-      r"pistacch|carrube|lenticch|piselli|fave|manioca)"), " "),
+      r"pistacch|carrube|lenticch|piselli|fave|manioca|"
+      # #831, quarto commit: cicerchia = legume (Lathyrus sativus), non un cereale dell'Allegato II
+      # punto 1 (frumento, segale, orzo, avena, farro, kamut e ibridi)
+      r"cicerch)"), " "),
     # «pasta di» + vegetale/condimento NON è pasta di grano (difetto noto 23/12: «pasta di
     # peperoncino» → Glutine). Regole ESPLICITE, una radice per riga di significato: si toglie
     # «pasta di» e resta l'ingrediente, che porta il SUO allergene (sesamo → Sesamo, acciughe →
     # Pesce, miso → Soia, mandorle → Frutta a guscio, gamberetti → Crostacei). Tutto ciò che non è
     # qui («pasta di semola», «pasta di grano», «pasta di farro») resta pasta di grano = Glutine.
     # «pasta di curry» ha una regola sua (composizione variabile, vedi _POSSIBILI «miscela curry»).
+    (_RE_SEMOLATO, " granulato "),
     (_RE_PASTA_CURRY, " miscela curry "),
     (_RE_PASTA_NON_GRANO, " "),
     # 23/12 (#831) — falsi negativi e falsi positivi chiusi con regole esplicite:

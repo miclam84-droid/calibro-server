@@ -338,3 +338,34 @@ def test_brodo_industriale_conserva_entrambe_le_informazioni(nome):
     assert stato == "non_verificata" and v["causa"] == "possibile"
     assert [p["id"] for p in v["possibili"]] == [9]
     assert v["ingredienti"] == [{"ingrediente": nome, "tipo": "composto"}]
+
+
+# ── 7. quarto commit: due falsi positivi di Glutine trovati dopo il verdetto (analisi lotto 12) ──
+
+@pytest.mark.parametrize("nome", ["zucchero semolato", "Zucchero semolato", "zucchero semolato fine",
+                                  "zucchero semolato extrafine"])
+def test_zucchero_semolato_non_e_glutine(nome):
+    # prima: Glutine CERTO per la sottostringa «semola»
+    assert _esito(nome) == (set(), set(), [])
+
+
+def test_semolato_da_solo_non_diventa_riconosciuto():
+    c, _p, ins = _esito("semolato")
+    assert 1 not in c and ins == [al._MOTIVO_SCONOSCIUTO]
+
+
+@pytest.mark.parametrize("nome", ["semola", "semola di grano duro", "semola rimacinata",
+                                  "semola rimacinata di grano duro", "semolino", "farina di semola"])
+def test_semola_e_semolino_restano_glutine(nome):
+    assert 1 in _esito(nome)[0]
+
+
+@pytest.mark.parametrize("nome", ["farina di cicerchia", "Farina di cicerchia", "semola di cicerchia"])
+def test_farina_di_cicerchia_non_e_glutine(nome):
+    # cicerchia = legume (Lathyrus sativus), non un cereale dell'Allegato II punto 1
+    assert _esito(nome) == (set(), set(), [])
+
+
+@pytest.mark.parametrize("nome", ["farina 00", "farina di farro", "farina di frumento", "pane di cicerchia"])
+def test_farine_di_cereali_e_pane_restano_glutine(nome):
+    assert 1 in _esito(nome)[0]
