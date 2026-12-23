@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Per famiglia botanica · Matter Bench</title>
-<meta name="robots" content="noindex">  <!-- audit 19/12: pagina vuota, nessun link la apre; resta raggiungibile, non indicizzata -->
+<title>Ingredienti per categoria · Matter Bench</title>
+<meta name="description" content="Gli ingredienti di Matter divisi per reparto: ortaggi, frutta, erbe e spezie, latte e formaggi, carne, pesce, bevande. Ogni ingrediente apre la sua scheda.">
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
@@ -18,144 +18,210 @@
     setInterval(_mtTema,60000);
   }catch(e){}})();
 </script>
-<link rel="stylesheet" href="/static/matter2.css?v=2">
+<link rel="stylesheet" href="/static/matter3.css?v=5">
 <style>
-/* bit specifici di questa pagina — riusano le variabili del design congelato */
-.fam-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin-top:4px}
-.fam-card{display:flex; flex-direction:column; gap:4px; text-align:left; width:100%;
-  font:inherit; cursor:pointer; background:var(--card); border:1px solid var(--card-border);
-  border-radius:13px; padding:13px 14px; box-shadow:var(--shadow); color:var(--ink);
-  transition:border-color .12s ease, transform .12s ease}
-.fam-card:hover{border-color:var(--ink-soft); transform:translateY(-1px)}
-.fam-card.vuota{opacity:.78}
-.fam-card .f-nome{font-family:"Schibsted Grotesk",system-ui,sans-serif; font-weight:700; font-size:16px}
-.fam-card .f-nome.nc{font-style:italic; font-weight:600; color:var(--ink-soft)}
-.fam-card .f-cont{font-size:12px; color:var(--ink-soft); letter-spacing:.02em}
-.ing-list{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-top:4px}
-.ing-card{display:block; text-align:left; width:100%; font:inherit; cursor:pointer; text-decoration:none;
-  background:var(--card); border:1px solid var(--card-border); border-radius:11px; padding:11px 13px;
-  box-shadow:var(--shadow); color:var(--ink); text-transform:capitalize;
-  transition:border-color .12s ease, transform .12s ease}
-.ing-card:hover{border-color:var(--ink-soft); transform:translateY(-1px)}
-.backbar{display:flex; align-items:center; gap:10px; margin:0 0 12px}
-.backbar button{font:inherit; font-weight:600; cursor:pointer; padding:8px 14px; border-radius:10px;
-  border:1px solid var(--card-border); background:var(--card); color:var(--ink)}
-.backbar h2{margin:0; font-size:18px; text-transform:capitalize}
-.backbar .n{color:var(--ink-soft); font-weight:500; text-transform:none}
+  /* --- FAMIGLIE: solo lo stretto necessario oltre matter3.css --- */
+  .hero{margin-top:22px}
+  .kind{font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)}
+  .hero h1{font-family:var(--display); font-weight:800; font-size:30px; line-height:1.15; color:var(--ink); margin:4px 0 0}
+  .regola{margin:10px 0 0; font-size:14.5px; color:var(--ink-soft); line-height:1.55}
+  .totali{margin:14px 0 0; font-size:13px; color:var(--ink-soft)}
+  .porta{min-width:0}
+  .porta .porta-testo{min-width:0}
+  .porta .porta-nome{overflow-wrap:anywhere}
+  .porta .porta-num{min-width:38px; text-align:right}
+  .porta.altro .porta-nome{font-weight:600; color:var(--ink-soft)}
+  .indietro{font:inherit; font-weight:600; font-size:14px; cursor:pointer; padding:8px 14px; margin:22px 0 0;
+    border:1px solid var(--riga); border-radius:var(--r-pill); background:var(--surface); color:var(--ink)}
+  .indietro:focus-visible{outline:2px solid var(--verde); outline-offset:2px}
+  .cat-titolo{font-family:var(--display); font-weight:800; font-size:26px; line-height:1.2; color:var(--ink); margin:14px 0 0; overflow-wrap:anywhere}
+  .cat-n{margin:4px 0 0; font-size:13.5px; color:var(--ink-soft)}
+  .srch{margin-top:14px}
+  .ing-lista{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-top:14px; padding:0; list-style:none}
+  .ing-lista a{display:block; min-width:0; background:var(--surface); border:1px solid var(--riga); border-radius:var(--r-sm);
+    padding:11px 13px; color:var(--ink); text-decoration:none; font-size:14.5px; line-height:1.3; overflow-wrap:anywhere;
+    box-shadow:var(--shadow-sm)}
+  .ing-lista a::first-letter{text-transform:uppercase}
+  .ing-lista a:hover{border-color:var(--verde-testo)}
+  .ing-lista a:focus-visible{outline:2px solid var(--verde); outline-offset:2px}
+  .stato{margin-top:14px; background:var(--panel); border:1px dashed var(--riga); border-radius:12px; padding:16px;
+    color:var(--ink-soft); font-size:14px; line-height:1.55}
+  .stato.err{border-style:solid}
+  .nota-altro{margin:12px 0 0; font-size:13px; color:var(--ink-soft); line-height:1.5}
 </style>
 </head>
 <body>
-<div class="topbar">
+<header class="topbar">
   <div class="topbar-in">
-    <a class="wordmark" href="/scopri" style="text-decoration:none">Matter<span class="bench">Bench</span></a>
-    <div class="eyebrow">Famiglie</div>
+    <a class="wm" href="/nuovo" aria-label="Matter Bench — home" data-i18n-aria="aria_home"><span>Matter</span><span class="bench">Bench</span></a>
+    <span class="eyebrow" data-i18n="eb">Ingredienti</span>
   </div>
-</div>
+</header>
 
-<div class="wrap">
-  <header class="hero">
-    <div class="kind">Gli ingredienti per famiglia botanica</div>
-    <h1>Per famiglia</h1>
-    <p class="regola"><b>Solanacee, cucurbitacee, lamiacee… la parentela botanica reale, letta dal grafo. Dove un ingrediente non ha una famiglia classificata, è detto: "Non classificato", mai inventata.</b></p>
-    <div class="sourceline"><span class="dot"></span><span>Famiglia da Wikidata (CC0), endpoint <code>/v1/famiglie</code>, in tempo reale.</span></div>
-  </header>
-
-  <main>
-    <!-- VISTA 1: elenco famiglie -->
-    <section class="section" id="vista-famiglie">
-      <div class="sechead">
-        <div style="min-width:0"><h2>Famiglie botaniche</h2><p>Tocca una famiglia per vederne gli ingredienti.</p></div>
-      </div>
-      <div id="o-famiglie"><div class="state">Interrogo il grafo…</div></div>
+<main class="wrap">
+  <!-- VISTA 1: le categorie -->
+  <section id="vista-categorie">
+    <header class="hero">
+      <div class="kind" data-i18n="kind">Ingredienti · per categoria</div>
+      <h1 data-i18n="h1">Per categoria</h1>
+      <p class="regola" data-i18n="regola">Gli ingredienti divisi per reparto, come in dispensa: ortaggi, frutta, erbe e spezie, latte e formaggi, carne, pesce, bevande. Tocca una categoria e poi un ingrediente per aprire la sua scheda.</p>
+      <p class="totali" id="totali"></p>
+    </header>
+    <section class="section">
+      <div class="porte" id="o-categorie"><div class="stato" data-i18n="carico">Carico le categorie…</div></div>
     </section>
+  </section>
 
-    <!-- VISTA 2: ingredienti di una famiglia -->
-    <section class="section" id="vista-ingredienti" hidden>
-      <div class="backbar">
-        <button type="button" id="back">← Famiglie</button>
-        <h2 id="fam-titolo">—</h2>
-      </div>
-      <div id="o-ingredienti"></div>
-    </section>
-  </main>
-
-  <footer>
-    <b>Dati reali dal grafo Matter.</b> La famiglia botanica di ogni ingrediente arriva da <b>Wikidata (CC0)</b>, scritta sui nodi e qui solo letta. I conteggi sono quelli veri del grafo. Gli ingredienti ancora privi di classificazione non ricevono una famiglia di comodo: stanno in <b>Non classificato</b>, onesti.
-  </footer>
-</div>
+  <!-- VISTA 2: gli ingredienti di una categoria -->
+  <section id="vista-ingredienti" hidden>
+    <button type="button" class="indietro" id="indietro" data-i18n="indietro">← Tutte le categorie</button>
+    <h2 class="cat-titolo" id="cat-titolo"></h2>
+    <p class="cat-n" id="cat-n"></p>
+    <p class="nota-altro" id="nota-altro" hidden data-i18n="nota_altro">Qui ci sono gli ingredienti per cui la categoria non è ancora chiara. Non ne inventiamo una.</p>
+    <div class="srch">
+      <input id="filtro" type="search" autocomplete="off" placeholder="Cerca in questa categoria" data-i18n-ph="ph_filtro" aria-label="Cerca in questa categoria" data-i18n-aria="ph_filtro">
+    </div>
+    <ul class="ing-lista" id="o-ingredienti"></ul>
+  </section>
+</main>
 
 <script>
-const esc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const dash = v => (v===null || v===undefined || v==='') ? '—' : v;
+window.I18N_TITLE = {it:"Ingredienti per categoria · Matter Bench", en:"Ingredients by category · Matter Bench", es:"Ingredientes por categoría · Matter Bench"};
+window.I18N_DICT = {
+  aria_home: {it:"Matter Bench — home", en:"Matter Bench — home", es:"Matter Bench — inicio"},
+  eb:        {it:"Ingredienti", en:"Ingredients", es:"Ingredientes"},
+  kind:      {it:"Ingredienti · per categoria", en:"Ingredients · by category", es:"Ingredientes · por categoría"},
+  h1:        {it:"Per categoria", en:"By category", es:"Por categoría"},
+  regola:    {it:"Gli ingredienti divisi per reparto, come in dispensa: ortaggi, frutta, erbe e spezie, latte e formaggi, carne, pesce, bevande. Tocca una categoria e poi un ingrediente per aprire la sua scheda.",
+              en:"Ingredients sorted by section, like a pantry: vegetables, fruit, herbs and spices, milk and cheese, meat, fish, drinks. Tap a category, then an ingredient to open its page.",
+              es:"Los ingredientes divididos por sección, como en la despensa: hortalizas, fruta, hierbas y especias, leche y quesos, carne, pescado, bebidas. Toca una categoría y luego un ingrediente para abrir su ficha."},
+  carico:    {it:"Carico le categorie…", en:"Loading categories…", es:"Cargando categorías…"},
+  indietro:  {it:"← Tutte le categorie", en:"← All categories", es:"← Todas las categorías"},
+  nota_altro:{it:"Qui ci sono gli ingredienti per cui la categoria non è ancora chiara. Non ne inventiamo una.",
+              en:"These are the ingredients whose category isn't clear yet. We don't make one up.",
+              es:"Aquí están los ingredientes cuya categoría aún no está clara. No nos inventamos una."},
+  ph_filtro: {it:"Cerca in questa categoria", en:"Search this category", es:"Buscar en esta categoría"}
+};
+</script>
+<script src="/static/i18n-nuovo.js?v=2"></script>
 
-const vFam = document.getElementById('vista-famiglie');
-const vIng = document.getElementById('vista-ingredienti');
-const oFam = document.getElementById('o-famiglie');
-const oIng = document.getElementById('o-ingredienti');
-const titolo = document.getElementById('fam-titolo');
+<script>
+(function(){
+  var _L = window._L || function(o){ return o && o.it; };
+  function lang(){ return window._lang || 'it'; }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  var $ = function(id){ return document.getElementById(id); };
+  var vCat = $('vista-categorie'), vIng = $('vista-ingredienti');
+  var CATEGORIE = null;        // risposta di /v1/famiglie
+  var ING = [];                // ingredienti della categoria aperta
+  var aperta = null;           // slug aperto
 
-function setOut(el, msg, err){ el.innerHTML = `<div class="state${err?' err':''}">${msg}</div>`; }
+  function nIngr(n){
+    return n + ' ' + (n===1 ? _L({it:'ingrediente',en:'ingredient',es:'ingrediente'})
+                            : _L({it:'ingredienti',en:'ingredients',es:'ingredientes'}));
+  }
+  function stato(el, testo, err){ el.innerHTML = '<div class="stato'+(err?' err':'')+'">'+testo+'</div>'; }
+  function erroreRete(){ return _L({it:'Non riesco a caricare adesso. Riprova tra poco.',en:"I can't load this right now. Try again shortly.",es:'No puedo cargarlo ahora. Inténtalo de nuevo en un momento.'}); }
 
-async function chiama(url){
-  const res = await fetch(url, {headers:{'Accept':'application/json'}});
-  let d = {};
-  try{ d = await res.json(); }catch(e){ d = {}; }
-  return {ok: res.ok, status: res.status, d};
-}
+  function getJSON(url){
+    return fetch(url, {headers:{'Accept':'application/json'}}).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){ return {ok:r.ok, d:d}; });
+    });
+  }
 
-function mostraFamiglie(){
-  vIng.hidden = true; vFam.hidden = false;
-  window.scrollTo({top:0, behavior:'instant'});
-}
+  // ---------- VISTA 1 ----------
+  function disegnaCategorie(){
+    var d = CATEGORIE, el = $('o-categorie');
+    var cats = (d && d.categorie) || [];
+    if(!cats.length){ stato(el, _L({it:'Nessun ingrediente da mostrare.',en:'No ingredients to show.',es:'No hay ingredientes para mostrar.'})); $('totali').textContent=''; return; }
+    $('totali').textContent = nIngr(d.totale_ingredienti||0) + ' · ' + (d.totale_categorie||0) + ' ' + _L({it:'categorie',en:'categories',es:'categorías'});
+    el.innerHTML = cats.map(function(c){
+      return '<a class="porta'+(c.slug==='altro'?' altro':'')+'" href="/famiglie?c='+encodeURIComponent(c.slug)+'" data-slug="'+esc(c.slug)+'">'+
+        '<span class="porta-num">'+esc(c.conteggio)+'</span>'+
+        '<span class="porta-testo"><span class="porta-nome">'+esc(_L(c.nome))+'</span></span>'+
+        '<span class="porta-freccia" aria-hidden="true">→</span></a>';
+    }).join('');
+    Array.prototype.forEach.call(el.querySelectorAll('a.porta'), function(a){
+      a.addEventListener('click', function(ev){ ev.preventDefault(); apri(a.getAttribute('data-slug'), true); });
+    });
+  }
+  function caricaCategorie(){
+    getJSON('/v1/famiglie').then(function(res){
+      if(!res.ok){ stato($('o-categorie'), erroreRete(), true); return; }
+      CATEGORIE = res.d; disegnaCategorie();
+    }).catch(function(){ stato($('o-categorie'), erroreRete(), true); });
+  }
 
-// ── VISTA 1: elenco famiglie ─────────────────────────────────────────
-async function caricaFamiglie(){
-  try{
-    const {ok, status, d} = await chiama('/v1/famiglie');
-    if(!ok){ setOut(oFam, `Il grafo ha risposto con un errore (${status}).`, true); return; }
-    const fam = d.famiglie || [];
-    if(!fam.length){ setOut(oFam, esc(d.nota || 'Nessuna famiglia nel grafo.'), false); return; }
-    // Se NESSUNA famiglia è ancora classificata (tutti in "Non classificato"), mostra uno
-    // stato onesto "in costruzione" invece di una pagina che sembra rotta.
-    if(!fam.some(f=>f.classificata)){
-      setOut(oFam, 'La classificazione botanica è <b>in costruzione</b>: gli ingredienti non hanno ancora una famiglia assegnata dalla tassonomia (fonte Wikidata, CC0). Arriveranno man mano — e, fedeli al metodo, nessuna famiglia viene inventata per riempire lo spazio.', false);
+  // ---------- VISTA 2 ----------
+  function disegnaIngredienti(){
+    var q = ($('filtro').value||'').trim().toLowerCase();
+    var lista = q ? ING.filter(function(i){ return (i.mostra||'').toLowerCase().indexOf(q)>=0 || (i.nome||'').toLowerCase().indexOf(q)>=0; }) : ING;
+    var el = $('o-ingredienti');
+    if(!lista.length){
+      el.innerHTML = '<li class="stato">'+(q ? _L({it:'Nessun ingrediente con questo nome qui.',en:'No ingredient with this name here.',es:'Ningún ingrediente con este nombre aquí.'})
+                                           : _L({it:'Nessun ingrediente in questa categoria.',en:'No ingredients in this category.',es:'No hay ingredientes en esta categoría.'}))+'</li>';
       return;
     }
-    const cards = fam.map(f=>{
-      const nc = !f.classificata;
-      return `<button type="button" class="fam-card${nc?' vuota':''}" data-slug="${esc(f.slug)}" data-nome="${esc(f.famiglia)}">
-        <span class="f-nome${nc?' nc':''}">${esc(f.famiglia)}</span>
-        <span class="f-cont">${dash(f.conteggio)} ${f.conteggio===1?'ingrediente':'ingredienti'}</span>
-      </button>`;
+    el.innerHTML = lista.map(function(i){
+      return '<li><a href="/lab/'+encodeURIComponent(i.nome)+'">'+esc(i.mostra||i.nome)+'</a></li>';
     }).join('');
-    const riga = `<p class="gloss">${dash(d.totale_famiglie)} famiglie · ${dash(d.totale_ingredienti)} ingredienti${d.non_classificati?` · ${d.non_classificati} non classificati`:''}</p>`;
-    oFam.innerHTML = riga + `<div class="fam-grid">${cards}</div>`;
-    oFam.querySelectorAll('.fam-card').forEach(b=>{
-      b.addEventListener('click', ()=> apriFamiglia(b.dataset.slug, b.dataset.nome));
-    });
-  }catch(e){ setOut(oFam, 'Non riesco a raggiungere il grafo adesso. Riprova tra poco.', true); }
-}
+  }
+  function apri(slug, push){
+    aperta = slug;
+    vCat.hidden = true; vIng.hidden = false;
+    $('filtro').value = '';
+    $('cat-titolo').textContent = '';
+    $('cat-n').textContent = _L({it:'carico…',en:'loading…',es:'cargando…'});
+    $('nota-altro').hidden = (slug !== 'altro');
+    $('o-ingredienti').innerHTML = '';
+    if(push){ try{ history.pushState({c:slug}, '', '/famiglie?c='+encodeURIComponent(slug)); }catch(e){} }
+    window.scrollTo(0,0);
+    getJSON('/v1/famiglia/'+encodeURIComponent(slug)+'?lang='+lang()).then(function(res){
+      if(aperta !== slug) return;
+      if(!res.ok){ $('cat-n').textContent=''; $('cat-titolo').textContent=_L({it:'Categoria non trovata',en:'Category not found',es:'Categoría no encontrada'}); return; }
+      var d = res.d;
+      ING = d.ingredienti || [];
+      $('cat-titolo').textContent = _L(d.nome || {});
+      $('cat-n').textContent = nIngr(d.conteggio||0);
+      disegnaIngredienti();
+    }).catch(function(){ if(aperta===slug){ $('cat-n').textContent=''; stato($('o-ingredienti'), erroreRete(), true); } });
+  }
+  function tornaCategorie(push){
+    aperta = null;
+    vIng.hidden = true; vCat.hidden = false;
+    if(push){ try{ history.pushState({}, '', '/famiglie'); }catch(e){} }
+    window.scrollTo(0,0);
+  }
+  function daURL(){
+    var c = null;
+    try{ c = new URLSearchParams(location.search).get('c'); }catch(e){}
+    if(c) apri(c, false); else tornaCategorie(false);
+  }
 
-// ── VISTA 2: ingredienti di una famiglia ─────────────────────────────
-async function apriFamiglia(slug, nome){
-  vFam.hidden = true; vIng.hidden = false;
-  titolo.innerHTML = `${esc(nome)} <span class="n">· carico…</span>`;
-  setOut(oIng, 'Interrogo il grafo…', false);
-  window.scrollTo({top:0, behavior:'instant'});
-  try{
-    const {ok, status, d} = await chiama('/v1/famiglia/'+encodeURIComponent(slug));
-    if(!ok){ titolo.textContent = nome; setOut(oIng, `Il grafo ha risposto con un errore (${status}).`, true); return; }
-    const ing = d.ingredienti || [];
-    titolo.innerHTML = `${esc(d.famiglia || nome)} <span class="n">· ${dash(d.conteggio)} ${d.conteggio===1?'ingrediente':'ingredienti'}</span>`;
-    if(!ing.length){ setOut(oIng, esc(d.nota || 'Nessun ingrediente in questa famiglia.'), false); return; }
-    const cards = ing.map(n=>`<a class="ing-card" href="/ingrediente/${encodeURIComponent(n)}">${esc(n)}</a>`).join('');
-    const nota = d.nota ? `<p class="gloss">${esc(d.nota)}</p>` : '';
-    oIng.innerHTML = nota + `<div class="ing-list">${cards}</div>`;
-  }catch(e){ titolo.textContent = nome; setOut(oIng, 'Non riesco a raggiungere il grafo adesso. Riprova tra poco.', true); }
-}
+  $('indietro').addEventListener('click', function(){ tornaCategorie(true); });
+  $('filtro').addEventListener('input', disegnaIngredienti);
+  window.addEventListener('popstate', daURL);
+  // al cambio lingua: ridisegna le categorie e ricarica i nomi della categoria aperta
+  var linguaUsata = lang();
+  window.onI18nApply = function(){ try{
+    if(lang() === linguaUsata) return;      // primo passaggio del motore i18n: niente da rifare
+    linguaUsata = lang();
+    if(CATEGORIE) disegnaCategorie();
+    if(aperta) apri(aperta, false);
+  }catch(e){} };
 
-document.getElementById('back').addEventListener('click', mostraFamiglie);
-caricaFamiglie();
+  caricaCategorie();
+  daURL();
+})();
 </script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
 </body>
 </html>
