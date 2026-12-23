@@ -426,3 +426,36 @@ def test_nome_pane_di_cicerchia_senza_farina_negli_ingredienti_possibile():
     assert 1 not in c and 1 in p
     c, p = _r([], "Pane di cicerchia")
     assert 1 not in c and 1 in p
+
+
+
+# ── 9. giro 4: «pane» come ingrediente autonomo (revisore 23/12) ──
+# La farina senza glutine di una voce non dimostra la composizione di un «pane …» in un'altra voce.
+
+def test_giro4_pane_preparato_nella_ricetta_nessun_glutine():
+    assert _r(["farina di cicerchia", "acqua", "sale", "lievito di birra fresco"],
+              "Pane di cicerchia") == (set(), set())
+
+
+def test_giro4_pane_di_cicerchia_da_solo_possibile():
+    c, p = _r(["pane di cicerchia"])
+    assert 1 not in c and 1 in p
+
+
+@pytest.mark.parametrize("ingredienti,nome", [
+    (["farina di cicerchia", "pane di cicerchia"], ""),
+    (["farina di cicerchia", "pane di cicerchia", "acqua", "sale"], ""),
+    (["farina di cicerchia", "pane di cicerchia", "acqua", "sale"], "Pane di cicerchia"),
+    (["farina di ceci", "pane di mais"], "Zuppa"),
+])
+def test_giro4_farina_senza_glutine_non_documenta_un_pane_ingrediente(ingredienti, nome):
+    c, p = _r(ingredienti, nome)
+    assert 1 not in c and 1 in p
+    r = analizza_allergeni(ingredienti, nome)
+    assert [x["termine"] for x in r["possibili"] if x["id"] == 1][0].startswith("pane di")
+
+
+@pytest.mark.parametrize("ingredienti", [["farina di cicerchia", "pane di frumento"],
+                                         ["farina di cicerchia", "farina di frumento"]])
+def test_giro4_con_frumento_resta_certo(ingredienti):
+    assert 1 in _r(ingredienti)[0]

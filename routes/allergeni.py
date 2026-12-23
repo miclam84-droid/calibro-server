@@ -882,10 +882,17 @@ def _pane_senza_glutine(nome_piatto, nomi, testo, certi):
         return False, None
     farina_sg = any(_RE_FARINA_SG.search(t) for t in voci)
     pane_sg = next((m for m in (_RE_PANE_SG.search(t) for t in voci + [nome]) if m), None)
+    # giro 4 (revisore 23/12): un «pane di …» presente come VOCE degli ingredienti è un prodotto
+    # autonomo (spesso comprato): la farina senza glutine di un'altra voce non ne dimostra la
+    # composizione, quindi resta Glutine POSSIBILE. Solo il pane PREPARATO nella ricetta (il «pane»
+    # è nel nome del piatto e gli ingredienti indicano la farina senza glutine) perde il Glutine.
+    pane_ingrediente = next((m for m in (_RE_PANE_SG.search(t) for t in voci) if m), None)
     if _RE_PANE.search(nome) and not (pane_sg or farina_sg):
         return False, None
     if 1 in _certi(_RE_PANE.sub(" ", testo)):      # c'è un'altra parola che dà glutine: resta certo
         return False, None
+    if pane_ingrediente:
+        return True, pane_ingrediente.group(0).strip()
     return True, (None if farina_sg else pane_sg.group(0).strip())
 
 
