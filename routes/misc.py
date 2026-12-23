@@ -928,19 +928,21 @@ def motore_panificazione_endpoint():
         from motore_panificazione import progetta
         r = progetta(
             tipo=d.get("tipo", "pizza_napoletana"),
-            n_panetti=int(d.get("n_panetti", 6)),
-            peso_panetto=int(d.get("peso_panetto", 280)),
+            # CAL10: niente int()/float() qui (int troncava 6,5 panetti in 6): li controlla il motore.
+            n_panetti=d.get("n_panetti", 6),
+            peso_panetto=d.get("peso_panetto", 280),
             metodo=d.get("metodo", "diretto"),
             idratazione=d.get("idratazione"),
-            temp_ambiente=float(d.get("temp_ambiente", 22)),
-            temp_farina=float(d.get("temp_farina", 20)),
-            ore_lievitazione=float(d.get("ore_lievitazione", 8)),
+            temp_ambiente=d.get("temp_ambiente", 22),
+            temp_farina=d.get("temp_farina", 20),
+            ore_lievitazione=d.get("ore_lievitazione", 8),
             ora_sfornata=d.get("ora_sfornata", "20:00"),
             temp_finale_voluta=d.get("temp_finale_voluta"),
             lang=d.get("lang", "it"),
             adesso=d.get("adesso"),   # ora locale del telefono (PR planner, CAL03)
         )
-        return jsonify(r)
+        # un valore fuori limite o non numerico (CAL10) è un errore di chi chiama, non del server
+        return jsonify(r), (400 if r.get("errore") else 200)
     except (TypeError, ValueError):
         # giro 2: un dato non numerico non è un errore del server
         _m = {"it": "Valori non numerici: controlla panetti, peso, temperature e ore.",
@@ -983,9 +985,10 @@ def motore_cocktail_endpoint():
     try:
         d = request.get_json(force=True) or {}
         from motore_cocktail import progetta_cocktail
-        return jsonify(progetta_cocktail(int(d.get("volume_finale_ml",90)), float(d.get("gradazione_voluta",22)),
-                                         d.get("tecnica","stirred"), float(d.get("gradazione_ingredienti",40)),
-                                         lang=d.get("lang","it")))
+        # CAL10: i valori passano com'erano (niente int() che tronca 90,5 in 90): li controlla il motore.
+        return jsonify(progetta_cocktail(d.get("volume_finale_ml", 90), d.get("gradazione_voluta", 22),
+                                         d.get("tecnica", "stirred"), d.get("gradazione_ingredienti", 40),
+                                         lang=d.get("lang", "it")))
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 

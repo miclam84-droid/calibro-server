@@ -46,6 +46,17 @@ STR = {
               "en": "~{x}ml (from the ice, NOT added)",
               "es": "~{x}ml (del hielo, NO añadida)"},
     "volume_finale": {"it": "{V}ml", "en": "{V}ml", "es": "{V}ml"},
+    "err_numero": {"it": "Volume e gradazioni devono essere numeri.", "en": "Volume and strengths must be numbers.",
+                   "es": "Volumen y graduaciones deben ser números."},
+    "err_volume": {"it": "Il volume finale va da {a} a {b} ml (limite dello strumento): non lo cambio da solo.",
+                   "en": "The final volume must be between {a} and {b} ml (the tool's limit): I won't change it for you.",
+                   "es": "El volumen final va de {a} a {b} ml (límite de la herramienta): no lo cambio por mi cuenta."},
+    "err_grad": {"it": "{campo}: una gradazione sta tra 0 e 100% vol.", "en": "{campo}: a strength is between 0 and 100% ABV.",
+                 "es": "{campo}: una graduación está entre 0 y 100% vol."},
+    "err_grad_ingr": {"it": "La gradazione dei distillati deve essere maggiore di 0 e al massimo 100% vol.",
+                      "en": "The spirits' strength must be above 0 and at most 100% ABV.",
+                      "es": "La graduación de los destilados debe ser mayor que 0 y como máximo 100% vol."},
+    "campo_grad_voluta": {"it": "Gradazione voluta", "en": "Target strength", "es": "Graduación deseada"},
     "grad_vol": {"it": "{g}% vol", "en": "{g}% ABV", "es": "{g}% vol"},
     "grad_pre": {"it": "~{g}% vol", "en": "~{g}% ABV", "es": "~{g}% vol"},
     "grad_nota": {"it": "Costruisci il mix non diluito a ~{pre}% vol: la diluizione ({dil}%) lo porta al {g}% finale. L'alcol puro non cambia con la diluizione (si aggiunge solo acqua).",
@@ -78,17 +89,25 @@ def progetta_cocktail(volume_finale_ml=90, gradazione_voluta=22, tecnica="stirre
     """Progetta il cocktail: dato il volume e la gradazione voluta, calcola le proporzioni + diluizione."""
     if lang not in ("it", "en", "es"):
         lang = "it"
-    # Validazione input: niente crash su valori assurdi (es. gradazione_ingredienti=0 -> div by zero)
-    # e niente output senza senso (volumi negativi o enormi). Come fa gia' la panificazione.
-    try: volume_finale_ml = int(volume_finale_ml)
-    except Exception: volume_finale_ml = 90
-    volume_finale_ml = max(10, min(volume_finale_ml, 2000))
-    try: gradazione_voluta = float(gradazione_voluta)
-    except Exception: gradazione_voluta = 22.0
-    gradazione_voluta = max(0.0, min(gradazione_voluta, 96.0))
-    try: gradazione_ingredienti = float(gradazione_ingredienti)
-    except Exception: gradazione_ingredienti = 40.0
-    gradazione_ingredienti = max(5.0, min(gradazione_ingredienti, 96.0))  # mai 0: niente divisione per zero
+    # CAL10: nessuna correzione silenziosa. Prima il volume veniva troncato (90,5 -> 90) e limitato a
+    # 10-2000 ml, la gradazione voluta tagliata a 0-96 e quella dei distillati ALZATA a 5% senza dirlo.
+    # Ora: un valore fuori dai limiti (regole_uniche.LIMITI_COCKTAIL: scelta di prodotto) o impossibile
+    # per definizione (una gradazione sta tra 0 e 100) -> messaggio, nessun conto.
+    def _err(chiave, **kw):
+        return {"errore": _L(STR[chiave], lang).format(**kw)}
+    try:
+        volume_finale_ml = float(volume_finale_ml)
+        gradazione_voluta = float(gradazione_voluta)
+        gradazione_ingredienti = float(gradazione_ingredienti)
+    except (TypeError, ValueError):
+        return _err("err_numero")
+    vmin, vmax = R.LIMITI_COCKTAIL["volume_finale_ml"]
+    if not (vmin <= volume_finale_ml <= vmax):
+        return _err("err_volume", a=_num(vmin), b=_num(vmax))
+    if not (0 <= gradazione_voluta <= 100):
+        return _err("err_grad", campo=_L(STR["campo_grad_voluta"], lang))
+    if not (0 < gradazione_ingredienti <= 100):
+        return _err("err_grad_ingr")
     t = TECNICHE.get(tecnica, TECNICHE["stirred"])
     dil = t["diluizione"]
     tec_nome = _L(t["nome"], lang)
@@ -117,11 +136,11 @@ def progetta_cocktail(volume_finale_ml=90, gradazione_voluta=22, tecnica="stirre
     elif altri_ingredienti < 0:
         # Target troppo alto: servirebbe piu' distillato del volume costruito. Non invento numeri, avviso.
         avviso = _L(STR["avviso"], lang).format(g=g, dil=dil, G=G, tec=tec_nome.lower(), gmax=_num(gradazione_max))
-    proporzioni["acqua_da_diluizione"] = _L(STR["acqua"], lang).format(x=acqua_diluizione)
-    proporzioni["volume_finale"] = _L(STR["volume_finale"], lang).format(V=volume_finale_ml)
+    proporzioni["acqua_da_diluizione"] = _L(STR["acqua"], lang).format(x=_num(acqua_diluizione))
+    proporzioni["volume_finale"] = _L(STR["volume_finale"], lang).format(V=_num(volume_finale_ml))
 
     risultato = {
-        "obiettivo": _L(STR["obiettivo"], lang).format(V=volume_finale_ml, g=g, tec=tec_nome),
+        "obiettivo": _L(STR["obiettivo"], lang).format(V=_num(volume_finale_ml), g=g, tec=tec_nome),
         "tecnica": {"nome": tec_nome, "diluizione": f"{dil}%", "quando": _L(t["quando"], lang)},
         "proporzioni": proporzioni,
         "gradazione": {

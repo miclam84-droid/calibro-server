@@ -94,8 +94,8 @@ def adatta_lievitazione(lat, lon, tempo_base_ore=4.0, t_riferimento=T_RIFERIMENT
     _r = R.tempo_lievitazione(tempo_base_ore, t_riferimento, T)
     FOND = {
         "it": f"Adattamento con la regola unica di Matter: {R.FONTE_CTMI}. Vale tra 12 e 32 °C. {R.NOTA_ORIENTAMENTO}",
-        "en": "Adjustment with Matter's single rule: CTMI model (Rosso et al., 1993) with baker's yeast parameters from Salvadó et al., Appl. Environ. Microbiol. 77 (2011), table 3. Valid from 12 to 32 °C. It's a guide: the dough is still the judge (watch the rise).",
-        "es": "Ajuste con la regla única de Matter: modelo CTMI (Rosso y otros, 1993) con los parámetros de la levadura de Salvadó y otros, Appl. Environ. Microbiol. 77 (2011), tabla 3. Vale entre 12 y 32 °C. Es una orientación: la masa sigue siendo el juez (mira el crecimiento).",
+        "en": "Adjustment with Matter's single rule: an operational reference model of yeast growth, not of gas in the dough: CTMI model (Rosso et al., 1993) with baker's yeast parameters from Salvadó et al., Appl. Environ. Microbiol. 77 (2011), table 3. Valid from 12 to 32 °C. It's a guide: the dough is still the judge (watch the rise).",
+        "es": "Ajuste con la regla única de Matter: un modelo operativo de referencia del crecimiento de la levadura, no del gas en la masa: modelo CTMI (Rosso y otros, 1993) con los parámetros de la levadura de Salvadó y otros, Appl. Environ. Microbiol. 77 (2011), tabla 3. Vale entre 12 y 32 °C. Es una orientación: la masa sigue siendo el juez (mira el crecimiento).",
     }.get(lang, None) or f"Adattamento con la regola unica di Matter: {R.FONTE_CTMI}."
     if not _r["valido"]:
         FUORI = {

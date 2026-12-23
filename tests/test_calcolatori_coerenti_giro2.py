@@ -48,6 +48,7 @@ CHIAMANTI_ATTESI = {
     ("motore.py", "tempo_lievitazione"),                   # calcolatore /calcola e chat (q10_fermentazione)
     ("motore_panificazione.py", "tempo_lievitazione"),     # ricalcola_sbalzo
     ("motore_panificazione.py", "dose_lievito_pct"),       # planner: diretto, frigo, prefermenti
+    ("grounding_bar_bakery.py", "dose_lievito_pct"),       # #836: dosi dei metodi nel contesto della chat
 }
 
 
@@ -140,7 +141,7 @@ def test_2_prefermento_fuori_intervallo_da_decidere_non_crash(monkeypatch):
 def test_2_planner_rotta_dati_non_numerici_400(client):
     d = client.post("/v1/motore/panificazione", json={"tipo": "pane", "n_panetti": 6, "peso_panetto": 280,
                                                       "temp_ambiente": "abc"})
-    assert d.status_code == 400 and "non numerici" in d.get_json()["errore"]
+    assert d.status_code == 400 and "numer" in d.get_json()["errore"]   # #836: «non è un numero» dal motore
 
 
 def test_2_regola_unica_non_solleva_mai():

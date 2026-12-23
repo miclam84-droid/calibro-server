@@ -182,7 +182,9 @@ const OPT_L = {
   frigo:            {it:'frigo',             en:'fridge',         es:'nevera'},
   abbattitore:      {it:'abbattitore',       en:'blast chiller',  es:'abatidor'},
   filtro:           {it:'filtro',            en:'filter',         es:'filtro'},
-  espresso:         {it:'espresso',          en:'espresso',       es:'espresso'}
+  espresso:         {it:'espresso',          en:'espresso',       es:'espresso'},
+  rettangolare:     {it:'rettangolare',      en:'rectangular',    es:'rectangular'},
+  tonda:            {it:'tonda',             en:'round',          es:'redondo'}
 };
 // Messaggi ed etichette fisse dell'interfaccia (stringhe JS)
 const LBL = {
@@ -206,7 +208,8 @@ const LBL = {
   pq1:            {it:'Ho usato il calcolatore', en:'I used the calculator', es:'Usé la calculadora'},
   pq2:            {it:'Dati:', en:'Inputs:', es:'Datos:'},
   pq3:            {it:'Risultato:', en:'Result:', es:'Resultado:'},
-  pq4:            {it:'Perché esce questo risultato e cosa cambia al banco?', en:'Why this result, and what does it change at the bench?', es:'¿Por qué sale este resultado y qué cambia en la barra?'}
+  pq4:            {it:'Perché esce questo risultato e cosa cambia al banco?', en:'Why this result, and what does it change at the bench?', es:'¿Por qué sale este resultado y qué cambia en la barra?'},
+  avviso:         {it:'Ricontrolla.', en:'Double-check.', es:'Revisa.'}
 };
 const PERCHE = new Set(['bilanciamento_sour','idratazione_pane','estrazione_caffe']);
 
@@ -214,8 +217,13 @@ const CALC = [
  {id:'idratazione_pane', nome:{it:'Idratazione impasto', en:'Dough hydration', es:'Hidratación de masa'}, disc:'Panificazione', campi:[
    {k:'farina_g',l:{it:'Farina',en:'Flour',es:'Harina'},u:'g',d:1000},{k:'acqua_g',l:{it:'Acqua',en:'Water',es:'Agua'},u:'g',d:650}]},
  {id:'conversione_teglie', nome:{it:'Conversione teglie', en:'Pan conversion', es:'Conversión de moldes'}, disc:'Panificazione', campi:[
-   {k:'base1_cm',l:{it:'Base teglia attuale',en:'Current pan base',es:'Base del molde actual'},u:'cm',d:30},{k:'alt1_cm',l:{it:'Altezza teglia attuale',en:'Current pan height',es:'Alto del molde actual'},u:'cm',d:40},
-   {k:'base2_cm',l:{it:'Base teglia nuova',en:'New pan base',es:'Base del molde nuevo'},u:'cm',d:20},{k:'alt2_cm',l:{it:'Altezza teglia nuova',en:'New pan height',es:'Alto del molde nuevo'},u:'cm',d:30}]},
+   // CAL16: anche teglie tonde; «altezza» era ambiguo (sembrava il bordo): sono i due lati
+   {k:'forma1',l:{it:'Teglia attuale: forma',en:'Current pan: shape',es:'Molde actual: forma'},opts:['rettangolare','tonda'],d:'rettangolare'},
+   {k:'base1_cm',l:{it:'Teglia attuale: lato (o diametro, se tonda)',en:'Current pan: side (or diameter, if round)',es:'Molde actual: lado (o diámetro, si es redondo)'},u:'cm',d:30},
+   {k:'alt1_cm',l:{it:'Teglia attuale: altro lato (vuoto se tonda)',en:'Current pan: other side (empty if round)',es:'Molde actual: otro lado (vacío si es redondo)'},u:'cm',d:40,vuoto:true},
+   {k:'forma2',l:{it:'Teglia nuova: forma',en:'New pan: shape',es:'Molde nuevo: forma'},opts:['rettangolare','tonda'],d:'rettangolare'},
+   {k:'base2_cm',l:{it:'Teglia nuova: lato (o diametro, se tonda)',en:'New pan: side (or diameter, if round)',es:'Molde nuevo: lado (o diámetro, si es redondo)'},u:'cm',d:20},
+   {k:'alt2_cm',l:{it:'Teglia nuova: altro lato (vuoto se tonda)',en:'New pan: other side (empty if round)',es:'Molde nuevo: otro lado (vacío si es redondo)'},u:'cm',d:30,vuoto:true}]},
  {id:'bilanciamento_sour', nome:{it:'Bilanciamento sour', en:'Sour balancing', es:'Equilibrio del sour'}, disc:'Bar', campi:[
    {k:'spirit_vol',l:{it:'Distillato',en:'Spirit',es:'Destilado'},u:'ml',d:50},{k:'spirit_abv',l:{it:'Gradazione distillato',en:'Spirit strength',es:'Graduación del destilado'},u:'%',d:40},
    {k:'agrume_vol',l:{it:'Agrume',en:'Citrus',es:'Cítrico'},u:'ml',d:25},{k:'agrume_acid_perc',l:{it:'Acidità agrume',en:'Citrus acidity',es:'Acidez del cítrico'},u:'%',d:6},
@@ -236,12 +244,26 @@ const CALC = [
  {id:'resa_calo_peso', nome:{it:'Resa e calo peso', en:'Yield and weight loss', es:'Rendimiento y merma'}, disc:'Cucina', campi:[
    {k:'peso_crudo_g',l:{it:'Peso crudo',en:'Raw weight',es:'Peso crudo'},u:'g',d:1000},{k:'costo_kg',l:{it:'Costo',en:'Cost',es:'Costo'},u:'€/kg',d:12},{k:'calo_perc',l:{it:'Calo in cottura',en:'Cooking loss',es:'Merma en cocción'},u:'%',d:25}]},
 ];
-const SKIP = new Set(['calcolo','fenomeno_id','interpretazione','leva_azione','spiegazione','bersaglio_min','bersaglio_max','scala_min','scala_max','valore_corrente','unita_mirino','dentro_bersaglio','errore','fonte','nota','valido']);
+const SKIP = new Set(['calcolo','fenomeno_id','interpretazione','leva_azione','spiegazione','bersaglio_min','bersaglio_max','scala_min','scala_max','valore_corrente','unita_mirino','dentro_bersaglio','errore','fonte','nota','valido','avvisi','lingua']);
 const _ACR = {abv:'ABV', tds:'TDS', ph:'pH', q10:'Q10'};
 const _UNIT = {g:'g', kg:'kg', ml:'ml', cl:'cl', cm:'cm', c:'°C', h:'h'};
 const ETICH_OUT = {
   abv_potenziale_perc:{it:'Grado potenziale (% vol)', en:'Potential strength (% vol)', es:'Grado potencial (% vol)'},
-  efficienza:{it:'Efficienza (ABV per °Bx)', en:'Efficiency (ABV per °Bx)', es:'Eficiencia (ABV por °Bx)'},
+  zuccheri_g_l:{it:'Zuccheri nel mosto (g/l)', en:'Sugars in the must (g/l)', es:'Azúcares en el mosto (g/l)'},
+  zucchero_g_100ml:{it:'Zucchero nel bicchiere (g/100 ml)', en:'Sugar in the glass (g/100 ml)', es:'Azúcar en el vaso (g/100 ml)'},
+  acidita_finale_perc:{it:'Acido nel bicchiere (g/100 ml)', en:'Acid in the glass (g/100 ml)', es:'Ácido en el vaso (g/100 ml)'},
+  abv_finale_perc:{it:'Alcol nel bicchiere (% vol)', en:'Alcohol in the glass (% ABV)', es:'Alcohol en el vaso (% vol)'},
+  vol_finale_ml:{it:'Volume finale (ml)', en:'Final volume (ml)', es:'Volumen final (ml)'},
+  diluizione_perc:{it:'Diluizione usata (%)', en:'Dilution used (%)', es:'Dilución usada (%)'},
+  coefficiente:{it:'Coefficiente', en:'Factor', es:'Coeficiente'},
+  area_partenza_cm2:{it:'Area teglia attuale (cm²)', en:'Current pan area (cm²)', es:'Área del molde actual (cm²)'},
+  area_arrivo_cm2:{it:'Area teglia nuova (cm²)', en:'New pan area (cm²)', es:'Área del molde nuevo (cm²)'},
+  peso_finito_g:{it:'Peso finito (g)', en:'Finished weight (g)', es:'Peso terminado (g)'},
+  peso_crudo_g:{it:'Peso crudo (g)', en:'Raw weight (g)', es:'Peso crudo (g)'},
+  calo_perc:{it:'Calo (%)', en:'Loss (%)', es:'Merma (%)'},
+  idratazione_perc:{it:'Idratazione (%)', en:'Hydration (%)', es:'Hidratación (%)'},
+  acido_citrico_g:{it:'Acido citrico da aggiungere (g)', en:'Citric acid to add (g)', es:'Ácido cítrico que añadir (g)'},
+  tipo_vino:{it:'Tipo di vino', en:'Wine type', es:'Tipo de vino'},
   costo_g_crudo:{it:'Costo al grammo (crudo)', en:'Cost per gram (raw)', es:'Costo por gramo (crudo)'},
   costo_g_finito:{it:'Costo al grammo (finito)', en:'Cost per gram (finished)', es:'Costo por gramo (terminado)'},
   costo_totale:{it:'Costo totale (€)', en:'Total cost (€)', es:'Costo total (€)'},
@@ -284,7 +306,7 @@ function disegnaForm(c, vals){
   $form.innerHTML = c.campi.map(f=>{
     const lab = esc(_L(f.l));
     if(f.opts) return `<div class="field"><label>${lab}</label><div class="inp"><select data-k="${f.k}">${f.opts.map(o=>`<option value="${o}"${o===f.d?' selected':''}>${esc(OPT_L[o]?_L(OPT_L[o]):o.replace(/_/g,' '))}</option>`).join('')}</select></div></div>`;
-    return `<div class="field"><label>${lab}</label><div class="inp"><input data-k="${f.k}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${f.d}">${f.u?`<span class="unit">${esc(f.u)}</span>`:''}</div></div>`;
+    return `<div class="field"><label>${lab}</label><div class="inp"><input data-k="${f.k}" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${f.d}"${f.vuoto?' data-vuoto="ammesso"':''}>${f.u?`<span class="unit">${esc(f.u)}</span>`:''}</div></div>`;
   }).join('') + `<button type="submit" class="calc">${esc(_L(LBL.calcola))}</button>`;
   if(vals){ $form.querySelectorAll('[data-k]').forEach(el=>{ if(vals[el.dataset.k]!==undefined && vals[el.dataset.k]!=='') el.value=vals[el.dataset.k]; }); }
 }
@@ -299,7 +321,7 @@ function render(d){
   ultimoRisultato=d;
   if(d.errore){ $state.hidden=false; $state.className='state err'; $state.innerHTML=_L(LBL.risposto)+esc(d.errore); $out.innerHTML=''; return; }
   $state.hidden=true;
-  const righe = Object.entries(d).filter(([k,v])=>!SKIP.has(k) && (typeof v==='number'||typeof v==='string')).map(([k,v])=>`<div class="res-row"><span class="res-k">${esc(umana(k))}</span>${(function(){var _v=String(v==null?"":v),_m=_v.match(/^(.*?)\s*\(([^)]*)\)\s*$/),_a=_m?_m[1].trim():_v,_b=_m?_m[2].trim():"";return `<span class="res-vbox"><span class="res-v">${esc(_a)}</span>`+(_b?`<span class="res-sub">${esc(_b)}</span>`:"")+`</span>`;})()}</div>`).join('');
+  const righe = Object.entries(d).filter(([k,v])=>!SKIP.has(k) && (typeof v==='number'||typeof v==='string')).map(([k,v])=>[k, (typeof v==='string' && OPT_L[v]) ? _L(OPT_L[v]) : v]).map(([k,v])=>`<div class="res-row"><span class="res-k">${esc(umana(k))}</span>${(function(){var _v=String(v==null?"":v),_m=_v.match(/^(.*?)\s*\(([^)]*)\)\s*$/),_a=_m?_m[1].trim():_v,_b=_m?_m[2].trim():"";return `<span class="res-vbox"><span class="res-v">${esc(_a)}</span>`+(_b?`<span class="res-sub">${esc(_b)}</span>`:"")+`</span>`;})()}</div>`).join('');
   let mir='';
   if(d.dentro_bersaglio!==undefined && d.valore_corrente!==undefined){
     const smin=d.scala_min, smax=d.scala_max, bmin=d.bersaglio_min, bmax=d.bersaglio_max, v=d.valore_corrente, ok=d.dentro_bersaglio;
@@ -312,6 +334,7 @@ function render(d){
   $out.innerHTML = `<section class="section">
     ${mir}
     <div class="res-card" style="margin-top:14px">${righe||`<p class="gloss">${esc(_L(LBL.noVal))}</p>`}</div>
+    ${(d.avvisi||[]).map(a=>`<p class="nota critico" role="status"><b>${esc(_L(LBL.avviso))}</b> ${esc(a)}</p>`).join('')}
     ${d.spiegazione?`<p class="nota">${esc(d.spiegazione)}</p>`:''}
     ${d.interpretazione?`<p class="nota"><b>${esc(_L(LBL.interpretazione))}</b> ${esc(d.interpretazione)}</p>`:''}
     ${d.leva_azione?`<p class="nota critico"><b>${esc(_L(LBL.leva))}</b> ${esc(d.leva_azione)}</p>`:''}
@@ -352,7 +375,7 @@ async function calcola(){
   Object.assign(parametri, letti.valori);
   $state.hidden=false; $state.className='state'; $state.innerHTML=esc(_L(LBL.calcolo)); $out.innerHTML='';
   try{
-    const r=await fetch('/calcola',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({calcolo:attivo.id,parametri})});
+    const r=await fetch('/calcola',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({calcolo:attivo.id,parametri,lang:(window._lang||'it')})});
     if(!r.ok){ const d=await r.json().catch(()=>({})); $state.className='state err'; $state.innerHTML=esc(d.errore||_L(LBL.noResp)); return; }
     render(await r.json());
   }catch(e){ $state.className='state err'; $state.innerHTML=esc(_L(LBL.noReach)); }
@@ -367,7 +390,8 @@ window.onI18nApply = function(){
   if(attivo){
     const vals={}; $form.querySelectorAll('[data-k]').forEach(el=>{ vals[el.dataset.k]=el.value; });
     disegnaForm(attivo, vals);
-    if(ultimoRisultato) render(ultimoRisultato);
+    // i testi del risultato arrivano dal server nella lingua chiesta: si ricalcola, non si ridisegna
+    if(ultimoRisultato) calcola();
   }
 };
 
@@ -375,7 +399,7 @@ window.onI18nApply = function(){
 let _regole=null;
 function disegnaRegole(){
   const ul=document.getElementById('regole'); if(!ul||!_regole) return;
-  const ordine=['lievitazione','lievito','idratazione','caffe','vino','diluizione'];
+  const ordine=['lievitazione','lievito','idratazione','caffe','vino','brix','sour','diluizione','teglie','food_cost','controlli'];
   ul.innerHTML=ordine.filter(k=>_regole[k]).map(k=>`<li>${esc(_L(_regole[k]))}</li>`).join('');
 }
 fetch('/v1/regole-calcolo',{headers:{'Accept':'application/json'}}).then(r=>r.ok?r.json():null).then(d=>{ if(d){ _regole=d; disegnaRegole(); } }).catch(()=>{});

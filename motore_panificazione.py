@@ -27,9 +27,9 @@ STR = {
              "en": "Yeast for {ta}°C ambient and {ore}h, using Matter's single rule (CTMI model, valid from 12 to 32 °C): warmer means less yeast. The starting amount is a craft estimate: fine-tune it at the bench. Water temperature to reach {tf}°C final.",
              "es": "Levadura para {ta}°C ambiente y {ore}h, con la regla única de Matter (modelo CTMI, válido entre 12 y 32 °C): más calor, menos levadura. La dosis de partida es una estimación de oficio: ajústala en la mesa. Temperatura del agua para llegar a {tf}°C finales."},
     # CAL04: fuori da 12-32 °C nessun numero di lievito
-    "note_fuori": {"it": "A {ta}°C la regola della lievitazione non regge (vale tra 12 e 32 °C): non calcolo il lievito. Decidilo al banco e guarda il raddoppio. Temperatura dell'acqua per arrivare a {tf}°C finali.",
-                   "en": "At {ta}°C the rising rule doesn't hold (it's valid from 12 to 32 °C): I don't work out the yeast. Decide it at the bench and watch the rise. Water temperature to reach {tf}°C final.",
-                   "es": "A {ta}°C la regla de la fermentación no vale (vale entre 12 y 32 °C): no calculo la levadura. Decídela en la mesa y mira el crecimiento. Temperatura del agua para llegar a {tf}°C finales."},
+    "note_fuori": {"it": "Stima non disponibile a questa temperatura: a {ta}°C la regola della lievitazione non regge (vale tra 12 e 32 °C), quindi non calcolo il lievito e non ne propongo un altro. Decidilo al banco e guarda il raddoppio. Temperatura dell'acqua per arrivare a {tf}°C finali.",
+                   "en": "Estimate not available at this temperature: at {ta}°C the rising rule doesn't hold (it's valid from 12 to 32 °C), so I don't work out the yeast or suggest another number. Decide it at the bench and watch the rise. Water temperature to reach {tf}°C final.",
+                   "es": "Estimación no disponible a esta temperatura: a {ta}°C la regla de la fermentación no vale (vale entre 12 y 32 °C), así que no calculo la levadura ni propongo otro número. Decídela en la mesa y mira el crecimiento. Temperatura del agua para llegar a {tf}°C finales."},
     # CAL02: lievito con i prefermenti e con il lievito madre
     "lievito_madre": {"it": "Con il lievito madre non si aggiunge lievito di birra: a far lievitare è il lievito madre.",
                       "en": "With a sourdough starter no baker's yeast is added: the starter does the rising.",
@@ -40,6 +40,36 @@ STR = {
     "lievito_pre_nota": {"it": "Lievito {pre}: stessa regola unica, per {ore} h a {t}°C sulla sua farina. Stima di mestiere da tarare al banco.",
                          "en": "Yeast in {pre}: same single rule, for {ore} h at {t}°C on its flour. A craft estimate to fine-tune at the bench.",
                          "es": "Levadura {pre}: misma regla única, para {ore} h a {t}°C sobre su harina. Estimación de oficio para ajustar en la mesa."},
+    # CAL10: limiti dichiarati, mai applicati in silenzio
+    "err_numero": {"it": "«{campo}» non è un numero.", "en": "«{campo}» is not a number.", "es": "«{campo}» no es un número."},
+    "err_limite": {"it": "«{campo}» va da {a} a {b} (limite del planner): non lo cambio da solo.",
+                   "en": "«{campo}» must be between {a} and {b} (the planner's limit): I won't change it for you.",
+                   "es": "«{campo}» va de {a} a {b} (límite del planner): no lo cambio por mi cuenta."},
+    "err_intero": {"it": "Il numero di panetti deve essere un numero intero.", "en": "The number of dough balls must be a whole number.",
+                   "es": "El número de bollos debe ser un número entero."},
+    "campo_n_panetti": {"it": "Panetti", "en": "Dough balls", "es": "Bollos"},
+    "campo_peso_panetto": {"it": "Peso del panetto", "en": "Dough ball weight", "es": "Peso del bollo"},
+    "campo_temp_ambiente": {"it": "Temperatura ambiente", "en": "Room temperature", "es": "Temperatura ambiente"},
+    "campo_temp_farina": {"it": "Temperatura della farina", "en": "Flour temperature", "es": "Temperatura de la harina"},
+    "campo_ore_lievitazione": {"it": "Ore di lievitazione", "en": "Rising hours", "es": "Horas de fermentación"},
+    "campo_idratazione": {"it": "Idratazione", "en": "Hydration", "es": "Hidratación"},
+    # CAL12: da dove vengono i parametri del tipo e la temperatura dell'acqua
+    "fonte_stg": {"it": "Idratazione, sale, W e temperatura: valori di riferimento presi dal disciplinare STG (Reg. UE 97/2010): 1 l d'acqua su 1,8 kg di farina W 220-380, sale 50-55 g, impasto a 25 °C. Sono riferimenti per questi parametri, non una certificazione di conformità della pizza.",
+                  "en": "Hydration, salt, W and temperature: reference values taken from the TSG specification (EU Reg. 97/2010): 1 l of water per 1.8 kg of W 220-380 flour, 50-55 g salt, dough at 25 °C. They are references for these parameters, not a certification that the pizza complies.",
+                  "es": "Hidratación, sal, W y temperatura: valores de referencia tomados del pliego ETG (Reg. UE 97/2010): 1 l de agua por 1,8 kg de harina W 220-380, sal 50-55 g, masa a 25 °C. Son referencias para estos parámetros, no una certificación de conformidad de la pizza."},
+    "fonte_esempio": {"it": "Idratazione, sale e W di questo tipo: valori d'esempio, senza fonte con pagina.",
+                      "en": "Hydration, salt and W for this type: example values, with no page-cited source.",
+                      "es": "Hidratación, sal y W de este tipo: valores de ejemplo, sin fuente con página."},
+    "acqua_regola": {"it": R.NOTA_TEMP_ACQUA,
+                     "en": "Water temperature: a craft rule (factor 3, or 4 with the preferment), mixer friction estimated at 6 °C. A guide: check the dough with a thermometer at the end of mixing.",
+                     "es": "Temperatura del agua: regla de oficio (factor 3, o 4 con el prefermento), fricción de la amasadora estimada en 6 °C. Orientativa: mide la masa con el termómetro al final del amasado."},
+    # CAL12 giro 2: lievito della napoletana
+    "lievito_stg": {"it": "Lievito: {g} g di lievito di birra per litro d'acqua. È il valore del disciplinare STG (Reg. UE 97/2010, art. 3) per il lievito, con 2 h + 4-6 h a 25 °C: riguarda solo questo parametro e non certifica che la pizza sia conforme al disciplinare. Sulla farina è circa {a}-{b}%: è una conversione derivata, non un valore del disciplinare (la farina si aggiunge «fino al punto di pasta» e il testo non dice se i 1800 g comprendono il 10% iniziale).",
+                    "en": "Yeast: {g} g of baker's yeast per litre of water. This is the TSG specification's value for yeast (EU Reg. 97/2010, art. 3), with 2 h + 4-6 h at 25 °C: it concerns only this parameter and does not certify that the pizza complies with the specification. On the flour it's about {a}-{b}%: a derived conversion, not a value from the specification (flour is added «until the right consistency» and the text doesn't say whether the 1800 g include the first 10%).",
+                    "es": "Levadura: {g} g de levadura de cerveza por litro de agua. Es el valor del pliego ETG (Reg. UE 97/2010, art. 3) para la levadura, con 2 h + 4-6 h a 25 °C: se refiere solo a este parámetro y no certifica que la pizza sea conforme al pliego. Sobre la harina es aproximadamente {a}-{b}%: una conversión derivada, no un valor del pliego (la harina se añade «hasta el punto de masa» y el texto no dice si los 1800 g incluyen el 10% inicial)."},
+    "lievito_stima_non_stg": {"it": "Il disciplinare STG prevede 3 g di lievito per litro d'acqua con 2 h + 4-6 h a 25 °C: con i tuoi tempi o la tua temperatura il lievito qui sopra è una stima di mestiere della regola unica, non il valore del disciplinare.",
+                              "en": "The TSG specification sets 3 g of yeast per litre of water with 2 h + 4-6 h at 25 °C: with your times or temperature the yeast above is a craft estimate from the single rule, not the specification's value.",
+                              "es": "El pliego ETG prevé 3 g de levadura por litro de agua con 2 h + 4-6 h a 25 °C: con tus tiempos o tu temperatura la levadura de arriba es una estimación de oficio de la regla única, no el valor del pliego."},
     "note_fuori_pre": {"it": "A {t}°C la regola della lievitazione non regge (vale tra 12 e 32 °C): il lievito del prefermento è da decidere al banco.",
                        "en": "At {t}°C the rising rule doesn't hold (it's valid from 12 to 32 °C): decide the preferment's yeast at the bench.",
                        "es": "A {t}°C la regla de la fermentación no vale (vale entre 12 y 32 °C): la levadura del prefermento se decide en la mesa."},
@@ -171,15 +201,19 @@ def _piano_fermentazione(temp_ambiente, ore, metodo):
     return ({"puntata": puntata, "frigo": frigo, "appretto": appretto,
              "fattore_frigo": R.FRIGO_FRAZIONE}, fasi)
 
-def _temp_acqua(temp_finale_voluta, temp_farina, temp_ambiente, calore_impasto=6):
-    """Temperatura dell'acqua per centrare la temperatura finale impasto.
-    Regola classica: TempAcqua = (TempFinale × 3) - TempFarina - TempAmbiente - CaloreImpastamento."""
-    ta = (temp_finale_voluta * 3) - temp_farina - temp_ambiente - calore_impasto
-    return round(ta, 1)
+def _temp_acqua(temp_finale_voluta, temp_farina, temp_ambiente, temp_prefermento=None):
+    """Temperatura dell'acqua per centrare la temperatura finale impasto: regola unica in
+    regole_uniche.temp_acqua (fattore 3; fattore 4 con il prefermento, CAL12). Stima di mestiere."""
+    return R.temp_acqua(temp_finale_voluta, temp_farina, temp_ambiente, temp_prefermento)
 
-# parametri per tipo di prodotto (dal grounding) — W e cottura sono numerici/neutri
+# parametri per tipo di prodotto — W e cottura sono numerici/neutri.
+# CAL12: la napoletana viene dal disciplinare STG (regole_uniche.NAPOLETANA_STG, Reg. UE 97/2010):
+# idratazione 55,6% (1 l d'acqua su 1,8 kg di farina), sale 2,8%, W 220-380, impasto a 25 °C.
+# Prima: 62%, W 260-320, 24 °C, senza fonte. Gli altri tipi restano valori d'esempio, senza fonte.
 TIPI = {
-    "pizza_napoletana": {"idratazione": 62, "sale": 2.8, "olio": 0, "W": "260-320", "temp_finale": 24, "cottura": "485°C, 60-90s"},
+    "pizza_napoletana": {"idratazione": R.NAPOLETANA_IDRATAZIONE, "sale": R.NAPOLETANA_SALE_PCT, "olio": 0,
+                         "W": R.NAPOLETANA_STG["W"], "temp_finale": R.NAPOLETANA_STG["temp_impasto_c"],
+                         "cottura": R.NAPOLETANA_STG["cottura"], "fonte": R.FONTE_STG},
     "pizza_teglia":     {"idratazione": 78, "sale": 2.5, "olio": 3, "W": "320-380", "temp_finale": 24, "cottura": "250°C, 15-20min"},
     "pane":             {"idratazione": 68, "sale": 2.2, "olio": 0, "W": "260-320", "temp_finale": 24, "cottura": "230°C, 40-50min"},
     "focaccia":         {"idratazione": 80, "sale": 2.2, "olio": 5, "W": "300-340", "temp_finale": 24, "cottura": "220°C, 20-25min"},
@@ -272,14 +306,34 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
     Ritorna dosi + lievito + temp acqua + timeline + parametri (localizzati)."""
     if lang not in ("it", "en", "es"):
         lang = "it"
-    n_panetti = max(1, min(int(n_panetti), 200))
-    peso_panetto = max(20, min(int(peso_panetto), 2000))
-    temp_ambiente = max(5, min(float(temp_ambiente), 40))
-    temp_farina = max(0, min(float(temp_farina), 40))
-    ore_lievitazione = max(1, min(float(ore_lievitazione), 120))
+    # CAL10: nessuna correzione silenziosa. Prima panetti, peso, temperature, ore e idratazione fuori
+    # dai limiti venivano cambiati senza dirlo (300 panetti -> 200, 6,5 panetti -> 6). Ora un valore
+    # fuori dai limiti dello strumento (regole_uniche.LIMITI_PLANNER, scelta di prodotto) -> messaggio.
+    valori = {"n_panetti": n_panetti, "peso_panetto": peso_panetto, "temp_ambiente": temp_ambiente,
+              "temp_farina": temp_farina, "ore_lievitazione": ore_lievitazione}
+    if idratazione not in (None, ""):
+        valori["idratazione"] = idratazione
+    for campo, v in valori.items():
+        try:
+            x = float(str(v).replace(",", "."))
+        except (TypeError, ValueError):
+            return {"errore": _L(STR["err_numero"], lang).format(campo=_L(STR["campo_" + campo], lang))}
+        a, b = R.LIMITI_PLANNER[campo]
+        if x != x or not (a <= x <= b):
+            return {"errore": _L(STR["err_limite"], lang).format(campo=_L(STR["campo_" + campo], lang),
+                                                                 a=_num(a), b=_num(b))}
+        if campo == "n_panetti" and x != int(x):
+            return {"errore": _L(STR["err_intero"], lang)}
+        valori[campo] = x
+    n_panetti = int(valori["n_panetti"])
+    peso_panetto = valori["peso_panetto"]
+    peso_panetto = int(peso_panetto) if peso_panetto == int(peso_panetto) else peso_panetto
+    temp_ambiente = valori["temp_ambiente"]
+    temp_farina = valori["temp_farina"]
+    ore_lievitazione = valori["ore_lievitazione"]
     tp = TIPI.get(tipo, TIPI["pizza_napoletana"])
-    idr = idratazione or tp["idratazione"]
-    idr = max(40, min(float(idr), 100))
+    idr = valori.get("idratazione") or tp["idratazione"]
+    idr = float(idr)
     met = METODI.get(metodo, METODI["diretto"])
 
     # 1. FARINA TOTALE (a ritroso dal peso finale)
@@ -305,10 +359,29 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
         lievito_pct = None
         lievito_nota = _L(STR["lievito_finale"], lang).format(pre=_L(met["del"], lang))
     lievito_g = round(farina_tot * lievito_pct/100, 2) if lievito_pct is not None else None
+    # CAL12, giro 2 (revisore): napoletana nelle condizioni del disciplinare (diretto, 6-8 h, 25 °C ± 10%)
+    # -> il riferimento ORIGINALE della STG, «3 g di lievito per litro d'acqua», non la stima della regola
+    # unica; la percentuale sulla farina non si mostra come esatta (conversione derivata, 0,15-0,17%).
+    # Fuori da quelle condizioni: la stima della regola unica, dichiarata stima, con la nota sul disciplinare.
+    lievito_riferimento = None
+    nota_stg = None
+    if tipo == "pizza_napoletana" and metodo == "diretto":
+        if R.napoletana_in_condizioni_stg(ore_lievitazione, temp_ambiente):
+            lievito_g = round(acqua_tot / 1000.0 * R.NAPOLETANA_LIEVITO_G_PER_LITRO, 2)
+            lievito_pct = None
+            lievito_riferimento = "disciplinare_stg"
+            a, b = R.NAPOLETANA_LIEVITO_PCT_DERIVATO
+            lievito_nota = _L(STR["lievito_stg"], lang).format(g=_num(R.NAPOLETANA_LIEVITO_G_PER_LITRO),
+                                                              a=_num(a), b=_num(b))
+        elif _dose["valido"]:
+            lievito_riferimento = "stima_regola_unica"
+            nota_stg = _L(STR["lievito_stima_non_stg"], lang)
 
     # 3. TEMPERATURA ACQUA
     _temp_fin = temp_finale_voluta if temp_finale_voluta else tp["temp_finale"]
-    temp_acqua = _temp_acqua(_temp_fin, temp_farina, temp_ambiente)
+    # CAL12: con biga o poolish la temperatura del prefermento entra nel conto (fattore 4)
+    _t_pre = PREFERMENTO_ORE_T[metodo][1] if metodo in PREFERMENTO_ORE_T else None
+    temp_acqua = _temp_acqua(_temp_fin, temp_farina, temp_ambiente, _t_pre)
 
     # 4. PREFERMENTO (se biga/poolish/madre)
     prefermento = None
@@ -377,21 +450,25 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
         "dosi": {"farina": farina_tot, "acqua": acqua_tot, "sale": sale, "olio": olio or None,
                  "lievito_fresco": lievito_g, "lievito_pct": lievito_pct, "lievito_nota": lievito_nota},
         "temperatura_acqua": temp_acqua,
+        "temperatura_acqua_nota": _L(STR["acqua_regola"], lang),
+        "fonte_parametri": _L(STR["fonte_stg"], lang) if tp.get("fonte") else _L(STR["fonte_esempio"], lang),
         "temp_finale_impasto": _temp_fin,
         "prefermento": prefermento,
         "cottura": tp["cottura"],
         "timeline": _timeline_inversa(ora_sfornata, metodo, ore_lievitazione, tp, lang, piano_frigo, base=base),
-        "note": (lievito_nota + " " + _L(STR["acqua_nota"], lang).format(tf=tp["temp_finale"])
+        "note": (lievito_nota + " " + _L(STR["acqua_nota"], lang).format(tf=_num(_temp_fin))
                  if lievito_nota else
-                 _L(STR["note_fuori"], lang).format(ta=_num(temp_ambiente), tf=tp["temp_finale"])
+                 _L(STR["note_fuori"], lang).format(ta=_num(temp_ambiente), tf=_num(_temp_fin))
                  if not _dose["valido"] else
                  _L(STR["note_frigo"], lang).format(
                      pu=_num(piano_frigo["puntata"]), fr=_num(piano_frigo["frigo"]),
                      ap=_num(piano_frigo["appretto"]), ta=_num(temp_ambiente), tf=_num(TEMP_FRIGO),
-                     riduz=_num(round(1 / R.FRIGO_FRAZIONE)), tfin=tp["temp_finale"])
+                     riduz=_num(round(1 / R.FRIGO_FRAZIONE)), tfin=_num(_temp_fin))
                  if piano_frigo else
-                 _L(STR["note"], lang).format(ta=_num(temp_ambiente), ore=_num(ore_lievitazione), tf=tp["temp_finale"])),
-        "lievito_valido": bool(_dose["valido"]),
+                 _L(STR["note"], lang).format(ta=_num(temp_ambiente), ore=_num(ore_lievitazione), tf=_num(_temp_fin)))
+                + ((" " + nota_stg) if nota_stg else ""),
+        "lievito_riferimento": lievito_riferimento,
+        "lievito_valido": bool(_dose["valido"]) or lievito_riferimento == "disciplinare_stg",
         "frigo": bool(piano_frigo),
         "diagnosi_disponibile": True,
     }
