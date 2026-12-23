@@ -125,13 +125,17 @@ def converti_quantita():
     else:
         return jsonify({"errore": "conversione supportata solo tra g e ml"}), 400
     stato = "riferimento" if k in _LIQUIDI_RIFERIMENTO else "stima"
-    fonte = R.FONTE_SACCAROSIO if k.startswith("sciroppo di zucchero") else "tabella densita' standard"
+    saccarosio = k.startswith("sciroppo di zucchero")
+    fonte = R.FONTE_SACCAROSIO if saccarosio else "tabella densita' standard"
+    # giro 2: la tabella USDA vale per il SOLO saccarosio in acqua; altre preparazioni non ne prendono il numero
+    nota_sacc = (" Vale per una soluzione di solo saccarosio in acqua a 20 °C: con miele, glucosio, zucchero "
+                 "di canna integrale o altri ingredienti è un'approssimazione.") if saccarosio else ""
     return jsonify({
         "ingrediente": k, "densita_g_ml": dens,
         "valore_in": valore, "unita_in": da,
         "valore_out": round(out, 2), "unita_out": a,
         "provenienza": {"stato": stato, "fonte": fonte, "formula": "ml=g/d ; g=ml*d"},
-        "nota": _NOTA + (" Densita' arida: varia molto col confezionamento." if stato == "stima" else ""),
+        "nota": _NOTA + (" Densita' arida: varia molto col confezionamento." if stato == "stima" else "") + nota_sacc,
     })
 
 

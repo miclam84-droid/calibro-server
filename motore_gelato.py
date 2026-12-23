@@ -25,13 +25,29 @@ import regole_uniche as R
 
 DE_GLUCOSIO = 40   # DE dichiarato dello sciroppo di glucosio della tabella
 # PAC (potere anticongelante) e POD (potere dolcificante) per zucchero (riferito al saccarosio=100)
+# Giro 2 (revisore, CAL14): per ogni valore è dichiarata la PROVENIENZA, in tre classi distinte:
+#  - "definizione": il saccarosio è il riferimento (100 per costruzione);
+#  - "derivazione teorica": PAC dalla legge colligativa, 100 × 342,30 / M (regole_uniche, sezione L);
+#  - "non verificato": nessuna fonte con pagina. Tutti i POD diversi dal saccarosio sono qui.
+#  "Dato documentato" (con fonte e pagina): nessuno, per ora, in questa tabella.
+DEFINIZIONE, DERIVAZIONE, NON_VERIFICATO = "definizione", "derivazione teorica", "non verificato"
 ZUCCHERI = {
-    "saccarosio": {"pac": 100, "pod": 100},
-    "destrosio": {"pac": 190, "pod": 70},
+    "saccarosio": {"pac": 100, "pod": 100, "provenienza": {"pac": DEFINIZIONE, "pod": DEFINIZIONE}},
+    # destrosio, M 180,16: 100 × 342,30 / 180,16 = 190
+    "destrosio": {"pac": round(100 * R.M_SACCAROSIO / R.M_DESTROSIO), "pod": 70,
+                  "provenienza": {"pac": DERIVAZIONE, "pod": NON_VERIFICATO}},
     "sciroppo_glucosio": {"pac": R.pac_glucosio(DE_GLUCOSIO), "pod": 50, "de": DE_GLUCOSIO,
-                          "nota": "PAC dal modello colligativo (1,90 × DE, DE 40); POD 50: stima non verificata"},
-    "zucchero_invertito": {"pac": 190, "pod": 130},
-    "miele": {"pac": 190, "pod": 130},
+                          "provenienza": {"pac": DERIVAZIONE + " (DE 40 dichiarato)", "pod": NON_VERIFICATO},
+                          "nota": "PAC derivato dal modello colligativo (1,90 × DE, con DE 40 dichiarato); "
+                                  "POD 50: valore non verificato, non consolidato"},
+    # zucchero invertito = glucosio + fruttosio, M media 180: stesso PAC del destrosio
+    "zucchero_invertito": {"pac": round(100 * R.M_SACCAROSIO / R.M_DESTROSIO), "pod": 130,
+                           "provenienza": {"pac": DERIVAZIONE, "pod": NON_VERIFICATO}},
+    # miele trattato come zucchero invertito sulla sostanza secca: il miele vero ha acqua e altri zuccheri
+    "miele": {"pac": round(100 * R.M_SACCAROSIO / R.M_DESTROSIO), "pod": 130,
+              "provenienza": {"pac": DERIVAZIONE + " (come zucchero invertito, sul secco)", "pod": NON_VERIFICATO},
+              "nota": "PAC come zucchero invertito sul secco (il miele contiene anche acqua e altri zuccheri); "
+                      "POD 130: valore non verificato"},
 }
 
 # mix zuccheri di default: regola classica del gelato alla crema (saccarosio + destrosio per alzare il PAC)
@@ -97,10 +113,13 @@ def progetta_gelato(tipo="crema", quantita_g=1000, temp_vetrina=-12, mix_zuccher
             "composizione": mix_desc,
             "pac_index": round(pac_index, 1),   # saccarosio=100; >100 = piu' anticongelante (gelato piu' morbido)
             "pod_index": round(pod_index, 1),   # saccarosio=100; <100 = meno dolce a parita' di peso
-            "nota": "PAC/POD = media pesata della tabella ZUCCHERI (saccarosio=100). "
+            "provenienza": {n: ZUCCHERI[n]["provenienza"] for n in mix_norm},
+            "nota": "PAC/POD = media pesata della tabella ZUCCHERI (saccarosio=100). PAC: derivazione teorica "
+                    "dalla legge colligativa (soluzione diluita, sul secco). POD diversi dal saccarosio: valori "
+                    "non verificati, non consolidati: la dolcezza si giudica all'assaggio. "
                     "PAC>100: il mix abbassa il punto di congelamento piu' del solo saccarosio (gelato piu' spatolabile a freddo). "
                     "POD<100: a parita' di grammi e' meno dolce del saccarosio."
-                    + ("".join(" Sciroppo di glucosio: " + x + "." for x in note_zuccheri)),
+                    + ("".join(" " + x + "." for x in note_zuccheri)),
         },
         "stima_su_massa_zuccheri": {
             "massa_zuccheri_g": f"~{massa_zuccheri_g}g (sul centro {zuccheri_centro}% del range {tipo})",

@@ -239,17 +239,19 @@ NOTA_VINO = ("Minuti: stima di mestiere, senza misure pubblicate (il raffreddame
 POSITIVI = {
     "idratazione_pane": ["farina_g"],
     "estrazione_caffe": ["dose_g", "bevanda_g"],
-    "bilanciamento_sour": [],
     "pareggia_acidita": ["vol_ml"],
     "conversione_teglie": ["base1_cm", "alt1_cm", "base2_cm", "alt2_cm", "diametro1_cm", "diametro2_cm"],
-    "resa_calo_peso": ["peso_crudo_g"],
+    "resa_calo_peso": ["peso_crudo_g", "prezzo_vendita", "porzioni"],
     "scalatore_impasto": ["peso_totale_g"],
+    "food_cost_piatto": ["prezzo_vendita"],
+    "bilanciamento_sour": [],
 }
 NON_NEGATIVI = {
     "idratazione_pane": ["acqua_g"],
     "estrazione_caffe": [],
-    "bilanciamento_sour": ["spirit_vol", "agrume_vol", "sciroppo_vol"],
+    "bilanciamento_sour": ["spirit_vol", "agrume_vol", "sciroppo_vol", "dil_perc"],
     "resa_calo_peso": ["costo_kg"],
+    "diluizione": ["dil_perc"],
 }
 # Percentuali di composizione: per definizione tra 0 e 100.
 PERCENTUALI = {
@@ -270,6 +272,9 @@ INSOLITI = {
 TESTI_CONTROLLI = {
     "non_numero": {"it": "«{campo}» non è un numero.", "en": "«{campo}» is not a number.",
                    "es": "«{campo}» no es un número."},
+    "non_finito": {"it": "«{campo}» deve essere un numero finito (niente NaN o infinito).",
+                   "en": "«{campo}» must be a finite number (no NaN or infinity).",
+                   "es": "«{campo}» debe ser un número finito (nada de NaN ni infinito)."},
     "positivo": {"it": "«{campo}» deve essere maggiore di zero.", "en": "«{campo}» must be greater than zero.",
                  "es": "«{campo}» debe ser mayor que cero."},
     "non_negativo": {"it": "«{campo}» non può essere negativo.", "en": "«{campo}» can't be negative.",
@@ -317,6 +322,12 @@ NOMI_CAMPI = {
     "brix": {"it": "Brix", "en": "Brix", "es": "Brix"},
     "peso_totale_g": {"it": "Peso totale", "en": "Total weight", "es": "Peso total"},
     "idratazione_perc": {"it": "Idratazione", "en": "Hydration", "es": "Hidratación"},
+    "prezzo_vendita": {"it": "Prezzo di vendita", "en": "Selling price", "es": "Precio de venta"},
+    "porzioni": {"it": "Porzioni", "en": "Portions", "es": "Porciones"},
+    "grammi": {"it": "Grammi", "en": "Grams", "es": "Gramos"},
+    "prezzo_kg": {"it": "Prezzo al kg", "en": "Price per kg", "es": "Precio por kg"},
+    "dil_perc": {"it": "Diluizione", "en": "Dilution", "es": "Dilución"},
+    "abv_perc": {"it": "Gradazione", "en": "Strength", "es": "Graduación"},
     "ey_perc": {"it": "Resa di estrazione", "en": "Extraction yield", "es": "Rendimiento de extracción"},
 }
 
@@ -329,10 +340,47 @@ def nome_campo(campo, lang="it"):
     return _tr(NOMI_CAMPI.get(campo, {"it": campo}), lang)
 
 
+_CAMPI_TESTO = {"nome", "tipo_vino", "metodo", "forma1", "forma2", "tecnica", "calcolo", "tipo"}
+
+
 def controlla_ingressi(calcolo, parametri, lang="it"):
     """CAL09: None se gli ingressi sono possibili, altrimenti il messaggio (nella lingua chiesta).
     Controlla solo ciò che è impossibile per definizione; l'insolito è avviso_insoliti."""
     p = parametri if isinstance(parametri, dict) else {}
+
+    # giro 2 (revisore): NaN e infinito in QUALUNQUE parametro, anche annidato (ingredienti della
+    # diluizione e del food cost, percentuali dello scalatore) o opzionale (prezzo, porzioni, dil_perc).
+    def _non_finito(v, nome):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                r = _non_finito(x, k)
+                if r:
+                    return r
+            return None
+        if isinstance(v, (list, tuple)):
+            for x in v:
+                r = _non_finito(x, nome)
+                if r:
+                    return r
+            return None
+        if isinstance(v, bool) or v is None:
+            return None
+        if isinstance(v, (int, float)):
+            x = float(v)
+        elif isinstance(v, str):
+            if nome in _CAMPI_TESTO:     # «Nan» (il pane) è un nome, non un NaN
+                return None
+            try:
+                x = float(v.strip().replace(",", "."))
+            except ValueError:
+                return None          # testo vero (nome, forma, metodo): non è un numero
+        else:
+            return None
+        return None if math.isfinite(x) else nome
+
+    campo_nf = _non_finito(p, "")
+    if campo_nf is not None:
+        return _tr(TESTI_CONTROLLI["non_finito"], lang).format(campo=nome_campo(campo_nf, lang) if campo_nf else "?")
 
     def _num(campo):
         v = p.get(campo)
@@ -368,6 +416,28 @@ def controlla_ingressi(calcolo, parametri, lang="it"):
         x, _ = _num("calo_perc")
         if x is not None and x >= 100:
             return _tr(TESTI_CONTROLLI["calo_100"], lang)
+    if calcolo == "food_cost_piatto":
+        for i in (p.get("ingredienti") or []):
+            if not isinstance(i, dict):
+                continue
+            for campo in ("grammi", "prezzo_kg"):
+                v = i.get(campo)
+                if v in (None, ""):
+                    continue
+                try:
+                    x = float(str(v).replace(",", "."))
+                except (TypeError, ValueError):
+                    return _tr(TESTI_CONTROLLI["non_numero"], lang).format(campo=nome_campo(campo, lang))
+                if x < 0:
+                    return _tr(TESTI_CONTROLLI["non_negativo"], lang).format(campo=nome_campo(campo, lang))
+    if calcolo == "scalatore_impasto" and isinstance(p.get("percentuali"), dict):
+        for k, v in p["percentuali"].items():
+            try:
+                x = float(str(v).replace(",", "."))
+            except (TypeError, ValueError):
+                return _tr(TESTI_CONTROLLI["non_numero"], lang).format(campo=k)
+            if x < 0:
+                return _tr(TESTI_CONTROLLI["non_negativo"], lang).format(campo=k)
     if calcolo == "diluizione":
         for i in (p.get("ingredienti") or []):
             if not isinstance(i, dict):
@@ -505,10 +575,22 @@ def alcol_potenziale_oiv(brix):
 #   caratteristiche dell'impasto e lievitazione (p. L 34/11), cottura (p. L 34/12).
 #   Riaperto il 23/12/2026 (testo ES della Gazzetta ufficiale, su boe.es):
 #   https://www.boe.es/doue/2010/034/L00007-00016.pdf
+#   Testo IT: GURI serie generale n. 56 del 9-3-2010, allegato, art. 3, 1): «Si versa un litro di acqua
+#   nell'impastatrice, si scioglie una quantità di sale marino compresa tra i 50 e i 55 g, si aggiunge il
+#   10% della farina rispetto alla quantità complessiva prevista, successivamente si stemperano 3 g di
+#   lievito di birra, […] si aggiungono gradualmente 1800 g di farina W 220-380 fino al raggiungimento
+#   della consistenza desiderata».
 #   - 1 litro d'acqua, 50-55 g di sale marino, 3 g di lievito di birra, 1 800 g di farina W 220-380;
 #   - temperatura di lievitazione dell'impasto: 25 °C (tolleranza circa 10%);
 #   - lievitazione 2 h in massa + 4-6 h in panetti da 180-250 g; cottura 485 °C circa, 60-90 s.
-# Da qui: idratazione 1000/1800 = 55,6%; sale 50-55/1800 = 2,8-3,1%; lievito 3/1800 = 0,17%.
+# Da qui: idratazione 1000/1800 = 55,6%; sale 50-55/1800 = 2,8-3,1%.
+# LIEVITO (giro 2, revisore): il riferimento ORIGINALE è «3 g di lievito di birra per litro d'acqua»,
+#   un valore unico, non un intervallo. La percentuale sulla farina è solo una CONVERSIONE DERIVATA, e il
+#   denominatore è ambiguo: la farina si aggiunge «fino al punto di pasta» e il testo non dice se i 1800 g
+#   comprendono il 10% iniziale. 3/2000 = 0,15% (se 1800 g sono il 90% restante), 3/1800 = 0,17% (se sono
+#   il totale): «circa 0,15-0,17% sulla farina, conversione derivata». Mai presentata come esatta.
+# CONDIZIONI DEL DISCIPLINARE (per mostrare il riferimento STG nel planner): lievitazione 2 h + 4-6 h,
+#   cioè 6-8 h in tutto; temperatura 25 °C con tolleranza ± 10%, cioè 22,5-27,5 °C.
 NAPOLETANA_STG = {
     "acqua_g": 1000.0, "farina_g": 1800.0, "sale_g": (50.0, 55.0), "lievito_g": 3.0,
     "W": "220-380", "temp_impasto_c": 25.0, "panetti_g": (180, 250),
@@ -516,7 +598,19 @@ NAPOLETANA_STG = {
 }
 NAPOLETANA_IDRATAZIONE = round(NAPOLETANA_STG["acqua_g"] / NAPOLETANA_STG["farina_g"] * 100, 1)   # 55,6
 NAPOLETANA_SALE_PCT = round(NAPOLETANA_STG["sale_g"][0] / NAPOLETANA_STG["farina_g"] * 100, 1)    # 2,8
-NAPOLETANA_LIEVITO_PCT = round(NAPOLETANA_STG["lievito_g"] / NAPOLETANA_STG["farina_g"] * 100, 2)  # 0,17
+NAPOLETANA_LIEVITO_G_PER_LITRO = NAPOLETANA_STG["lievito_g"]          # 3 g per litro d'acqua (riferimento originale)
+NAPOLETANA_LIEVITO_PCT_DERIVATO = (round(NAPOLETANA_STG["lievito_g"] / 2000.0 * 100, 2),        # 0,15
+                                   round(NAPOLETANA_STG["lievito_g"] / NAPOLETANA_STG["farina_g"] * 100, 2))  # 0,17
+NAPOLETANA_CONDIZIONI = {"ore": (6.0, 8.0), "temp_c": (22.5, 27.5)}
+
+
+def napoletana_in_condizioni_stg(ore, temp_c):
+    """True se ore e temperatura stanno dentro le condizioni del disciplinare (6-8 h, 25 °C ± 10%)."""
+    (o1, o2), (t1, t2) = NAPOLETANA_CONDIZIONI["ore"], NAPOLETANA_CONDIZIONI["temp_c"]
+    try:
+        return o1 <= float(ore) <= o2 and t1 <= float(temp_c) <= t2
+    except (TypeError, ValueError):
+        return False
 FONTE_STG = "Reg. (UE) n. 97/2010, «Pizza Napoletana» STG, disciplinare (GU L 34 del 5.2.2010, pp. 10-12)"
 
 # Temperatura dell'acqua per centrare la temperatura dell'impasto.
@@ -556,12 +650,13 @@ def pac_glucosio(de):
 # ════════════════════════════════════════════════════════════════════════════════
 # M. FOOD COST (CAL15): una scala sola
 # ════════════════════════════════════════════════════════════════════════════════
-# STIMA DI MESTIERE, nessuna fonte con pagina: soglie 30% e 35% (dipendono dal tipo di locale).
+# RIFERIMENTO OPERATIVO (stima di mestiere), non una soglia universale; nessuna fonte con pagina:
+# soglie 30% e 35% (dipendono dal tipo di locale).
 # La stessa scala dà il giudizio e la finestra del «Dove sei» (sotto 35%): niente più 25-33 accanto a 30/35.
 FOOD_COST_SOGLIA_BASSA = 30.0
 FOOD_COST_SOGLIA_ALTA = 35.0
-NOTA_FOOD_COST = ("Soglie del food cost (30% e 35%): stima di mestiere, senza fonte con pagina; cambiano col "
-                  "tipo di locale. Il conto (costo / prezzo × 100) è esatto.")
+NOTA_FOOD_COST = ("Soglie del food cost (30% e 35%): riferimento operativo, stima di mestiere senza fonte con "
+                  "pagina, non una soglia universale; cambiano col tipo di locale. Il conto (costo / prezzo × 100) è esatto.")
 
 
 def fascia_food_cost(pct):
@@ -628,14 +723,14 @@ def descrizione_pubblica():
             "es": "Vino: los minutos son una estimación de oficio, sin mediciones publicadas; en la nevera es cuestión de horas. Compruébalo con el termómetro.",
         },
         "sour": {
-            "it": "Sour: gradazione, zucchero (g/100 ml) e acidità nel bicchiere sono conti esatti; la densità dello sciroppo viene dalla tabella del saccarosio USDA (2025). Nessun giudizio «in equilibrio»: le zone di riferimento non hanno ancora una fonte verificata.",
-            "en": "Sour: strength, sugar (g/100 ml) and acidity in the glass are exact maths; syrup density comes from the USDA sucrose table (2025). No «balanced» verdict: the reference zones don't have a verified source yet.",
-            "es": "Sour: graduación, azúcar (g/100 ml) y acidez en el vaso son cuentas exactas; la densidad del jarabe viene de la tabla de sacarosa del USDA (2025). Ningún juicio «en equilibrio»: las zonas de referencia aún no tienen una fuente verificada.",
+            "it": "Sour: gradazione, zucchero (g/100 ml) e acidità nel bicchiere sono conti esatti; la densità dello sciroppo viene dalla tabella del saccarosio USDA (2025), che vale per una soluzione di solo saccarosio in acqua (con miele, glucosio o altri ingredienti è un'approssimazione). Nessun giudizio «in equilibrio»: le zone di riferimento non hanno ancora una fonte verificata.",
+            "en": "Sour: strength, sugar (g/100 ml) and acidity in the glass are exact maths; syrup density comes from the USDA sucrose table (2025), valid for a solution of sucrose only in water (with honey, glucose or other ingredients it's an approximation). No «balanced» verdict: the reference zones don't have a verified source yet.",
+            "es": "Sour: graduación, azúcar (g/100 ml) y acidez en el vaso son cuentas exactas; la densidad del jarabe viene de la tabla de sacarosa del USDA (2025), válida para una solución de solo sacarosa en agua (con miel, glucosa u otros ingredientes es una aproximación). Ningún juicio «en equilibrio»: las zonas de referencia aún no tienen una fuente verificada.",
         },
         "brix": {
-            "it": f"Brix → grado potenziale: tabella II del metodo OIV-MA-AS2-02 (mosti, lettura a 20 °C), da {num_it(OIV_BRIX_MIN)} a {num_it(OIV_BRIX_MAX)} °Bx. Solo mosto d'uva; è il grado se tutto lo zucchero fermenta; fuori dall'intervallo, nessun numero.",
-            "en": f"Brix → potential alcohol: table II of OIV method OIV-MA-AS2-02 (musts, reading at 20 °C), from {num_it(OIV_BRIX_MIN)} to {num_it(OIV_BRIX_MAX)} °Bx. Grape must only; it's the strength if all the sugar ferments; outside the range, no number.",
-            "es": f"Brix → grado potencial: tabla II del método OIV-MA-AS2-02 (mostos, lectura a 20 °C), de {num_it(OIV_BRIX_MIN)} a {num_it(OIV_BRIX_MAX)} °Bx. Solo mosto de uva; es el grado si fermenta todo el azúcar; fuera del intervalo, ningún número.",
+            "it": f"Brix → grado potenziale: tabella II del metodo OIV-MA-AS2-02 (mosti, lettura a 20 °C), da {num_it(OIV_BRIX_MIN)} a {num_it(OIV_BRIX_MAX)} °Bx. Solo mosto d'uva (non succhi di altra frutta, non sciroppi); lettura a 20 °C, altrimenti va corretta per la temperatura del rifrattometro (Tabella I dello stesso metodo, qui non applicata); è il grado se tutti gli zuccheri fermentano; fuori dall'intervallo, nessun numero.",
+            "en": f"Brix → potential alcohol: table II of OIV method OIV-MA-AS2-02 (musts, reading at 20 °C), from {num_it(OIV_BRIX_MIN)} to {num_it(OIV_BRIX_MAX)} °Bx. Grape must only (not other fruit juices, not syrups); reading at 20 °C, otherwise it must be corrected for the refractometer temperature (Table I of the same method, not applied here); it's the strength if all the sugars ferment; outside the range, no number.",
+            "es": f"Brix → grado potencial: tabla II del método OIV-MA-AS2-02 (mostos, lectura a 20 °C), de {num_it(OIV_BRIX_MIN)} a {num_it(OIV_BRIX_MAX)} °Bx. Solo mosto de uva (no zumos de otra fruta, no jarabes); lectura a 20 °C, si no hay que corregirla por la temperatura del refractómetro (Tabla I del mismo método, aquí no aplicada); es el grado si fermentan todos los azúcares; fuera del intervalo, ningún número.",
         },
         "teglie": {
             "it": "Teglie: si scala per superficie (rettangolo: lato × lato; tonda: π × raggio²), a parità di spessore dell'impasto.",
@@ -643,9 +738,9 @@ def descrizione_pubblica():
             "es": "Moldes: se escala por superficie (rectángulo: lado × lado; redondo: π × radio²), con el mismo grosor de masa.",
         },
         "food_cost": {
-            "it": f"Food cost: il conto è costo / prezzo × 100. Le soglie ({num_it(FOOD_COST_SOGLIA_BASSA)}% e {num_it(FOOD_COST_SOGLIA_ALTA)}%) sono una stima di mestiere, senza fonte con pagina.",
-            "en": f"Food cost: the maths is cost / price × 100. The thresholds ({num_it(FOOD_COST_SOGLIA_BASSA)}% and {num_it(FOOD_COST_SOGLIA_ALTA)}%) are a craft estimate, with no page-cited source.",
-            "es": f"Food cost: la cuenta es costo / precio × 100. Los umbrales ({num_it(FOOD_COST_SOGLIA_BASSA)}% y {num_it(FOOD_COST_SOGLIA_ALTA)}%) son una estimación de oficio, sin fuente con página.",
+            "it": f"Food cost: il conto è costo / prezzo × 100. Le soglie ({num_it(FOOD_COST_SOGLIA_BASSA)}% e {num_it(FOOD_COST_SOGLIA_ALTA)}%) sono un riferimento operativo (stima di mestiere, senza fonte con pagina), non una soglia universale. Scalatore d'impasto: acqua {num_it(SCALATORE_ACQUA_PCT)}% e sale {num_it(SCALATORE_SALE_PCT)}% sono valori d'esempio (stime di mestiere); il lievito è la stessa stima della regola unica.",
+            "en": f"Food cost: the maths is cost / price × 100. The thresholds ({num_it(FOOD_COST_SOGLIA_BASSA)}% and {num_it(FOOD_COST_SOGLIA_ALTA)}%) are an operational reference (a craft estimate, no page-cited source), not a universal threshold. Dough scaler: water {num_it(SCALATORE_ACQUA_PCT)}% and salt {num_it(SCALATORE_SALE_PCT)}% are example values (craft estimates); the yeast is the same estimate as the single rule.",
+            "es": f"Food cost: la cuenta es costo / precio × 100. Los umbrales ({num_it(FOOD_COST_SOGLIA_BASSA)}% y {num_it(FOOD_COST_SOGLIA_ALTA)}%) son una referencia operativa (estimación de oficio, sin fuente con página), no un umbral universal. Escalador de masa: agua {num_it(SCALATORE_ACQUA_PCT)}% y sal {num_it(SCALATORE_SALE_PCT)}% son valores de ejemplo (estimaciones de oficio); la levadura es la misma estimación de la regla única.",
         },
         "controlli": {
             "it": "Valori impossibili (una percentuale fuori da 0–100, un peso negativo, un calo del 100%): nessun conto, te lo diciamo. Valori insoliti: il conto si fa, con un avviso; quelle soglie sono di mestiere.",
@@ -656,7 +751,8 @@ def descrizione_pubblica():
             "oiv_brix": [OIV_BRIX_MIN, OIV_BRIX_MAX],
             "food_cost_soglie": [FOOD_COST_SOGLIA_BASSA, FOOD_COST_SOGLIA_ALTA],
             "napoletana_stg": {"idratazione": NAPOLETANA_IDRATAZIONE, "sale_pct": NAPOLETANA_SALE_PCT,
-                               "lievito_pct": NAPOLETANA_LIEVITO_PCT, "W": NAPOLETANA_STG["W"],
+                               "lievito_g_per_litro_acqua": NAPOLETANA_LIEVITO_G_PER_LITRO,
+                               "lievito_pct_derivato": list(NAPOLETANA_LIEVITO_PCT_DERIVATO), "W": NAPOLETANA_STG["W"],
                                "temp_impasto_c": NAPOLETANA_STG["temp_impasto_c"]},
             "lievitazione_valida_da_c": VALIDO_DA_C, "lievitazione_valida_a_c": VALIDO_A_C,
             "ctmi": {"t_min": CTMI_T_MIN, "t_opt": CTMI_T_OPT, "t_max": CTMI_T_MAX},

@@ -226,3 +226,25 @@ def test_cocktail_volume_fuori_limite_messaggio(apri, server):
     pg.wait_for_function("document.body.innerText.indexOf('limite dello strumento')>=0")
     _foto(pg, "10-cocktail-limite.png")
     assert not pg.errori, pg.errori
+
+
+def test_giro2_napoletana_stg_3_g_per_litro_e_stima_fuori(apri, server):
+    pg = apri("it")
+    pg.goto(server + "/banco/panificazione")
+    pg.wait_for_selector("#tipo")
+    pg.select_option("#tipo", "pizza_napoletana")
+    pg.fill("#n", "6")
+    pg.fill("#ore", "7")
+    pg.fill("#tamb", "25")
+    pg.click("form button[type=submit]")
+    # aspetto il testo del risultato nuovo, non un risultato precedente già in pagina
+    pg.wait_for_function("document.body.innerText.indexOf(\"per litro d'acqua\")>=0")
+    testo = pg.inner_text("body")
+    assert "3 g di lievito di birra per litro d'acqua" in testo and "conversione derivata" in testo
+    _foto(pg, "11-napoletana-stg.png")
+    pg.fill("#tamb", "8")
+    pg.click("form button[type=submit]")
+    pg.wait_for_function("document.body.innerText.indexOf('Stima non disponibile a questa temperatura')>=0")
+    assert "da decidere al banco" in pg.inner_text("body")
+    _foto(pg, "12-napoletana-8-gradi.png")
+    assert not pg.errori, pg.errori

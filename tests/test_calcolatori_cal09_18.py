@@ -243,7 +243,7 @@ def test_cal14_pac_del_glucosio_coerente_col_suo_de():
     assert R.pac_glucosio(100) == motore_gelato.ZUCCHERI["destrosio"]["pac"] == 190
     assert "DE~60" not in _leggi("motore_gelato.py")
     r = motore_gelato.progetta_gelato(mix_zuccheri={"saccarosio": 0.7, "sciroppo_glucosio": 0.3})
-    assert "non verificata" in r["mix_zuccheri"]["nota"]
+    assert "non verificat" in r["mix_zuccheri"]["nota"]
 
 
 # ════════════════════════════════════════════════════════════════════════════

@@ -81,7 +81,9 @@ FORMULE_PANE = {
     "pizza napoletana": {"formula": (f"farina W {_RU.NAPOLETANA_STG['W']} 100%, acqua {_RU.NAPOLETANA_IDRATAZIONE:g}% "
                                      f"(1 l su 1,8 kg), sale {_RU.NAPOLETANA_SALE_PCT:g}-"
                                      f"{round(_RU.NAPOLETANA_STG['sale_g'][1] / _RU.NAPOLETANA_STG['farina_g'] * 100, 1):g}%, "
-                                     f"lievito di birra {_RU.NAPOLETANA_LIEVITO_PCT:g}%"),
+                                     f"lievito di birra {_RU.NAPOLETANA_LIEVITO_G_PER_LITRO:g} g per litro d'acqua "
+                                     f"(circa {_RU.NAPOLETANA_LIEVITO_PCT_DERIVATO[0]:g}-{_RU.NAPOLETANA_LIEVITO_PCT_DERIVATO[1]:g}% "
+                                     "sulla farina: conversione derivata)"),
                          "nota": ("Lievitazione 2h in massa + 4-6h in panetti da 180-250g, impasto a "
                                   f"{_RU.NAPOLETANA_STG['temp_impasto_c']:g}°C. Forno circa 485°C, 60-90s. "
                                   "Disciplinare STG, Reg. UE 97/2010.")},
