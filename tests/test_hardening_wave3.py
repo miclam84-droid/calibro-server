@@ -4,7 +4,8 @@ Fix #1: auth admin fail-closed in routes/admin_panel.py.
   Prima: /admin/logs e /admin/logs/summary confrontavano ?s= con os.environ.get(
   "ADMIN_SECRET", "") usando !=. Con ADMIN_SECRET ASSENTE il default "" rendeva
   "" != "" falso → accesso CONSENTITO senza secret (fail-OPEN). Ora passano per
-  _admin_ok (hmac.compare_digest, NEGA se il secret manca), preservando ?s=.
+  _admin_ok (hmac.compare_digest, NEGA se il secret manca). Dal criterio C7 (23/12) ?s= non
+  autentica più: solo header X-Admin-Secret o sessione admin (admin_auth.py).
   /admin/context (PANEL_SECRET, contratto con Cifra) era già fail-closed: qui si
   verifica solo che il confronto resti a tempo costante e che ?s= continui a valere.
 
@@ -38,8 +39,8 @@ def test_admin_ok_confronto_secret(monkeypatch):
     app = flask.Flask(__name__)
     with app.test_request_context("/admin/logs?s=sbagliato"):
         assert admin_panel._admin_ok(flask.request) is False
-    with app.test_request_context("/admin/logs?s=giusto"):   # retrocompat ?s=
-        assert admin_panel._admin_ok(flask.request) is True
+    with app.test_request_context("/admin/logs?s=giusto"):   # C7: ?s= non autentica più
+        assert admin_panel._admin_ok(flask.request) is False
     with app.test_request_context("/admin/logs", headers={"X-Admin-Secret": "giusto"}):
         assert admin_panel._admin_ok(flask.request) is True
 

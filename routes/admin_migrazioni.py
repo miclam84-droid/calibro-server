@@ -38,8 +38,9 @@ from routes.admin import (
 @bp.route("/v1/admin/migrate-modello", methods=["POST"])
 def admin_migrate_modello():
     """Aggiunge colonna modello a log_domande se non esiste."""
-    secret = request.json.get("secret","") if request.json else ""
-    if not hmac.compare_digest(str(secret), str(os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    secret = (request.get_json(silent=True) or {}).get("secret", "")
+    if not (_aa.admin_ok(request) or _aa.segreto_giusto(secret)):
         return jsonify({"errore":"non autorizzato"}), 403
     if not DATABASE_URL:
         return jsonify({"errore":"no db"}), 503
@@ -1486,7 +1487,7 @@ def admin_genera_ganci():
     """Genera UNA domanda-gancio per ogni fenomeno, partendo dalla scheda esistente.
     La domanda apre la lezione ('Perché...?') invece del secco 'X è...'.
     Generata con GPT-4o mini (economico), salvata nel campo data.gancio.
-    Uso: /admin/genera-ganci?s=SECRET  (aggiungi &solo=fen-acidita per testarne uno)"""
+    Uso: /admin/genera-ganci  (aggiungi &solo=fen-acidita per testarne uno)"""
     import ai_gateway as GW
     if not _admin_ok(request):
         return "Forbidden", 403
@@ -2167,7 +2168,7 @@ def admin_correggi_accenti():
 def admin_correggi_principi_primari():
     """Corregge il PRIMO principio (quello in cima alla nuova scheda) di alcuni fenomeni
     dove era sbagliato o secondario. Strategia: rimuovo l'edge verso il principio sbagliato,
-    così resta quello corretto come unico/primo. ?s=SECRET."""
+    così resta quello corretto come unico/primo. Auth: header X-Admin-Secret o sessione admin."""
     if not _admin_ok(request):
         return "Forbidden", 403
     import json as _json
@@ -2893,7 +2894,7 @@ def admin_assegna_node_kind():
 def admin_genera_serbatoio():
     """Genera liste di piatti canonici VERI via AI e le accumula in mappa_ai_generata.py.
     Riempie il serbatoio in VOLUME (centinaia per giro) invece di aggiungere a mano.
-    Uso: /admin/genera-serbatoio?s=SECRET&disciplina=bar&area=internazionale&quanti=60"""
+    Uso: /admin/genera-serbatoio?disciplina=bar&area=internazionale&quanti=60"""
     from flask import request, jsonify
     import os
     if not _admin_ok(request):

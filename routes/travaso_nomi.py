@@ -63,15 +63,16 @@ def _pianifica_travaso(nodi, nomi_en):
     return da_scrivere, candidati, trovati, senza
 
 
-@bp_travaso_nomi.route("/admin/travaso-nomi-en")
+@bp_travaso_nomi.route("/admin/travaso-nomi-en", methods=["GET", "POST"])
 def travaso_nomi_en():
-    """DRY-RUN di default (?s=ADMIN_SECRET). &esegui=1 scrive (fill-only, backup, transazione).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup, transazione).
     &limite=N / &offset=N per lavorare a blocchi. Travasa data.nomi.en dai nomi gia'
     presenti nella tabella `ingredienti_nomi` (lang='en'), sbloccando il search USDA."""
     import hmac as _hmac
     import psycopg2
 
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

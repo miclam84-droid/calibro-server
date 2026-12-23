@@ -235,11 +235,12 @@ def copertura_stato_json():
 
 @bp_cop_stato.route("/copertura-stato")
 def copertura_stato_page():
-    """Pagina interna (ops) col numero di copertura. Gate server-side ?s=ADMIN_SECRET."""
+    """Pagina interna (ops) col numero di copertura. Gate server-side: controllo admin centrale (header X-Admin-Secret o sessione admin); senza, rimanda a /admin/accesso."""
     import os as _os, hmac as _hmac
     from flask import request as _req, make_response
-    if not _hmac.compare_digest(str(_req.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
+    import admin_auth as _aa
+    if not _aa.admin_ok(_req):
+        return _aa.vai_ad_accesso()
     resp = make_response(render_template("copertura-stato.html"))
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -253,7 +254,8 @@ def fenomeni_stato():
     dei tre fronti (cucina/lievitati/bar) sorgentare. Nessuna scrittura."""
     import os as _os, hmac as _hmac, json as _json
     from flask import request as _req
-    if not _hmac.compare_digest(str(_req.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(_req):
         return jsonify({"errore": "non autorizzato"}), 403
     solo_non = _req.args.get("solo_non_sorgentati") == "1"
     disc_filtro = (_req.args.get("disciplina") or "").strip().lower()
@@ -309,7 +311,8 @@ def nucleo_stato():
     l'elenco. È il numero vero e il buco vero del fossato. Nessuna scrittura."""
     import os as _os, hmac as _hmac, json as _json
     from flask import request as _req
-    if not _hmac.compare_digest(str(_req.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(_req):
         return jsonify({"errore": "non autorizzato"}), 403
     ASSI_BASE = ("dolce", "salato", "grasso")  # i tre con derivazione reale (CIQUAL/USDA)
     try:

@@ -16,8 +16,8 @@
 # Sicurezza: _admin_ok, DRY-RUN di default (mostra il tasso di aggancio e cosa farebbe),
 # scrive solo con &esegui=1. Idempotente: ON CONFLICT sugli archi, nodi upsert.
 #
-# Uso:  /admin/importa-composti?s=SECRET        (anteprima)
-#       /admin/importa-composti?s=SECRET&esegui=1   (scrive)
+# Uso:  /admin/importa-composti        (anteprima)
+#       /admin/importa-composti?esegui=1   (scrive)
 # ============================================================
 import os, json, re, traceback
 from flask import Blueprint, request, jsonify
@@ -137,7 +137,7 @@ def _trova_ingrediente_esistente(cur, nome):
     return r[0] if r else None
 
 
-@bp_importa_composti.route("/admin/importa-composti")
+@bp_importa_composti.route("/admin/importa-composti", methods=["GET", "POST"])
 def importa_composti():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

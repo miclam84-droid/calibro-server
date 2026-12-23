@@ -706,7 +706,7 @@ def abbina_esteso_genera(ingrediente):
     return jsonify(risultato)
 
 
-@bp.route("/admin/aggiungi-ingrediente/<ingrediente>", methods=["GET"])
+@bp.route("/admin/aggiungi-ingrediente/<ingrediente>", methods=["GET", "POST"])
 def admin_aggiungi_ingrediente(ingrediente):
     """Aggiunge un ingrediente NUOVO al grafo generando i suoi COMPOSTI aromatici (via AI, fatti
     chimici). Poi il grafo trova gli abbinamenti DA SOLO dai composti condivisi. Il modo GIUSTO."""

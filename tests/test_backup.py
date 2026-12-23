@@ -35,7 +35,7 @@ def test_backup_fail_closed_senza_admin_secret(monkeypatch):
 def test_lista_volume_mancante_503(client, monkeypatch):
     monkeypatch.delenv("RAILWAY_VOLUME_MOUNT_PATH", raising=False)
     monkeypatch.delenv("BACKUP_DIR", raising=False)
-    r = client.get("/admin/backup-grafo/lista?s=segreto-test")
+    r = client.get("/admin/backup-grafo/lista", headers={"X-Admin-Secret": "segreto-test"})
     assert r.status_code == 503
 
 

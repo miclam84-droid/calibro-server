@@ -2364,12 +2364,13 @@ def tts():
         return jsonify({"errore": str(e)}), 500
 
 
-@bp.route("/admin/crea-colonna-profilo")
+@bp.route("/admin/crea-colonna-profilo", methods=["GET", "POST"])
 def admin_crea_colonna_profilo():
     """Crea la colonna profilo_sensoriale UNA VOLTA (non ad ogni richiesta).
-    Uso: /admin/crea-colonna-profilo?s=SECRET"""
+    Uso: /admin/crea-colonna-profilo"""
     import os as _os
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     if not DATABASE_URL:
         return jsonify({"ok": True, "nota": "no db"})
@@ -2390,9 +2391,10 @@ def admin_crea_colonna_profilo():
 
 @bp.route("/admin/diag-profilo")
 def admin_diag_profilo():
-    """Diagnostica: cattura l'errore esatto dell'endpoint profilo. /admin/diag-profilo?s=SECRET"""
+    """Diagnostica: cattura l'errore esatto dell'endpoint profilo. /admin/diag-profilo"""
     import os as _os, traceback as _tb
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     out = {}
     # test 1: _utente_da_token con token vuoto
@@ -2452,11 +2454,12 @@ def funnel_track():
 
 @bp.route("/admin/kpi")
 def admin_kpi():
-    """Dashboard KPI read-only (base del pannello). /admin/kpi?s=SECRET&giorni=30
+    """Dashboard KPI read-only (base del pannello). /admin/kpi?giorni=30
     Restituisce conteggi per evento, conversioni tra stadi, e content→paid via UTM.
     NON scrive nulla: sola lettura. Il pannello front-end consumerà questo JSON."""
     import os as _os
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     if not DATABASE_URL:
         return jsonify({"ok": True, "nota": "no db"})
@@ -2529,13 +2532,14 @@ def admin_kpi():
 
 @bp.route("/admin/coverage")
 def admin_coverage():
-    """Graph Coverage Score. /admin/coverage?s=SECRET
+    """Graph Coverage Score. /admin/coverage
     Analizza il grafo reale (nodes+edges) e restituisce, per disciplina:
     fenomeni, prodotti, tecniche, errori, densità di connessioni, e i buchi
     (fenomeni senza prodotti collegati, prodotti orfani, target mancanti).
     Non scrive nulla."""
     import os as _os
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     if not DATABASE_URL:
         return jsonify({"ok": True, "nota": "no db"})
@@ -2774,9 +2778,10 @@ def admin_coverage():
 def admin_collega_orfani():
     """Collega i fenomeni orfani ai prodotti (relazione si_manifesta_in).
     Gli archi sono definiti nel codice (non SQL da fuori = sicuro). Idempotente.
-    /admin/collega-orfani?s=SECRET&gruppo=bar"""
+    /admin/collega-orfani?gruppo=bar"""
     import os as _os, json as _json
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     gruppo = request.args.get("gruppo", "bar")
 
@@ -2887,9 +2892,10 @@ def admin_collega_orfani():
 def admin_collega_tecniche():
     """Collega i fenomeni bar alle tecniche (relazione realizzato_da).
     Archi definiti nel codice = sicuro. Idempotente. Ogni arco ha una nota causale.
-    /admin/collega-tecniche?s=SECRET&gruppo=bar"""
+    /admin/collega-tecniche?gruppo=bar"""
     import os as _os, json as _json
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     gruppo = request.args.get("gruppo", "bar")
 
@@ -2987,9 +2993,10 @@ def admin_collega_tecniche():
 def admin_collega_errori():
     """Collega gli Errori ai Fenomeni (relazione fallisce_come). Archi nel codice, idempotente.
     È il cuore della longevità/ritenzione: l'utente col problema al banco risale al fenomeno.
-    /admin/collega-errori?s=SECRET&gruppo=bar"""
+    /admin/collega-errori?gruppo=bar"""
     import os as _os, json as _json
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     gruppo = request.args.get("gruppo", "bar")
 
@@ -3040,9 +3047,10 @@ def admin_collega_ponti():
     """Crea i PONTI TRASVERSALI tra fenomeni di discipline diverse che condividono
     la stessa fisica/chimica (relazione 'unifica'). Sono il motore della longevità:
     l'utente scopre che una legge che usa nei cocktail governa anche la pasticceria.
-    Ogni ponte ha la spiegazione scientifica del legame. /admin/collega-ponti?s=SECRET"""
+    Ogni ponte ha la spiegazione scientifica del legame. /admin/collega-ponti"""
     import os as _os, json as _json
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
 
     # (fenomeno_A, fenomeno_B, legge_condivisa) — i 6 ponti su cui OpenAI+Gemini convergono.

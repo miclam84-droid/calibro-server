@@ -28,8 +28,9 @@ def _domande():
 
 
 def _admin(req):
-    s = os.environ.get("ADMIN_SECRET") or ""
-    return bool(s) and hmac.compare_digest(str(req.headers.get("X-Admin-Secret", "")), s)
+    # Solo header X-Admin-Secret (la pagina lo manda da sé): confronto del controllo centrale.
+    import admin_auth
+    return admin_auth.header_ok(req)
 
 
 def _db_sola_lettura():

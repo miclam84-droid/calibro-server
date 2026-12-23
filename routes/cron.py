@@ -11,8 +11,11 @@ bp_cron = Blueprint("cron", __name__)
 
 
 def _auth():
-    s = request.args.get("s", "")
-    return hmac.compare_digest(str(s), str(os.environ.get("ADMIN_SECRET") or ""))
+    # Solo header X-Admin-Secret (cron-job.org lo manda come "header personalizzato") o sessione
+    # admin: mai ?s= nell'indirizzo (criterio C7). Prima il confronto con ADMIN_SECRET vuoto
+    # dava True se anche ?s= era vuoto: ora fail-closed.
+    import admin_auth
+    return admin_auth.admin_ok(request)
 
 
 @bp_cron.route("/cron/ricarica-free")

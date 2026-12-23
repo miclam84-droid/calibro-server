@@ -10,7 +10,7 @@
 # (rimuove 'fonte' e marca provenienza.stato='stimato_AI'); questo audit misura il
 # debito legacy rimasto prima di quel fix.
 #
-# Gate: ADMIN_SECRET + ?s= (stesso pattern degli altri admin, hmac.compare_digest).
+# Gate: controllo admin centrale admin_auth.admin_ok (header X-Admin-Secret o sessione admin).
 # ============================================================
 import os
 import hmac
@@ -202,11 +202,10 @@ def audita_righe(righe):
 
 @bp_audit_prov.route("/admin/audit-provenienza")
 def audit_provenienza():
-    """READ-ONLY. ?s=ADMIN_SECRET. Conta i nodi con provenienza fabbricata dall'AI.
+    """READ-ONLY. Auth: header X-Admin-Secret o sessione admin. Conta i nodi con provenienza fabbricata dall'AI.
     Solo SELECT id, type, data FROM nodes — zero scritture."""
-    atteso = os.environ.get("ADMIN_SECRET") or ""
-    secret = request.args.get("s", "")
-    if not atteso or not hmac.compare_digest(str(secret), str(atteso)):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
 
     try:
