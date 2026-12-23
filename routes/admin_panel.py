@@ -24,7 +24,11 @@ def _admin_ok(req):
 @bp.route("/admin/context")
 def admin_context():
     """Metriche aggregate lette dal Galileo Control Panel.
-    Autenticato con PANEL_SECRET (segreto condiviso col pannello e con Cifra)."""
+    Autenticato con PANEL_SECRET (segreto condiviso col pannello e con Cifra).
+    ECCEZIONE C7, debito aperto: è l'unica rotta che accetta ancora un segreto in ?s= (PANEL_SECRET,
+    non la chiave admin), perché Cifra e il pannello Galileo la chiamano da fuori così. Migrazione
+    futura coordinata con loro: (1) accettare anche l'header X-Panel-Secret, (2) aggiornare i due
+    client, (3) togliere ?s= e l'esenzione in admin_auth.ESENTI_SEGRETO_URL."""
     atteso = os.environ.get("PANEL_SECRET") or ""
     if not atteso or not hmac.compare_digest(str(request.args.get("s", "")), str(atteso)):
         return "Forbidden", 403

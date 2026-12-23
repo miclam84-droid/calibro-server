@@ -41,7 +41,11 @@ METODI_SICURI = frozenset({"GET", "HEAD", "OPTIONS"})
 
 # Unica eccezione al rifiuto di ?s=: /admin/context NON usa ADMIN_SECRET ma PANEL_SECRET,
 # condiviso col Galileo Control Panel e con Cifra, che lo chiamano dall'esterno con ?s=.
-# Va spostato in un header insieme a quei client (fuori da questa PR, vedi testo al revisore).
+# DEBITO APERTO — migrazione futura, coordinata con Cifra e Galileo (PR separata):
+#   1. qui e in routes/admin_panel.admin_context accettare ANCHE l'header X-Panel-Secret;
+#   2. aggiornare Cifra e il pannello Galileo a mandare l'header (niente più ?s=);
+#   3. verificato che nessun client usa più ?s=, togliere /admin/context da questo elenco:
+#      da quel momento ?s= è rifiutato ovunque, senza eccezioni.
 ESENTI_SEGRETO_URL = frozenset({"/admin/context"})
 
 MSG_SEGRETO_IN_URL = (
@@ -233,12 +237,19 @@ def rifiuta_segreto_in_url():
 
 def spiega_serve_post(resp):
     """after_request: se il controllo ha negato SOLO perché un'operazione con effetti è stata chiesta
-    in GET con la sessione, il 401/403 della rotta diventa un 405 chiaro (Allow: POST). Per il
-    browser c'è un bottone che rimanda la stessa richiesta in POST con il token CSRF (un clic di
-    conferma); per script e fetch un JSON. L'indirizzo non contiene segreti (?s= è già rifiutato)."""
+    in GET con la sessione, la risposta di rifiuto della rotta (401/403, o il 302 verso
+    /admin/accesso delle pagine HTML: con una sessione valida rimanderebbe in tondo) diventa un 405
+    chiaro. Per il browser c'è un bottone che rimanda la stessa richiesta (stessi parametri) in POST
+    con il token CSRF; il bottone c'è solo se la rotta accetta POST. Per script e fetch un JSON.
+    L'indirizzo non contiene segreti (?s= è già rifiutato)."""
     from flask import g, request, jsonify, make_response
-    if not getattr(g, "admin_serve_post", False) or resp.status_code not in (401, 403):
+    if not getattr(g, "admin_serve_post", False):
         return resp
+    rimando_accesso = (resp.status_code in (301, 302, 303, 307, 308)
+                       and (resp.headers.get("Location") or "").startswith(PAGINA_ACCESSO))
+    if resp.status_code not in (401, 403) and not rimando_accesso:
+        return resp
+    accetta_post = bool(request.url_rule is not None and "POST" in (request.url_rule.methods or ()))
     msg = ("Questa operazione admin cambia dati (o lancia lavori/costi): con la sessione del browser "
            "si fa in POST con il token CSRF, non aprendo l'indirizzo. Usa il bottone di conferma, "
            "oppure l'header X-Admin-Secret da script.")
@@ -253,17 +264,20 @@ def spiega_serve_post(resp):
             "<body style='font-family:system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 16px'>"
             "<h1 style='font-size:22px'>Conferma operazione admin</h1>"
             f"<p>{escape(msg)}</p><p><code>{escape(azione)}</code></p>"
-            f"<form method='post' action='{escape(azione)}'>"
-            f"<input type='hidden' name='{CAMPO_CSRF}' value='{escape(sessione.get('csrf', ''))}'>"
-            "<button type='submit' style='min-height:48px;width:100%;font-size:16px'>Esegui (POST)</button>"
-            "</form></body></html>"
+            + (f"<form method='post' action='{escape(azione)}'>"
+               f"<input type='hidden' name='{CAMPO_CSRF}' value='{escape(sessione.get('csrf', ''))}'>"
+               "<button type='submit' style='min-height:48px;width:100%;font-size:16px'>Esegui (POST)</button>"
+               "</form>" if accetta_post else
+               "<p>Questa rotta non accetta POST: si usa solo da script con l'header X-Admin-Secret.</p>")
+            + "</body></html>"
         )
         nuova = make_response(corpo, 405)
         nuova.headers["Content-Type"] = "text/html; charset=utf-8"
         nuova.headers["X-Frame-Options"] = "DENY"
     else:
-        nuova = make_response(jsonify({"errore": "serve_post", "messaggio": msg}), 405)
-    nuova.headers["Allow"] = "POST"
+        nuova = make_response(jsonify({"errore": "serve_post", "messaggio": msg,
+                                       "accetta_post": accetta_post}), 405)
+    nuova.headers["Allow"] = "POST" if accetta_post else "GET"   # GET solo con l'header
     nuova.headers["Cache-Control"] = "no-store"
     for h, v in resp.headers.items():     # tiene le intestazioni di sicurezza già messe dall'app
         if h.startswith(("X-", "Strict-", "Referrer-", "Permissions-")) and h not in nuova.headers:

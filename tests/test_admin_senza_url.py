@@ -622,6 +622,24 @@ def test_flusso_nel_browser_telefono():
                                   "headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.status)")
             assert (con, senza) == (410, 403)
 
+            # pagina HTML rappresentativa: /hq si apre con la sessione (GET di sola lettura) ...
+            page.goto(base + "/hq")
+            assert page.url == base + "/hq" and "Galileo" in page.inner_text("body")
+            # ... e se una pagina HTML NON fosse autorizzata in GET, con la sessione valida niente
+            # 302 verso /admin/accesso (girerebbe in tondo): 405 con spiegazione, senza bottone
+            # perché /hq non accetta POST
+            import admin_get_sola_lettura as SL
+            vecchio = SL.GET_SOLA_LETTURA
+            SL.GET_SOLA_LETTURA = frozenset(vecchio - {"admin.hq_panel"})
+            try:
+                risp = page.goto(base + "/hq")
+                assert risp.status == 405 and page.url == base + "/hq"
+                testo = page.inner_text("body")
+                assert "Conferma operazione admin" in testo and "non accetta POST" in testo
+                assert page.locator("form").count() == 0
+            finally:
+                SL.GET_SOLA_LETTURA = vecchio
+
             # operazione con effetti aperta come indirizzo: 405 con bottone, il clic la fa in POST
             page.goto(base + "/admin/deriva-gusti-usda?esegui=1&limite=2")
             assert "Conferma operazione admin" in page.inner_text("body")
@@ -782,7 +800,7 @@ def test_get_con_effetti_e_sessione_negata_post_con_token_passa(controllo, regol
     r = c.get(_q(url, modulo), headers={"Accept": "application/json"})
     assert controllo and not any(controllo)        # il controllo ha detto no, la rotta non è partita
     assert r.status_code == 405 and r.get_json()["errore"] == "serve_post"
-    assert r.headers["Allow"] == "POST"
+    assert r.headers["Allow"] == ("POST" if ha_post else "GET")
     if ha_post:                                    # la stessa operazione in POST col token passa
         controllo.clear()
         with pytest.raises(_Superato):
@@ -816,3 +834,127 @@ def test_get_sola_lettura_con_sessione_passa():
     assert c.get("/admin/build").status_code == 200
     assert c.get("/admin/build-status").status_code == 410     # disattivata, ma il controllo passa
     assert c.head("/admin/deriva-gusti-usda").status_code == 405   # HEAD = GET: negata
+
+
+# ── terzo giro ──
+
+def test_ogni_elemento_dell_elenco_e_un_endpoint_registrato():
+    # admin_auth confronta request.endpoint, che è la stringa "<blueprint>.<funzione>"
+    # (o "<funzione>" per le rotte dell'app): ogni elemento deve essere ESATTAMENTE uno di quelli
+    from admin_get_sola_lettura import GET_SOLA_LETTURA
+    registrati = {r.endpoint for r in _app().url_map.iter_rules()}
+    assert len(GET_SOLA_LETTURA) == 123
+    for e in GET_SOLA_LETTURA:
+        assert isinstance(e, str) and e.count(".") == 1, e
+        assert e in registrati, e
+    # e request.endpoint ha proprio quella forma: prova su una richiesta vera
+    with _app().test_request_context("/admin/kpi"):
+        import flask
+        assert flask.request.endpoint == "api.admin_kpi" and "api.admin_kpi" in GET_SOLA_LETTURA
+
+
+@pytest.mark.parametrize("regola,modulo,url,ha_post", GET_CON_EFFETTI,
+                         ids=[r for r, *_ in GET_CON_EFFETTI])
+def test_get_con_effetti_dal_browser_mai_302(controllo, regola, modulo, url, ha_post):
+    # con sessione valida e Accept text/html: 405 + pagina di conferma, mai un rimando all'accesso
+    c, token = _client_con_sessione()
+    r = c.get(_q(url, modulo), headers={"Accept": "text/html"})
+    assert r.status_code == 405, (regola, r.status_code, r.headers.get("Location"))
+    html = r.get_data(as_text=True)
+    assert "Conferma operazione admin" in html
+    assert (f"name='csrf_token' value='{token}'" in html) == ha_post
+
+
+def test_pagina_html_non_autorizzata_in_get_niente_rimando_in_tondo(monkeypatch):
+    import admin_get_sola_lettura as SL
+    monkeypatch.setattr(SL, "GET_SOLA_LETTURA", frozenset(SL.GET_SOLA_LETTURA - {"admin.atlas_studio"}))
+    c, _ = _client_con_sessione()
+    r = c.get("/atlas-studio", headers={"Accept": "text/html"})
+    assert r.status_code == 405 and "Location" not in r.headers
+    assert r.headers["Allow"] == "GET" and "non accetta POST" in r.get_data(as_text=True)
+    # senza sessione il rimando all'accesso resta quello di sempre
+    assert _app().test_client().get("/atlas-studio").status_code == 302
+
+
+# punto 4: nessuna pagina scrive su una rotta admin con fetch() nudo
+
+_PAGINE_ADMIN = re.compile(r"templates/(admin-[^/]+|hq|atlas-studio|copertura|tassonomia|copertura-stato)\.html$"
+                           r"|routes/(gusti_runner|admin)\.py$")
+_DESTINAZIONE_ADMIN = re.compile(r"""^\s*['"`](/admin/|/v1/admin/|/v1/criteri/|/cron/)""")
+
+
+def _fetch_nudi(testo):
+    """Ogni chiamata fetch( ... ) (non adminFetch) con il suo testo, parentesi bilanciate."""
+    for m in re.finditer(r"(?<![A-Za-z_.$])fetch\s*\(", testo):
+        i, prof = m.end(), 1
+        while i < len(testo) and prof:
+            prof += {"(": 1, ")": -1}.get(testo[i], 0)
+            i += 1
+        yield testo[:m.start()].count("\n") + 1, testo[m.end():i - 1]
+
+
+def test_nessun_fetch_che_scrive_senza_token_csrf():
+    colpevoli, get_admin = [], []
+    for f in _file_git("templates/*.html", "static/*.js", "routes/*.py"):
+        rel = str(f.relative_to(RADICE))
+        pagina_admin = bool(_PAGINE_ADMIN.search(rel))
+        for riga, args in _fetch_nudi(f.read_text(encoding="utf-8", errors="ignore")):
+            scrive = re.search(r"method\s*:\s*['\"](POST|PUT|PATCH|DELETE)", args, re.I)
+            verso_admin = bool(_DESTINAZIONE_ADMIN.match(args))
+            if scrive and (verso_admin or pagina_admin):
+                if "X-CSRF-Token" not in args and "X-Admin-Secret" not in args:
+                    colpevoli.append(f"{rel}:{riga}")
+            elif not scrive and re.match(r"""\s*['"`]/admin/""", args):   # pubbliche /v1/criteri/<x>: escluse
+                get_admin.append((rel, riga, re.match(r"""\s*['"`]([^'"`?]+)""", args).group(1)))
+    assert colpevoli == [], "fetch che scrivono su rotte admin senza token CSRF:\n" + "\n".join(colpevoli)
+    # le GET dirette verso rotte admin devono essere rotte di sola lettura (col cookie passano solo loro)
+    from admin_get_sola_lettura import GET_SOLA_LETTURA
+    adattatore = _app().url_map.bind("localhost")
+    for rel, riga, percorso in get_admin:
+        endpoint, _ = adattatore.match(percorso, method="GET")
+        assert endpoint in GET_SOLA_LETTURA, f"{rel}:{riga} GET {percorso} non è di sola lettura"
+    assert len(get_admin) >= 5    # il test vede davvero le GET delle pagine (hq, build, revisione…)
+
+
+def test_il_controllo_dei_fetch_vede_le_violazioni():
+    finto = "fetch('/admin/cancella-nodo?id=x', {method:'POST', headers:{'Content-Type':'application/json'}})"
+    (riga, args), = list(_fetch_nudi(finto))
+    assert re.search(r"method\s*:\s*['\"]POST", args) and _DESTINAZIONE_ADMIN.match(args)
+    assert "X-CSRF-Token" not in args
+    assert list(_fetch_nudi("adminFetch('/admin/x',{method:'POST'})")) == []
+
+
+# punto 5: l'IP del limite non si falsifica con X-Forwarded-For
+
+def test_limite_ignora_x_forwarded_for_falsificato(_ambiente, monkeypatch):
+    # Ipotesi documentata in utils.py e verificata in produzione il 19/12 con /admin/ip-client:
+    # davanti all'app c'è UN proxy, l'edge di Railway, che SOVRASCRIVE X-Real-IP con l'IP vero.
+    # Il client può scrivere quello che vuole in X-Forwarded-For: non cambia il conteggio.
+    import admin_auth
+    monkeypatch.delenv("IP_PROXY_FIDATI", raising=False)
+    monkeypatch.delenv("IP_FONTE", raising=False)
+    c = _app().test_client()
+    for i in range(admin_auth.LIMITE_TENTATIVI):
+        r = c.post("/admin/accesso", data={"chiave": SBAGLIATA},
+                   headers={"X-Real-IP": "203.0.113.7",                       # messo dall'edge
+                            "X-Forwarded-For": f"198.51.100.{i}, 10.0.0.{i}"})  # scritto dal client
+        assert r.status_code == 401
+    r = c.post("/admin/accesso", data={"chiave": GIUSTA},
+               headers={"X-Real-IP": "203.0.113.7", "X-Forwarded-For": "1.2.3.4"})
+    assert r.status_code == 429
+    assert list(_ambiente.righe) == [admin_auth.chiave_tentativi("203.0.113.7")]
+
+
+def test_limite_senza_x_real_ip_usa_solo_l_elemento_del_proxy(_ambiente, monkeypatch):
+    # riserva (X-Real-IP assente): conta l'elemento aggiunto dal proxy fidato, contando da DESTRA;
+    # quello che il client mette a sinistra non conta
+    import admin_auth
+    monkeypatch.delenv("IP_PROXY_FIDATI", raising=False)
+    c = _app().test_client()
+    for i in range(admin_auth.LIMITE_TENTATIVI):
+        c.post("/admin/accesso", data={"chiave": SBAGLIATA},
+               headers={"X-Forwarded-For": f"9.9.9.{i}, 203.0.113.8"})
+    r = c.post("/admin/accesso", data={"chiave": GIUSTA},
+               headers={"X-Forwarded-For": "8.8.8.8, 203.0.113.8"})
+    assert r.status_code == 429
+    assert list(_ambiente.righe) == [admin_auth.chiave_tentativi("203.0.113.8")]
