@@ -882,8 +882,8 @@ def admin_diag_grafo_conta():
 
 @bp.route("/v1/libro-affiliato", methods=["GET"])
 def libro_affiliato():
-    """Ritorna il libro di riferimento (link affiliato Amazon) per una disciplina o fenomeno.
-    Il frontend lo mostra nelle schede fenomeno/ricetta come 'Approfondisci'."""
+    """Ritorna il libro di riferimento per una disciplina o fenomeno ('Approfondisci').
+    Campi libro.link e libro.url: null se non c'e' un link affiliato valido (vedi affiliati.py)."""
     from flask import request, jsonify
     disciplina = request.args.get("disciplina", "")
     fenomeno = request.args.get("fenomeno", "")
@@ -895,20 +895,13 @@ def libro_affiliato():
             libro = libro_per_disciplina(disciplina)
         if not libro:
             return jsonify({"libro": None})
-        # aggiungo il link Amazon affiliato (dall'asin, o ricerca per titolo se manca l'asin)
-        import os as _os
-        _tag = _os.environ.get("AMAZON_TAG", "").strip()
-        if not libro.get("url") and libro.get("titolo"):
-            from urllib.parse import quote_plus as _qp
-            # Ricerca per titolo+autore: punta SEMPRE al libro giusto. Gli ASIN sono placeholder,
-            # un dp/ASIN sbagliato porterebbe al prodotto sbagliato (= fiducia distrutta). Il tag
-            # affiliato si aggiunge SOLO quando e' configurato (account approvato): fino ad allora
-            # e' un link onesto e utile, non un'affiliazione millantata.
-            _q = _qp((libro.get("titolo", "") + " " + libro.get("autore", "")).strip())
-            libro["url"] = f"https://www.amazon.it/s?k={_q}" + (f"&tag={_tag}" if _tag else "")
+        # I link li costruisce SOLO affiliati.py: "link" (dp/ASIN) solo per ASIN verificati e
+        # con AMAZON_TAG; "url" (ricerca) solo con AMAZON_TAG e AMAZON_LINK_RICERCA_ATTIVI=1.
+        # Senza link entrambi i campi sono null e la risposta non porta testo di trasparenza.
         out = {"libro": libro}
-        if _tag:
-            out["disclosure"] = "Link affiliato Amazon: acquistando tramite questo supporti Matter, senza costi aggiuntivi."
+        if libro.get("link") or libro.get("url"):
+            import affiliati
+            out.update(affiliati.campi_trasparenza(request.args.get("lang", "it")))
         return jsonify(out)
     except Exception as e:
         # Onestà dei dati: errore -> 500, non un 200 con libro:None
@@ -1821,15 +1814,20 @@ def context_package():
 
 
 # Biblioteca Matter: registro libri con Amazon (#317A, #335A)
+# "verificato": False per tutti finche' Michele non conferma titolo, edizione e ASIN sulla
+# pagina amazon.it. Il link dp/ASIN esce solo con verificato True + AMAZON_TAG (affiliati.py).
 _BIBLIO_LIBRI = {
-    "on food and cooking": {"autore":"Harold McGee","titolo":"On Food and Cooking","anno":2004,"tier":1,"asin":"0684800012"},
-    "il cibo e la cucina": {"autore":"Harold McGee","titolo":"Il cibo e la cucina","anno":2019,"tier":1,"asin":"8865207108"},
-    "modernist bread": {"autore":"Nathan Myhrvold","titolo":"Modernist Bread","anno":2017,"tier":1,"asin":"0982761015"},
-    "modernist cuisine": {"autore":"Nathan Myhrvold","titolo":"Modernist Cuisine","anno":2011,"tier":1,"asin":"0982761007"},
-    "hamelman": {"autore":"Jeffrey Hamelman","titolo":"Bread","anno":2004,"tier":2,"asin":"1118132718"},
-    "advanced bread and pastry": {"autore":"Michel Suas","titolo":"Advanced Bread and Pastry","anno":2008,"tier":2,"asin":"1418011694"},
-    "liquid intelligence": {"autore":"Dave Arnold","titolo":"Liquid Intelligence","anno":2014,"tier":2,"asin":"0393089037"},
-    "the professional chef": {"autore":"CIA","titolo":"The Professional Chef","anno":2011,"tier":2,"asin":"0470421355"},
+    "on food and cooking": {"autore":"Harold McGee","titolo":"On Food and Cooking","anno":2004,"tier":1,"asin":"0684800012","verificato":False},
+    "il cibo e la cucina": {"autore":"Harold McGee","titolo":"Il cibo e la cucina","anno":2019,"tier":1,"asin":"8865207108","verificato":False,
+                            "nota_verifica":"CONFLITTO: affiliati_libri.py usa 8865207981 per lo stesso libro; almeno uno e' sbagliato"},
+    "modernist bread": {"autore":"Nathan Myhrvold","titolo":"Modernist Bread","anno":2017,"tier":1,"asin":"0982761015","verificato":False},
+    "modernist cuisine": {"autore":"Nathan Myhrvold","titolo":"Modernist Cuisine","anno":2011,"tier":1,"asin":"0982761007","verificato":False},
+    "hamelman": {"autore":"Jeffrey Hamelman","titolo":"Bread","anno":2004,"tier":2,"asin":"1118132718","verificato":False,
+                 "nota_verifica":"ISBN Wiley 2012 (2a ed.), ma l'anno qui e' 2004"},
+    "advanced bread and pastry": {"autore":"Michel Suas","titolo":"Advanced Bread and Pastry","anno":2008,"tier":2,"asin":"1418011694","verificato":False,
+                                  "nota_verifica":"SBAGLIATO: cifra di controllo ISBN-10 errata; affiliati.py lo rifiuta comunque"},
+    "liquid intelligence": {"autore":"Dave Arnold","titolo":"Liquid Intelligence","anno":2014,"tier":2,"asin":"0393089037","verificato":False},
+    "the professional chef": {"autore":"CIA","titolo":"The Professional Chef","anno":2011,"tier":2,"asin":"0470421355","verificato":False},
     # Riferimenti canonici di dominio (aggiunti per completare la provenienza dell'Atlante).
     # ASIN omesso dove non verificato: la citazione resta completa, manca solo il link Amazon.
     "fennema": {"autore":"Damodaran & Parkin","titolo":"Fennema's Food Chemistry","anno":2017,"tier":1,"asin":""},
@@ -1843,8 +1841,7 @@ _BIBLIO_LIBRI = {
 
 def _pulisci_fonti(fonti_raw):
     """Tiene solo i libri autorevoli, scarta blog/URL/utm. Ritorna oggetti puliti."""
-    import os as _os, re as _re
-    tag = _os.environ.get("AMAZON_TAG", "")
+    import affiliati
     puliti = []; visti = set()
     for f in (fonti_raw or []):
         ft = str(f).lower()
@@ -1853,7 +1850,8 @@ def _pulisci_fonti(fonti_raw):
         for chiave, info in _BIBLIO_LIBRI.items():
             if chiave in ft and info["titolo"] not in visti:
                 visti.add(info["titolo"])
-                link = f"https://www.amazon.it/dp/{info['asin']}?tag={tag}" if info.get("asin") else ""
+                # null se: AMAZON_TAG assente, ASIN mancante, non verificato o formato errato
+                link = affiliati.amazon_dp_url(info.get("asin", ""), info.get("verificato"))
                 puliti.append({"autore":info["autore"],"titolo":info["titolo"],"anno":info["anno"],
                                "tier":info["tier"],"amazon":link})
     return puliti
@@ -1874,8 +1872,13 @@ def scheda_biblioteca_pub(slug):
         dd = _c(rows[0],"data",0); dd = dd if isinstance(dd,dict) else (_j.loads(dd) if dd else {})
         fonti = dd.get("provenienza",{}).get("fonti",[])
         libri = _pulisci_fonti(fonti)
-        return jsonify({"slug": slug, "libri": libri,
-                        "nota": "Fonti di questa scheda. Approfondisci nella Biblioteca Matter."})
+        out = {"slug": slug, "libri": libri,
+               "nota": "Fonti di questa scheda. Approfondisci nella Biblioteca Matter."}
+        if any(l.get("amazon") for l in libri):
+            import affiliati
+            from flask import request as _rq
+            out.update(affiliati.campi_trasparenza(_rq.args.get("lang", "it")))
+        return jsonify(out)
     except Exception as e:
         return jsonify({"errore": str(e)[:120], "libri": []}), 500
 
