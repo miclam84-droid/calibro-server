@@ -47,9 +47,9 @@ def test_tre_stati():
     assert stato == "non_verificata" and v["causa"] == "possibile"
     assert v["possibili"] == [{"id": 2, "nome": "Crostacei", "en": "Crustaceans", "es": "Crustáceos",
                                "termine": "surimi"}]
-    stato, v = valuta("Bibimbap", ["riso", "manzo", "gochujang"], {2}, [])
+    stato, v = valuta("Bibimbap", ["riso", "manzo", "zorbaflex"], {2}, [])
     assert stato == "non_verificata" and v["causa"] == "dati_insufficienti"
-    assert v["ingredienti"] == [{"ingrediente": "gochujang", "tipo": "non_riconosciuto"}]
+    assert v["ingredienti"] == [{"ingrediente": "zorbaflex", "tipo": "non_riconosciuto"}]
     stato, v = valuta("Polpette", ["carne", "preparato per brodo"], {2}, [])
     assert v["ingredienti"] == [{"ingrediente": "preparato per brodo", "tipo": "composto"}]
     assert valuta("Pollo arrosto", ["pollo", "rosmarino", "sale"], {2}, []) == (None, None)
@@ -69,8 +69,8 @@ def test_certo_e_testo_vincono_sul_non_verificato():
 
 
 def test_modalita_rigorosa_in_motivo_esclusione():
-    assert motivo_esclusione("Bibimbap", ["riso", "gochujang"], {2}, []) is None
-    assert motivo_esclusione("Bibimbap", ["riso", "gochujang"], {2}, [], rigorosa=True) == "non_verificata"
+    assert motivo_esclusione("Bibimbap", ["riso", "zorbaflex"], {2}, []) is None
+    assert motivo_esclusione("Bibimbap", ["riso", "zorbaflex"], {2}, [], rigorosa=True) == "non_verificata"
 
 
 # ── 3. API del Planner ─────────────────────────────────────────────────────────
@@ -82,7 +82,7 @@ def _r(rid, nome, *ingr):
 POOL = [_r("a1", "Ceviche di gamberi", "gamberi", "lime", "sale"),
         _r("a2", "Mazzancolle alla griglia", "mazzancolle", "aglio"),
         _r("b1", "Uramaki al surimi", "riso", "surimi"),                 # crostacei possibili
-        _r("c1", "Bibimbap", "riso", "manzo", "gochujang"),              # non riconosciuto
+        _r("c1", "Bibimbap", "riso", "manzo", "zorbaflex"),              # non riconosciuto
         _r("c2", "Polpette in brodo", "carne", "preparato per brodo"),   # prodotto composto
         _r("ok1", "Pollo arrosto", "pollo", "rosmarino", "sale"),
         _r("ok2", "Patate al forno", "patate", "rosmarino", "sale")]
@@ -293,7 +293,7 @@ def test_browser_normale_non_verificati_segnati_e_nota(browser, server):
         assert r.locator(".pl-nv-segno").inner_text().strip() == "non verificato"
         testi.add((r.locator(".pl-piatto-nome").inner_text().strip(), r.locator(".pl-nv-motivo").inner_text().strip()))
     attesi = {("Uramaki al surimi", "possibile crostacei (surimi)"),
-              ("Bibimbap", "ingrediente non riconosciuto: gochujang"),
+              ("Bibimbap", "ingrediente non riconosciuto: zorbaflex"),
               ("Polpette in brodo", "prodotto composto: preparato per brodo")}
     assert testi <= attesi and testi, testi
     # i piatti senza problemi non hanno nessun segno (e nessuna parola «sicuro»)

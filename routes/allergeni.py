@@ -44,7 +44,10 @@ _MAPPA = {
         "tagliolin", "tajarin", "stellin", "brioche", "croissant", "cracker", "grissin", "pandoro",
         "panettone", "colomba", "besciamella", "roux", "crostini", "savoiard", "pan di spagna",
         "tiramis", "cantucc", "frolla", "bign", "profiterol", "pastiera", "babà", "wafer", "ciald",
-        "pastell", "impanat", "panatura", "tempura", "lievito madre"),
+        "pastell", "impanat", "panatura", "tempura", "lievito madre",
+        # 23/12: formati di pasta secca, per legge di semola di grano duro (DPR 187/2001, art. 6)
+        # se non è scritto altro («senza glutine», «di riso»…)
+        "rigatoni", "tonnarell"),
     # NON qui (revisore 19/12 notte, glutine POSSIBILE, vedi _POSSIBILI): salsa di soia, shoyu,
     # teriyaki, worcestershire: dipende dalla formulazione.
     # 2 crostacei
@@ -97,7 +100,14 @@ _MAPPA = {
     11: ("sesamo", "tahin", "gomasio", "hummus", "za'atar", "zaatar"),
     # 12 solfiti (VINO/spumanti/aperitivi quasi sempre, frutta secca, aceto)
     12: ("vino", "vin santo", "vinsanto", "vin brul", "passito", "prosecco", "spumante",
-         "champagne", "franciacorta", "lambrusco", "moscato", "aperol", "campari", "bitter",
+         "champagne", "franciacorta", "lambrusco", "moscato",
+         # #831 (revisore 23/12, secondo giro): «bitter», «campari», «aperol» TOLTI dai certi. La
+         # regola era sul solo nome commerciale, senza fonte sulla composizione: ora sono prodotti
+         # composti DA VERIFICARE (_RE_COMPOSTO), come Angostura e i liquori. Restano certi il vino
+         # e i prodotti a base di vino: il vino contiene solfiti anche senza aggiunte (li produce
+         # la fermentazione) e in etichetta «contiene solfiti» è obbligatorio oltre 10 mg/l (Reg.
+         # UE 1169/2011, All. II n. 12); vermouth = vino aromatizzato, almeno 75 % di vino (Reg.
+         # UE 251/2014, All. II); spritz e negroni hanno per ricetta prosecco/vermouth.
          "vermouth", "vermut", "martini", "sherry", "porto", "marsala", "spritz", "negroni",
          "bellini", "sangria", "aceto balsamico", "aceto di vino", "solfiti", "frutta essiccata",
          "albicocche secche", "uvetta", "prugne secche", "fichi secchi"),
@@ -154,14 +164,67 @@ _FALSE_FRIEND = {
 # vegetale, che porta il suo allergene se ce l'ha ("latte di mandorla" → mandorla → #8).
 _VEGETALI = (r"cocco|mandorl|soia|avena|riso|nocciol|anacard|arachid|cacao|karit|pistacch|"
              r"sesamo|canapa|quinoa|ceci|piselli|castagn|mais")
+# «pasta di» + vegetale/condimento (23/12): vedi il commento in _RE_FALSE_FRIEND. Queste due
+# regole tolgono solo il falso «pasta = grano»: da sole NON rendono l'ingrediente «riconosciuto»
+# (lo decide quello che resta: «pasta di achiote» resta da verificare, senza Glutine).
+_RE_PASTA_CURRY = r"\bpasta\s+(?:di\s+|d')curry\b"
+_RE_PASTA_NON_GRANO = (
+    r"\bpasta\s+(?:di\s+|d')(?=mandorl|pistacch|nocciol|zucchero|olive|acciug|sesamo|arachid|"
+    r"cacao|riso|mais|ceci|lenticch|"
+    r"peperon|miso|soia|gamber|pomodor|wasabi|tamarind|zenzer|aglio|achiote|vanigli|sardin|"
+    r"harissa|tahin)")
+# #831, quarto commit: «zucchero semolato» (zucchero a grana media) NON è semola di grano: la
+# regola a sottostringa «semola» lo prendeva per Glutine certo. «semola» (anche «di grano duro»,
+# «rimacinata») e «semolino» restano Glutine. Sola correzione del falso positivo: «semolato» da solo
+# non diventa «riconosciuto» (decide quello che resta, es. «zucchero»).
+_RE_SEMOLATO = r"\bsemolat[oaie]\b"
+_RE_FF_NON_RICONOSCE = frozenset((_RE_PASTA_CURRY, _RE_PASTA_NON_GRANO, _RE_SEMOLATO))
+# Farine NATURALMENTE senza glutine (non cereali dell'Allegato II punto 1: frumento, segale, orzo,
+# avena, farro, kamut e ibridi). Un solo elenco, usato da «farina/semola/amido di …» qui sotto e
+# dalla precedenza del «pane» (_pane_senza_glutine). #831, quarto commit: cicerchia = legume
+# (Lathyrus sativus).
+_FARINE_SENZA_GLUTINE = (r"riso|mais|ceci|mandorl|cocco|castagn|grano saraceno|lupin|canapa|tapioca|"
+                         r"patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|pistacch|carrube|lenticch|"
+                         r"piselli|fave|manioca|cicerch")
 _RE_FALSE_FRIEND = (
     (r"\b(?:latte|burro)\s+(?:di\s+|d')(?=" + _VEGETALI + r")", " "),
     (r"\blatte\s+vegetale", " bevanda vegetale"),
-    ((r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?=riso|mais|ceci|mandorl|cocco|castagn|"
-      r"grano saraceno|lupin|canapa|tapioca|patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|"
-      r"pistacch|carrube|lenticch|piselli|fave|manioca)"), " "),
-    ((r"\bpasta\s+(?:di\s+|d')(?=mandorl|pistacch|nocciol|zucchero|olive|acciug|sesamo|arachid|"
-      r"cacao|riso|mais|ceci|lenticch)"), " "),
+    (r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?=" + _FARINE_SENZA_GLUTINE + r")", " "),
+    # «pasta di» + vegetale/condimento NON è pasta di grano (difetto noto 23/12: «pasta di
+    # peperoncino» → Glutine). Regole ESPLICITE, una radice per riga di significato: si toglie
+    # «pasta di» e resta l'ingrediente, che porta il SUO allergene (sesamo → Sesamo, acciughe →
+    # Pesce, miso → Soia, mandorle → Frutta a guscio, gamberetti → Crostacei). Tutto ciò che non è
+    # qui («pasta di semola», «pasta di grano», «pasta di farro») resta pasta di grano = Glutine.
+    # «pasta di curry» ha una regola sua (composizione variabile, vedi _POSSIBILI «miscela curry»).
+    (_RE_SEMOLATO, " granulato "),
+    (_RE_PASTA_CURRY, " miscela curry "),
+    (_RE_PASTA_NON_GRANO, " "),
+    # 23/12 (#831) — falsi negativi e falsi positivi chiusi con regole esplicite:
+    # «bittering» (luppolo da amaricatura nelle ricette di birra) non è un bitter
+    (r"\bbittering\b", " amaricatura "),
+    # Angostura: «angostura bitters», «bitter (all')angostura» = lo stesso prodotto di «angostura»
+    (r"\bangostura\s+bitters?\b", " angostura "),
+    (r"\bbitters?\s+(?:all'|all’|di\s+|d')?\s*angostura\b", " angostura "),
+    # ciliegie da cocktail (al maraschino) e il loro sciroppo: prodotti conservati, solfiti
+    # POSSIBILI (vedi _POSSIBILI «ciliegie conservate»). Senza questa regola «ciliegina al
+    # maraschino» era riconosciuta senza allergeni (comincia con «cilieg»).
+    (r"\bciliegi\w*\s+(?:al|allo|da|del|per)\s+(?:maraschino|cocktail)\b", " ciliegie conservate "),
+    (r"\b(?:maraschino|cocktail)\s+cherr\w*", " ciliegie conservate "),
+    (r"\bsciroppo\s+(?:di|al|del)\s+maraschino\b", " sciroppo ciliegie conservate "),
+    # frutta disidratata/essiccata nominata per frutto: solfiti POSSIBILI. «frutta essiccata»,
+    # «albicocche secche», «prugne secche», «fichi secchi», «uvetta» restano certi come prima.
+    ((r"\b(?:frutti\s+di\s+bosco|mel[ae]|pere|pesche|fragol\w*|lampon\w*|mirtill\w*|mango|"
+      r"ananas|banan\w*|cilieg\w*|papaya|kiwi)\s+(?:mist[ie]\s+)?(?:disidratat\w*|essiccat\w*)"),
+     " frutta disidratata "),
+    # spaghetti/vermicelli/noodles DI RISO: farina di riso e acqua, come «noodles di riso»
+    ((r"\b(?:spaghetti(?:ni)?|vermicelli|tagliatelle|fettuccine|tagliolini|capellini|noodles?)\s+"
+      r"(?:di\s+|d')riso\b"), " riso "),
+    # #831 secondo giro: tipo di ragù dal nome (vedi _POSSIBILI «ragù…»)
+    (r"\brag(?:ù|u'|u)\s+(?:alla\s+|di\s+carne\s+alla\s+)?bolognese\b", " ragubolognese "),
+    (r"\b(?:alla|salsa)\s+bolognese\b", " ragubolognese "),
+    (r"\brag(?:ù|u'|u)\s+(?:alla\s+)?napoletan[oa]\b", " ragunapoletano "),
+    (r"\brag(?:ù|u'|u)\s+(?:alla\s+)?genovese\b", " ragugenovese "),
+    (r"\brag(?:u'|u)\b", " ragù "),
     # uova di pesce: Allegato II punto 3 = uova di volatili; le uova di pesce sono "pesce"
     (r"\buova\s+di\s+(?:lompo|salmone|pesce|trota|storione|aringa)", " pesce "),
     (r"\buova\s+di\s+ricci", " echinoderma "),
@@ -222,6 +285,14 @@ _POSSIBILI = {
                     (9, "spesso sale al sedano o gambo di sedano")),
     "frutti di mare": ((2, "il misto può contenere crostacei"),),
     "candit": ((12, "la frutta candita è spesso trattata con solfiti"),),
+    # 23/12 (#831), vedi _RE_FALSE_FRIEND. Solfiti = Allegato II punto 12 (oltre 10 mg/kg o
+    # 10 mg/l di SO2 totale). Anidride solforosa e solfiti sono gli additivi E220-E228 (Reg. CE
+    # 1333/2008), ammessi tra l'altro nella frutta secca/disidratata.
+    "ciliegie conservate": ((12, "prodotto composto: le ciliegie da cocktail (al maraschino) e il loro "
+                                 "sciroppo sono di solito conservati con anidride solforosa o solfiti "
+                                 "(E220-E228): verificare l'etichetta"),),
+    "frutta disidratata": ((12, "la frutta disidratata è spesso trattata con anidride solforosa o "
+                                "solfiti (E220-E228): verificare l'etichetta"),),
     # revisore 19/12 sera: «la classificazione deve essere riferita a una ricetta o a un prodotto
     # identificabile, non al nome generico». Dal solo nome non si sa quale prodotto è stato usato.
     "frangelico": ((8, "liquore alla nocciola: " + _MOTIVO_MARCA),),
@@ -231,6 +302,66 @@ _POSSIBILI = {
     "nutella": ((8, "crema alla nocciola: " + _MOTIVO_MARCA),
                 (7, "di solito contiene latte, ma esistono versioni senza: " + _MOTIVO_MARCA),
                 (6, "spesso lecitina di soia: " + _MOTIVO_MARCA)),
+    # ── 23/12: dai 30 ingredienti non riconosciuti più frequenti (misura del Planner) e dalla
+    # correzione di «pasta di curry». Prodotti composti o preparazioni: allergeni POSSIBILI della
+    # composizione tipica, dichiarata nel motivo; mai certi. Definizione degli allergeni:
+    # Reg. UE 1169/2011, Allegato II.
+    # brodo (di carne, di pollo, vegetale): gli «odori» del brodo sono carota, cipolla e sedano
+    # (composizione tipica). Brodo «pronto», dado o granulare restano prodotti composti da
+    # etichetta (_RE_COMPOSTO).
+    "brodo": ((9, "composizione tipica: il brodo si fa con carota, cipolla e sedano; verificare la "
+                  "ricetta o l'etichetta"),),
+    # RAGÙ (#831, revisore 23/12 secondo giro: «ricetta tipica ≠ ricetta effettiva»; niente latte
+    # della bolognese trasferito agli altri ragù). Il tipo si riconosce dal nome (_RE_FALSE_FRIEND
+    # lo riscrive in una chiave sola: «ragubolognese», «ragunapoletano», «ragugenovese»).
+    # - alla bolognese: ricetta depositata (Accademia Italiana della Cucina, Camera di Commercio di
+    #   Bologna, 17/10/1982, aggiornata il 20/04/2023): costa di sedano, vino rosso o bianco, latte
+    #   intero FACOLTATIVO → Sedano, Solfiti, Latte possibili;
+    # - napoletano: composizione tipica carne, pomodoro, cipolla, vino rosso; niente latte né sedano
+    #   obbligatori → Solfiti possibili;
+    # - genovese: composizione tipica cipolle, carne, carota, sedano, vino bianco; niente latte →
+    #   Sedano e Solfiti possibili;
+    # - ragù senza specificazione: Sedano e Solfiti possibili (presenti in bolognese e genovese, il
+    #   vino anche nel napoletano); il latte NO.
+    "ragubolognese": ((9, "ragù alla bolognese, ricetta depositata: contiene sedano; verificare la "
+                          "ricetta effettiva"),
+                      (12, "ragù alla bolognese, ricetta depositata: si sfuma con vino; verificare la "
+                           "ricetta effettiva"),
+                      (7, "nella ricetta bolognese depositata il latte è facoltativo: verificare la "
+                          "ricetta")),
+    "ragunapoletano": ((12, "composizione tipica del ragù napoletano: si cuoce con vino rosso; "
+                            "verificare la ricetta effettiva"),),
+    "ragugenovese": ((9, "composizione tipica della genovese: carota e sedano con le cipolle; "
+                         "verificare la ricetta effettiva"),
+                     (12, "composizione tipica della genovese: si sfuma con vino bianco; verificare "
+                          "la ricetta effettiva")),
+    "ragù": ((9, "ragù senza specificazione: molti ragù (bolognese, genovese) contengono sedano; "
+                 "verificare la ricetta effettiva"),
+             (12, "ragù senza specificazione: di solito si sfuma con vino; verificare la ricetta "
+                  "effettiva")),
+    # caramello: di solo zucchero non ha allergeni; «mou», salato o in salsa ha panna o burro.
+    # («caramellato/caramellizzato» non contiene la chiave e non è toccato.)
+    "caramello": ((7, "il caramello di solo zucchero non ha allergeni; quello mou, salato o in salsa "
+                      "contiene panna o burro: verificare la ricetta"),),
+    # gochujang: pasta fermentata coreana; composizione tipica: peperoncino, riso glutinoso, soia
+    # fermentata (meju), sale, spesso orzo o frumento. Prodotto composto: verificare l'etichetta.
+    "gochujang": ((6, "prodotto composto: la composizione tipica comprende soia fermentata; "
+                      "verificare l'etichetta"),
+                  (1, "prodotto composto: molte versioni contengono frumento o orzo; verificare "
+                      "l'etichetta")),
+    # tonnarelli: formato romano, spesso all'uovo (il glutine è certo, vedi _MAPPA 1)
+    "tonnarell": ((3, "molti tonnarelli sono pasta all'uovo, altri solo semola e acqua: verificare "
+                      "la ricetta o l'etichetta"),),
+    # «pasta di curry» (il testo normalizzato la chiama «miscela curry», vedi _RE_PASTA_CURRY):
+    # le paste di curry thai (rosso, verde, massaman) di solito contengono pasta di gamberetti e/o
+    # salsa di pesce; molte miscele di curry contengono senape. Resta anche «prodotto composto»
+    # nell'informazione insufficiente (_RE_COMPOSTO).
+    "miscela curry": ((2, "prodotto composto: le paste di curry thai di solito contengono pasta di "
+                          "gamberetti; verificare l'etichetta"),
+                      (4, "prodotto composto: molte paste di curry contengono salsa di pesce; "
+                          "verificare l'etichetta"),
+                      (10, "prodotto composto: molte miscele di curry contengono senape; verificare "
+                           "l'etichetta")),
 }
 
 # Nome leggibile della chiave nel warning (le chiavi sono radici: "cornett" → "cornetto").
@@ -240,6 +371,10 @@ _ETICHETTE = {
     "crema pasticc": "crema pasticcera", "cornett": "cornetto", "mortadell": "mortadella",
     "soffritt": "soffritto", "candit": "canditi", "worcester": "salsa Worcestershire",
     "torron": "torrone",
+    "tonnarell": "tonnarelli", "miscela curry": "pasta di curry",
+    "ciliegie conservate": "ciliegie al maraschino",
+    "ragubolognese": "ragù alla bolognese", "ragunapoletano": "ragù napoletano",
+    "ragugenovese": "ragù alla genovese",
 }
 
 
@@ -300,12 +435,46 @@ _NOTI_SENZA_ALLERGENI = (
     "vodka", "tequila", "mezcal", "whisky", "whiskey", "irish whiskey", "rye whiskey", "bourbon", "scotch", "cognac", "brandy",
     "grappa", "pisco", "cachaca", "cachaça", "calvados", "armagnac", "aguardiente", "assenzio",
 )
+
+# RICONOSCIUTI IL 23/12 SENZA ALLERGENI (dai 30 ingredienti non riconosciuti più frequenti nella
+# misura del Planner). Ogni voce: (radice, esito, fonte del ragionamento). Le radici si aggiungono a
+# _NOTI_SENZA_ALLERGENI (stesso confronto: il nome, saltate le quantità, COMINCIA con la radice).
+# Allergeni = i 14 del Reg. UE 1169/2011, Allegato II. Solo ingredienti SEMPLICI: i liquori e i
+# bitter sono prodotti composti e stanno in _COMPOSTI_DA_VERIFICARE (revisore 23/12, secondo giro).
+_FONTE_ALL_II = "Reg. UE 1169/2011, Allegato II: nessuno dei 14 allergeni"
+_RICONOSCIUTI_SENZA_ALLERGENI = (
+    ("luppol", "nessuno", "luppolo (Humulus lupulus): pianta, non è un cereale né un allergene; "
+                          + _FONTE_ALL_II),
+    ("saccarosio", "nessuno", "zucchero comune; " + _FONTE_ALL_II),
+    ("sciroppo semplice", "nessuno", "zucchero sciolto in acqua (definizione di bar); " + _FONTE_ALL_II),
+    ("sciroppo di miele", "nessuno", "miele sciolto in acqua; il miele non è nell'Allegato II"),
+    ("barbabietol", "nessuno", "ortaggio; " + _FONTE_ALL_II),
+    ("noodles di riso", "nessuno", "composizione tipica: farina di riso e acqua (a volte amido di "
+                                   "tapioca o mais); " + _FONTE_ALL_II + ". «noodles» da solo resta "
+                                   "da verificare (spesso frumento)"),
+)
+_NOTI_SENZA_ALLERGENI = _NOTI_SENZA_ALLERGENI + tuple(r for r, _e, _f in _RICONOSCIUTI_SENZA_ALLERGENI)
+
+# TAGLI DI CARNE (difetti noti 23/12: «cosce di pollo», «spalla d'agnello», «grasso d'anatra»
+# non riconosciuti). «taglio + di/d' + X»: si toglie il taglio e decide X. Il taglio NON aggiunge e
+# NON toglie allergeni: «petto di pollo» vale quanto «pollo», «filetto di salmone» resta Pesce
+# (lì decide già la mappa), «coscia di zorbaflex» resta da verificare.
+_TAGLI = frozenset((
+    "coscia", "cosce", "cosciotto", "cosciotti", "sovracoscia", "sovracosce", "fuso", "fusi",
+    "petto", "petti", "ala", "ali", "alette", "spalla", "spalle", "bistecca", "bistecche",
+    "filetto", "filetti", "lombo", "lombata", "lonza", "costata", "costate", "costine",
+    "costolette", "carré", "fesa", "girello", "guancia", "guance", "stinco", "stinchi", "polpa",
+    "pancia", "fegato", "fegatini", "grasso", "macinato", "tagliata", "scamone",
+))
+# («carne» NON è un taglio qui: «carne …» era già riconosciuta da _NOTI_SENZA_ALLERGENI e resta
+# com'era; «fettine» è tra le parole di quantità in testa, _PAROLE_DA_SALTARE.)
+_PREPOSIZIONI_TAGLIO = frozenset(("di", "d", "del", "della", "dello", "dell"))
 # parole di quantità/unità che non sono il nome dell'ingrediente ("200 g di riso", "foglie di menta")
 _PAROLE_DA_SALTARE = frozenset((
     "g", "gr", "grammi", "kg", "mg", "ml", "cl", "dl", "l", "lt", "litro", "litri", "oz", "q", "b",
     "qb", "cucchiaio", "cucchiai", "cucchiaino", "cucchiaini", "pizzico", "pizzichi", "presa",
     "foglia", "foglie", "spicchio", "spicchi", "rametto", "rametti", "ciuffo", "fetta", "fette",
-    "fettina", "tazza", "tazzina", "bicchiere", "goccio", "goccia", "gocce", "dash", "spruzzo",
+    "fettina", "fettine", "baccello", "baccelli", "bacca", "bacche", "dell", "tazza", "tazzina", "bicchiere", "goccio", "goccia", "gocce", "dash", "spruzzo",
     "scorza", "scorze", "buccia", "pezzo", "pezzi", "mezzo", "mezza", "un", "una", "uno", "di",
     "del", "della", "dello", "dei", "degli", "delle", "d", "il", "lo", "la", "i", "gli", "le", "e",
 ))
@@ -314,11 +483,47 @@ _RE_COMPOSTO = re.compile(
     r"\b(?:preparat[oi]|mix|miscela|base\s+(?:per|pronta)|dad[oi]|granulare|insaporitor\w*|"
     r"aroma|aromi|topping|pront[oaie]|glassa|ripieno|farci\w*|semilavorat\w*|industrial\w*|"
     r"confezionat\w*|spezie\s+miste|curry)\b")
+# 23/12: «stabilizzante» nomina una CLASSE FUNZIONALE di additivi (Reg. CE 1333/2008, Allegato I),
+# non una sostanza: dal nome non si ricava la composizione, serve l'etichetta. Vale solo come NOME
+# dell'ingrediente (prima parola dopo le quantità): «Senape (opzionale, stabilizzante)» è senape.
+_TESTE_COMPOSTO = ("stabilizzant", "maraschino")
+
+# LIQUORI E BITTER = PRODOTTI COMPOSTI DA VERIFICARE (#831, revisore 23/12, secondo giro: «non ho
+# trovato allergeni» ≠ «ho verificato che non ne contiene»). Senza la composizione documentata del
+# prodotto effettivamente usato restano «informazione insufficiente / prodotto composto», senza
+# allergeni possibili inventati. Fonte della categoria: Reg. UE 2019/787, Allegato I (cat. 33
+# liquore: alcol + zuccheri + aromi/prodotti agricoli/alimenti QUALSIASI aggiunti; cat. 34
+# «crème de»; cat. 37 Maraschino; cat. 30 bitter): la definizione non esclude ingredienti
+# allergenici, quindi conta l'etichetta. Campari, Aperol e «bitter»: prima Solfiti CERTI dal solo
+# nome commerciale, senza fonte sulla composizione; ora da verificare come gli altri.
+# (radice, cosa è, perché da verificare). «maraschino» vale solo come NOME dell'ingrediente
+# (_TESTE_COMPOSTO): «ciliegie al maraschino» è un'altra cosa (Solfiti possibili).
+_COMPOSTI_DA_VERIFICARE = (
+    ("triple sec", "liquore all'arancia, cat. 33", "composizione secondo marca"),
+    ("cointreau", "triple sec di marca, cat. 33", "composizione del produttore non documentata qui"),
+    ("crème de cassis", "cat. 34 «crème de»", "composizione secondo marca"),
+    ("creme de cassis", "come sopra, senza accento", "composizione secondo marca"),
+    ("maraschino", "cat. 37 Maraschino (solo come nome dell'ingrediente)", "composizione secondo marca"),
+    ("apricot brandy", "liquore all'albicocca, cat. 33", "composizione secondo marca"),
+    ("liquore", "ogni liquore, cat. 33 (es. «liquore al caffè»)", "composizione secondo marca"),
+    ("angostura", "bitter aromatico di marca (anche «angostura bitters»)",
+     "composizione del produttore non documentata qui"),
+    ("bitter", "bitter generico, cat. 30 (anche «bitter campari», «Peychaud's bitters»)",
+     "composizione secondo marca; prima Solfiti certi senza fonte"),
+    ("campari", "bitter di marca", "prima Solfiti certi dal solo nome, senza fonte"),
+    ("aperol", "aperitivo di marca", "prima Solfiti certi dal solo nome, senza fonte"),
+)
+_RE_COMPOSTO_LIQUORI = re.compile(
+    r"\b(?:triple\s+sec|cointreau|cr[eè]me\s+de\s+cassis|apricot\s+brandy|liquor[ei]|angostura|"
+    r"bitters?|campari|aperol)\b")
 _MOTIVO_SCONOSCIUTO = "ingrediente non riconosciuto: verificare composizione ed etichetta"
 _MOTIVO_COMPOSTO = ("prodotto composto: gli allergeni dipendono dall'etichetta del produttore, "
                     "da verificare")
 _MOTIVO_SOLO_NOME = ("solo il nome del piatto, senza ingredienti: la ricetta reale può contenere "
                      "altri allergeni")
+# #831, quinto commit: vedi _pane_senza_glutine
+_MOTIVO_PANE_SG = ("pane di farina senza glutine: in commercio è spesso misto con farina di "
+                   "frumento; verificare la ricetta o l'etichetta")
 # sostituzioni dei falsi amici che NON bastano a dire "ingrediente riconosciuto"
 _FF_NON_RICONOSCE = frozenset(("nuov",))
 
@@ -433,6 +638,113 @@ _MOTIVI_TR = {
     "di solito contiene latte, ma esistono versioni senza":
         ("usually contains milk, but there are milk-free versions",
          "normalmente lleva leche, pero existen versiones sin ella"),
+    # #831, quinto commit
+    _MOTIVO_PANE_SG:
+        ("bread made with gluten-free flour: commercial versions are often mixed with wheat flour; "
+         "check the recipe or the label",
+         "pan de harina sin gluten: en el comercio a menudo se mezcla con harina de trigo; "
+         "comprobar la elaboración o la etiqueta"),
+    # #831, secondo giro del revisore (ragù distinti per tipo)
+    "ragù alla bolognese, ricetta depositata: contiene sedano; verificare la ricetta effettiva":
+        ("ragù alla bolognese, registered recipe: contains celery; check the actual recipe",
+         "ragù alla bolognese, receta registrada: lleva apio; comprobar la elaboración real"),
+    "ragù alla bolognese, ricetta depositata: si sfuma con vino; verificare la ricetta effettiva":
+        ("ragù alla bolognese, registered recipe: deglazed with wine; check the actual recipe",
+         "ragù alla bolognese, receta registrada: se desglasa con vino; comprobar la elaboración "
+         "real"),
+    "composizione tipica del ragù napoletano: si cuoce con vino rosso; verificare la ricetta "
+    "effettiva":
+        ("typical composition of Neapolitan ragù: cooked with red wine; check the actual recipe",
+         "composición típica del ragù napolitano: se cuece con vino tinto; comprobar la "
+         "elaboración real"),
+    "composizione tipica della genovese: carota e sedano con le cipolle; verificare la ricetta "
+    "effettiva":
+        ("typical composition of genovese: carrot and celery with the onions; check the actual "
+         "recipe",
+         "composición típica de la genovese: zanahoria y apio con las cebollas; comprobar la "
+         "elaboración real"),
+    "composizione tipica della genovese: si sfuma con vino bianco; verificare la ricetta effettiva":
+        ("typical composition of genovese: deglazed with white wine; check the actual recipe",
+         "composición típica de la genovese: se desglasa con vino blanco; comprobar la "
+         "elaboración real"),
+    "ragù senza specificazione: molti ragù (bolognese, genovese) contengono sedano; verificare la "
+    "ricetta effettiva":
+        ("unspecified ragù: many ragùs (Bolognese, genovese) contain celery; check the actual "
+         "recipe",
+         "ragù sin especificar: muchos ragùs (boloñés, genovese) llevan apio; comprobar la "
+         "elaboración real"),
+    "ragù senza specificazione: di solito si sfuma con vino; verificare la ricetta effettiva":
+        ("unspecified ragù: usually deglazed with wine; check the actual recipe",
+         "ragù sin especificar: normalmente se desglasa con vino; comprobar la elaboración real"),
+    # 23/12 (#831, secondo commit)
+    "prodotto composto: le ciliegie da cocktail (al maraschino) e il loro sciroppo sono di solito "
+    "conservati con anidride solforosa o solfiti (E220-E228): verificare l'etichetta":
+        ("compound product: cocktail (maraschino) cherries and their syrup are usually preserved "
+         "with sulphur dioxide or sulphites (E220-E228): check the label",
+         "producto compuesto: las cerezas de cóctel (al marrasquino) y su almíbar suelen "
+         "conservarse con dióxido de azufre o sulfitos (E220-E228): comprobar la etiqueta"),
+    "la frutta disidratata è spesso trattata con anidride solforosa o solfiti (E220-E228): "
+    "verificare l'etichetta":
+        ("dried fruit is often treated with sulphur dioxide or sulphites (E220-E228): check the "
+         "label",
+         "la fruta deshidratada a menudo se trata con dióxido de azufre o sulfitos (E220-E228): "
+         "comprobar la etiqueta"),
+    "il nome «bitter» copre prodotti diversi (aperitivi amari, alcuni a base di vino, e bitter da "
+    "cocktail): verificare l'etichetta":
+        ("the name «bitter» covers different products (bitter aperitifs, some wine-based, and "
+         "cocktail bitters): check the label",
+         "el nombre «bitter» abarca productos distintos (aperitivos amargos, algunos a base de "
+         "vino, y bitters de cóctel): comprobar la etiqueta"),
+    # 23/12
+    "composizione tipica: il brodo si fa con carota, cipolla e sedano; verificare la ricetta o "
+    "l'etichetta":
+        ("typical composition: stock is made with carrot, onion and celery; check the recipe or "
+         "the label",
+         "composición típica: el caldo se hace con zanahoria, cebolla y apio; comprobar la "
+         "elaboración o la etiqueta"),
+    "composizione tipica (ragù alla bolognese, ricetta depositata): contiene sedano; verificare la "
+    "ricetta":
+        ("typical composition (registered ragù alla bolognese recipe): contains celery; check the "
+         "recipe",
+         "composición típica (receta registrada del ragù alla bolognese): lleva apio; comprobar la "
+         "elaboración"),
+    "composizione tipica: si sfuma con vino; verificare la ricetta":
+        ("typical composition: deglazed with wine; check the recipe",
+         "composición típica: se desglasa con vino; comprobar la elaboración"),
+    "nella ricetta bolognese depositata il latte è facoltativo: verificare la ricetta":
+        ("in the registered Bolognese recipe milk is optional: check the recipe",
+         "en la receta boloñesa registrada la leche es opcional: comprobar la elaboración"),
+    "il caramello di solo zucchero non ha allergeni; quello mou, salato o in salsa contiene panna o "
+    "burro: verificare la ricetta":
+        ("caramel made only of sugar has no allergens; toffee, salted or sauce caramel contains "
+         "cream or butter: check the recipe",
+         "el caramelo hecho solo con azúcar no tiene alérgenos; el toffee, el salado o en salsa "
+         "lleva nata o mantequilla: comprobar la elaboración"),
+    "prodotto composto: la composizione tipica comprende soia fermentata; verificare l'etichetta":
+        ("compound product: the typical composition includes fermented soybeans; check the label",
+         "producto compuesto: la composición típica incluye soja fermentada; comprobar la "
+         "etiqueta"),
+    "prodotto composto: molte versioni contengono frumento o orzo; verificare l'etichetta":
+        ("compound product: many versions contain wheat or barley; check the label",
+         "producto compuesto: muchas versiones llevan trigo o cebada; comprobar la etiqueta"),
+    "molti tonnarelli sono pasta all'uovo, altri solo semola e acqua: verificare la ricetta o "
+    "l'etichetta":
+        ("many tonnarelli are egg pasta, others only semolina and water: check the recipe or the "
+         "label",
+         "muchos tonnarelli son pasta al huevo, otros solo sémola y agua: comprobar la elaboración "
+         "o la etiqueta"),
+    "prodotto composto: le paste di curry thai di solito contengono pasta di gamberetti; "
+    "verificare l'etichetta":
+        ("compound product: Thai curry pastes usually contain shrimp paste; check the label",
+         "producto compuesto: las pastas de curry tailandesas suelen llevar pasta de gambas; "
+         "comprobar la etiqueta"),
+    "prodotto composto: molte paste di curry contengono salsa di pesce; verificare l'etichetta":
+        ("compound product: many curry pastes contain fish sauce; check the label",
+         "producto compuesto: muchas pastas de curry llevan salsa de pescado; comprobar la "
+         "etiqueta"),
+    "prodotto composto: molte miscele di curry contengono senape; verificare l'etichetta":
+        ("compound product: many curry blends contain mustard; check the label",
+         "producto compuesto: muchas mezclas de curry llevan mostaza; comprobar la etiqueta"),
     _MOTIVO_NOCCIOLINE:
         ("ambiguous term: specify peanuts or tree nuts",
          "término ambiguo: especificar cacahuetes o frutos de cáscara"),
@@ -508,7 +820,7 @@ def _normalizza(testo_raw):
     sostituito = False
     for _pat, _repl in _RE_FALSE_FRIEND:
         testo, n = re.subn(_pat, _repl, testo)
-        sostituito = sostituito or n > 0
+        sostituito = sostituito or (n > 0 and _pat not in _RE_FF_NON_RICONOSCE)
     for _ff in sorted(_FALSE_FRIEND, key=len, reverse=True):
         if _ff in testo:
             testo = testo.replace(_ff, _FALSE_FRIEND[_ff])
@@ -540,6 +852,50 @@ def _certi(testo):
     return trovati
 
 
+# PRECEDENZA DEL «PANE» (#831, quinto commit, revisore 23/12: «il nome non può prevalere sulla
+# composizione riconosciuta degli ingredienti»). La parola «pane» dà Glutine certo da due regole
+# (_MAPPA[1] e _PIATTI_GLUTINE, il nome del piatto). Se il testo indica una farina NATURALMENTE senza
+# glutine («pane di cicerchia», o un ingrediente «farina di cicerchia/ceci/riso…»), la sola parola
+# «pane» non basta più per il CERTO: il Glutine resta certo solo se c'è un'altra parola che lo dà
+# (frumento, farro, orzo, segale, kamut, avena, «farina 0/00», semola…). Se nessun ingrediente
+# indica la farina usata (es. l'ingrediente «pane di cicerchia» da solo) → Glutine POSSIBILE.
+# Un «pane» senza indicazione di farina resta com'era: Glutine certo.
+_RE_PANE_SG = re.compile(r"\bpan[ei]\s+(?:di\s+|d'|al\s+|alla\s+|ai\s+|alle\s+)(?:farina\s+(?:di\s+|d'))?"
+                         r"(?:" + _FARINE_SENZA_GLUTINE + r")\w*")
+_RE_FARINA_SG = re.compile(r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?:" + _FARINE_SENZA_GLUTINE + r")")
+_RE_PANE = re.compile(r"\bpan[ei]\b")
+
+
+def _pane_senza_glutine(nome_piatto, nomi, testo, certi):
+    """Ritorna (togli_glutine_certo, termine del Glutine POSSIBILE | None). Vedi _RE_PANE_SG.
+    Ogni «pane» del testo deve essere spiegato da una farina senza glutine: un ingrediente con
+    «pane» che NON è «pane di <farina senza glutine>» («pane grattugiato», «pane raffermo») blocca;
+    il «pane» del nome del piatto vale solo se c'è «pane di …» o un ingrediente «farina di …» senza
+    glutine. Poi, tolta la parola «pane», nessun'altra parola deve dare Glutine."""
+    if 1 not in certi:
+        return False, None
+    voci = [(" " + n.lower() + " ") for n in nomi]
+    nome = " " + (nome_piatto or "").lower() + " "
+    if not any(_RE_PANE.search(t) for t in voci + [nome]):
+        return False, None
+    if any(_RE_PANE.search(t) and not _RE_PANE_SG.search(t) for t in voci):
+        return False, None
+    farina_sg = any(_RE_FARINA_SG.search(t) for t in voci)
+    pane_sg = next((m for m in (_RE_PANE_SG.search(t) for t in voci + [nome]) if m), None)
+    # giro 4 (revisore 23/12): un «pane di …» presente come VOCE degli ingredienti è un prodotto
+    # autonomo (spesso comprato): la farina senza glutine di un'altra voce non ne dimostra la
+    # composizione, quindi resta Glutine POSSIBILE. Solo il pane PREPARATO nella ricetta (il «pane»
+    # è nel nome del piatto e gli ingredienti indicano la farina senza glutine) perde il Glutine.
+    pane_ingrediente = next((m for m in (_RE_PANE_SG.search(t) for t in voci) if m), None)
+    if _RE_PANE.search(nome) and not (pane_sg or farina_sg):
+        return False, None
+    if 1 in _certi(_RE_PANE.sub(" ", testo)):      # c'è un'altra parola che dà glutine: resta certo
+        return False, None
+    if pane_ingrediente:
+        return True, pane_ingrediente.group(0).strip()
+    return True, (None if farina_sg else pane_sg.group(0).strip())
+
+
 def _possibili(testo):
     trovati = {}
     for chiave, voci in _POSSIBILI.items():
@@ -549,13 +905,25 @@ def _possibili(testo):
     return trovati
 
 
+def _testa(nome):
+    """Il nome dell'ingrediente senza quantità/unità in testa («200 g di riso» → «riso»)."""
+    parole = re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", (nome or "").lower())
+    while parole and parole[0] in _PAROLE_DA_SALTARE:
+        parole.pop(0)
+    return " ".join(parole)
+
+
 def _riconosciuto(nome):
     testo, ambigui, sostituito = _normalizza(nome)
     if ambigui or sostituito or _certi(testo) or _possibili(testo):
         return True
-    parole = re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", nome.lower())
+    # sul testo NORMALIZZATO (23/12): «pasta di peperoncino» → «peperoncino»
+    parole = re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", testo)
     while parole and parole[0] in _PAROLE_DA_SALTARE:   # solo quantità/unità IN TESTA
         parole.pop(0)
+    # taglio di carne in testa (23/12): «cosce di pollo» → «pollo», «spalla d'agnello» → «agnello»
+    if len(parole) >= 3 and parole[0] in _TAGLI and parole[1] in _PREPOSIZIONI_TAGLIO:
+        parole = parole[2:]
     if not parole:
         return False
     resto = " ".join(parole)
@@ -576,6 +944,11 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
     testo, ambigui, _ = _normalizza(" ".join([nome_piatto or ""] + nomi))
     certi = _certi(testo)
     possibili = {}
+    togli, termine_pane = _pane_senza_glutine(nome_piatto, nomi, testo, certi)
+    if togli:
+        certi.discard(1)
+        if termine_pane:
+            possibili[1] = (termine_pane, _MOTIVO_PANE_SG)
     for aid, (termine, motivo) in list(ambigui.items()) + list(_possibili(testo).items()):
         if aid not in certi and aid not in possibili:
             possibili[aid] = (termine, motivo)
@@ -585,7 +958,8 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
         if chiave in visti:
             continue
         visti.add(chiave)
-        if _RE_COMPOSTO.search(" " + chiave + " "):
+        if (_RE_COMPOSTO.search(" " + chiave + " ") or _RE_COMPOSTO_LIQUORI.search(" " + chiave + " ")
+                or _testa(chiave).startswith(_TESTE_COMPOSTO)):
             insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_COMPOSTO, lang)})
         elif not _riconosciuto(nome):
             insufficiente.append({"ingrediente": nome,

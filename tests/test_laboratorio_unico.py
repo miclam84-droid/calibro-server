@@ -180,7 +180,9 @@ CONFRONTO = {"a": "pomodoro", "b": "basilico", "nodi": {"a": "ahn_tomato", "b": 
                           "solo_b": 21, "solo_b_caratterizzanti": ["estragole"]},
              "nota": "Profili e composti dai dati reali del grafo."}
 API = {
-    "/v1/ingrediente/pomodoro": {"nome": "pomodoro", "categoria": "ortaggio"},
+    "/v1/ingrediente/pomodoro": {"nome": "pomodoro", "categoria": "ortaggio",
+                                 "categoria_cucina": {"slug": "ortaggi", "it": "Ortaggi",
+                                                      "en": "Vegetables", "es": "Hortalizas"}},
     "/v1/composti/pomodoro": {"composti": [{"nome": "linalool", "aroma": "floreale"}], "nota": "Fonte: PubChem"},
     "/v1/profilo-gusto/pomodoro": {"nome": "pomodoro",
                                    "proprieta": {"dolce": 3.5, "acido": 6.0, "umami": 5.2},
@@ -279,7 +281,8 @@ def test_pagina_unica_412_confronto_funziona(browser, server):
     try:
         pg.wait_for_selector("#cf-b")
         testa = pg.inner_text(".lab-hero")
-        assert "Laboratorio" in testa and "ortaggio" in testa
+        # con la #829: «Laboratorio · <categoria di cucina pulita>», mai l'etichetta grezza
+        assert "Laboratorio · Ortaggi" in testa and "ortaggio" not in testa
         corpo = pg.inner_text("main")
         assert "Cosa gli somiglia" not in corpo and "Chiedi a Matter del pomodoro" in corpo
         assert "Confrontalo con un altro ingrediente" in corpo
