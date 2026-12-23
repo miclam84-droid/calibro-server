@@ -26,7 +26,14 @@ FUNZIONE_VER = "quaderno-1.0"
 
 
 def _chiave():
-    """(tipo, chiave) con tipo in {'user','device'} o (None,None). Riusa la logica di stato.py."""
+    """(tipo, chiave) con tipo in {'user','device'} o (None,None). Riusa la logica di stato.py.
+    Nessuno spostamento automatico: le voci anonime del dispositivo passano sull'account solo
+    con il sì dell'utente (vedi /v1/quaderno2/dispositivo più sotto)."""
+    return _chiave_base()
+
+
+def _chiave_base():
+    """(tipo, chiave) dalla richiesta, senza spostamenti (logica di stato._chiave_utente)."""
     try:
         from routes.stato import _chiave_utente
     except Exception:
@@ -242,6 +249,177 @@ def aggiorna(rid):
         if n == 0:
             return jsonify({"ok": False, "nota": "record non trovato per questa identita'"}), 404
         return jsonify({"ok": True, "aggiornati": n})
+    except Exception as e:
+        try:
+            if conn: conn.rollback()
+        except Exception:
+            pass
+        return jsonify({"errore": str(e)[:160]}), 500
+    finally:
+        if conn: _chiudi(conn, pooled)
+
+
+# ============================================================
+# VOCI ANONIME DEL DISPOSITIVO → ACCOUNT, SOLO CON IL SÌ (revisore 23/12, PR #835 giro 2)
+# Su un telefono condiviso le voci scritte senza accesso possono essere di un'altra persona:
+# non passano mai da sole all'account di chi accede. La pagina (Account, Quaderno) chiede:
+#   GET  /v1/quaderno2/dispositivo         quante voci anonime ha questo telefono (e le prime)
+#   POST /v1/quaderno2/dispositivo/sposta  il «Sì, sono mie»: le sposta sull'account
+# Il «No» non tocca il server: la pagina lo ricorda su questo telefono per questo account
+# (con la firma dell'insieme di id). Il «Sì» manda gli id esatti dell'anteprima (giro 3).
+# Identità: SOLO il token nell'intestazione X-Token (mai nel corpo) + X-Device-Id UUID.
+# Protezione da richieste di altri siti, come il resto dell'app: il token sta nel localStorage
+# e viaggia in un'intestazione (nessun cookie da sfruttare; X-Token non è tra le intestazioni
+# ammesse dal CORS di app.py), in più il POST vuole un corpo JSON e, se il browser manda
+# Origin, deve essere lo stesso sito.
+# ============================================================
+import hashlib
+from urllib.parse import urlparse
+
+_MAX_ELENCO = 5
+
+
+def _utente_e_dispositivo():
+    """(user_id, device_id) o None al posto di ciò che manca. Token solo dall'intestazione."""
+    try:
+        from auth import _utente_da_token
+    except Exception:  # pragma: no cover
+        _utente_da_token = None
+    tok = (request.headers.get("X-Token") or "").strip()
+    uid = _utente_da_token(tok) if (tok and _utente_da_token) else None
+    dev = device_id_valido(request.headers.get("X-Device-Id"), uuid=True) or None
+    return uid, dev
+
+
+def _stesso_sito():
+    origine = request.headers.get("Origin")
+    if not origine:
+        return True
+    try:
+        return urlparse(origine).netloc == request.host
+    except Exception:
+        return False
+
+
+def _voci_dispositivo(cur, dev):
+    """(n, prime voci [{titolo, data}], firma, ids) delle voci anonime del dispositivo. Le
+    archiviate contano e si spostano anche loro (sono dati di chi le ha scritte); l'elenco mostra
+    le altre. `ids` = TUTTI gli id dell'anteprima: la pagina li rimanda col «sì» (vedi sotto)."""
+    cur.execute("SELECT to_regclass('quaderno_record') IS NOT NULL")
+    r = cur.fetchone()
+    if not (r and r[0]):
+        return 0, [], _firma([]), []
+    cur.execute("""SELECT id, titolo, modificato_at, archiviato FROM quaderno_record
+                   WHERE chiave_tipo='device' AND chiave=%s
+                   ORDER BY modificato_at DESC""", (dev,))
+    righe = cur.fetchall()
+    elenco = [{"titolo": t, "data": m.isoformat() if m else None}
+              for (_i, t, m, arch) in righe if not arch][:_MAX_ELENCO]
+    ids = [x[0] for x in righe]
+    return len(righe), elenco, _firma(ids), ids
+
+
+def _firma(ids):
+    """Impronta dell'INSIEME di voci (solo gli id, ordinati): dice «queste voci», non il loro
+    contenuto. Serve SOLO alla pagina per ricordare un «no» su questo telefono e rifare la domanda
+    quando compaiono voci nuove. Non autorizza nessuno spostamento: il consenso sono gli id
+    esatti mandati col «sì» (sposta_voci_dispositivo). Titoli e date non entrano: cambiarli non
+    cambia quali voci si spostano, e una voce anonima la può modificare solo lo stesso telefono."""
+    return hashlib.sha256("|".join(sorted(ids)).encode("utf-8")).hexdigest()[:16]
+
+
+@bp_quaderno2.route("/v1/quaderno2/dispositivo", methods=["GET"])
+def voci_dispositivo():
+    uid, dev = _utente_e_dispositivo()
+    if not uid:
+        return jsonify({"errore": "serve l'accesso (X-Token)"}), 401
+    if not dev:
+        return jsonify({"n": 0, "voci": [], "altre": 0, "ids": [], "firma": _firma([]), "account": str(uid)})
+    conn = None; pooled = False
+    try:
+        conn, pooled = _conn()
+        cur = conn.cursor()
+        n, elenco, firma, ids = _voci_dispositivo(cur, dev)
+        conn.rollback(); cur.close()
+        return jsonify({"n": n, "voci": elenco, "altre": max(n - len(elenco), 0), "ids": ids,
+                        "firma": firma, "account": str(uid)})
+    except Exception as e:
+        return jsonify({"errore": str(e)[:160]}), 500
+    finally:
+        if conn: _chiudi(conn, pooled)
+
+
+_MAX_IDS = 2000
+
+
+@bp_quaderno2.route("/v1/quaderno2/dispositivo/sposta", methods=["POST"])
+def sposta_voci_dispositivo():
+    """«Sì, sono mie: spostale». Body JSON {ids}: gli id ESATTI dell'anteprima che l'utente ha
+    confermato. Si spostano SOLO quelli (revisore 23/12, giro 3: una voce anonima creata tra
+    l'anteprima e il sì resta sul telefono, e la pagina richiede solo per lei).
+    Una transazione:
+      1. blocco dell'account contro la cancellazione in corso (account cancellato → 401);
+      2. SELECT … FOR UPDATE delle righe con quegli id (nessuno le cambia fino al commit);
+      3. ogni id deve essere una voce anonima di QUESTO dispositivo, oppure già di questo
+         account (un «sì» ripetuto); altrimenti 409 e niente spostato, nemmeno gli id validi;
+      4. UPDATE … WHERE id = ANY(ids) AND chiave_tipo='device' AND chiave=<dispositivo>.
+    Idempotente: ripetuto risponde ok con 0. `restanti` = voci anonime rimaste sul telefono."""
+    if not _stesso_sito():
+        return jsonify({"errore": "richiesta da un altro sito"}), 403
+    if not request.is_json:
+        return jsonify({"errore": "serve un corpo JSON"}), 415
+    uid, dev = _utente_e_dispositivo()
+    if not uid:
+        return jsonify({"errore": "serve l'accesso (X-Token)"}), 401
+    if not dev:
+        return jsonify({"errore": "X-Device-Id mancante o non valido"}), 400
+    d = request.get_json(silent=True) or {}
+    ids = d.get("ids")
+    if (not isinstance(ids, list) or not ids or len(ids) > _MAX_IDS
+            or not all(isinstance(x, str) and 0 < len(x) <= 64 for x in ids)):
+        return jsonify({"errore": "ids mancanti o non validi"}), 400
+    ids = sorted(set(ids))
+    conn = None; pooled = False
+    try:
+        conn, pooled = _conn()
+        cur = conn.cursor()
+        esito = _blocca_identita(cur, "user", str(uid))
+        if esito:
+            conn.rollback()
+            return esito
+        cur.execute("SELECT to_regclass('quaderno_record') IS NOT NULL")
+        r = cur.fetchone()
+        righe = []
+        if r and r[0]:
+            cur.execute("""SELECT id, chiave_tipo, chiave FROM quaderno_record
+                           WHERE id = ANY(%s) ORDER BY id FOR UPDATE""", (ids,))
+            righe = cur.fetchall()
+        trovate = {x[0]: (x[1], x[2]) for x in righe}
+        da_spostare, gia_mie, rifiutate = [], [], []
+        for rid in ids:
+            prop = trovate.get(rid)
+            if prop == ("device", dev):
+                da_spostare.append(rid)
+            elif prop == ("user", str(uid)):
+                gia_mie.append(rid)
+            else:
+                rifiutate.append(rid)
+        if rifiutate:
+            conn.rollback()
+            return jsonify({"ok": False, "codice": "voci_non_valide", "rifiutate": len(rifiutate),
+                            "nota": "alcune voci non sono (più) anonime di questo telefono: nessuna spostata"}), 409
+        spostate = 0
+        if da_spostare:
+            cur.execute("""UPDATE quaderno_record SET chiave_tipo='user', chiave=%s
+                           WHERE id = ANY(%s) AND chiave_tipo='device' AND chiave=%s""",
+                        (str(uid), da_spostare, dev))
+            spostate = max(cur.rowcount or 0, 0)
+        # qui ogni id è stato trovato (altrimenti 409 sopra), quindi la tabella esiste
+        cur.execute("""SELECT count(*) FROM quaderno_record
+                       WHERE chiave_tipo='device' AND chiave=%s""", (dev,))
+        restanti = cur.fetchone()[0]
+        conn.commit(); cur.close()
+        return jsonify({"ok": True, "spostate": spostate, "restanti": int(restanti)})
     except Exception as e:
         try:
             if conn: conn.rollback()

@@ -88,13 +88,15 @@ VINCOLI_GESTITI = {"sessioni"}
 # Resend, Railway), senza inventare durate che non conosciamo.
 MESSAGGI = {
     "it": {
-        "ok": ("Account cancellato. Abbiamo cancellato: email e password, le sessioni aperte, le misure "
-               "della Memoria del banco, i menu (i loro link e QR smettono di funzionare), le conversazioni salvate e le "
+        "ok": ("Account cancellato. Abbiamo cancellato: email e password, le sessioni aperte, il Quaderno "
+               "dell'account (appunti, ricette, prezzi del listino e le altre voci salvate da collegato o "
+               "spostate sull'account con il tuo sì), le misure della Memoria del banco, i menu (i loro link e QR smettono di funzionare), le conversazioni salvate e le "
                "richieste di supporto. Le statistiche d'uso restano, ma senza il tuo nome, la tua email e i "
                "tuoi testi. NON abbiamo cancellato: 1) l'abbonamento a pagamento, se ne hai uno: va disdetto "
                "a parte su Stripe, altrimenti l'addebito continua; 2) quello che sta su un dispositivo e non "
-               "sull'account: il Quaderno (oggi resta sul dispositivo anche con l'account) e i dati salvati senza "
-               "account (per esempio misure, ricette o profilo pubblicati senza accedere): restano. Per "
+               "sull'account: i dati salvati senza account (per esempio voci del Quaderno scritte senza accedere "
+               "e lasciate sul telefono, non spostate sull'account, misure, ricette o profilo pubblicati senza "
+               "accedere): restano. Per "
                "l'uno e l'altro scrivi a privacy@matterlab.app. Questa cancellazione riguarda il database di "
                "Matter e non arriva dappertutto: 3) le copie di sicurezza: quelle cifrate si cancellano da sole "
                "entro 90 giorni, le altre copie sul server restano finché non vengono sostituite da copie più "
@@ -111,13 +113,15 @@ MESSAGGI = {
         "db": "database non disponibile",
     },
     "en": {
-        "ok": ("Account deleted. We have deleted: your email and password, open sessions, Bench memory "
-               "measurements, menus (their links and QR codes stop working), saved conversations and support "
+        "ok": ("Account deleted. We have deleted: your email and password, open sessions, the account's "
+               "Notebook (notes, recipes, price list and the other entries saved while signed in or moved to "
+               "the account with your yes), Bench memory measurements, menus (their links and QR codes stop working), saved conversations and support "
                "requests. Usage statistics remain, but without your name, your email or your texts. We have NOT "
                "deleted: 1) your paid subscription, if you have one: cancel it separately on Stripe, otherwise "
-               "you will keep being charged; 2) what is on a device and not on the account: the "
-               "Notebook (today it stays on the device even with an account) and data saved without an account "
-               "(for example measurements, recipes or a profile published without signing in): it remains. For either, "
+               "you will keep being charged; 2) what is on a device and not on the account: data saved "
+               "without an account (for example Notebook entries written without signing in and "
+               "left on the phone, not moved to the account, measurements, recipes or a profile published without signing "
+               "in): it remains. For either, "
                "write to privacy@matterlab.app. This deletion covers the Matter database and does not reach "
                "everywhere: 3) backups: encrypted backups are deleted automatically within 90 days, other backups "
                "on the server remain until they are replaced by newer ones (there is no fixed date); 4) what other "
@@ -133,14 +137,15 @@ MESSAGGI = {
         "db": "database not available",
     },
     "es": {
-        "ok": ("Cuenta eliminada. Hemos eliminado: tu email y contraseña, las sesiones abiertas, las mediciones "
-               "de la Memoria de la mesa, los menús (sus enlaces y códigos QR dejan de funcionar), las conversaciones "
+        "ok": ("Cuenta eliminada. Hemos eliminado: tu email y contraseña, las sesiones abiertas, el Cuaderno "
+               "de la cuenta (notas, recetas, lista de precios y las demás entradas guardadas con la sesión "
+               "iniciada o pasadas a la cuenta con tu sí), las mediciones de la Memoria de la mesa, los menús (sus enlaces y códigos QR dejan de funcionar), las conversaciones "
                "guardadas y las solicitudes de soporte. Las estadísticas de uso se mantienen, pero sin tu "
                "nombre, tu email ni tus textos. NO hemos eliminado: 1) la suscripción de pago, si tienes una: "
                "hay que cancelarla aparte en Stripe, si no el cobro continúa; 2) lo que está en un "
-               "dispositivo y no en la cuenta: el Cuaderno (hoy se queda en el dispositivo incluso con la cuenta) y "
-               "los datos guardados sin cuenta (por ejemplo mediciones, recetas o perfil publicados sin iniciar "
-               "sesión): se mantienen. Para ambas cosas escribe a privacy@matterlab.app. Esta eliminación afecta a la "
+               "dispositivo y no en la cuenta: los datos guardados sin cuenta (por ejemplo entradas del Cuaderno "
+               "escritas sin iniciar sesión y dejadas en el teléfono, no pasadas a la cuenta, mediciones, "
+               "recetas o perfil publicados sin iniciar sesión): se mantienen. Para ambas cosas escribe a privacy@matterlab.app. Esta eliminación afecta a la "
                "base de datos de Matter y no llega a todas partes: 3) las copias de seguridad: las cifradas se "
                "borran solas en un plazo de 90 días, las demás copias en el servidor se mantienen hasta que se "
                "sustituyen por copias más nuevas (no hay una fecha fija); 4) lo que conservan otros servicios: "
