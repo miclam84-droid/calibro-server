@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Quaderno — Matter Bench</title>
 <meta name="description" content="La tua memoria del mestiere: un solo archivio. Ogni appunto, misura o ricetta resta qui, riapribile e tuo.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
      Automatico per ora (nessun toggle manuale). Prima del CSS, niente sfarfallio. */
@@ -254,12 +252,14 @@ var _ETICH_FUNZIONE = {
   'laboratorio_sostituisci': {it:"Sostituzioni", en:"Substitutions", es:"Sustituciones"},
   'laboratorio_confronta':   {it:"Confronto", en:"Comparison", es:"Comparación"},
   'composer':            {it:"Composizione", en:"Composition", es:"Composición"},
+  'esperimento':         {it:"Esperimento al banco", en:"Bench experiment", es:"Experimento en la mesa"},
   'analisi_preparazione': {it:"Analisi preparazione", en:"Preparation analysis", es:"Análisis de preparación"}
 };
 var _ETICH_TIPO = {
   'calcolo': {it:"Calcolo", en:"Calculation", es:"Cálculo"},
   'grafo':   {it:"Rete dei sapori", en:"Flavour map", es:"Red de sabores"},
-  'nota':    {it:"Nota", en:"Note", es:"Nota"}
+  'nota':    {it:"Nota", en:"Note", es:"Nota"},
+  'esperimento': {it:"Esperimento", en:"Experiment", es:"Experimento"}
 };
 function etichFunzione(c){ if(!c) return ''; return _ETICH_FUNZIONE[c] ? _L(_ETICH_FUNZIONE[c]) : (String(c).charAt(0).toUpperCase()+String(c).slice(1).replace(/_/g,' ')); }
 function etichTipo(c){ if(!c) return ''; return _ETICH_TIPO[c] ? _L(_ETICH_TIPO[c]) : (String(c).charAt(0).toUpperCase()+String(c).slice(1)); }
@@ -422,6 +422,12 @@ function renderDettaglio(rec){
   if(_orig){
     html += '<a class="qd-btn primary" style="display:inline-flex;align-items:center;margin-top:18px;text-decoration:none" href="/lab/'+encodeURIComponent(_orig)+'">'+
       _L({it:"Apri nel laboratorio", en:"Open in the lab", es:"Abrir en el laboratorio"})+' →</a>';
+  }
+  // Un esperimento di «Provalo al banco» si riapre nella sua pagina (/esperimenti?f=<fenomeno>).
+  var _fen = rec.stato_input && rec.stato_input.fenomeno_id;
+  if(rec.funzione==='esperimento' && _fen){
+    html += '<a class="qd-btn primary" style="display:inline-flex;align-items:center;margin-top:18px;text-decoration:none" href="/esperimenti?f='+encodeURIComponent(_fen)+'">'+
+      _L({it:"Rifai l’esperimento", en:"Redo the experiment", es:"Repite el experimento"})+' →</a>';
   }
   // RIUSO CROSS-MODULO (ordine #3): una ricetta del Componi si RIAPRE in Componi (precarico ?ric=),
   // rendendo vera la frase "si riapre nella funzione che l'ha creato".
