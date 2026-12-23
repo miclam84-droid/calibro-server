@@ -934,19 +934,18 @@ def chiedi_stream():
       {tipo:'done'} / {tipo:'error', messaggio}  -> fine / fallback su /chiedi
     Le card le decide il SERVER (ID reali dal retrieval), MAI il modello -> zero allucinazioni."""
     # ── COLLAUDO SCIENTIFICO (Briefing 3, revisore 12/12). Modalità SOLO ADMIN, controllata per
-    # PRIMA (prima della guida e del rate limit): ?collaudo=haiku|sonnet + header X-Admin-Secret.
-    # La chiave è accettata SOLO dall'header (mai da ?s=: non deve finire in URL/log). Effetti:
-    # modello del piano scelto, niente gate (nessuna quota o riga trial), niente storico dal client,
-    # niente memoria misure. Il resto del percorso (retrieval, prompt, tool, modello) è IDENTICO.
-    # Senza chiave o con chiave errata: 403. Senza il parametro: nessuna differenza per nessuno.
+    # PRIMA (prima della guida e del rate limit): ?collaudo=haiku|sonnet + autorizzazione admin.
+    # Autorizzazione = il controllo centrale admin_auth.admin_ok: header X-Admin-Secret giusto,
+    # oppure sessione di /admin/accesso con il token CSRF (questa rotta è POST). Un header presente
+    # ma sbagliato nega sempre, anche con la sessione. Mai da ?s= (rifiutato con 400 prima di qui).
+    # Effetti: modello del piano scelto, niente gate (nessuna quota o riga trial), niente storico dal
+    # client, niente memoria misure. Il resto del percorso (retrieval, prompt, tool, modello) è IDENTICO.
+    # Senza autorizzazione: 403. Senza il parametro: nessuna differenza per nessuno.
     _collaudo = (request.args.get("collaudo") or "").strip().lower()
     _coll_id = ""; _coll_n = ""
     if _collaudo:
-        import hmac as _hm
-        _sec = os.environ.get("ADMIN_SECRET") or ""
-        _dato = request.headers.get("X-Admin-Secret", "")
-        if (_collaudo not in ("haiku", "sonnet") or not _sec or not _dato
-                or not _hm.compare_digest(str(_dato), str(_sec))):
+        import admin_auth as _aa
+        if _collaudo not in ("haiku", "sonnet") or not _aa.admin_ok(request):
             return jsonify({"errore": "non autorizzato"}), 403
         _coll_id = "".join(c for c in (request.headers.get("X-Collaudo-Id", "") or "") if c.isalnum() or c == "-")[:64]
         _coll_n = "".join(c for c in (request.headers.get("X-Collaudo-N", "") or "") if c.isdigit())[:3]
