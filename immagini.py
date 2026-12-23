@@ -629,7 +629,8 @@ _KW_ING_IT_EN = {
 
 def cerca_immagine_ingrediente(nome_it):
     """Foto per la scheda Atlante di UN ingrediente. SEVERA: traduce in inglese, cerca SOLO stock
-    (Pexels/Unsplash/Pixabay) col filtro di pertinenza. MAI Wikimedia (e' li' che vivono i nomi di
+    (Pexels/Pixabay) col filtro di pertinenza. Unsplash NO (PR-I2): le sue regole API obbligano a
+    caricare le foto dai loro indirizzi, mentre noi le serviamo dal nostro server (/img/c/, C6). MAI Wikimedia (e' li' che vivono i nomi di
     luogo tipo 'Limone sul Garda') e MAI fallback no_filtro. None se non traducibile o niente di
     sicuro: la scheda mostra 'nessuna foto' invece di una sbagliata (onesta': meglio niente)."""
     base = (nome_it or "").strip().lower()
@@ -650,7 +651,7 @@ def cerca_immagine_ingrediente(nome_it):
     if not en:
         return None  # non traducibile con sicurezza -> niente foto (meglio che una sbagliata)
     for _rk in range(0, 4):
-        for fonte in (_pexels, _unsplash, _pixabay):
+        for fonte in (_pexels, _pixabay):  # niente _unsplash: vedi docstring (PR-I2)
             try:
                 r = fonte(en, _rk)  # filtro di pertinenza ATTIVO (no_filtro=False)
             except Exception:

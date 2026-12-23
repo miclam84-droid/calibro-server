@@ -170,6 +170,7 @@ from routes.menu_nuovo import bp_menu_nuovo; app.register_blueprint(bp_menu_nuov
 from routes.causa_nuovo import bp_causa_nuovo; app.register_blueprint(bp_causa_nuovo)  # FRONTEND R4b: Causa /causa-nuovo (percorso diagnostico, ipotesi non certezze, isolata)
 from routes.account_nuovo import bp_account_nuovo; app.register_blueprint(bp_account_nuovo)  # FRONTEND: Account /account (iscrizione, accesso, verifica email, reset password; aggancia auth_routes esistenti, isolata)
 from routes.foto_nuovo import bp_foto_nuovo; app.register_blueprint(bp_foto_nuovo)  # FRONTEND R5: foto ingredienti /v1/foto-ingrediente-nuovo (isolato dal FE vecchio; su cerca_immagine, credito sempre, {url:null} onesto)
+from routes.img_locali import bp_img_locali; app.register_blueprint(bp_img_locali)  # PR-I1: foto dal nostro disco /img/c/<sha256>.jpg (legge solo dal disco, non scarica mai)
 from routes.chat_nuovo import bp_chat_nuovo; app.register_blueprint(bp_chat_nuovo)  # FRONTEND R6: "Chiedi a Matter" /chiedi-nuovo (chat anonima sul backend esistente POST /chiedi con X-Device-Id, errori onesti, isolata)
 from routes.analizza import bp_analizza; app.register_blueprint(bp_analizza)  # FRONTEND: "Analizza la tua preparazione" /analizza (ingresso strutturato ingredienti+passaggi -> compone domanda e riusa POST /chiedi; nessun motore nuovo, isolata)
 from routes.planner_nuovo import bp_planner_nuovo; app.register_blueprint(bp_planner_nuovo)  # FRONTEND: Planner /planner-nuovo (ricollega matter-planner.js + /v1/planner/genera, isolata)
@@ -202,7 +203,9 @@ def _oss_after(resp):
     #    non sono versionati.
     try:
         _p = request.path
-        if _p.endswith((".css", ".js")):
+        if _p.startswith('/img/c/'):
+            pass  # PR-I1: nome = impronta dei byte -> la rotta mette gia' 'immutable' di un anno
+        elif _p.endswith((".css", ".js")):
             resp.headers['Cache-Control'] = 'no-cache'
         elif _p.startswith('/static/') or _p.endswith((".woff2",".woff",".ttf",".png",".jpg",".jpeg",".svg",".webp",".ico")):
             resp.headers['Cache-Control'] = 'public, max-age=86400'

@@ -192,7 +192,7 @@ def _foto_resp(dato):
 @bp.route("/v1/foto-ingrediente/<path:nome>")
 def foto_ingrediente(nome):
     """Foto ON-DEMAND per la scheda ingrediente (Atlante). Pesca da stock
-    (Pexels/Unsplash/Pixabay/Wikimedia) con attribuzione; cache in memoria.
+    (Pexels/Pixabay) con attribuzione, copia sul nostro disco (PR-I2); cache in memoria.
     Nessuna scrittura sul grafo. Se non trova nulla di pertinente torna url:null,
     così la scheda NON mostra una foto sbagliata (onestà: meglio niente)."""
     chiave = (nome or "").strip().lower()
@@ -208,9 +208,18 @@ def foto_ingrediente(nome):
         res = cerca_immagine_ingrediente(chiave)
     except Exception:
         res = None
-    if res and res.get("url"):
-        dato = {"url": res.get("url"), "autore": res.get("autore", ""),
-                "fonte_nome": res.get("fonte_nome", ""), "match": res.get("match", "")}
+    # PR-I2 (C6): l'URL e' la copia sul nostro disco (/img/c/<sha256>.jpg), mai Pexels/Pixabay.
+    # Stessa funzione di /v1/foto-ingrediente-nuovo. Copia non riuscita -> url:null onesto.
+    locale = None
+    try:
+        from routes.foto_nuovo import payload_foto
+        locale = payload_foto(res)
+    except Exception:
+        locale = None
+    if locale:
+        dato = {"url": locale["url"], "autore": locale["autore"],
+                "fonte_nome": locale["fonte"], "fonte_url": locale["fonte_url"],
+                "fonte_home": locale["fonte_home"], "match": (res or {}).get("match", "")}
     else:
         dato = {"url": None}
     _FOTO_ING_CACHE[chiave] = {"dato": dato, "t": _t.time()}

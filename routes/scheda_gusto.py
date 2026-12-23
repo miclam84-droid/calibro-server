@@ -272,6 +272,7 @@ text-transform:uppercase;padding:2px 7px;border-radius:6px;margin-left:7px;verti
 .foto-box{margin:2px 0 16px}
 .foto-box img{display:block;width:100%;max-height:220px;object-fit:cover;border-radius:var(--r);border:1px solid rgba(29,42,34,.08)}
 .foto-cred{font-size:10.5px;color:var(--muted);margin-top:5px}
+.foto-cred a{color:inherit;text-decoration:underline}
 .search{display:flex;gap:8px;margin-bottom:18px}
 .search input{flex:1;min-width:0;font-family:var(--read);font-size:16px;padding:10px 13px;border-radius:var(--r-sm);
 border:1px solid rgba(29,42,34,.15);background:rgba(255,255,255,.7)}
@@ -394,13 +395,20 @@ function render(d){
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 // FOTO editoriale: SUPPORTO, non sostituisce nome/provenienza. Esce solo se trovata davvero,
 // col credito sempre visibile. Se url null -> nessun box foto (niente placeholder finto).
+// PR-I2 (C6): solo foto dal nostro server (/img/c/...). Credito come chiedono Pexels/Pixabay:
+// fotografo con link alla pagina della foto + link alla fonte (solo link, nessun caricamento).
+function lnk(t,h){return '<a href="'+esc(h)+'" target="_blank" rel="noopener noreferrer">'+esc(t)+'</a>';}
 function caricaFoto(nome){
   var box=document.getElementById('foto-box'); if(!box){return;}
   fetch('/v1/foto-ingrediente-nuovo/'+encodeURIComponent(nome)).then(function(r){return r.json();})
     .then(function(f){
-      if(f&&f.url){
-        var cr=f.credito?('<div class="foto-cred">'+esc(f.credito)+'</div>'):'';
-        box.innerHTML='<img src="'+esc(f.url)+'" alt="'+esc(nome)+'" loading="lazy">'+cr;
+      if(f&&f.url&&String(f.url).indexOf('/img/c/')===0){
+        var cr='';
+        if(f.fonte&&f.fonte_home){
+          var chi=f.autore?((f.fonte_url?lnk(f.autore,f.fonte_url):esc(f.autore))+_L({it:' su ',en:' on ',es:' en '})):'';
+          cr='<div class="foto-cred">'+_L({it:'Foto: ',en:'Photo: ',es:'Foto: '})+chi+lnk(f.fonte,f.fonte_home)+'</div>';
+        }else if(f.credito){cr='<div class="foto-cred">'+esc(f.credito)+'</div>';}
+        box.innerHTML='<img src="'+esc(f.url)+'" alt="'+esc(nome)+'" loading="lazy" onerror="this.parentNode.hidden=true">'+cr;
       }
     }).catch(function(){});
 }
