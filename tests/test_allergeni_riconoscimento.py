@@ -78,31 +78,31 @@ TOP30 = [
     ("stabilizzante", set(), set(), "composto"),
     ("petto di pollo", set(), set(), None),
     ("luppolo", set(), set(), None),
-    ("triple sec", set(), set(), None),
+    ("triple sec", set(), set(), "composto"),   # liquore: prodotto composto da verificare (secondo giro)
     ("brodo vegetale", set(), {9}, None),
-    ("liquore al caffè", set(), set(), None),
+    ("liquore al caffè", set(), set(), "composto"),   # liquore: prodotto composto da verificare (secondo giro)
     ("tonnarelli", {1}, {3}, None),
     ("spalla di maiale", set(), set(), None),
-    ("ragù", set(), {7, 9, 12}, None),
-    ("crème de cassis", set(), set(), None),
+    ("ragù", set(), {9, 12}, None),          # secondo giro: niente latte per il ragù generico
+    ("crème de cassis", set(), set(), "composto"),   # liquore: prodotto composto da verificare (secondo giro)
     ("luppolo saaz", set(), set(), None),
     ("bistecca di manzo", set(), set(), None),
     ("brodo di pollo", set(), {9}, None),
     ("fettine di vitello", set(), set(), None),
     ("baccello di vaniglia", set(), set(), None),
-    ("cointreau", set(), set(), None),
+    ("cointreau", set(), set(), "composto"),   # liquore: prodotto composto da verificare (secondo giro)
     ("sciroppo semplice", set(), set(), None),
     ("saccarosio", set(), set(), None),
     ("stabilizzante neutro", set(), set(), "composto"),
-    ("maraschino", set(), set(), None),
+    ("maraschino", set(), set(), "composto"),   # liquore: prodotto composto da verificare (secondo giro)
     ("barbabietola cotta", set(), set(), None),
     ("sciroppo di miele", set(), set(), None),
     ("caramello", set(), {7}, None),
     ("gochujang", set(), {1, 6}, None),
     ("rigatoni", {1}, set(), None),
     ("noodles di riso", set(), set(), None),
-    ("angostura", set(), set(), None),
-    ("apricot brandy", set(), set(), None),
+    ("angostura", set(), set(), "composto"),   # liquore: prodotto composto da verificare (secondo giro)
+    ("apricot brandy", set(), set(), "composto"),   # liquore: prodotto composto da verificare (secondo giro)
     ("luppolo cascade", set(), set(), None),
 ]
 
@@ -124,10 +124,11 @@ def test_top30_esito(nome, certi, possibili, verifica):
 
 def test_ogni_voce_senza_allergeni_ha_esito_e_fonte():
     for radice, esito, fonte in al._RICONOSCIUTI_SENZA_ALLERGENI:
-        assert radice and esito.startswith("nessuno") and len(fonte) > 20, radice
+        assert radice and esito == "nessuno" and len(fonte) > 20, radice
         assert radice in al._NOTI_SENZA_ALLERGENI
-        if "composizione tipica" in esito:
-            assert "verificare l'etichetta" in fonte or "senza accento" in fonte, radice
+    # secondo giro: nessun liquore/bitter tra i «senza allergeni»
+    radici = {r for r, _e, _f in al._RICONOSCIUTI_SENZA_ALLERGENI}
+    assert not radici & {r for r, _c, _p in al._COMPOSTI_DA_VERIFICARE}
 
 
 @pytest.mark.parametrize("lang", ["en", "es"])
@@ -220,13 +221,14 @@ def test_planner_tre_stati_con_i_nuovi_riconoscimenti():
 def test_ciliegie_al_maraschino_solfiti_possibili(nome):
     # prima: «ciliegina al maraschino» riconosciuta SENZA allergeni (comincia con «cilieg»)
     c, p, ins = _esito(nome)
-    assert 12 in p and 12 not in c and ins == [], nome
+    # «maraschino cherries» comincia con «maraschino»: anche prodotto composto (secondo giro)
+    assert 12 in p and 12 not in c and ins in ([], [al._MOTIVO_COMPOSTO]), nome
     r = analizza_allergeni([nome])
     assert "verificare l'etichetta" in r["possibili"][0]["motivo"]
 
 
 def test_maraschino_liquore_e_ciliegie_semplici_invariati():
-    assert _esito("maraschino") == (set(), set(), [])
+    assert _esito("maraschino") == (set(), set(), [al._MOTIVO_COMPOSTO])   # liquore: da verificare
     assert _esito("ciliegie") == (set(), set(), [])
     assert 12 in _esito("ciliegie candite")[1]          # regola «candit» di prima
 
@@ -256,25 +258,35 @@ def test_spaghetti_di_grano_restano_glutine():
     assert 1 in _esito("spaghetti")[0] and 1 in _esito("tagliatelle")[0]
 
 
-@pytest.mark.parametrize("nome", ["angostura bitters", "angostura bitter", "bitter angostura",
-                                  "bitter all'angostura", "Angostura"])
-def test_angostura_bitters_come_angostura(nome):
-    # stesso prodotto, stesso esito di «angostura»: nessuno dei 14 nella composizione tipica
-    assert _esito(nome) == (set(), set(), [])
+# secondo giro del revisore: liquori e bitter = prodotti composti DA VERIFICARE, coerenti tra loro,
+# senza allergeni inventati; niente Solfiti certi dal solo nome commerciale
+@pytest.mark.parametrize("nome", ["angostura", "angostura bitters", "angostura bitter", "bitter angostura",
+                                  "bitter all'angostura", "bitter", "bitter all'arancia",
+                                  "peychaud's bitters", "bitter aromatico", "bitter campari", "campari",
+                                  "Campari", "aperol", "Aperol", "triple sec", "triple sec / cointreau",
+                                  "Cointreau", "crème de cassis", "creme de cassis", "maraschino luxardo",
+                                  "apricot brandy", "liquore al caffè", "liquore al caffè (kahlúa o simile)"])
+def test_liquori_e_bitter_composti_da_verificare(nome):
+    r = analizza_allergeni([nome])
+    assert r["allergeni"] == [] and r["possibili"] == [], nome     # niente certi, niente inventati
+    assert r["informazione_insufficiente"] == [{"ingrediente": nome, "motivo": al._MOTIVO_COMPOSTO}]
 
 
-@pytest.mark.parametrize("nome", ["bitter", "bitter all'arancia", "peychaud's bitters",
-                                  "bitter aromatico"])
-def test_bitter_solfiti_possibili_non_certi(nome):
-    # la regola «bitter → Solfiti certi» non aveva fonte: ora possibile
-    c, p, _ = _esito(nome)
-    assert 12 not in c and 12 in p
+def test_mai_nessun_allergene_per_un_liquore():
+    # «non ho trovato allergeni» ≠ «ho verificato che non ne contiene»
+    for radice, _cosa, _perche in al._COMPOSTI_DA_VERIFICARE:
+        r = analizza_allergeni([radice])
+        assert r["informazione_insufficiente"], radice
+        assert r["warning"] and "Informazione insufficiente" in r["warning"], radice
 
 
-def test_bitter_con_vino_o_marca_resta_certo():
-    assert 12 in _esito("bitter campari")[0]             # «campari» resta tra i certi
-    assert 12 in _esito("negroni")[0]                    # vermouth = vino
+def test_vino_e_vermouth_espliciti_restano_solfiti_certi():
+    # la regola del vino ha fonte (Reg. UE 1169/2011 All. II n. 12; vermouth = vino aromatizzato,
+    # Reg. UE 251/2014): un piatto con vino o vermouth scritti resta certo, il bitter no
     assert 12 in analizza_allergeni(["bitter", "prosecco"])["allergeni"]
+    assert 12 in analizza_allergeni(["campari", "vermouth rosso", "gin"])["allergeni"]
+    assert 12 in _esito("negroni")[0] and 12 in _esito("spritz")[0]
+    assert 12 not in _esito("bitter campari")[0] and 12 not in _esito("aperol")[0]
 
 
 def test_bittering_del_luppolo_non_e_bitter():
@@ -284,6 +296,45 @@ def test_bittering_del_luppolo_non_e_bitter():
 
 @pytest.mark.parametrize("lang", ["en", "es"])
 def test_motivi_secondo_commit_tradotti(lang):
-    for chiave in ("ciliegie conservate", "frutta disidratata", "bitter"):
+    for chiave in ("ciliegie conservate", "frutta disidratata", "ragubolognese", "ragunapoletano",
+                   "ragugenovese", "ragù"):
         for _aid, motivo in al._POSSIBILI[chiave]:
             assert al._traduci_motivo(motivo, lang) != motivo, chiave
+
+
+# ── 6. secondo giro del revisore: ragù distinti, brodo industriale con entrambe le informazioni ──
+
+@pytest.mark.parametrize("nome,possibili", [
+    ("ragù alla bolognese", {7, 9, 12}),      # latte facoltativo nella ricetta depositata AIC
+    ("ragù bolognese", {7, 9, 12}),
+    ("ragù napoletano", {12}),                # niente latte, niente sedano obbligatorio
+    ("ragù alla napoletana", {12}),
+    ("ragù alla genovese", {9, 12}),          # niente latte
+    ("ragù", {9, 12}),                        # generico: il latte della bolognese NON si trasferisce
+    ("ragu", {9, 12}),
+])
+def test_ragu_distinti_dal_nome(nome, possibili):
+    c, p, ins = _esito(nome)
+    assert c == set() and p == possibili and ins == [], nome
+
+
+def test_ragu_nel_nome_del_piatto():
+    poss = lambda n: {p["id"] for p in analizza_allergeni(["carne"], n)["possibili"]}
+    assert 7 not in poss("Ragù Napoletano") and 7 not in poss("Ragù alla Genovese")
+    assert 7 not in poss("Calamari ripieni al ragù")
+    assert 7 in poss("Ragù alla Bolognese") and 7 in poss("Tagliatelle alla bolognese")
+    assert _esito("ragusano")[1] == set()    # il formaggio non diventa ragù
+
+
+@pytest.mark.parametrize("nome", ["brodo granulare", "brodo pronto", "dado per brodo",
+                                  "brodo di carne industriale"])
+def test_brodo_industriale_conserva_entrambe_le_informazioni(nome):
+    r = analizza_allergeni([nome])
+    assert [p["id"] for p in r["possibili"]] == [9]                         # sedano possibile
+    assert r["informazione_insufficiente"] == [{"ingrediente": nome, "motivo": al._MOTIVO_COMPOSTO}]
+    assert "Possibile" in r["warning"] and "Informazione insufficiente" in r["warning"]
+    # e nel Planner: con il sedano escluso entrambe le cose arrivano alla pagina
+    stato, v = valuta("Risotto", ["riso", nome], {9}, [])
+    assert stato == "non_verificata" and v["causa"] == "possibile"
+    assert [p["id"] for p in v["possibili"]] == [9]
+    assert v["ingredienti"] == [{"ingrediente": nome, "tipo": "composto"}]

@@ -100,9 +100,14 @@ _MAPPA = {
     11: ("sesamo", "tahin", "gomasio", "hummus", "za'atar", "zaatar"),
     # 12 solfiti (VINO/spumanti/aperitivi quasi sempre, frutta secca, aceto)
     12: ("vino", "vin santo", "vinsanto", "vin brul", "passito", "prosecco", "spumante",
-         "champagne", "franciacorta", "lambrusco", "moscato", "aperol", "campari",
-         # 23/12 (#831): «bitter» TOLTO dai certi: la regola non aveva fonte e la parola copre
-         # prodotti diversi (aperitivi amari, bitter da cocktail). Ora è POSSIBILE, vedi _POSSIBILI.
+         "champagne", "franciacorta", "lambrusco", "moscato",
+         # #831 (revisore 23/12, secondo giro): «bitter», «campari», «aperol» TOLTI dai certi. La
+         # regola era sul solo nome commerciale, senza fonte sulla composizione: ora sono prodotti
+         # composti DA VERIFICARE (_RE_COMPOSTO), come Angostura e i liquori. Restano certi il vino
+         # e i prodotti a base di vino: il vino contiene solfiti anche senza aggiunte (li produce
+         # la fermentazione) e in etichetta «contiene solfiti» è obbligatorio oltre 10 mg/l (Reg.
+         # UE 1169/2011, All. II n. 12); vermouth = vino aromatizzato, almeno 75 % di vino (Reg.
+         # UE 251/2014, All. II); spritz e negroni hanno per ricetta prosecco/vermouth.
          "vermouth", "vermut", "martini", "sherry", "porto", "marsala", "spritz", "negroni",
          "bellini", "sangria", "aceto balsamico", "aceto di vino", "solfiti", "frutta essiccata",
          "albicocche secche", "uvetta", "prugne secche", "fichi secchi"),
@@ -203,6 +208,12 @@ _RE_FALSE_FRIEND = (
     # spaghetti/vermicelli/noodles DI RISO: farina di riso e acqua, come «noodles di riso»
     ((r"\b(?:spaghetti(?:ni)?|vermicelli|tagliatelle|fettuccine|tagliolini|capellini|noodles?)\s+"
       r"(?:di\s+|d')riso\b"), " riso "),
+    # #831 secondo giro: tipo di ragù dal nome (vedi _POSSIBILI «ragù…»)
+    (r"\brag(?:ù|u'|u)\s+(?:alla\s+|di\s+carne\s+alla\s+)?bolognese\b", " ragubolognese "),
+    (r"\b(?:alla|salsa)\s+bolognese\b", " ragubolognese "),
+    (r"\brag(?:ù|u'|u)\s+(?:alla\s+)?napoletan[oa]\b", " ragunapoletano "),
+    (r"\brag(?:ù|u'|u)\s+(?:alla\s+)?genovese\b", " ragugenovese "),
+    (r"\brag(?:u'|u)\b", " ragù "),
     # uova di pesce: Allegato II punto 3 = uova di volatili; le uova di pesce sono "pesce"
     (r"\buova\s+di\s+(?:lompo|salmone|pesce|trota|storione|aringa)", " pesce "),
     (r"\buova\s+di\s+ricci", " echinoderma "),
@@ -271,8 +282,6 @@ _POSSIBILI = {
                                  "(E220-E228): verificare l'etichetta"),),
     "frutta disidratata": ((12, "la frutta disidratata è spesso trattata con anidride solforosa o "
                                 "solfiti (E220-E228): verificare l'etichetta"),),
-    "bitter": ((12, "il nome «bitter» copre prodotti diversi (aperitivi amari, alcuni a base di "
-                    "vino, e bitter da cocktail): verificare l'etichetta"),),
     # revisore 19/12 sera: «la classificazione deve essere riferita a una ricetta o a un prodotto
     # identificabile, non al nome generico». Dal solo nome non si sa quale prodotto è stato usato.
     "frangelico": ((8, "liquore alla nocciola: " + _MOTIVO_MARCA),),
@@ -291,13 +300,34 @@ _POSSIBILI = {
     # etichetta (_RE_COMPOSTO).
     "brodo": ((9, "composizione tipica: il brodo si fa con carota, cipolla e sedano; verificare la "
                   "ricetta o l'etichetta"),),
-    # ragù: ricetta depositata del ragù alla bolognese (Accademia Italiana della Cucina, Camera di
-    # Commercio di Bologna, 17/10/1982, aggiornata il 20/04/2023): sedano, vino, latte intero
-    # (facoltativo), brodo di carne o vegetale.
-    "ragù": ((9, "composizione tipica (ragù alla bolognese, ricetta depositata): contiene sedano; "
-                 "verificare la ricetta"),
-             (12, "composizione tipica: si sfuma con vino; verificare la ricetta"),
-             (7, "nella ricetta bolognese depositata il latte è facoltativo: verificare la ricetta")),
+    # RAGÙ (#831, revisore 23/12 secondo giro: «ricetta tipica ≠ ricetta effettiva»; niente latte
+    # della bolognese trasferito agli altri ragù). Il tipo si riconosce dal nome (_RE_FALSE_FRIEND
+    # lo riscrive in una chiave sola: «ragubolognese», «ragunapoletano», «ragugenovese»).
+    # - alla bolognese: ricetta depositata (Accademia Italiana della Cucina, Camera di Commercio di
+    #   Bologna, 17/10/1982, aggiornata il 20/04/2023): costa di sedano, vino rosso o bianco, latte
+    #   intero FACOLTATIVO → Sedano, Solfiti, Latte possibili;
+    # - napoletano: composizione tipica carne, pomodoro, cipolla, vino rosso; niente latte né sedano
+    #   obbligatori → Solfiti possibili;
+    # - genovese: composizione tipica cipolle, carne, carota, sedano, vino bianco; niente latte →
+    #   Sedano e Solfiti possibili;
+    # - ragù senza specificazione: Sedano e Solfiti possibili (presenti in bolognese e genovese, il
+    #   vino anche nel napoletano); il latte NO.
+    "ragubolognese": ((9, "ragù alla bolognese, ricetta depositata: contiene sedano; verificare la "
+                          "ricetta effettiva"),
+                      (12, "ragù alla bolognese, ricetta depositata: si sfuma con vino; verificare la "
+                           "ricetta effettiva"),
+                      (7, "nella ricetta bolognese depositata il latte è facoltativo: verificare la "
+                          "ricetta")),
+    "ragunapoletano": ((12, "composizione tipica del ragù napoletano: si cuoce con vino rosso; "
+                            "verificare la ricetta effettiva"),),
+    "ragugenovese": ((9, "composizione tipica della genovese: carota e sedano con le cipolle; "
+                         "verificare la ricetta effettiva"),
+                     (12, "composizione tipica della genovese: si sfuma con vino bianco; verificare "
+                          "la ricetta effettiva")),
+    "ragù": ((9, "ragù senza specificazione: molti ragù (bolognese, genovese) contengono sedano; "
+                 "verificare la ricetta effettiva"),
+             (12, "ragù senza specificazione: di solito si sfuma con vino; verificare la ricetta "
+                  "effettiva")),
     # caramello: di solo zucchero non ha allergeni; «mou», salato o in salsa ha panna o burro.
     # («caramellato/caramellizzato» non contiene la chiave e non è toccato.)
     "caramello": ((7, "il caramello di solo zucchero non ha allergeni; quello mou, salato o in salsa "
@@ -332,6 +362,8 @@ _ETICHETTE = {
     "torron": "torrone",
     "tonnarell": "tonnarelli", "miscela curry": "pasta di curry",
     "ciliegie conservate": "ciliegie al maraschino",
+    "ragubolognese": "ragù alla bolognese", "ragunapoletano": "ragù napoletano",
+    "ragugenovese": "ragù alla genovese",
 }
 
 
@@ -396,8 +428,8 @@ _NOTI_SENZA_ALLERGENI = (
 # RICONOSCIUTI IL 23/12 SENZA ALLERGENI (dai 30 ingredienti non riconosciuti più frequenti nella
 # misura del Planner). Ogni voce: (radice, esito, fonte del ragionamento). Le radici si aggiungono a
 # _NOTI_SENZA_ALLERGENI (stesso confronto: il nome, saltate le quantità, COMINCIA con la radice).
-# Allergeni = i 14 del Reg. UE 1169/2011, Allegato II. Per i liquori (prodotti composti) l'esito
-# vale per la COMPOSIZIONE TIPICA dichiarata qui: la marca usata va verificata sull'etichetta.
+# Allergeni = i 14 del Reg. UE 1169/2011, Allegato II. Solo ingredienti SEMPLICI: i liquori e i
+# bitter sono prodotti composti e stanno in _COMPOSTI_DA_VERIFICARE (revisore 23/12, secondo giro).
 _FONTE_ALL_II = "Reg. UE 1169/2011, Allegato II: nessuno dei 14 allergeni"
 _RICONOSCIUTI_SENZA_ALLERGENI = (
     ("luppol", "nessuno", "luppolo (Humulus lupulus): pianta, non è un cereale né un allergene; "
@@ -409,29 +441,6 @@ _RICONOSCIUTI_SENZA_ALLERGENI = (
     ("noodles di riso", "nessuno", "composizione tipica: farina di riso e acqua (a volte amido di "
                                    "tapioca o mais); " + _FONTE_ALL_II + ". «noodles» da solo resta "
                                    "da verificare (spesso frumento)"),
-    ("triple sec", "nessuno (composizione tipica)",
-     "liquore (Reg. UE 2019/787, Allegato I, cat. 33): alcol, zucchero, scorze d'arancia; "
-     + _FONTE_ALL_II + " nella composizione tipica; prodotto composto: verificare l'etichetta"),
-    ("cointreau", "nessuno (composizione tipica)",
-     "triple sec di marca (cat. 33): alcol, zucchero, scorze d'arancia; prodotto composto: "
-     "verificare l'etichetta"),
-    ("crème de cassis", "nessuno (composizione tipica)",
-     "«crème de cassis» (Reg. UE 2019/787, Allegato I, cat. 34): ribes nero, alcol, zucchero; "
-     "prodotto composto: verificare l'etichetta"),
-    ("creme de cassis", "nessuno (composizione tipica)", "come «crème de cassis», senza accento"),
-    ("maraschino", "nessuno (composizione tipica)",
-     "Maraschino (Reg. UE 2019/787, Allegato I, cat. 37): distillato o macerato di ciliegie "
-     "marasche, zucchero; prodotto composto: verificare l'etichetta. Solo come nome che COMINCIA "
-     "l'ingrediente: «ciliegie al maraschino» non è toccato"),
-    ("apricot brandy", "nessuno (composizione tipica)",
-     "liquore all'albicocca (cat. 33): albicocche, alcol o brandy (distillato, esente: Allegato II "
-     "punto 1 d), zucchero; prodotto composto: verificare l'etichetta"),
-    ("liquore al caff", "nessuno (composizione tipica)",
-     "liquore (cat. 33): alcol, zucchero, caffè; prodotto composto: verificare l'etichetta. Le "
-     "creme di liquore con latte si chiamano «crema di …» e non sono toccate"),
-    ("angostura", "nessuno (composizione tipica)",
-     "bitter aromatico a base di genziana, erbe e spezie in alcol; prodotto composto: verificare "
-     "l'etichetta"),
 )
 _NOTI_SENZA_ALLERGENI = _NOTI_SENZA_ALLERGENI + tuple(r for r, _e, _f in _RICONOSCIUTI_SENZA_ALLERGENI)
 
@@ -466,7 +475,36 @@ _RE_COMPOSTO = re.compile(
 # 23/12: «stabilizzante» nomina una CLASSE FUNZIONALE di additivi (Reg. CE 1333/2008, Allegato I),
 # non una sostanza: dal nome non si ricava la composizione, serve l'etichetta. Vale solo come NOME
 # dell'ingrediente (prima parola dopo le quantità): «Senape (opzionale, stabilizzante)» è senape.
-_TESTE_COMPOSTO = ("stabilizzant",)
+_TESTE_COMPOSTO = ("stabilizzant", "maraschino")
+
+# LIQUORI E BITTER = PRODOTTI COMPOSTI DA VERIFICARE (#831, revisore 23/12, secondo giro: «non ho
+# trovato allergeni» ≠ «ho verificato che non ne contiene»). Senza la composizione documentata del
+# prodotto effettivamente usato restano «informazione insufficiente / prodotto composto», senza
+# allergeni possibili inventati. Fonte della categoria: Reg. UE 2019/787, Allegato I (cat. 33
+# liquore: alcol + zuccheri + aromi/prodotti agricoli/alimenti QUALSIASI aggiunti; cat. 34
+# «crème de»; cat. 37 Maraschino; cat. 30 bitter): la definizione non esclude ingredienti
+# allergenici, quindi conta l'etichetta. Campari, Aperol e «bitter»: prima Solfiti CERTI dal solo
+# nome commerciale, senza fonte sulla composizione; ora da verificare come gli altri.
+# (radice, cosa è, perché da verificare). «maraschino» vale solo come NOME dell'ingrediente
+# (_TESTE_COMPOSTO): «ciliegie al maraschino» è un'altra cosa (Solfiti possibili).
+_COMPOSTI_DA_VERIFICARE = (
+    ("triple sec", "liquore all'arancia, cat. 33", "composizione secondo marca"),
+    ("cointreau", "triple sec di marca, cat. 33", "composizione del produttore non documentata qui"),
+    ("crème de cassis", "cat. 34 «crème de»", "composizione secondo marca"),
+    ("creme de cassis", "come sopra, senza accento", "composizione secondo marca"),
+    ("maraschino", "cat. 37 Maraschino (solo come nome dell'ingrediente)", "composizione secondo marca"),
+    ("apricot brandy", "liquore all'albicocca, cat. 33", "composizione secondo marca"),
+    ("liquore", "ogni liquore, cat. 33 (es. «liquore al caffè»)", "composizione secondo marca"),
+    ("angostura", "bitter aromatico di marca (anche «angostura bitters»)",
+     "composizione del produttore non documentata qui"),
+    ("bitter", "bitter generico, cat. 30 (anche «bitter campari», «Peychaud's bitters»)",
+     "composizione secondo marca; prima Solfiti certi senza fonte"),
+    ("campari", "bitter di marca", "prima Solfiti certi dal solo nome, senza fonte"),
+    ("aperol", "aperitivo di marca", "prima Solfiti certi dal solo nome, senza fonte"),
+)
+_RE_COMPOSTO_LIQUORI = re.compile(
+    r"\b(?:triple\s+sec|cointreau|cr[eè]me\s+de\s+cassis|apricot\s+brandy|liquor[ei]|angostura|"
+    r"bitters?|campari|aperol)\b")
 _MOTIVO_SCONOSCIUTO = "ingrediente non riconosciuto: verificare composizione ed etichetta"
 _MOTIVO_COMPOSTO = ("prodotto composto: gli allergeni dipendono dall'etichetta del produttore, "
                     "da verificare")
@@ -586,6 +624,38 @@ _MOTIVI_TR = {
     "di solito contiene latte, ma esistono versioni senza":
         ("usually contains milk, but there are milk-free versions",
          "normalmente lleva leche, pero existen versiones sin ella"),
+    # #831, secondo giro del revisore (ragù distinti per tipo)
+    "ragù alla bolognese, ricetta depositata: contiene sedano; verificare la ricetta effettiva":
+        ("ragù alla bolognese, registered recipe: contains celery; check the actual recipe",
+         "ragù alla bolognese, receta registrada: lleva apio; comprobar la elaboración real"),
+    "ragù alla bolognese, ricetta depositata: si sfuma con vino; verificare la ricetta effettiva":
+        ("ragù alla bolognese, registered recipe: deglazed with wine; check the actual recipe",
+         "ragù alla bolognese, receta registrada: se desglasa con vino; comprobar la elaboración "
+         "real"),
+    "composizione tipica del ragù napoletano: si cuoce con vino rosso; verificare la ricetta "
+    "effettiva":
+        ("typical composition of Neapolitan ragù: cooked with red wine; check the actual recipe",
+         "composición típica del ragù napolitano: se cuece con vino tinto; comprobar la "
+         "elaboración real"),
+    "composizione tipica della genovese: carota e sedano con le cipolle; verificare la ricetta "
+    "effettiva":
+        ("typical composition of genovese: carrot and celery with the onions; check the actual "
+         "recipe",
+         "composición típica de la genovese: zanahoria y apio con las cebollas; comprobar la "
+         "elaboración real"),
+    "composizione tipica della genovese: si sfuma con vino bianco; verificare la ricetta effettiva":
+        ("typical composition of genovese: deglazed with white wine; check the actual recipe",
+         "composición típica de la genovese: se desglasa con vino blanco; comprobar la "
+         "elaboración real"),
+    "ragù senza specificazione: molti ragù (bolognese, genovese) contengono sedano; verificare la "
+    "ricetta effettiva":
+        ("unspecified ragù: many ragùs (Bolognese, genovese) contain celery; check the actual "
+         "recipe",
+         "ragù sin especificar: muchos ragùs (boloñés, genovese) llevan apio; comprobar la "
+         "elaboración real"),
+    "ragù senza specificazione: di solito si sfuma con vino; verificare la ricetta effettiva":
+        ("unspecified ragù: usually deglazed with wine; check the actual recipe",
+         "ragù sin especificar: normalmente se desglasa con vino; comprobar la elaboración real"),
     # 23/12 (#831, secondo commit)
     "prodotto composto: le ciliegie da cocktail (al maraschino) e il loro sciroppo sono di solito "
     "conservati con anidride solforosa o solfiti (E220-E228): verificare l'etichetta":
@@ -819,7 +889,8 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
         if chiave in visti:
             continue
         visti.add(chiave)
-        if _RE_COMPOSTO.search(" " + chiave + " ") or _testa(chiave).startswith(_TESTE_COMPOSTO):
+        if (_RE_COMPOSTO.search(" " + chiave + " ") or _RE_COMPOSTO_LIQUORI.search(" " + chiave + " ")
+                or _testa(chiave).startswith(_TESTE_COMPOSTO)):
             insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_COMPOSTO, lang)})
         elif not _riconosciuto(nome):
             insufficiente.append({"ingrediente": nome,
