@@ -56,15 +56,16 @@ def _pianifica(nodi_db, override):
     return da_scrivere, campione, non_trovati
 
 
-@bp_nomi_en_override.route("/admin/nomi-en-override")
+@bp_nomi_en_override.route("/admin/nomi-en-override", methods=["GET", "POST"])
 def nomi_en_override():
-    """DRY-RUN di default (?s=ADMIN_SECRET). &esegui=1 scrive (overwrite, backup).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (overwrite, backup).
     Corregge il nome EN scomodo di 6 nodi hand-checked. Dopo: rilanciare
     deriva-gusti-mirato per derivarne il gusto con dati USDA veri."""
     import hmac as _hmac
     import psycopg2
 
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

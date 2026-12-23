@@ -166,7 +166,7 @@ _INGREDIENTI_HUB = {
     "maiale stagionato", "carne", "brodo di carne", "carne cotta", "fegato",
 }
 from contenuto import _scheda_lang, _numero_bersaglio
-from utils import _profilo_default, _aggiorna_profilo, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response
+from utils import _profilo_default, _aggiorna_profilo, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response, device_id_valido
 from auth import _utente_da_token
 from config import DATABASE_URL
 import os, json, re
@@ -443,15 +443,15 @@ def _alias_ahn(nome):
     return _ALIAS_AHN.get(k) or (kn if kn.isalpha() or "_" in kn else None)
 
 
-# ── AFFILIATI VINO/BIRRA ────────────────────────────────────────────────
-# Tag affiliato da impostare dopo l'iscrizione ai programmi (ottobre 2026).
-# Struttura come Amazon Associates per gli strumenti: link di ricerca verso
-# e-commerce, il tag si aggiunge in coda quando disponibile.
-AFFILIATE_TAGS = {
-    "tannico": os.environ.get("TANNICO_TAG", ""),      # es. "?ref=matterlab"
-    "vivino": os.environ.get("VIVINO_TAG", ""),
-    "callmewine": os.environ.get("CALLMEWINE_TAG", ""),
-}
+# ── NEGOZI VINO/BIRRA ───────────────────────────────────────────────────
+# Tutti SPENTI per default con l'unica bandiera LINK_NEGOZI_ATTIVI (affiliati.py).
+# Nessun programma di affiliazione e' attivo oggi (Vivino: nessun programma aperto per
+# l'Italia; Tannico: Webgains; Callmewine: da verificare) e per gli alcolici serve prima
+# il parere dell'avvocato (L. 125/2001, art. 13). Quando ci sara' una rete approvata,
+# _link_vino_birra va riscritta col deeplink della rete al posto del parametro.
+# Variabili per i tag (facoltative): TANNICO_TAG, VIVINO_TAG, CALLMEWINE_TAG
+# ("ref=abc", "?ref=abc" o "abc"); vengono aggiunte come parametro con urllib.parse.
+import affiliati
 
 def _classifica_bevanda(query):
     """Classifica una bevanda come 'vino' o 'birra' in modo affidabile (era il bug: IPA->vino).
@@ -476,23 +476,48 @@ def _classifica_bevanda(query):
     return "vino"  # default prudente
 
 def _link_vino_birra(query, categoria="vino"):
-    """Genera link di ricerca verso e-commerce per un vino/birra.
-    Il tag affiliato viene aggiunto se configurato (via env var)."""
-    from urllib.parse import quote_plus
-    q = quote_plus(query)
-    links = []
+    """Link di ricerca verso i negozi per un vino/birra. Lista VUOTA se LINK_NEGOZI_ATTIVI
+    e' spenta (default). URL costruiti con urllib.parse (prima: '?q=...?ref=' rotto)."""
+    if not affiliati.negozi_attivi():
+        return []
+    query = (query or "").strip()
+    if not query:
+        return []
     if categoria in ("vino", "wine"):
-        links = [
-            {"store": "Tannico", "url": f"https://www.tannico.it/catalogsearch/result/?q={q}{AFFILIATE_TAGS['tannico']}"},
-            {"store": "Vivino", "url": f"https://www.vivino.com/search/wines?q={q}{AFFILIATE_TAGS['vivino']}"},
-            {"store": "Callmewine", "url": f"https://www.callmewine.com/ricerca?q={q}{AFFILIATE_TAGS['callmewine']}"},
+        candidati = [
+            ("Tannico", "https://www.tannico.it/catalogsearch/result/", [("q", query)], "TANNICO_TAG"),
+            ("Vivino", "https://www.vivino.com/search/wines", [("q", query)], "VIVINO_TAG"),
+            ("Callmewine", "https://www.callmewine.com/ricerca", [("q", query)], "CALLMEWINE_TAG"),
         ]
     else:  # birra
-        links = [
-            {"store": "Vivino", "url": f"https://www.vivino.com/search?q={q}{AFFILIATE_TAGS['vivino']}"},
-            {"store": "Amazon", "url": f"https://www.amazon.it/s?k={q}+birra+artigianale"},
+        candidati = [
+            ("Vivino", "https://www.vivino.com/search", [("q", query)], "VIVINO_TAG"),
         ]
+    links = []
+    for store, base, param, tag_env in candidati:
+        url = affiliati.url_negozio(base, param, tag_env)
+        if url:
+            links.append({"store": store, "url": url})
+    if categoria not in ("vino", "wine"):
+        # Amazon segue le regole Amazon: tag + bandiera di ricerca, altrimenti niente.
+        amz = affiliati.amazon_ricerca_url(query + " birra artigianale")
+        if amz:
+            links.append({"store": "Amazon", "url": amz})
     return links
+
+
+def _campi_link_negozi(links, lang="it"):
+    """Testi di trasparenza per una lista di link negozi. Vuoto se non ci sono link."""
+    out = {}
+    if not links:
+        return out
+    if any(l.get("store") == "Amazon" for l in links):
+        out.update(affiliati.campi_trasparenza(lang))
+    if any(l.get("store") != "Amazon" for l in links) and any(
+            os.environ.get(k, "").strip() for k in ("TANNICO_TAG", "VIVINO_TAG", "CALLMEWINE_TAG")):
+        out["disclosure"] = "Link affiliati: acquistando tramite questi link supporti Matter senza costi aggiuntivi."
+    out["rel"] = affiliati.REL_LINK_AFFILIATI
+    return out
 
 
 def _estrai_nome_bevanda(testo):
@@ -520,6 +545,21 @@ def _estrai_nome_bevanda(testo):
     return ""
 
 
+# Salvataggio nella tabella `ricette` (genera-ricetta e twist con salva=true): serve un utente
+# autenticato. Il controllo sta PRIMA della generazione AI (niente generazione sprecata).
+# Token come nel resto dell'app: header X-Token, campo "token" del corpo o Authorization: Bearer.
+_SALVA_SERVE_ACCESSO = {
+    "errore": "autenticazione_richiesta",
+    "messaggio": "Per salvare la ricetta devi accedere al tuo account. "
+                 "Senza salvare puoi generarla lo stesso."}
+
+
+def _utente_per_salvare(body):
+    tok = (request.headers.get("X-Token", "") or (body or {}).get("token", "")
+           or request.headers.get("Authorization", "").replace("Bearer ", "")).strip()
+    return _utente_da_token(tok) if tok else None
+
+
 @bp.route("/v1/genera-ricetta", methods=["POST"])
 def genera_ricetta_endpoint():
     """Recipe Builder AI: genera una ricetta strutturata dai dati reali del grafo.
@@ -530,8 +570,12 @@ def genera_ricetta_endpoint():
     le allucinazioni (Tiramisù Gratinato) classificando la famiglia e vietando le tecniche
     incompatibili, senza spegnere la funzione."""
     from db import carica_grafo
-    # rate limit stretto: genera-ricetta chiama l'AI, va protetto dal loop che brucia credito
-    if not _check_rate_limit_ai(_chiave_rate()):
+    # rate limit stretto: genera-ricetta chiama l'AI, va protetto dal loop che brucia credito.
+    # Revisore 19/12 notte: conta per utils.ip_client() (IP messo dall'edge, X-Real-IP), mai per
+    # X-Forwarded-For a sinistra o per il solo X-Device-Id (li scrive il client). Budget
+    # "ricetta:" condiviso con /v1/genera-ricetta-async.
+    from utils import entro_limite_ai_pubblico
+    if not entro_limite_ai_pubblico("ricetta:"):
         return jsonify({"errore":"rate_limit","messaggio":"Troppe generazioni. Attendi un minuto."}), 429
     body = request.json or {}
     richiesta = body.get("richiesta", "").strip()
@@ -540,6 +584,14 @@ def genera_ricetta_endpoint():
     salva = bool(body.get("salva", False))
     if not richiesta:
         return jsonify({"errore": "richiesta mancante (es. 'un dolce al cioccolato')"}), 400
+    if salva and not _utente_per_salvare(body):
+        return jsonify(_SALVA_SERVE_ACCESSO), 401
+    # Chiusura bypass B3: stesso tetto giornaliero della versione async (prima la sincrona non
+    # l'aveva e aggirava i 30 al giorno). Contato dopo i controlli 400/401: una richiesta
+    # rifiutata per dati mancanti non consuma il tetto.
+    _rifiuto = _tetto_generazioni_giorno()
+    if _rifiuto is not None:
+        return _rifiuto
     try:
         from builder import genera_ricetta
         db = carica_grafo()
@@ -658,10 +710,9 @@ def genera_ricetta_endpoint():
 def abbina_bevanda():
     """Dato un abbinamento vino/birra (query testuale), restituisce l'abbinamento.
     ?q=Barolo&cat=vino  oppure  ?q=IPA&cat=birra
-    NB: i link e-commerce sono CONGELATI per il lancio (il rilevamento categoria
-    sbagliava, es. IPA->vino, e un link sbagliato distrugge la fiducia più di
-    quanto renda l'affiliazione). Si riattivano dopo aver stabilizzato il rilevamento.
-    Flag: ABBINA_BEVANDA_LINK_ATTIVI (env, default off)."""
+    NB: i link e-commerce sono SPENTI (il rilevamento categoria sbagliava, es. IPA->vino,
+    e nessun programma di affiliazione e' attivo). Unica bandiera per tutti i negozi:
+    LINK_NEGOZI_ATTIVI (env, default off; prima era ABBINA_BEVANDA_LINK_ATTIVI)."""
     query = request.args.get("q", "").strip()
     cat = request.args.get("cat", "").strip()
     if not query:
@@ -669,19 +720,14 @@ def abbina_bevanda():
     # rilevamento categoria robusto: se non esplicito, classifico (IPA=birra, Barolo=vino)
     if cat not in ("vino", "birra", "wine"):
         cat = _classifica_bevanda(query)
-    import os as _os
-    link_attivi = _os.environ.get("ABBINA_BEVANDA_LINK_ATTIVI", "").lower() in ("1", "true", "yes")
     risp = {
         "query": query,
         "categoria": cat,
         "beta": True,
         "nota": "Suggerimento di categoria. Gli abbinamenti commerciali sono in preparazione.",
     }
-    if link_attivi:
-        risp["links"] = _link_vino_birra(query, cat)
-        risp["disclosure"] = "Link affiliati: acquistando tramite questi link supporti Matter Lab senza costi aggiuntivi."
-    else:
-        risp["links"] = []
+    risp["links"] = _link_vino_birra(query, cat)   # [] se LINK_NEGOZI_ATTIVI e' spenta
+    risp.update(_campi_link_negozi(risp["links"], request.args.get("lang", "it")))
     return jsonify(risp)
 
 
@@ -797,7 +843,7 @@ def _attrezzatura_per_tecnica(tecnica_id, tecnica_nome=""):
 
 @bp.route("/v1/attrezzatura/<tecnica_id>")
 def attrezzatura_tecnica(tecnica_id):
-    """Utensili consigliati per una tecnica, con link affiliati Amazon (tag via env AMAZON_TAG).
+    """Utensili consigliati per una tecnica; link Amazon solo se affiliati.py lo consente.
     Match per id esatto o per parola chiave (tecniche nuove del grafo)."""
     # recupero il nome della tecnica dal grafo per il match a parole chiave
     tecnica_nome = ""
@@ -811,56 +857,48 @@ def attrezzatura_tecnica(tecnica_id):
     if not utensili:
         return jsonify({"tecnica": tecnica_id, "attrezzatura": [],
                         "nota": "Nessuna attrezzatura specifica mappata per questa tecnica."})
-    from urllib.parse import quote_plus
-    tag = os.environ.get("AMAZON_TAG", "")
-    items = []
-    for u in utensili:
-        q = quote_plus(u)
-        url = f"https://www.amazon.it/s?k={q}"
-        if tag:
-            url += f"&tag={tag}"
-        items.append({"nome": u, "url": url})
+    # "url": link di ricerca Amazon solo con AMAZON_TAG + AMAZON_LINK_RICERCA_ATTIVI=1,
+    # altrimenti null (affiliati.py). /lab/<nome> usa solo "nome".
+    items = [{"nome": u, "url": affiliati.amazon_ricerca_url(u)} for u in utensili]
     out = {"tecnica": tecnica_id, "attrezzatura": items}
-    # La disclosure d'affiliazione si mostra SOLO quando il tag e' configurato: senza tag sono
-    # link di ricerca onesti, non affiliati — niente promessa falsa ("supporti Matter").
-    if tag:
-        out["disclosure"] = "Link affiliati: acquistando tramite questi link supporti Matter Lab senza costi aggiuntivi."
+    if any(i["url"] for i in items):
+        out.update(affiliati.campi_trasparenza(request.args.get("lang", "it")))
     return jsonify(out)
 
 @bp.route("/v1/prodotto")
 def prodotto_affiliato():
-    """Link affiliato per un prodotto/ingrediente specializzato. ?q=destrosio+gelateria
-    Restituisce Amazon + Special Ingredients (per additivi/texture: agar, xantana, lecitina...)."""
+    """Link negozio per un prodotto/ingrediente specializzato. ?q=destrosio+gelateria
+    Amazon + Special Ingredients (additivi/texture), ognuno solo se acceso (affiliati.py)."""
     query = request.args.get("q", "").strip()
     if not query:
         return jsonify({"errore": "query mancante (?q=...)"}), 400
-    from urllib.parse import quote_plus
-    q = quote_plus(query)
-    tag = os.environ.get("AMAZON_TAG", "")
-    tag_special = os.environ.get("SPECIAL_INGREDIENTS_TAG", "")
-    # Special Ingredients: negozio specializzato in additivi/texture per cucina tecnica.
-    # È lo store giusto per idrocolloidi, gelificanti, addensanti (agar, xantana, lecitina, ecc.).
+    # Amazon: solo con AMAZON_TAG + AMAZON_LINK_RICERCA_ATTIVI=1. Special Ingredients:
+    # solo con LINK_NEGOZI_ATTIVI=1 (nessun programma di affiliazione trovato, dominio da
+    # verificare). Senza link: "url" null e "stores" vuoto.
     _kw_special = ("agar", "xantana", "xanthan", "lecitina", "gellan", "gluco", "calcic",
                    "alginat", "carragenina", "pectina", "maltodestrina", "destrosio", "isomalto",
                    "sferificaz", "gelifica", "addensant", "idrocolloid", "citrato", "transglutaminasi")
     stores = []
-    amazon_url = f"https://www.amazon.it/s?k={q}"
-    if tag:
-        amazon_url += f"&tag={tag}"
-    stores.append({"store": "Amazon", "url": amazon_url})
+    amazon_url = affiliati.amazon_ricerca_url(query)
+    if amazon_url:
+        stores.append({"store": "Amazon", "url": amazon_url})
     if any(k in query.lower() for k in _kw_special):
-        si_url = f"https://www.specialingredients.it/ricerca?controller=search&s={q}"
-        if tag_special:
-            si_url += f"&ref={tag_special}"
-        stores.append({"store": "Special Ingredients", "url": si_url,
-                       "nota": "specializzato in additivi e texture per cucina tecnica"})
+        si_url = affiliati.url_negozio("https://www.specialingredients.it/ricerca",
+                                       [("controller", "search"), ("s", query)],
+                                       "SPECIAL_INGREDIENTS_TAG")
+        if si_url:
+            stores.append({"store": "Special Ingredients", "url": si_url,
+                           "nota": "specializzato in additivi e texture per cucina tecnica"})
     out = {
         "query": query,
-        "url": stores[0]["url"],   # retrocompatibile: url singolo = il primo
+        "url": stores[0]["url"] if stores else None,   # retrocompatibile: url singolo = il primo
         "stores": stores,
     }
-    # Disclosure SOLO col tag configurato: senza tag sono link di ricerca onesti, non affiliati.
-    if tag or tag_special:
+    if amazon_url:
+        out.update(affiliati.campi_trasparenza(request.args.get("lang", "it")))
+    if stores:
+        out["rel"] = affiliati.REL_LINK_AFFILIATI
+    if any(st["store"] != "Amazon" for st in stores) and os.environ.get("SPECIAL_INGREDIENTS_TAG", "").strip():
         out["disclosure"] = "Link affiliati: acquistando tramite questi link supporti Matter senza costi aggiuntivi."
     return jsonify(out)
 
@@ -870,7 +908,7 @@ def lievitazione_meteo():
     """Misura attiva automatica: adatta i tempi di lievitazione al meteo reale.
     GET  ?lat=&lon=&tempo_base=4
     POST {lat, lon, tempo_base}
-    Usa Open-Meteo (temp+umidità) + Q10 (cinetica fermentazione)."""
+    Usa Open-Meteo (temp+umidità) + la regola unica temperatura -> tempo (regole_uniche, CTMI 12-32 °C)."""
     if request.method == "POST":
         body = request.json or {}
         lat = body.get("lat"); lon = body.get("lon")
@@ -886,6 +924,10 @@ def lievitazione_meteo():
         lat = float(lat); lon = float(lon); tempo_base = float(tempo_base)
     except (TypeError, ValueError):
         return jsonify({"errore": "lat/lon/tempo_base non validi"}), 400
+    import math as _math
+    # C3 giro 2: validazione PRIMA del modello (NaN, infinito, tempo non positivo -> messaggio, nessun numero)
+    if not all(_math.isfinite(x) for x in (lat, lon, tempo_base)) or tempo_base <= 0:
+        return jsonify({"errore": "lat/lon devono essere numeri e il tempo base un numero maggiore di zero"}), 400
     try:
         from meteo_lievitazione import adatta_lievitazione
         risultato = adatta_lievitazione(lat, lon, tempo_base_ore=tempo_base, lang=lang)
@@ -900,80 +942,83 @@ def lievitazione_meteo():
 @bp.route("/v1/strumenti/<disciplina>")
 def strumenti(disciplina=None):
     """Restituisce gli strumenti di misura per disciplina.
-    Ogni strumento ha: nome, misura, numero_bersaglio, link_amazon."""
+    Ogni strumento ha: nome, misura, target, uso, amazon (link di ricerca o null).
+    Nessun prezzo: vietato accanto ai link Amazon senza le API di Amazon.
+    "cerca" (testo di ricerca) e' interno e non esce nella risposta."""
     STRUMENTI_DB = {
         "bar": [
-            {"nome":"pH-metro da banco","misura":"pH","target":"0-14","uso":"Misura l'acidità reale del cocktail. Un sour equilibrato sta tra pH 3,0 e 3,4 — sotto è aggressivo, sopra è piatto.","amazon":"https://www.amazon.it/s?k=phmetro+digitale+professionale","prezzo_approx":"€25-80"},
-            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"0-85°","uso":"Legge lo zucchero disciolto in sciroppi e liquori. Ti dà la dolcezza esatta invece di andare a occhio.","amazon":"https://www.amazon.it/s?k=rifrattometro+brix+professionale","prezzo_approx":"€15-60"},
-            {"nome":"Bilancia di precisione 0.1g","misura":"grammi","target":"0-500g","uso":"Pesa acidi, zuccheri e soluzioni con precisione 0,1g. La base per ricette ripetibili al decimo.","amazon":"https://www.amazon.it/s?k=bilancia+precisione+0.1g+cocktail","prezzo_approx":"€20-50"},
-            {"nome":"Alcolimetro/ebulliometro","misura":"ABV%","target":"0-100%","uso":"Verifica il grado alcolico finale del drink. Utile per batch e pre-mix dove l'ABV deve essere costante.","amazon":"https://www.amazon.it/s?k=alcolimetro+digitale","prezzo_approx":"€30-150"},
-            {"nome":"Termometro digitale sonda","misura":"°C","target":"-50/+300°C","uso":"Controlla la temperatura di servizio e degli infusi. La T finale di un drink shakerato sta tra -4 e -6°C.","amazon":"https://www.amazon.it/s?k=termometro+digitale+sonda+cucina","prezzo_approx":"€10-40"},
-            {"nome":"Jigger graduato","misura":"ml","target":"5-60ml","uso":"Dosa i volumi al millilitro. La differenza tra un drink ripetibile e uno che cambia ogni volta.","amazon":"https://www.amazon.it/s?k=jigger+professionale+graduato","prezzo_approx":"€5-25"},
+            {"nome":"pH-metro da banco","misura":"pH","target":"0-14","uso":"Misura l'acidità reale del cocktail. Un sour equilibrato sta tra pH 3,0 e 3,4 — sotto è aggressivo, sopra è piatto.","cerca":"phmetro digitale professionale"},
+            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"0-85°","uso":"Legge lo zucchero disciolto in sciroppi e liquori. Ti dà la dolcezza esatta invece di andare a occhio.","cerca":"rifrattometro brix professionale"},
+            {"nome":"Bilancia di precisione 0.1g","misura":"grammi","target":"0-500g","uso":"Pesa acidi, zuccheri e soluzioni con precisione 0,1g. La base per ricette ripetibili al decimo.","cerca":"bilancia precisione 0.1g cocktail"},
+            {"nome":"Alcolimetro/ebulliometro","misura":"ABV%","target":"0-100%","uso":"Verifica il grado alcolico finale del drink. Utile per batch e pre-mix dove l'ABV deve essere costante.","cerca":"alcolimetro digitale"},
+            {"nome":"Termometro digitale sonda","misura":"°C","target":"-50/+300°C","uso":"Controlla la temperatura di servizio e degli infusi. La T finale di un drink shakerato sta tra -4 e -6°C.","cerca":"termometro digitale sonda cucina"},
+            {"nome":"Jigger graduato","misura":"ml","target":"5-60ml","uso":"Dosa i volumi al millilitro. La differenza tra un drink ripetibile e uno che cambia ogni volta.","cerca":"jigger professionale graduato"},
         ],
         "caffe": [
-            {"nome":"Rifrattometro TDS caffè (VST/Atago)","misura":"TDS%","target":"1.15-1.55% filtro · 7-12% espresso","uso":"Misura la concentrazione dell'estratto. Filtro ben fatto sta a 1,15-1,55% TDS, espresso a 7-12%.","amazon":"https://www.amazon.it/s?k=rifrattometro+caffe+tds","prezzo_approx":"€50-300"},
-            {"nome":"Bilancia barista 0.1g con timer","misura":"grammi + tempo","target":"ratio 1:2-17","uso":"Pesa dose e resa col tempo. La base per un ratio costante (1:2 espresso, 1:16 filtro).","amazon":"https://www.amazon.it/s?k=bilancia+barista+timer+professionale","prezzo_approx":"€25-150"},
-            {"nome":"Termometro sonda digitale","misura":"°C","target":"90-96°C","uso":"Controlla la temperatura dell'acqua. L'estrazione ideale sta tra 90 e 96°C.","amazon":"https://www.amazon.it/s?k=termometro+sonda+caffetteria","prezzo_approx":"€10-40"},
-            {"nome":"Manometro espresso","misura":"bar","target":"9 bar","uso":"Verifica la pressione in erogazione. Lo standard è 9 bar — fuori range l'estrazione cambia.","amazon":"https://www.amazon.it/s?k=manometro+macchina+espresso","prezzo_approx":"€15-60"},
+            {"nome":"Rifrattometro TDS caffè (VST/Atago)","misura":"TDS%","target":"1.15-1.55% filtro · 7-12% espresso","uso":"Misura la concentrazione dell'estratto. Filtro ben fatto sta a 1,15-1,55% TDS, espresso a 7-12%.","cerca":"rifrattometro caffe tds"},
+            {"nome":"Bilancia barista 0.1g con timer","misura":"grammi + tempo","target":"ratio 1:2-17","uso":"Pesa dose e resa col tempo. La base per un ratio costante (1:2 espresso, 1:16 filtro).","cerca":"bilancia barista timer professionale"},
+            {"nome":"Termometro sonda digitale","misura":"°C","target":"90-96°C","uso":"Controlla la temperatura dell'acqua. L'estrazione ideale sta tra 90 e 96°C.","cerca":"termometro sonda caffetteria"},
+            {"nome":"Manometro espresso","misura":"bar","target":"9 bar","uso":"Verifica la pressione in erogazione. Lo standard è 9 bar — fuori range l'estrazione cambia.","cerca":"manometro macchina espresso"},
         ],
         "panificazione": [
-            {"nome":"pH-metro","misura":"pH","target":"pH madre: 3.7-3.9","uso":"Legge l'acidità della madre. Una madre in forza sta a pH 3,7-3,9: sotto è troppo acida, sopra è debole.","amazon":"https://www.amazon.it/s?k=phmetro+lievito+madre","prezzo_approx":"€25-80"},
-            {"nome":"Termometro sonda digitale","misura":"°C","target":"96-98°C interno pane","uso":"Controlla la temperatura dell'impasto e la cottura interna. Il pane è cotto a 96-98°C al cuore.","amazon":"https://www.amazon.it/s?k=termometro+sonda+forno+pane","prezzo_approx":"€10-40"},
-            {"nome":"Bilancia professionale 1g","misura":"grammi","target":"baker%","uso":"Pesa gli ingredienti in baker's percentage. La precisione fa la differenza sull'idratazione.","amazon":"https://www.amazon.it/s?k=bilancia+professionale+panificazione","prezzo_approx":"€20-80"},
-            {"nome":"Igrometro forno","misura":"umidità%","target":"80-90% primi minuti cottura","uso":"Controlla l'umidità in camera. I primi minuti a 80-90% danno crosta e sviluppo giusti.","amazon":"https://www.amazon.it/s?k=igrometro+forno+cottura+pane","prezzo_approx":"€15-50"},
-            {"nome":"Acidimetro titolabile","misura":"acido lattico%","target":"0.5-2%","uso":"Misura l'acidità totale, non solo il pH. Dice quanto acido c'è davvero da tamponare.","amazon":"https://www.amazon.it/s?k=kit+acidita+titolabile+vino","prezzo_approx":"€20-60"},
+            {"nome":"pH-metro","misura":"pH","target":"pH madre: 3.7-3.9","uso":"Legge l'acidità della madre. Una madre in forza sta a pH 3,7-3,9: sotto è troppo acida, sopra è debole.","cerca":"phmetro lievito madre"},
+            {"nome":"Termometro sonda digitale","misura":"°C","target":"96-98°C interno pane","uso":"Controlla la temperatura dell'impasto e la cottura interna. Il pane è cotto a 96-98°C al cuore.","cerca":"termometro sonda forno pane"},
+            {"nome":"Bilancia professionale 1g","misura":"grammi","target":"baker%","uso":"Pesa gli ingredienti in baker's percentage. La precisione fa la differenza sull'idratazione.","cerca":"bilancia professionale panificazione"},
+            {"nome":"Igrometro forno","misura":"umidità%","target":"80-90% primi minuti cottura","uso":"Controlla l'umidità in camera. I primi minuti a 80-90% danno crosta e sviluppo giusti.","cerca":"igrometro forno cottura pane"},
+            {"nome":"Acidimetro titolabile","misura":"acido lattico%","target":"0.5-2%","uso":"Misura l'acidità totale, non solo il pH. Dice quanto acido c'è davvero da tamponare.","cerca":"kit acidita titolabile vino"},
         ],
         "pasticceria": [
-            {"nome":"Termometro digitale sonda","misura":"°C","target":"crema 82-84°C · caramello 160°C","uso":"Controlla creme e zuccheri cotti. Crema inglese a 82-84°C, caramello a 160°C.","amazon":"https://www.amazon.it/s?k=termometro+sonda+pasticceria","prezzo_approx":"€10-40"},
-            {"nome":"Bilancia 0.1g","misura":"grammi","target":"precisione fondamentale","uso":"In pasticceria la precisione è tutto: 0,1g cambia la resa di meringhe e gel.","amazon":"https://www.amazon.it/s?k=bilancia+precisione+pasticceria","prezzo_approx":"€20-50"},
-            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"sciroppi · confetture ≥65°","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","amazon":"https://www.amazon.it/s?k=rifrattometro+brix+pasticceria","prezzo_approx":"€15-60"},
-            {"nome":"Termometro IR (infrarossi)","misura":"°C","target":"temperaggio cioccolato 28-32°C","uso":"Legge la superficie senza contatto. Fondamentale per il temperaggio (28-32°C).","amazon":"https://www.amazon.it/s?k=termometro+infrarossi+cucina+professionale","prezzo_approx":"€20-60"},
+            {"nome":"Termometro digitale sonda","misura":"°C","target":"crema 82-84°C · caramello 160°C","uso":"Controlla creme e zuccheri cotti. Crema inglese a 82-84°C, caramello a 160°C.","cerca":"termometro sonda pasticceria"},
+            {"nome":"Bilancia 0.1g","misura":"grammi","target":"precisione fondamentale","uso":"In pasticceria la precisione è tutto: 0,1g cambia la resa di meringhe e gel.","cerca":"bilancia precisione pasticceria"},
+            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"sciroppi · confetture ≥65°","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","cerca":"rifrattometro brix pasticceria"},
+            {"nome":"Termometro IR (infrarossi)","misura":"°C","target":"temperaggio cioccolato 28-32°C","uso":"Legge la superficie senza contatto. Fondamentale per il temperaggio (28-32°C).","cerca":"termometro infrarossi cucina professionale"},
         ],
         "gelateria": [
-            {"nome":"Termometro sonda digitale","misura":"°C","target":"-10/-12°C servizio · -18°C conservazione","uso":"Controlla la temperatura di servizio e conservazione. Il gelato in vetrina sta a -10/-12°C, in conservazione a -18°C.","amazon":"https://www.amazon.it/s?k=termometro+sonda+gelateria+professionale","prezzo_approx":"€10-40"},
-            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"POD/PAC mix gelato","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","amazon":"https://www.amazon.it/s?k=rifrattometro+brix+gelateria","prezzo_approx":"€15-60"},
-            {"nome":"Bilancia professionale 1g","misura":"grammi","target":"overrun: peso × volume","uso":"Pesa gli ingredienti per il bilanciamento del mix. Base per calcolare PAC, POD e overrun.","amazon":"https://www.amazon.it/s?k=bilancia+professionale+gelateria","prezzo_approx":"€20-80"},
-            {"nome":"Misuratore Aw (attività acqua)","misura":"Aw","target":"<0.85 per sicurezza","uso":"Misura l'acqua libera. Sotto 0,85 il prodotto è sicuro dalla proliferazione.","amazon":"https://www.amazon.it/s?k=misuratore+attivita+acqua+aw","prezzo_approx":"€200-800"},
+            {"nome":"Termometro sonda digitale","misura":"°C","target":"-10/-12°C servizio · -18°C conservazione","uso":"Controlla la temperatura di servizio e conservazione. Il gelato in vetrina sta a -10/-12°C, in conservazione a -18°C.","cerca":"termometro sonda gelateria professionale"},
+            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"POD/PAC mix gelato","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","cerca":"rifrattometro brix gelateria"},
+            {"nome":"Bilancia professionale 1g","misura":"grammi","target":"overrun: peso × volume","uso":"Pesa gli ingredienti per il bilanciamento del mix. Base per calcolare PAC, POD e overrun.","cerca":"bilancia professionale gelateria"},
+            {"nome":"Misuratore Aw (attività acqua)","misura":"Aw","target":"<0.85 per sicurezza","uso":"Misura l'acqua libera. Sotto 0,85 il prodotto è sicuro dalla proliferazione.","cerca":"misuratore attivita acqua aw"},
         ],
         "vino": [
-            {"nome":"pH-metro da banco","misura":"pH","target":"pH vino 3.0-3.8","uso":"Legge l'acidità del vino. Bianchi freschi a pH 3,0-3,4, rossi 3,4-3,6.","amazon":"https://www.amazon.it/s?k=phmetro+enologico+vino","prezzo_approx":"€25-150"},
-            {"nome":"Kit acidità volatile","misura":"g/L acido acetico","target":"<0.6 g/L","uso":"Misura l'acido acetico. Sopra 0,6 g/L il vino sa di aceto: difetto da tenere sotto controllo.","amazon":"https://www.amazon.it/s?k=kit+acidita+volatile+vino","prezzo_approx":"€20-80"},
-            {"nome":"Rifrattometro mosto","misura":"°Brix/Babo","target":"maturità uva","uso":"Misura gli zuccheri dell'uva. Dice quando l'uva è matura per la vendemmia.","amazon":"https://www.amazon.it/s?k=rifrattometro+mosto+uva","prezzo_approx":"€15-50"},
-            {"nome":"Alcoolmetro Gay-Lussac","misura":"ABV%","target":"vino 10-15% vol","uso":"Verifica il grado del vino finito, tipicamente 10-15% vol.","amazon":"https://www.amazon.it/s?k=alcoolmetro+gay+lussac+vino","prezzo_approx":"€10-40"},
-            {"nome":"Kit SO2 libera/totale","misura":"mg/L","target":"SO2 libera 20-40 mg/L","uso":"Misura l'anidride solforosa. La SO2 libera va tenuta a 20-40 mg/L per proteggere il vino.","amazon":"https://www.amazon.it/s?k=kit+analisi+so2+vino","prezzo_approx":"€30-100"},
+            {"nome":"pH-metro da banco","misura":"pH","target":"pH vino 3.0-3.8","uso":"Legge l'acidità del vino. Bianchi freschi a pH 3,0-3,4, rossi 3,4-3,6.","cerca":"phmetro enologico vino"},
+            {"nome":"Kit acidità volatile","misura":"g/L acido acetico","target":"<0.6 g/L","uso":"Misura l'acido acetico. Sopra 0,6 g/L il vino sa di aceto: difetto da tenere sotto controllo.","cerca":"kit acidita volatile vino"},
+            {"nome":"Rifrattometro mosto","misura":"°Brix/Babo","target":"maturità uva","uso":"Misura gli zuccheri dell'uva. Dice quando l'uva è matura per la vendemmia.","cerca":"rifrattometro mosto uva"},
+            {"nome":"Alcoolmetro Gay-Lussac","misura":"ABV%","target":"vino 10-15% vol","uso":"Verifica il grado del vino finito, tipicamente 10-15% vol.","cerca":"alcoolmetro gay lussac vino"},
+            {"nome":"Kit SO2 libera/totale","misura":"mg/L","target":"SO2 libera 20-40 mg/L","uso":"Misura l'anidride solforosa. La SO2 libera va tenuta a 20-40 mg/L per proteggere il vino.","cerca":"kit analisi so2 vino"},
         ],
         "birra": [
-            {"nome":"Densimetro/areometro","misura":"densità/OG/FG","target":"OG 1.040-1.080","uso":"Misura la densità del mosto. OG prima della fermentazione (1.040-1.080), FG dopo.","amazon":"https://www.amazon.it/s?k=densimetro+birra+homebrewing","prezzo_approx":"€5-20"},
-            {"nome":"Rifrattometro birra","misura":"°Brix/Plato","target":"attenuation%","uso":"Legge i gradi Plato. Comodo per controlli veloci durante la cotta.","amazon":"https://www.amazon.it/s?k=rifrattometro+birra+professionale","prezzo_approx":"€15-50"},
-            {"nome":"pH-metro digitale","misura":"pH","target":"mash pH 5.2-5.4","uso":"Controlla il pH del mash. La zona giusta è 5,2-5,4 per l'azione degli enzimi.","amazon":"https://www.amazon.it/s?k=phmetro+digitale+birra","prezzo_approx":"€25-80"},
-            {"nome":"Termometro sonda","misura":"°C","target":"mash 62-72°C · lagerizzazione 0-2°C","uso":"Governa le soste enzimatiche del mash (62-72°C) e la lagerizzazione.","amazon":"https://www.amazon.it/s?k=termometro+sonda+birra+homebrewing","prezzo_approx":"€10-40"},
-            {"nome":"Manometro CO2 keg","misura":"bar","target":"carbonatazione 1.5-3 bar","uso":"Regola la carbonatazione in fusto, tra 1,5 e 3 bar secondo lo stile.","amazon":"https://www.amazon.it/s?k=manometro+co2+fusto+birra","prezzo_approx":"€15-50"},
+            {"nome":"Densimetro/areometro","misura":"densità/OG/FG","target":"OG 1.040-1.080","uso":"Misura la densità del mosto. OG prima della fermentazione (1.040-1.080), FG dopo.","cerca":"densimetro birra homebrewing"},
+            {"nome":"Rifrattometro birra","misura":"°Brix/Plato","target":"attenuation%","uso":"Legge i gradi Plato. Comodo per controlli veloci durante la cotta.","cerca":"rifrattometro birra professionale"},
+            {"nome":"pH-metro digitale","misura":"pH","target":"mash pH 5.2-5.4","uso":"Controlla il pH del mash. La zona giusta è 5,2-5,4 per l'azione degli enzimi.","cerca":"phmetro digitale birra"},
+            {"nome":"Termometro sonda","misura":"°C","target":"mash 62-72°C · lagerizzazione 0-2°C","uso":"Governa le soste enzimatiche del mash (62-72°C) e la lagerizzazione.","cerca":"termometro sonda birra homebrewing"},
+            {"nome":"Manometro CO2 keg","misura":"bar","target":"carbonatazione 1.5-3 bar","uso":"Regola la carbonatazione in fusto, tra 1,5 e 3 bar secondo lo stile.","cerca":"manometro co2 fusto birra"},
         ],
         "cucina": [
-            {"nome":"Termometro sonda digitale","misura":"°C","target":"manzo MR 55-57°C · pollo 74°C","uso":"Controlla la cottura al cuore. Manzo medium-rare 55-57°C, pollo sicuro a 74°C.","amazon":"https://www.amazon.it/s?k=termometro+sonda+cucina+professionale","prezzo_approx":"€10-40"},
-            {"nome":"pH-metro","misura":"pH","target":"fermentati pH<4.6","uso":"Legge l'acidità dei fermentati. Sotto pH 4,6 il prodotto è sicuro dalla proliferazione batterica.","amazon":"https://www.amazon.it/s?k=phmetro+cucina+fermentati","prezzo_approx":"€25-80"},
-            {"nome":"Termometro IR infrarossi","misura":"°C","target":"olio frittura 170-180°C","uso":"Legge la superficie: olio di frittura ideale a 170-180°C.","amazon":"https://www.amazon.it/s?k=termometro+infrarossi+cucina","prezzo_approx":"€20-60"},
-            {"nome":"Bilancia precisione 1g","misura":"grammi","target":"dosaggi sale/acido","uso":"Dosaggi esatti di sale e acidi, dove l'occhio sbaglia.","amazon":"https://www.amazon.it/s?k=bilancia+precisione+cucina+professionale","prezzo_approx":"€20-50"},
-            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"confetture ≥65°","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","amazon":"https://www.amazon.it/s?k=rifrattometro+brix+marmellata","prezzo_approx":"€15-60"},
+            {"nome":"Termometro sonda digitale","misura":"°C","target":"manzo MR 55-57°C · pollo 74°C","uso":"Controlla la cottura al cuore. Manzo medium-rare 55-57°C, pollo sicuro a 74°C.","cerca":"termometro sonda cucina professionale"},
+            {"nome":"pH-metro","misura":"pH","target":"fermentati pH<4.6","uso":"Legge l'acidità dei fermentati. Sotto pH 4,6 il prodotto è sicuro dalla proliferazione batterica.","cerca":"phmetro cucina fermentati"},
+            {"nome":"Termometro IR infrarossi","misura":"°C","target":"olio frittura 170-180°C","uso":"Legge la superficie: olio di frittura ideale a 170-180°C.","cerca":"termometro infrarossi cucina"},
+            {"nome":"Bilancia precisione 1g","misura":"grammi","target":"dosaggi sale/acido","uso":"Dosaggi esatti di sale e acidi, dove l'occhio sbaglia.","cerca":"bilancia precisione cucina professionale"},
+            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"confetture ≥65°","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","cerca":"rifrattometro brix marmellata"},
         ],
     }
 
     # i18n: traduce solo i campi utente-facing (nome/misura/target/uso) via cache DB;
-    # amazon e prezzo_approx restano invariati. Fallback all'italiano se la traduzione fallisce.
+    # il link amazon resta invariato. Fallback all'italiano se la traduzione fallisce.
     lang = (request.args.get("lang") or "it").strip().lower()
     if lang not in ("it", "en", "es"):
         lang = "it"
     _campi_tr = ["nome", "misura", "target", "uso"]
-    def _tr_lista(lista, solo_cache=False):
+    def _tr_lista(lista):
         # Traduzione BATCH: una sola SELECT per tutta la lista (via traduci_molti).
-        # solo_cache=True -> non traduce mai dal vivo (fallback IT per i mancanti): zero timeout,
-        # usato per la lista COMPLETA (grande). Per-disciplina (piccola) traduce dal vivo e
-        # riscalda la cache, così la lista completa si popola progressivamente.
+        # GET = solo lettura (revisione 22/12): SEMPRE solo_cache=True, cioè mai una traduzione
+        # AI dal vivo e mai una scrittura in cache_traduzioni da una pagina aperta. I testi non
+        # ancora in cache restano in italiano. Prima la lista per disciplina traduceva dal vivo
+        # (una chiamata AI per testo mancante, senza limitatore, anche per gli anonimi).
         if lang == "it":
             return lista
         from traduzioni import traduci_molti
         testi = [s[k] for s in lista for k in _campi_tr if isinstance(s.get(k), str) and s[k].strip()]
-        tmap = traduci_molti(testi, lang, solo_cache=solo_cache)
+        tmap = traduci_molti(testi, lang, solo_cache=True)
         out = []
         for s in lista:
             d = dict(s)
@@ -984,17 +1029,33 @@ def strumenti(disciplina=None):
             out.append(d)
         return out
 
+    def _con_link(lista):
+        # "amazon": ricerca Amazon solo con AMAZON_TAG + AMAZON_LINK_RICERCA_ATTIVI=1, altrimenti null
+        out = []
+        for st in lista:
+            d = {k: v for k, v in st.items() if k != "cerca"}
+            d["amazon"] = affiliati.amazon_ricerca_url(st.get("cerca", ""))
+            out.append(d)
+        return out
+
+    def _risposta(corpo, liste):
+        if any(st.get("amazon") for l in liste for st in l):
+            corpo.update(affiliati.campi_trasparenza(lang))
+        return jsonify(corpo)
+
     if disciplina:
         disc_norm = disciplina.lower().replace("caffetteria","caffe")
-        strumenti_disc = STRUMENTI_DB.get(disc_norm, [])
-        # per-disciplina: lista corta -> traduzione dal vivo (riscalda la cache), rientra nel timeout
-        return jsonify({"disciplina":disciplina,"strumenti":_tr_lista(strumenti_disc, solo_cache=False)})
+        strumenti_disc = _con_link(STRUMENTI_DB.get(disc_norm, []))
+        # GET = solo lettura (revisione 22/12): solo cache, mai traduzione AI dal vivo
+        lista = _tr_lista(strumenti_disc)
+        return _risposta({"disciplina":disciplina,"strumenti":lista}, [lista])
 
     # Tutti
-    if lang == "it":
-        return jsonify({"strumenti":STRUMENTI_DB})
-    # lista COMPLETA: cache-only -> mai timeout; i mancanti restano IT finché la cache si riscalda
-    return jsonify({"strumenti":{k:_tr_lista(v, solo_cache=True) for k,v in STRUMENTI_DB.items()}})
+    tutti = {k: _con_link(v) for k, v in STRUMENTI_DB.items()}
+    if lang != "it":
+        # solo cache: i testi mancanti restano in italiano
+        tutti = {k: _tr_lista(v) for k, v in tutti.items()}
+    return _risposta({"strumenti":tutti}, list(tutti.values()))
 
 @bp.route("/v1/stt", methods=["POST"])
 def stt():
@@ -1337,8 +1398,9 @@ def api_ricette_list():
             if lang=="en" and r.get("scheda_en"): desc=r["scheda_en"]
             elif lang=="es" and r.get("scheda_es"): desc=r["scheda_es"]
             vb = _parse(r.get("vino_birra")) or {}
-            # arricchisci con link affiliati estratti dal testo
-            if isinstance(vb, dict) and vb:
+            # arricchisci con link negozi estratti dal testo: SOLO con LINK_NEGOZI_ATTIVI
+            # (prima uscivano sempre, senza guardare nessuna bandiera)
+            if isinstance(vb, dict) and vb and affiliati.negozi_attivi():
                 vb_arricchito = dict(vb)
                 if vb.get("vino"):
                     nome_v = _estrai_nome_bevanda(vb["vino"])
@@ -1424,6 +1486,13 @@ def ricetta_twist(rid):
     salva = bool(body.get("salva", False))
     if not modifica:
         return jsonify({"errore":"modifica mancante (es. 'rendi vegano', 'versione bar')"}), 400
+    if salva and not _utente_per_salvare(body):
+        return jsonify(_SALVA_SERVE_ACCESSO), 401
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "twist:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("twist")
+    if _bloccata is not None:
+        return _bloccata
     db = carica_grafo()
     # carico la ricetta madre
     try:
@@ -1863,7 +1932,8 @@ def menu_naming():
     Riceve {ingredienti:[...], disciplina, tecnica?}. Restituisce un nome breve e
     suggestivo. L'utente resta padrone: è solo una proposta pre-compilata."""
     from flask import request as _rq, jsonify as _js
-    _ip = _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
+    from utils import ip_client
+    _ip = ip_client()   # IP messo dall'edge, mai X-Forwarded-For a sinistra (revisore 19/12 notte)
     if not _check_rate_limit(_ip):
         return _js({"errore": "Troppe richieste. Attendi un momento."}), 429
     body = request.json or {}
@@ -1872,6 +1942,11 @@ def menu_naming():
     tecnica = (body.get("tecnica") or "").strip()
     if not ingredienti:
         return jsonify({"nome": ""})
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "naming:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("naming")
+    if _bloccata is not None:
+        return _bloccata
     ing_str = ", ".join(str(i) for i in ingredienti[:6])
     tipo = {"bar":"cocktail/drink", "bakery":"lievitato/pizza", "cucina":"piatto"}.get(disciplina, "piatto o drink")
     tec_str = f" La tecnica usata è: {tecnica}." if tecnica else ""
@@ -2126,7 +2201,8 @@ def riconosci_ingredienti():
     Freemium: il RICONOSCIMENTO è gratis (effetto WOW). La generazione del menù sarà Pro.
     Costo contenuto: 1 chiamata Vision per foto (max 6)."""
     from flask import request as _rq, jsonify as _js
-    _ip = _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
+    from utils import ip_client
+    _ip = ip_client()   # IP messo dall'edge, mai X-Forwarded-For a sinistra (revisore 19/12 notte)
     if not _check_rate_limit(_ip):
         return _js({"errore": "Troppe richieste. Attendi un momento."}), 429
     import base64, json as _json
@@ -2156,6 +2232,22 @@ def riconosci_ingredienti():
     imgs = imgs[:6]
     if not imgs:
         return jsonify({"errore": "nessuna immagine — invia 'immagini' (multipart) o 'immagini_b64' (lista base64)"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "riconosci:".
+    # Revisione 22/12 (stesso schema di B2 equilibrio, PR #816): il limitatore conta OGNI singola
+    # chiamata di riconoscimento, non la richiesta. Si consulta subito prima di ogni foto (fino a 6)
+    # e subito prima dell'eventuale ripiego su Claude vision (una seconda chiamata). Se dice no
+    # alla prima foto: 429 come prima, zero chiamate. Se dice no più avanti: niente altre chiamate,
+    # si risponde con le foto già lette e l'analisi è dichiarata parziale.
+    from utils import entro_limite_ai_pubblico, MSG_TROPPE_RICHIESTE_AI
+    _lim = {"bloccato": False}
+
+    def _consenti():
+        if _lim["bloccato"]:
+            return False
+        if entro_limite_ai_pubblico("riconosci:"):
+            return True
+        _lim["bloccato"] = True
+        return False
 
     # prompt JSON Mode rigido: solo materie prime alimentari, no stoviglie/sfondo
     prompt = (
@@ -2168,10 +2260,19 @@ def riconosci_ingredienti():
         "\nSe non riconosci nulla di commestibile, restituisci {\"ingredienti\":[]}."
     )
     tutti = {}  # dedup per nome
+    lette = 0   # foto per cui una chiamata di riconoscimento ha risposto
     try:
         from ai_gateway import route_vision
         for img_bytes, mt in imgs:
-            out = route_vision(img_bytes, prompt, media_type=mt)
+            if not _consenti():
+                break
+            try:
+                out = route_vision(img_bytes, prompt, media_type=mt, prima_del_ripiego=_consenti)
+            except Exception:
+                if _lim["bloccato"]:
+                    break      # il limitatore ha negato il ripiego: stop, analisi parziale
+                raise          # errore vero dei provider: come prima (errore_recuperabile)
+            lette += 1
             # estraggo il JSON dalla risposta (robusto a eventuali backtick)
             txt = (out or "").strip()
             if txt.startswith("```"):
@@ -2191,6 +2292,18 @@ def riconosci_ingredienti():
                                           "confidenza": round(float(ing.get("confidenza",0.8)),2)}
                 except Exception:
                     pass
+        if lette == 0 and _lim["bloccato"]:
+            # nessuna foto letta: il limite è scattato prima della prima chiamata (o del suo ripiego)
+            return jsonify({"errore": "troppe_richieste", "messaggio": MSG_TROPPE_RICHIESTE_AI}), 429
+        non_lette = len(imgs) - lette
+        parziale = {}
+        nota_parziale = ""
+        if non_lette:
+            nota_parziale = (f"Analisi parziale: ho letto {lette} foto su {len(imgs)}; le altre {non_lette} "
+                             f"non sono state analizzate per il limite al minuto. Riprova tra un minuto "
+                             f"con quelle foto. ")
+            parziale = {"parziale": True, "foto_non_analizzate": non_lette,
+                        "nota_parziale": nota_parziale.strip()}
         lista = sorted(tutti.values(), key=lambda x: -x["confidenza"])
         # SPRINT 2 — robustezza: separo per confidenza e do sempre una guida, mai un vicolo cieco.
         sicuri = [x for x in lista if x["confidenza"] >= 0.6]
@@ -2198,21 +2311,21 @@ def riconosci_ingredienti():
         if not lista:
             # nessun ingrediente: foto probabilmente brutta. NON è un errore: guido l'utente.
             return jsonify({
-                "ingredienti": [], "totale": 0, "foto_analizzate": len(imgs),
+                "ingredienti": [], "totale": 0, "foto_analizzate": lette,
                 "stato": "nessun_riconoscimento",
-                "messaggio": "Non sono riuscito a riconoscere ingredienti. La foto potrebbe essere "
+                "messaggio": nota_parziale + "Non sono riuscito a riconoscere ingredienti. La foto potrebbe essere "
                              "poco nitida o buia. Puoi riprovare con più luce, oppure aggiungere gli "
                              "ingredienti a mano qui sotto.",
-                "puoi_inserire_a_mano": True})
+                "puoi_inserire_a_mano": True, **parziale})
         return jsonify({
-            "ingredienti": lista, "totale": len(lista), "foto_analizzate": len(imgs),
+            "ingredienti": lista, "totale": len(lista), "foto_analizzate": lette,
             "stato": "ok",
             "sicuri": sicuri,
             "da_confermare": da_confermare,  # il frontend li mostra come chip "È corretto?"
-            "messaggio": (f"Ho riconosciuto {len(sicuri)} ingredienti." +
+            "messaggio": nota_parziale + (f"Ho riconosciuto {len(sicuri)} ingredienti." +
                           (f" Altri {len(da_confermare)} sono incerti: confermali o correggili."
                            if da_confermare else "")),
-            "puoi_inserire_a_mano": True})
+            "puoi_inserire_a_mano": True, **parziale})
     except Exception as e:
         import traceback
         print(f"[RICONOSCI ERRORE] {e}\n{traceback.format_exc()[-500:]}", flush=True)
@@ -2255,12 +2368,13 @@ def tts():
         return jsonify({"errore": str(e)}), 500
 
 
-@bp.route("/admin/crea-colonna-profilo")
+@bp.route("/admin/crea-colonna-profilo", methods=["GET", "POST"])
 def admin_crea_colonna_profilo():
     """Crea la colonna profilo_sensoriale UNA VOLTA (non ad ogni richiesta).
-    Uso: /admin/crea-colonna-profilo?s=SECRET"""
+    Uso: /admin/crea-colonna-profilo"""
     import os as _os
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     if not DATABASE_URL:
         return jsonify({"ok": True, "nota": "no db"})
@@ -2281,9 +2395,10 @@ def admin_crea_colonna_profilo():
 
 @bp.route("/admin/diag-profilo")
 def admin_diag_profilo():
-    """Diagnostica: cattura l'errore esatto dell'endpoint profilo. /admin/diag-profilo?s=SECRET"""
+    """Diagnostica: cattura l'errore esatto dell'endpoint profilo. /admin/diag-profilo"""
     import os as _os, traceback as _tb
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     out = {}
     # test 1: _utente_da_token con token vuoto
@@ -2343,11 +2458,12 @@ def funnel_track():
 
 @bp.route("/admin/kpi")
 def admin_kpi():
-    """Dashboard KPI read-only (base del pannello). /admin/kpi?s=SECRET&giorni=30
+    """Dashboard KPI read-only (base del pannello). /admin/kpi?giorni=30
     Restituisce conteggi per evento, conversioni tra stadi, e content→paid via UTM.
     NON scrive nulla: sola lettura. Il pannello front-end consumerà questo JSON."""
     import os as _os
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     if not DATABASE_URL:
         return jsonify({"ok": True, "nota": "no db"})
@@ -2420,13 +2536,14 @@ def admin_kpi():
 
 @bp.route("/admin/coverage")
 def admin_coverage():
-    """Graph Coverage Score. /admin/coverage?s=SECRET
+    """Graph Coverage Score. /admin/coverage
     Analizza il grafo reale (nodes+edges) e restituisce, per disciplina:
     fenomeni, prodotti, tecniche, errori, densità di connessioni, e i buchi
     (fenomeni senza prodotti collegati, prodotti orfani, target mancanti).
     Non scrive nulla."""
     import os as _os
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     if not DATABASE_URL:
         return jsonify({"ok": True, "nota": "no db"})
@@ -2665,9 +2782,10 @@ def admin_coverage():
 def admin_collega_orfani():
     """Collega i fenomeni orfani ai prodotti (relazione si_manifesta_in).
     Gli archi sono definiti nel codice (non SQL da fuori = sicuro). Idempotente.
-    /admin/collega-orfani?s=SECRET&gruppo=bar"""
+    /admin/collega-orfani?gruppo=bar"""
     import os as _os, json as _json
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     gruppo = request.args.get("gruppo", "bar")
 
@@ -2778,9 +2896,10 @@ def admin_collega_orfani():
 def admin_collega_tecniche():
     """Collega i fenomeni bar alle tecniche (relazione realizzato_da).
     Archi definiti nel codice = sicuro. Idempotente. Ogni arco ha una nota causale.
-    /admin/collega-tecniche?s=SECRET&gruppo=bar"""
+    /admin/collega-tecniche?gruppo=bar"""
     import os as _os, json as _json
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     gruppo = request.args.get("gruppo", "bar")
 
@@ -2878,9 +2997,10 @@ def admin_collega_tecniche():
 def admin_collega_errori():
     """Collega gli Errori ai Fenomeni (relazione fallisce_come). Archi nel codice, idempotente.
     È il cuore della longevità/ritenzione: l'utente col problema al banco risale al fenomeno.
-    /admin/collega-errori?s=SECRET&gruppo=bar"""
+    /admin/collega-errori?gruppo=bar"""
     import os as _os, json as _json
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     gruppo = request.args.get("gruppo", "bar")
 
@@ -2931,9 +3051,10 @@ def admin_collega_ponti():
     """Crea i PONTI TRASVERSALI tra fenomeni di discipline diverse che condividono
     la stessa fisica/chimica (relazione 'unifica'). Sono il motore della longevità:
     l'utente scopre che una legge che usa nei cocktail governa anche la pasticceria.
-    Ogni ponte ha la spiegazione scientifica del legame. /admin/collega-ponti?s=SECRET"""
+    Ogni ponte ha la spiegazione scientifica del legame. /admin/collega-ponti"""
     import os as _os, json as _json
-    if (not _os.environ.get("ADMIN_SECRET")) or request.args.get("s") != _os.environ.get("ADMIN_SECRET"):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
 
     # (fenomeno_A, fenomeno_B, legge_condivisa) — i 6 ponti su cui OpenAI+Gemini convergono.
@@ -3045,7 +3166,7 @@ def vino_per_piatto():
         suggerimenti.append({
             "categoria": cat,
             "descrizione": dati.get("descrizione", ""),
-            # ogni vino con i link shop (affiliati P2: compaiono nel Menu, contestuali - "cercalo su...")
+            # dove_comprarlo: [] finche' LINK_NEGOZI_ATTIVI e' spenta (default)
             "vini_consigliati": [{"nome": v["nome"], "territorio": v["territorio"], "perche": v["perche"],
                                   "dove_comprarlo": _link_vino_birra(v["nome"], "vino")} for v in vini[:3]],
         })
@@ -3055,9 +3176,8 @@ def vino_per_piatto():
         "suggerimenti": suggerimenti,
         "nota": "Il vino dialoga col piatto: l'acidità pulisce il grasso, il tannino sgrassa, la bollicina rinfresca il fritto.",
     }
-    # Disclosure SOLO se almeno un tag e-commerce e' configurato: altrimenti sono link di ricerca onesti.
-    if any(AFFILIATE_TAGS.values()):
-        out["disclosure"] = "I link ai negozi sono affiliati: acquistando tramite questi supporti Matter, senza costi aggiuntivi per te."
+    tutti_link = [l for sg in suggerimenti for v in sg["vini_consigliati"] for l in v["dove_comprarlo"]]
+    out.update(_campi_link_negozi(tutti_link, request.args.get("lang", "it")))
     return jsonify(out)
 
 
@@ -3541,11 +3661,22 @@ def _genera_in_background(job_id, richiesta, disciplina, salva, token):
     except Exception as e:
         _job_set(job_id, "errore", {"errore": str(e)[:150]})
 
+# Tetti giornalieri di /v1/genera-ricetta-async (costanti: si cambiano qui, nessuna variabile
+# d'ambiente). Per IP vale per TUTTA la rete: colleghi sullo stesso wifi (o clienti dello stesso
+# operatore mobile dietro un IP condiviso) si sommano. Scelta da confermare dal revisore (PR #804).
+_TETTO_GEN_GIORNO = 30      # generazioni al giorno per device (X-Device-Id, o IP se manca)
+_TETTO_GEN_GIORNO_IP = 30   # generazioni al giorno per IP del client (utils.ip_client)
+
+_MSG_CAP_NON_VERIFICABILE = "Servizio momentaneamente non disponibile, riprova tra poco."
+
+
 def _cap_generazioni_ok(device_id, limite=30):
-    """Anti-abuso: max <limite> generazioni AI al giorno per device. Conta su tabella leggera.
-    Ritorna True se sotto il limite (può generare), False se l'ha superato."""
+    """Anti-abuso: max <limite> generazioni AI al giorno per chiave. Conta su tabella leggera.
+    Ritorna True se sotto il limite (può generare), False se l'ha superato, None se il
+    conteggio NON è riuscito (DB giù): chi chiama deve RIFIUTARE (fail-closed, revisore 19/12)."""
     if not device_id:
         return True
+    conn = None
     try:
         conn = _get_conn()
         cur = conn.cursor()
@@ -3558,24 +3689,61 @@ def _cap_generazioni_ok(device_id, limite=30):
         n = cur.fetchone()[0]
         conn.commit(); cur.close(); _release_conn(conn)
         return n <= limite
-    except Exception:
-        try: _release_conn(conn)
-        except Exception: pass
-        return True  # in caso di errore non blocco l'utente (fail-open)
+    except Exception as e:
+        # solo il tipo di errore: il messaggio del driver può contenere i parametri (device, IP)
+        print(f"[GEN-CAP] conteggio non riuscito ({type(e).__name__}): generazione rifiutata", flush=True)
+        try:
+            if conn is not None:
+                _release_conn(conn)
+        except Exception:
+            pass
+        return None  # fail-closed: senza conteggio non si spende AI
+
+
+def _chiave_cap_ip():
+    """Chiave del tetto giornaliero per IP del client (utils.ip_client: X-Real-IP dell'edge, mai
+    X-Forwarded-For a sinistra; IPv6 per rete /64). Nella tabella gen_cap l'IP NON va in chiaro:
+    si salva un'impronta SHA-256 (16 caratteri). È un dato pseudonimo, non anonimo."""
+    import hashlib as _hl
+    from utils import ip_client, _chiave_ip
+    return "ip:" + _hl.sha256(_chiave_ip(ip_client()).encode()).hexdigest()[:16]
+
+
+def _tetto_generazioni_giorno():
+    """Tetto giornaliero delle generazioni di ricette (PR #804), UNICO per /v1/genera-ricetta-async
+    e /v1/genera-ricetta sincrona (chiusura bypass B3: stessa tabella gen_cap, stesse chiavi, stessi
+    valori). None = si può generare; altrimenti la risposta pronta (429 tetto, 503 fail-closed)."""
+    from utils import ip_client
+    # CAP GIORNALIERO ANTI-ABUSO: max 30 generazioni al giorno per device (protegge i costi API
+    # da script/abuso). Un professionista vero non ne genera 30 al giorno — blocca solo gli abusi.
+    # Senza X-Device-Id conta l'IP messo dall'edge (prima remote_addr = indirizzo del proxy).
+    _dev_cap = device_id_valido(request.headers.get("X-Device-Id")) or ip_client() or "?"
+    # Revisore 19/12: X-Device-Id lo sceglie il client e cambiarlo a ogni richiesta azzerava il
+    # tetto. Ora conta ANCHE per IP del client (stesso valore, 30): vale il più restrittivo.
+    if _dev_cap.startswith("ip:"):
+        _dev_cap = "dev:" + _dev_cap   # un device non può usare la chiave del conto di un IP
+    # Revisore 19/12 sera: fail-CLOSED. Se il conteggio non riesce (None) si rifiuta con 503.
+    for _chiave, _tetto in ((_dev_cap, _TETTO_GEN_GIORNO), (_chiave_cap_ip(), _TETTO_GEN_GIORNO_IP)):
+        _esito = _cap_generazioni_ok(_chiave, _tetto)
+        if _esito is None:
+            return jsonify({"errore": "cap_non_verificabile", "messaggio": _MSG_CAP_NON_VERIFICABILE}), 503
+        if not _esito:
+            return jsonify({"errore": "cap_giornaliero",
+                            "messaggio": "Laboratorio saturo: hai raggiunto il limite di generazioni per oggi. Riprova domani."}), 429
+    return None
 
 
 @bp.route("/v1/genera-ricetta-async", methods=["POST"])
 def genera_ricetta_async():
     """Avvia la generazione in background. Risponde SUBITO con job_id (202).
     Il frontend poi fa polling su /v1/genera-ricetta-stato/<job_id>. Evita il timeout Railway."""
-    if not _check_rate_limit_ai(_chiave_rate()):
+    # Stesso limitatore e stesso budget "ricetta:" di /v1/genera-ricetta (IP da utils.ip_client()).
+    from utils import entro_limite_ai_pubblico
+    if not entro_limite_ai_pubblico("ricetta:"):
         return jsonify({"errore": "rate_limit", "messaggio": "Troppe generazioni. Attendi un minuto."}), 429
-    # CAP GIORNALIERO ANTI-ABUSO: max 30 generazioni al giorno per device (protegge i costi API
-    # da script/abuso). Un professionista vero non ne genera 30 al giorno — blocca solo gli abusi.
-    _dev_cap = request.headers.get("X-Device-Id", "") or request.remote_addr or "?"
-    if not _cap_generazioni_ok(_dev_cap):
-        return jsonify({"errore": "cap_giornaliero",
-                        "messaggio": "Laboratorio saturo: hai raggiunto il limite di generazioni per oggi. Riprova domani."}), 429
+    _rifiuto = _tetto_generazioni_giorno()
+    if _rifiuto is not None:
+        return _rifiuto
     body = request.json or {}
     richiesta = (body.get("richiesta") or "").strip()
     disciplina = body.get("disciplina", "cucina")
@@ -3688,7 +3856,7 @@ def quaderno_riepilogo():
     Aggrega ultime misure, ricette salvate, diagnosi. Robusto: salta le tabelle che non esistono."""
     from flask import request, jsonify
     from db import connessione
-    device = request.headers.get("X-Device-Id") or request.args.get("device", "")
+    device = device_id_valido(request.headers.get("X-Device-Id")) or device_id_valido(request.args.get("device"))
     out = {"misure": [], "n_misure": 0, "n_ricette": 0, "n_diagnosi": 0, "ultima_attivita": None}
     if not device:
         return jsonify(out)
@@ -3848,6 +4016,7 @@ def ponti_ingrediente(ingrediente):
 @bp.route("/v1/principi")
 def lista_principi():
     """Lista dei principi trasversali (le leggi fisiche di Matter) — per la sezione Principi."""
+    from testo_breve import taglia   # descrizione a fine frase/parola, mai a metà parola (audit 19/12)
     from flask import jsonify
     import psycopg2 as _pg
     try:
@@ -3874,7 +4043,7 @@ def lista_principi():
                 desc = scheda
             principi.append({
                 "id": rid, "nome": nome,
-                "descrizione": str(desc)[:250], "formula": str(formula)[:60],
+                "descrizione": taglia(str(desc), 250), "formula": str(formula)[:60],
             })
         _cur.close(); _release_conn(_c)
         return jsonify({"principi": principi, "totale": len(principi)})
@@ -4266,8 +4435,10 @@ def _carica_prezzi_utente():
     """Listino prezzi dell'identità corrente: {ingrediente_norm: prezzo_kg}. Una query.
     Nessuna identità (o errore) -> {}: il food cost ripiega su grafo+ISMEA come prima."""
     try:
-        from routes.stato import _chiave_utente
-        tipo_id, chiave = _chiave_utente()
+        # stessa identità del Quaderno (PR quaderno-account): col token il listino è dell'account,
+        # e le voci del dispositivo di chi era già collegato passano sull'account
+        from routes.quaderno_unico import _chiave as _chiave_quaderno
+        tipo_id, chiave = _chiave_quaderno()
     except Exception:
         tipo_id, chiave = (None, None)
     if not tipo_id:
@@ -4419,7 +4590,17 @@ def planner_genera():
     mese = int(d.get("mese", datetime.date.today().month))
     lock = d.get("lock", {})  # {"giorno_index": {"portata": "ricetta_id"}} piatti fissi
     target_fc = d.get("target_food_cost_giorno")  # €/giorno max, opzionale
-    escludi_ing = [x.lower() for x in d.get("escludi_ingredienti", [])]  # ingredienti da evitare
+    escludi_ing = [str(x).lower().strip() for x in (d.get("escludi_ingredienti") or []) if str(x).strip()]
+    # esclusioni (collaudo 22/12, P-2): le parole che nominano un allergene UE passano dal motore
+    # allergeni (ingredienti + nome); le altre restano confronto di testo.
+    # Tre stati (revisore 23/12): allergene certo -> fuori; non verificato -> resta segnato (fuori
+    # solo con la modalità rigorosa, scelta dall'utente, spenta di default); il resto entra.
+    from routes.planner_esclusioni import prepara as _esc_prepara, valuta as _esc_valuta, \
+        nomi_allergeni as _esc_nomi, AVVERTENZA as _esc_avvertenza
+    esc_allergeni, esc_testo = _esc_prepara(escludi_ing)
+    rigorosa = d.get("modalita_rigorosa") in (True, 1, "1", "true", "on")
+    esclusi_conta = {"allergene": 0, "testo": 0, "nv_possibile": 0, "nv_dati": 0, "valutati": 0}
+    lock_scartati = 0
     # mese -> stagione
     STAG = {12: "inverno", 1: "inverno", 2: "inverno", 3: "primavera", 4: "primavera", 5: "primavera",
             6: "estate", 7: "estate", 8: "estate", 9: "autunno", 10: "autunno", 11: "autunno"}
@@ -4451,10 +4632,18 @@ def planner_genera():
             lista = []
             for r in _cur.fetchall():
                 nomi = _nomi_ingredienti(r[2])
-                nomi_l = [n.lower() for n in nomi]
-                # esclusioni: scarto il piatto se contiene un ingrediente da evitare
-                if escludi_ing and any(any(e in nl or nl in e for nl in nomi_l) for e in escludi_ing):
-                    continue
+                # esclusioni: allergeni col motore dell'app (tre stati), il resto per testo
+                _verifica = None
+                if esc_allergeni or esc_testo:
+                    esclusi_conta["valutati"] += 1
+                    _stato, _verifica = _esc_valuta(r[1], nomi, esc_allergeni, esc_testo)
+                    if _stato in ("allergene", "testo"):
+                        esclusi_conta[_stato] += 1
+                        continue
+                    if _stato == "non_verificata":
+                        esclusi_conta["nv_possibile" if _verifica["causa"] == "possibile" else "nv_dati"] += 1
+                        if rigorosa:
+                            continue
                 # fuori stagione: contiene un ingrediente mappato e NON di stagione nel mese scelto
                 fuori = False
                 if _stag_fn:
@@ -4466,8 +4655,24 @@ def planner_genera():
                         except Exception:
                             pass
                 lista.append({"id": r[0], "nome": r[1], "fuori_stagione": fuori,
-                              "_ingr": r[2], "_porz": r[3]})
+                              "_ingr": r[2], "_porz": r[3], "_verifica": _verifica})
             piatti_per_portata[portata] = lista
+        # piatti fissi (lock): con un'esclusione attiva passano lo stesso controllo; se non lo
+        # superano il fisso viene ignorato e lo slot si sceglie come gli altri. Un fisso non
+        # verificato resta (segnato), tranne in modalità rigorosa.
+        lock_vietati, lock_verifica = set(), {}
+        _lock_ids = sorted({str(v) for lg in (lock or {}).values() if isinstance(lg, dict) for v in lg.values()})
+        if _lock_ids and (esc_allergeni or esc_testo):
+            _cur.execute("SELECT id, nome, ingredienti FROM ricette WHERE id::text = ANY(%s)", (_lock_ids,))
+            _trovati = set()
+            for r in _cur.fetchall():
+                _trovati.add(str(r[0]))
+                _st, _ver = _esc_valuta(r[1], _nomi_ingredienti(r[2]), esc_allergeni, esc_testo)
+                if _st in ("allergene", "testo") or (_st == "non_verificata" and rigorosa):
+                    lock_vietati.add(str(r[0]))
+                elif _st == "non_verificata":
+                    lock_verifica[str(r[0])] = _ver
+            lock_vietati |= set(_lock_ids) - _trovati      # ricetta sconosciuta: non verificabile, fuori
         _cur.close(); _release_conn(_c)
         prezzi_cache = _carica_prezzi_cache()  # una query sola, poi lookup in-memory per ogni piatto
         prezzi_utente = _carica_prezzi_utente()  # listino del fornitore dell'utente: ha precedenza
@@ -4481,9 +4686,15 @@ def planner_genera():
             for idx, portata in enumerate(slot):
                 # lock pin?
                 lg = lock.get(str(g), {})
-                if portata in lg:
-                    slot_piatti.append({"slot_index": idx + 1, "portata": portata,
-                                        "ricetta_id": lg[portata], "locked": True})
+                if portata in lg and str(lg[portata]) in lock_vietati:
+                    lock_scartati += 1
+                elif portata in lg:
+                    _sp_lock = {"slot_index": idx + 1, "portata": portata,
+                                "ricetta_id": lg[portata], "locked": True}
+                    if str(lg[portata]) in lock_verifica:
+                        _sp_lock["allergeni_stato"] = "non_verificata"
+                        _sp_lock["allergeni_verifica"] = lock_verifica[str(lg[portata])]
+                    slot_piatti.append(_sp_lock)
                     continue
                 # pesca un piatto non usato di recente
                 _pool = piatti_per_portata.get(portata, [])
@@ -4500,6 +4711,10 @@ def planner_genera():
                     usati_recenti[scelto["id"]] = g
                     sp = {"slot_index": idx + 1, "portata": portata,
                           "ricetta_id": scelto["id"], "nome": scelto["nome"]}
+                    if scelto.get("_verifica"):
+                        # non verificato per gli allergeni esclusi: resta, ma si vede (e perché)
+                        sp["allergeni_stato"] = "non_verificata"
+                        sp["allergeni_verifica"] = scelto["_verifica"]
                     # food cost REALE del piatto (grammature × prezzi, in-memory)
                     fc = _food_cost_da_ingredienti(scelto.get("_ingr"), scelto.get("_porz"), prezzi_cache, prezzi_utente)
                     if fc["costo_porzione"] is not None:
@@ -4540,11 +4755,29 @@ def planner_genera():
                          "ISMEA 2024-2025 (orientativi)") % (piatti_prezzo_tuo, piatti_con_costo)
         else:
             fonte_txt = "prezzi dai nodi del grafo + ISMEA 2024-2025 (orientativi), non del tuo fornitore"
+        _nv = esclusi_conta["nv_possibile"] + esclusi_conta["nv_dati"]
         return jsonify({
             "planner_id": f"plan_{oggi.isoformat()}_{random.randint(100,999)}",
             "meta_config": {"durata_giorni": giorni, "slot": slot, "stagione": stagione,
                             "no_ripeti_giorni": no_ripeti_giorni,
-                            "stagione_applicata": bool(_stag_fn), "esclusi_ingredienti": escludi_ing},
+                            "stagione_applicata": bool(_stag_fn), "esclusi_ingredienti": escludi_ing,
+                            "esclusione_allergeni": {
+                                "allergeni": _esc_nomi(esc_allergeni),
+                                "modalita_rigorosa": rigorosa,
+                                "piatti_valutati": esclusi_conta["valutati"],
+                                "esclusi_allergene_certo": esclusi_conta["allergene"],
+                                "non_verificati": _nv,
+                                "non_verificati_per_possibile_presenza": esclusi_conta["nv_possibile"],
+                                "non_verificati_per_dati_insufficienti": esclusi_conta["nv_dati"],
+                                "non_verificati_esclusi": _nv if rigorosa else 0,
+                                "piatti_esclusi": esclusi_conta["allergene"] + (_nv if rigorosa else 0),
+                                "fissi_ignorati": lock_scartati,
+                                "regola": ("fuori i piatti con l'allergene certo; i non verificati (allergene "
+                                           "possibile o dati insufficienti) " +
+                                           ("fuori anche loro: modalità rigorosa" if rigorosa else
+                                            "restano, segnati «non verificato»")),
+                                "avvertenza": _esc_avvertenza},
+                            "piatti_esclusi_per_testo": esclusi_conta["testo"]},
             "calendario": calendario,
             "analisi": {"n_piatti_totali": len(tutti_piatti),
                         "piatti_unici": len(set(sp.get("ricetta_id") for sp in tutti_piatti)),
@@ -4951,17 +5184,41 @@ def _fab_orchestratore(domanda, lang, account, storico_rc, energia):
         return None   # qualunque errore -> fallback sicuro al percorso attuale (chat viva protetta)
 
 
+# Chiusura bypass AI (B1): il revisore ha deciso il 13/12 «Chat generalista con ricerca web:
+# SPENTA al lancio». L'Assistente Galileo è una chat generalista anonima (anche con ricerca web)
+# e il suo tetto giornaliero si conta su un id scelto dal client: resta SPENTO finché la variabile
+# d'ambiente ASSISTENTE_GALILEO_ATTIVO non vale esattamente "1". Spento = nessuna chiamata AI,
+# nessuna scrittura nel database, nessun consumo del limitatore.
+_GALILEO_SPENTO = {
+    "errore": "assistente_spento", "autorizzato": False,
+    "messaggio": "L'assistente generalista non è disponibile. "
+                 "Per le domande sul tuo lavoro usa Chiedi a Matter."}
+
+
+def _galileo_attivo():
+    return os.environ.get("ASSISTENTE_GALILEO_ATTIVO", "").strip() == "1"
+
+
 @bp.route("/v1/assistente/galileo", methods=["POST"])
 def assistente_galileo():
     """ASSISTENTE GALILEO: chat generalista inclusa nell'abbonamento. Modello economico, cap ENERGIA
-    per account, degrado gentile, escalation al dominio. Solo testo."""
+    per account, degrado gentile, escalation al dominio. Solo testo.
+    SPENTO di default (ASSISTENTE_GALILEO_ATTIVO=1 per accenderlo): vedi _GALILEO_SPENTO."""
     from flask import request, jsonify
+    if not _galileo_attivo():
+        return jsonify(_GALILEO_SPENTO), 403
     import os, psycopg2, json, urllib.request as ur, datetime
     d = request.get_json(force=True) or {}
     domanda = (d.get("domanda") or "").strip()
-    account = (d.get("account_id") or request.headers.get("X-Device-Id") or "anon").strip()
+    account = (device_id_valido(d.get("account_id")) or device_id_valido(request.headers.get("X-Device-Id"))
+               or "anon")
     if not domanda:
         return jsonify({"errore": "domanda vuota"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "galileo:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("galileo")
+    if _bloccata is not None:
+        return _bloccata
     # CONTINUITA' CONVERSAZIONALE: lo storico arriva dal frontend. Cap a 6 messaggi e 1500 char
     # ciascuno per tenere il filo senza far esplodere il costo (il costo cresce e viene loggato).
     _storico = d.get("storico") or d.get("history") or []
@@ -5597,6 +5854,11 @@ def diagnosi_interattiva():
         except Exception as _ctx_err:
             print(f"[API diagnosi] contesto protocollo non caricato: {_ctx_err}", flush=True)
     if not sintomo: return jsonify({"errore":"manca il sintomo"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "diagnosi:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("diagnosi")
+    if _bloccata is not None:
+        return _bloccata
     # DEDUCO la disciplina dal sintomo se non fornita (fix routing: "cornicione" e panificazione, non vino)
     if not disciplina:
         _sl = sintomo.lower()
@@ -5760,7 +6022,7 @@ def diagnosi_interattiva():
                 if fdd.get("causalita"):
                     risultato["causalita_fenomeno"]=fdd.get("causalita")
         # MEMORIA UTENTE (#543): incrocio il fenomeno con lo storico del device
-        device = request.headers.get("X-Device-Id","")
+        device = device_id_valido(request.headers.get("X-Device-Id"))
         if device and fen:
             fen_l = fen.lower().split()[0] if fen.split() else fen.lower()
             # trovo gli esperimenti del device i cui protocolli toccano questo fenomeno
@@ -5820,6 +6082,11 @@ def composer_simula():
     da_valore = body.get("da_valore","")
     a_valore = body.get("a_valore","")
     if not variabile: return jsonify({"errore":"manca la variabile da cambiare"}), 400
+    # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "composer:"
+    from utils import limite_ai_rotta
+    _bloccata = limite_ai_rotta("composer")
+    if _bloccata is not None:
+        return _bloccata
     key = os.environ.get("OPENAI_API_KEY","")
     from db import _get_conn, _release_conn
     conn = None
@@ -5883,7 +6150,13 @@ def salva_esperimento():
     from flask import request, jsonify
     import os, psycopg2, json, datetime, uuid
     body = request.get_json(silent=True) or {}
-    device = body.get("device_id") or request.headers.get("X-Device-Id","anon")
+    device = device_id_valido(body.get("device_id")) or device_id_valido(request.headers.get("X-Device-Id"))
+    if not device:
+        if body.get("device_id") or request.headers.get("X-Device-Id"):
+            # dato ma rifiutato (es. il token di sessione): 400, non lo si scrive nel
+            # contenitore comune "anon" che chiunque senza device legge
+            return jsonify({"errore": "device_id non valido"}), 400
+        device = "anon"
     nome = (body.get("nome") or "").strip()
     if not nome: return jsonify({"errore":"manca il nome"}), 400
     from db import _get_conn, _release_conn
@@ -5918,7 +6191,8 @@ def lista_esperimenti():
     """Gli esperimenti dell'utente coi commit (Focaccia 72h #14 [migliorata]...). Memoria 1."""
     from flask import request, jsonify
     import os, psycopg2, json
-    device = request.args.get("device_id") or request.headers.get("X-Device-Id","anon")
+    device = (device_id_valido(request.args.get("device_id")) or device_id_valido(request.headers.get("X-Device-Id"))
+              or "anon")
     try:
         from db import connessione
         with connessione() as conn:
@@ -5941,7 +6215,8 @@ def maneggiare_materia():
     from flask import request, jsonify
     import os, psycopg2, json
     from db import connessione
-    device = request.args.get("device_id") or request.headers.get("X-Device-Id","anon")
+    device = (device_id_valido(request.args.get("device_id")) or device_id_valido(request.headers.get("X-Device-Id"))
+              or "anon")
     try:
         with connessione() as conn:
             cur = conn.cursor()
@@ -5970,6 +6245,7 @@ def maneggiare_materia():
 @bp.route("/v1/fenomeni-madre")
 def lista_fenomeni_madre():
     """P2c - ATLANTE nuovo: la lista dei FENOMENI MADRE (solo i veri, is_fenomeno_madre)."""
+    from testo_breve import taglia   # principio a fine frase/parola (audit 19/12)
     from flask import jsonify, request
     import os, psycopg2, json
     lang = _lang_valida(request)
@@ -5992,7 +6268,7 @@ def lista_fenomeni_madre():
                 madre.append({"slug":sid,"nome":name,"stato":dd.get("stato_editoriale",""),
                               "strati":dd.get("strati",{}),"n_manifestazioni":n_manif,
                               "categoria":dd.get("categoria") or "trasversale",
-                              "principio":pr[:160]})
+                              "principio":taglia(pr, 160)})
             cur.close()
         return jsonify({"fenomeni_madre":madre,"n":len(madre)})
     except Exception as e:

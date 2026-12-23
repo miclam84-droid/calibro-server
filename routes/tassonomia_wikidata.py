@@ -99,14 +99,14 @@ def _tax_per_qid(qid):
         return {}
 
 
-@bp_tax.route("/admin/ingerisci-tassonomia-wikidata")
+@bp_tax.route("/admin/ingerisci-tassonomia-wikidata", methods=["GET", "POST"])
 def ingerisci_tassonomia_wikidata():
-    """DRY-RUN di default (?s=SECRET). &esegui=1 scrive (fill-only, backup, transazione).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup, transazione).
     &offset / &limite per lavorare a blocchi (evita i timeout). Fonte Wikidata CC0."""
     import psycopg2
 
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

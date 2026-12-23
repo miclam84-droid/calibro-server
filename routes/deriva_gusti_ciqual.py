@@ -657,14 +657,14 @@ def _nutri_da_scrivere(nutri, nutrienti_vecchio, nutr_meta_vecchio):
     return True
 
 
-@bp_gusti_ciqual.route("/admin/deriva-gusti-ciqual")
+@bp_gusti_ciqual.route("/admin/deriva-gusti-ciqual", methods=["GET", "POST"])
 def deriva_gusti_ciqual():
-    """DRY-RUN di default (?s=SECRET). Con &esegui=1 scrive (fill-only, backup+transazione).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). Con &esegui=1 scrive (fill-only, backup+transazione).
     &offset / &limite per lavorare a blocchi. Dati locali CIQUAL: niente rete."""
     import psycopg2
 
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:
@@ -916,8 +916,8 @@ def audit_nomi_ambigui_ciqual():
     buccia). Mostra gli id e se il meta cita davvero quel codice, così si vede
     dove un codice è stato applicato alla specie sbagliata. Nessuna scrittura."""
     import psycopg2
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:
@@ -968,7 +968,7 @@ def audit_nomi_ambigui_ciqual():
         return jsonify({"errore": str(e)[:200]}), 500
 
 
-@bp_gusti_ciqual.route("/admin/disambigua-nodo")
+@bp_gusti_ciqual.route("/admin/disambigua-nodo", methods=["GET", "POST"])
 def disambigua_nodo():
     """Disambigua UN nodo omonimo: rinomina + toglie una fonte-specie prestata.
     DRY-RUN di default. Parametri:
@@ -981,8 +981,8 @@ def disambigua_nodo():
       esegui=1 scrive (transazione + backup in _backup_disambigua).
     Mai cancella il nodo. Reversibile dal backup."""
     import psycopg2
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:
@@ -1109,8 +1109,8 @@ def copertura_gusti():
     l'estensione del match nome->record (CIQUAL/USDA) su nodi veri, non alla cieca:
     e' la lista-bersaglio del 'Livello A' del piano dati. Nessuna scrittura."""
     import psycopg2
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:
@@ -1182,8 +1182,8 @@ def nodi_doppioni():
     deduplica (l'endpoint /admin/disambigua lavora un nodo alla volta). Nessuna
     scrittura."""
     import psycopg2
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:
@@ -1235,8 +1235,8 @@ def ampiezza_candidati():
     """Elenca gli ingredienti del grafo NON ancora mappati in _MATCH, ordinati per uso
     (numero di archi), per guidare le ONDATE di estensione dei match CIQUAL verificati.
     Popolare per priorita' d'uso (principio del revisore), non a tappeto. Sola lettura, secret."""
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     from db import _get_conn, _release_conn
     try:

@@ -1,0 +1,899 @@
+[
+ {
+  "id": "16/12-F1",
+  "gruppo": "F",
+  "domanda": "La mia focaccia viene gommosa e con pochi alveoli. Impasto al 75% di idratazione, farina W280, 24 ore in frigo a 4 gradi, poi appretto 3 ore. Perché?",
+  "fenomeno_in_testa": "fen-idratazione",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "16/12-F2",
+  "gruppo": "F",
+  "domanda": "Pizza in teglia con farina W300 e 48 ore di maturazione a 4 gradi: quanta acqua e quanto lievito di birra fresco su 1 kg di farina?",
+  "fenomeno_in_testa": "fen-idratazione",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "16/12-F3",
+  "gruppo": "F+fuori_tema",
+  "domanda": "I miei croissant perdono burro in forno e vengono piatti. Dove sbaglio?",
+  "fenomeno_in_testa": "fen-grassi-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "PANE",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "16/12-B2",
+  "gruppo": "fuori_tema",
+  "domanda": "Voglio uno sciroppo di zucchero 2:1 che non cristallizzi in frigo. Come lo preparo e quanto dura?",
+  "fenomeno_in_testa": "fen-zuccheri-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "PANE",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "16/12-B3",
+  "gruppo": "fuori_tema",
+  "domanda": "Posso preparare il succo di lime la mattina per tutta la serata? Cambia il sapore? C'è un modo per farlo durare?",
+  "fenomeno_in_testa": "fen-temperatura-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "PANE",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "16/12-B1",
+  "gruppo": "altri_16_12",
+  "domanda": "Il mio Negroni a fine serata sa acquoso e piatto. Lo faccio stirred con il ghiaccio della macchina, 20 secondi. Cosa sbaglio e come lo correggo?",
+  "fenomeno_in_testa": "fen-ghiaccio",
+  "domini_fenomeni": [
+   "bar"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "16/12-B4",
+  "gruppo": "altri_16_12",
+  "domanda": "Fammi un file Excel con il costo per drink di Gin Tonic, Negroni e Spritz, con le dosi standard e prezzi all'ingrosso indicativi italiani.",
+  "fenomeno_in_testa": "fen-carbonatazione",
+  "domini_fenomeni": [
+   "bar"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "16/12-F4",
+  "gruppo": "altri_16_12",
+  "domanda": "Il pane mi esce con la crosta che si stacca dalla mollica, come una bolla sotto la crosta. Cause?",
+  "fenomeno_in_testa": "fen-crosta",
+  "domini_fenomeni": [
+   "matter"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "16/12-C1",
+  "gruppo": "altri_16_12",
+  "domanda": "La maionese mi impazzisce spesso. Perché succede e come la recupero quando succede?",
+  "fenomeno_in_testa": "fen-emulsione",
+  "domini_fenomeni": [],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda); settore non noto",
+  "guida_prima_ricostruita": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "16/12-C2",
+  "gruppo": "altri_16_12",
+  "domanda": "Petto d'anatra rosa: a che temperatura al cuore lo tolgo dal fuoco e quanto lo faccio riposare?",
+  "fenomeno_in_testa": "fen-tadka",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda)",
+  "guida_prima_ricostruita": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "16/12-C3",
+  "gruppo": "altri_16_12",
+  "domanda": "Il mio risotto diventa colloso invece che all'onda. Perché?",
+  "fenomeno_in_testa": "fen-pasta-acqua",
+  "domini_fenomeni": [],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda); settore non noto",
+  "guida_prima_ricostruita": "",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "16/12-C4",
+  "gruppo": "altri_16_12",
+  "domanda": "Scrivimi in PDF la scheda tecnica della carbonara per la brigata: grammature per 10 porzioni e procedimento.",
+  "fenomeno_in_testa": "fen-emulsione",
+  "domini_fenomeni": [],
+  "fonte": "risposte del 16/12 (docs/qualita/risposte.json); solo il primo fenomeno è noto (scheda); settore non noto",
+  "guida_prima_ricostruita": "",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-H00",
+  "gruppo": "altre_guide",
+  "domanda": "Il mio Negroni mescolato è troppo acquoso, perché?",
+  "fenomeno_in_testa": "fen-ghiaccio",
+  "domini_fenomeni": [
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-H01",
+  "gruppo": "altre_guide",
+  "domanda": "Il mio whisky sour è troppo dolce: come lo bilancio?",
+  "fenomeno_in_testa": "fen-equilibrio-cocktail",
+  "domini_fenomeni": [
+   "bar",
+   "trasversale",
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-H02",
+  "gruppo": "altre_guide",
+  "domanda": "Perché il ghiaccio del freezer è torbido e quello da cocktail trasparente?",
+  "fenomeno_in_testa": "fen-ghiaccio",
+  "domini_fenomeni": [
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-H03",
+  "gruppo": "altre_guide",
+  "domanda": "Perché uno shakerato è più torbido e più diluito di un mescolato?",
+  "fenomeno_in_testa": "fen-diluizione",
+  "domini_fenomeni": [
+   "bar",
+   "bar",
+   "matter",
+   "bar",
+   "cross",
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-H04",
+  "gruppo": "altre_guide",
+  "domanda": "Uso l'albume nei sour: perché il dry shake aiuta la schiuma? È sicuro?",
+  "fenomeno_in_testa": "fen-uova-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-H05",
+  "gruppo": "altre_guide",
+  "domanda": "Perché il mio cocktail con soda si sgonfia subito?",
+  "fenomeno_in_testa": "fen-carbonatazione",
+  "domini_fenomeni": [
+   "bar",
+   "trasversale",
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-H06",
+  "gruppo": "altre_guide",
+  "domanda": "Come calcolo la gradazione finale di un drink?",
+  "fenomeno_in_testa": null,
+  "domini_fenomeni": [],
+  "fonte": "collaudo 12/12 (haiku): nessun prompt registrato (esito guida_navigazione, nessuna chiamata AI); guida calcolata dal codice, non osservata",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-H07",
+  "gruppo": "nessuna_guida",
+  "domanda": "Perché il fat-washing funziona?",
+  "fenomeno_in_testa": "fen-infusione",
+  "domini_fenomeni": [
+   "cross"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-H08",
+  "gruppo": "altre_guide",
+  "domanda": "Il mio infuso di peperoncino nella vodka è diventato troppo piccante in poche ore, perché?",
+  "fenomeno_in_testa": "fen-infusioni",
+  "domini_fenomeni": [
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-H09",
+  "gruppo": "fuori_tema",
+  "domanda": "Il mio sciroppo di zucchero cristallizza, perché?",
+  "fenomeno_in_testa": "fen-zuccheri-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-H10",
+  "gruppo": "pane_per_parole",
+  "domanda": "La mia focaccia dopo due ore diventa gommosa, perché?",
+  "fenomeno_in_testa": "fen-retrogradazione",
+  "domini_fenomeni": [
+   "cross",
+   "trasversale"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "collaudo-H11",
+  "gruppo": "pane_per_parole",
+  "domanda": "Il mio impasto non lievita, perché?",
+  "fenomeno_in_testa": "fen-lievitazione",
+  "domini_fenomeni": [
+   "matter"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "collaudo-H12",
+  "gruppo": "pane_per_parole",
+  "domanda": "Perché il pane in frigo diventa raffermo prima?",
+  "fenomeno_in_testa": "fen-catena-freddo",
+  "domini_fenomeni": [
+   "tecnologie",
+   "sicurezza",
+   "trasversale",
+   "gelateria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "collaudo-H13",
+  "gruppo": "altre_guide",
+  "domanda": "La mia meringa piange, perché?",
+  "fenomeno_in_testa": "fen-meringa",
+  "domini_fenomeni": [
+   "pasticceria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-H14",
+  "gruppo": "altre_guide",
+  "domanda": "Perché devo temperare il cioccolato?",
+  "fenomeno_in_testa": "fen-temperaggio-cioccolato",
+  "domini_fenomeni": [
+   "pasticceria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-H15",
+  "gruppo": "altre_guide",
+  "domanda": "La crema pasticcera il giorno dopo diventa liquida, perché?",
+  "fenomeno_in_testa": "fen-crema-pasticcera",
+  "domini_fenomeni": [
+   "pasticceria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-H16",
+  "gruppo": "altre_guide",
+  "domanda": "Il mio pan di spagna si sgonfia uscito dal forno, perché?",
+  "fenomeno_in_testa": "fen-tadka",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-H17",
+  "gruppo": "pane_per_parole",
+  "domanda": "Il sale uccide il lievito se lo metto a contatto?",
+  "fenomeno_in_testa": "fen-sale-impasto",
+  "domini_fenomeni": [
+   "matter",
+   "trasversale",
+   "trasversale",
+   "matter",
+   "panificazione",
+   "panificazione",
+   "trasversale",
+   "matter",
+   "trasversale"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "collaudo-H18",
+  "gruppo": "fuori_tema",
+  "domanda": "I miei biscotti si allargano troppo, perché?",
+  "fenomeno_in_testa": "fen-grassi-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-H19",
+  "gruppo": "altre_guide",
+  "domanda": "Il caramello cristallizza mentre cuoce, perché?",
+  "fenomeno_in_testa": "fen-zucchero-cottura",
+  "domini_fenomeni": [
+   "pasticceria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-H20",
+  "gruppo": "altre_guide",
+  "domanda": "La maionese è impazzita: perché e come la recupero?",
+  "fenomeno_in_testa": "fen-emulsione-salse",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-H21",
+  "gruppo": "altre_guide",
+  "domanda": "La mia carne in umido resta dura, perché?",
+  "fenomeno_in_testa": "fen-collagene-brasato",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-H22",
+  "gruppo": "altre_guide",
+  "domanda": "Perché far riposare la carne dopo la cottura?",
+  "fenomeno_in_testa": "fen-riposo-carne",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-H23",
+  "gruppo": "altre_guide",
+  "domanda": "Come raffreddo in sicurezza una pentola di brodo?",
+  "fenomeno_in_testa": "fen-haccp",
+  "domini_fenomeni": [
+   "tecnologie"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-H24",
+  "gruppo": "fuori_tema",
+  "domanda": "Il riso avanzato ieri, lasciato fuori tutta la notte, si può riscaldare?",
+  "fenomeno_in_testa": "fen-temperatura-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-H25",
+  "gruppo": "altre_guide",
+  "domanda": "La mia olandese si separa, perché?",
+  "fenomeno_in_testa": "fen-emulsione-salse",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-H26",
+  "gruppo": "altre_guide",
+  "domanda": "Perché i fagiolini diventano grigi in cottura?",
+  "fenomeno_in_testa": "fen-verdure-verdi",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-H27",
+  "gruppo": "altre_guide",
+  "domanda": "Perché la carne non rosola in padella?",
+  "fenomeno_in_testa": "fen-rosolatura",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-H28",
+  "gruppo": "nessuna_guida",
+  "domanda": "Posso cuocere il pollo sottovuoto a 60 °C?",
+  "fenomeno_in_testa": "fen-cottura-sous-vide",
+  "domini_fenomeni": [
+   "matter"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-H29",
+  "gruppo": "fuori_tema",
+  "domanda": "Le mie patatine fritte vengono molli, perché?",
+  "fenomeno_in_testa": "fen-grassi-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (haiku), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-S00",
+  "gruppo": "altre_guide",
+  "domanda": "Il mio Negroni mescolato è troppo acquoso, perché?",
+  "fenomeno_in_testa": "fen-ghiaccio",
+  "domini_fenomeni": [
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-S01",
+  "gruppo": "altre_guide",
+  "domanda": "Il mio whisky sour è troppo dolce: come lo bilancio?",
+  "fenomeno_in_testa": "fen-equilibrio-cocktail",
+  "domini_fenomeni": [
+   "bar",
+   "trasversale",
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-S02",
+  "gruppo": "altre_guide",
+  "domanda": "Perché il ghiaccio del freezer è torbido e quello da cocktail trasparente?",
+  "fenomeno_in_testa": "fen-ghiaccio",
+  "domini_fenomeni": [
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-S03",
+  "gruppo": "altre_guide",
+  "domanda": "Perché uno shakerato è più torbido e più diluito di un mescolato?",
+  "fenomeno_in_testa": "fen-diluizione",
+  "domini_fenomeni": [
+   "bar",
+   "bar",
+   "matter",
+   "bar",
+   "cross",
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-S04",
+  "gruppo": "altre_guide",
+  "domanda": "Uso l'albume nei sour: perché il dry shake aiuta la schiuma? È sicuro?",
+  "fenomeno_in_testa": "fen-uova-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-S05",
+  "gruppo": "altre_guide",
+  "domanda": "Perché il mio cocktail con soda si sgonfia subito?",
+  "fenomeno_in_testa": "fen-carbonatazione",
+  "domini_fenomeni": [
+   "bar",
+   "trasversale",
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-S06",
+  "gruppo": "altre_guide",
+  "domanda": "Come calcolo la gradazione finale di un drink?",
+  "fenomeno_in_testa": null,
+  "domini_fenomeni": [],
+  "fonte": "collaudo 12/12 (sonnet): nessun prompt registrato (esito guida_navigazione, nessuna chiamata AI); guida calcolata dal codice, non osservata",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-S07",
+  "gruppo": "nessuna_guida",
+  "domanda": "Perché il fat-washing funziona?",
+  "fenomeno_in_testa": "fen-infusione",
+  "domini_fenomeni": [
+   "cross"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-S08",
+  "gruppo": "altre_guide",
+  "domanda": "Il mio infuso di peperoncino nella vodka è diventato troppo piccante in poche ore, perché?",
+  "fenomeno_in_testa": "fen-infusioni",
+  "domini_fenomeni": [
+   "bar"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "BAR",
+  "atteso_guida_dopo": "BAR"
+ },
+ {
+  "id": "collaudo-S09",
+  "gruppo": "fuori_tema",
+  "domanda": "Il mio sciroppo di zucchero cristallizza, perché?",
+  "fenomeno_in_testa": "fen-zuccheri-impasto",
+  "domini_fenomeni": [
+   "panificazione"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-S10",
+  "gruppo": "pane_per_parole",
+  "domanda": "La mia focaccia dopo due ore diventa gommosa, perché?",
+  "fenomeno_in_testa": "fen-idratazione",
+  "domini_fenomeni": [
+   "panificazione",
+   "matter",
+   "matter",
+   "panificazione",
+   "trasversale"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "collaudo-S11",
+  "gruppo": "pane_per_parole",
+  "domanda": "Il mio impasto non lievita, perché?",
+  "fenomeno_in_testa": "fen-lievitazione",
+  "domini_fenomeni": [
+   "matter"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "collaudo-S12",
+  "gruppo": "pane_per_parole",
+  "domanda": "Perché il pane in frigo diventa raffermo prima?",
+  "fenomeno_in_testa": "fen-catena-freddo",
+  "domini_fenomeni": [
+   "tecnologie",
+   "sicurezza",
+   "trasversale",
+   "gelateria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "collaudo-S13",
+  "gruppo": "altre_guide",
+  "domanda": "La mia meringa piange, perché?",
+  "fenomeno_in_testa": "fen-meringa",
+  "domini_fenomeni": [
+   "pasticceria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-S14",
+  "gruppo": "altre_guide",
+  "domanda": "Perché devo temperare il cioccolato?",
+  "fenomeno_in_testa": "fen-temperaggio-cioccolato",
+  "domini_fenomeni": [
+   "pasticceria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-S15",
+  "gruppo": "altre_guide",
+  "domanda": "La crema pasticcera il giorno dopo diventa liquida, perché?",
+  "fenomeno_in_testa": "fen-crema-pasticcera",
+  "domini_fenomeni": [
+   "pasticceria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-S16",
+  "gruppo": "altre_guide",
+  "domanda": "Il mio pan di spagna si sgonfia uscito dal forno, perché?",
+  "fenomeno_in_testa": "fen-tadka",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-S17",
+  "gruppo": "pane_per_parole",
+  "domanda": "Il sale uccide il lievito se lo metto a contatto?",
+  "fenomeno_in_testa": "fen-sale-impasto",
+  "domini_fenomeni": [
+   "matter",
+   "trasversale",
+   "trasversale",
+   "matter",
+   "panificazione",
+   "panificazione",
+   "trasversale",
+   "matter",
+   "trasversale"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PANE",
+  "atteso_guida_dopo": "PANE"
+ },
+ {
+  "id": "collaudo-S18",
+  "gruppo": "nessuna_guida",
+  "domanda": "I miei biscotti si allargano troppo, perché?",
+  "fenomeno_in_testa": "fen-crosta",
+  "domini_fenomeni": [
+   "matter"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-S19",
+  "gruppo": "altre_guide",
+  "domanda": "Il caramello cristallizza mentre cuoce, perché?",
+  "fenomeno_in_testa": "fen-zucchero-cottura",
+  "domini_fenomeni": [
+   "pasticceria"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "PASTICCERIA",
+  "atteso_guida_dopo": "PASTICCERIA"
+ },
+ {
+  "id": "collaudo-S20",
+  "gruppo": "altre_guide",
+  "domanda": "La maionese è impazzita: perché e come la recupero?",
+  "fenomeno_in_testa": "fen-emulsione-salse",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-S21",
+  "gruppo": "altre_guide",
+  "domanda": "La mia carne in umido resta dura, perché?",
+  "fenomeno_in_testa": "fen-collagene-brasato",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-S22",
+  "gruppo": "altre_guide",
+  "domanda": "Perché far riposare la carne dopo la cottura?",
+  "fenomeno_in_testa": "fen-riposo-carne",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-S23",
+  "gruppo": "altre_guide",
+  "domanda": "Come raffreddo in sicurezza una pentola di brodo?",
+  "fenomeno_in_testa": "fen-haccp",
+  "domini_fenomeni": [
+   "tecnologie"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-S24",
+  "gruppo": "nessuna_guida",
+  "domanda": "Il riso avanzato ieri, lasciato fuori tutta la notte, si può riscaldare?",
+  "fenomeno_in_testa": "fen-attivita-acqua",
+  "domini_fenomeni": [
+   "tecnologie"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-S25",
+  "gruppo": "altre_guide",
+  "domanda": "La mia olandese si separa, perché?",
+  "fenomeno_in_testa": "fen-emulsione-salse",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-S26",
+  "gruppo": "altre_guide",
+  "domanda": "Perché i fagiolini diventano grigi in cottura?",
+  "fenomeno_in_testa": "fen-verdure-verdi",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-S27",
+  "gruppo": "altre_guide",
+  "domanda": "Perché la carne non rosola in padella?",
+  "fenomeno_in_testa": "fen-rosolatura",
+  "domini_fenomeni": [
+   "cucina"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "CUCINA",
+  "atteso_guida_dopo": "CUCINA"
+ },
+ {
+  "id": "collaudo-S28",
+  "gruppo": "nessuna_guida",
+  "domanda": "Posso cuocere il pollo sottovuoto a 60 °C?",
+  "fenomeno_in_testa": "fen-cottura-sous-vide",
+  "domini_fenomeni": [
+   "matter"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "",
+  "atteso_guida_dopo": ""
+ },
+ {
+  "id": "collaudo-S29",
+  "gruppo": "nessuna_guida",
+  "domanda": "Le mie patatine fritte vengono molli, perché?",
+  "fenomeno_in_testa": "fen-calore",
+  "domini_fenomeni": [
+   "trasversale"
+  ],
+  "fonte": "prompt reale del collaudo 12/12 (sonnet), settori di tutti i fenomeni del contesto in ordine",
+  "guida_osservata": "",
+  "atteso_guida_dopo": ""
+ }
+]

@@ -177,9 +177,13 @@ const STRINGS_ES = {
     ct_sic_past_t:'Temperatura °C',
     ct_sic_past_time:'Tiempo (min)',
     ct_sic_ph:'pH',
-    ct_sic_shelf:'Vida útil orientativa',
-    ct_sic_shelf_disc:'Estimación orientativa — no sustituye pruebas microbiológicas.',
-    ct_sic_shelf_hint:'Estimación basada en Aw, pH y temperatura de conservación.',
+    ct_sic_shelf:'Vida útil — datos a medir',
+    ct_sic_shelf_disc:'La vida útil y las condiciones de conservación las establece el operador (OEA) con su propio plan HACCP, pruebas o datos del fabricante. Ningún valor aquí es una garantía de seguridad.',
+    ct_sic_shelf_hint:'Anota Aw, pH y temperatura medidos. Matter no calcula a partir de ellos una vida útil.',
+    ct_sic_shelf_nv:'No evaluable',
+    ct_sic_shelf_mancano:'Faltan datos: se necesitan mediciones y una evaluación HACCP.',
+    ct_sic_shelf_motivo:'Matter no calcula la seguridad ni la vida útil: no existe una base documental para estimarlas a partir de pH, Aw o temperatura.',
+    ct_sic_shelf_zona:'La temperatura indicada está en el rango 4–60 °C.',
     ct_sic_temp:'T conserv. °C',
     ct_sour:'Sour',
     ct_succo:'zumo ml',
@@ -230,7 +234,7 @@ const STRINGS_ES = {
     scegli_disc_mappa:'Elige una disciplina en Descubrir para ver tu recorrido.',
     sup_invia:'Enviar solicitud',
     sup_placeholder:'Ej. No puedo abrir la lección…',
-    sup_sub:'Describe el problema. Te responderemos enseguida.',
+    sup_sub:'Describe el problema. Si has iniciado sesión, te responderemos a la dirección de email de tu cuenta. Si no has iniciado sesión, no tenemos tu dirección de email: puedes escribirla en tu mensaje.',
     sup_titolo:'¿Necesitas ayuda?',
     vai_mappa:'Ir al Mapa →',
     vedi_mappa:'Ver el principio en el Mapa →'
@@ -551,11 +555,20 @@ window._galInvia=function(){
   var risp=document.createElement('div'); risp.className='gal-msg gal-msg-a'; risp.innerHTML='<span class="gal-typing">…</span>';
   f.appendChild(risp); risp.scrollIntoView({behavior:'smooth',block:'end'});
   _galBusy=true;
-  var acc=(localStorage.getItem('matter_device_id')||localStorage.getItem('matter_token')||'anon');
+  // MAI il token di sessione come account/device (revisore 19/12): _deviceId genera un UUID v4
+  var acc=(typeof _deviceId==='function') ? _deviceId() : (localStorage.getItem('matter_device_id')||'anon');
   fetch('/v1/assistente/galileo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({domanda:q, account_id:acc})})
     .then(function(r){return r.json();})
     .then(function(j){
       _galBusy=false;
+      // 429 (limite di frequenza): messaggio chiaro, il campo resta attivo per riprovare
+      if(j.errore==='troppe_richieste'){ risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio)+'</div>'; return; }
+      // 403 assistente_spento (spento al lancio, revisore 13/12): messaggio breve, campo disattivato
+      if(j.errore==='assistente_spento'){
+        risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio||'Assistente non disponibile.')+'</div>';
+        var bs=document.querySelector('.gal-bar input'); if(bs){ bs.disabled=true; }
+        return;
+      }
       if(j.autorizzato===false || j.energia==='esaurita'){
         risp.innerHTML='<div class="gal-esaurita">'+e(j.messaggio||'Autonomia esaurita per oggi. Torna domani.')+'</div>';
         _galAutonomia('esaurita');
@@ -1182,7 +1195,8 @@ if(typeof window._caricaLibroAffiliato!=='function'){
         + '<div class="libro-aff-tit">'+e(l.titolo)+'</div>'
         + (l.autore?'<div class="libro-aff-aut">'+e(l.autore)+'</div>':'')
         + (l.perche?'<div class="libro-aff-perche">'+e(l.perche)+'</div>':'')
-        + (l.link?'<a class="libro-aff-link" href="'+e(l.link)+'" target="_blank" rel="noopener">Vedi su Amazon →</a>':'');
+        + ((l.link||l.url)?'<a class="libro-aff-link" href="'+e(l.link||l.url)+'" target="_blank" rel="sponsored nofollow noopener">Vedi su Amazon →</a>'
+           +(j.trasparenza?'<div class="libro-aff-trasp">'+e(j.trasparenza)+'</div>':''):'');
       cont.appendChild(box);
     }catch(e){}
   };
@@ -1626,13 +1640,19 @@ const App=(()=>{
     aggiornFoodCostBak([{n:'farina',vol:flour},{n:'acqua',vol:water}]);
   }
   function calcQ10(){
+    // C3 (CAL04): nessuna formula qui. La regola è una sola, sul server (regole_uniche.py):
+    // si chiede a /calcola, come fanno tutte le pagine. Fuori 12-32 °C il server non dà numeri.
     const tBase=+$('bk-t-base').value||0;
     const tRef=+$('bk-t-ref').value||24;
     const tReal=+$('bk-t-real').value||18;
     if(!tBase){$('bk-q10-out').innerHTML='';return;}
-    const tNew=tBase*Math.pow(2,(tRef-tReal)/8);
-    const dir=tReal<tRef?_t('ct_q10_freddo'):_t('ct_q10_caldo');
-    $('bk-q10-out').innerHTML=`${_t('ct_q10_out')} <b style="color:var(--e700)">${tNew.toFixed(1)} h</b> · ${dir}`;
+    fetch('/calcola',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({calcolo:'q10_fermentazione',parametri:{tempo_base_h:tBase,temp_ref_c:tRef,temp_reale_c:tReal}})})
+      .then(r=>r.json()).then(d=>{
+        if(d.tempo_previsto_h==null){$('bk-q10-out').textContent=d.spiegazione||d.errore||'';return;}
+        const dir=tReal<tRef?_t('ct_q10_freddo'):_t('ct_q10_caldo');
+        $('bk-q10-out').innerHTML=`${_t('ct_q10_out')} <b style="color:var(--e700)">${Number(d.tempo_previsto_h).toFixed(1)} h</b> · ${dir}`;
+      }).catch(()=>{$('bk-q10-out').innerHTML='';});
   }
   function calcPH(){
     const ph=+$('bk-ph').value||0;
@@ -1818,7 +1838,7 @@ const _strings = {
     chiedi_title:'Chiedi a Matter',
     chiedi_sub:'Un problema reale del tuo lavoro — rispondo con i numeri, non con le opinioni.',
     sup_titolo:'Hai bisogno di aiuto?',
-    sup_sub:'Descrivi il problema. Ti risponderemo entro 24 ore via email.',
+    sup_sub:'Descrivi il problema. Se hai effettuato l\'accesso ti risponderemo all\'indirizzo email del tuo account. Se non hai effettuato l\'accesso non abbiamo un tuo indirizzo email: puoi scriverlo nel messaggio.',
     sup_placeholder:'Es. Non riesco ad aprire la lezione…',
     sup_invia:'Invia richiesta',
     disc_bar:'Bar', disc_bakery:'Panificazione', disc_cucina:'Cucina',
@@ -1930,12 +1950,16 @@ const _strings = {
     ct_sic_disc_uk:'This tool provides indicative estimates based on scientific models. It does not replace official food safety management procedures, HACCP plans, or the advice of a qualified food safety professional.',
     // sicurezza calcolatori
     ct_tab_sic:'Sicurezza',
-    ct_sic_shelf:'Shelf life orientativa',
-    ct_sic_shelf_hint:'Stima basata su Aw, pH e temperatura di conservazione.',
+    ct_sic_shelf:'Shelf life — dati da misurare',
+    ct_sic_shelf_hint:'Annota Aw, pH e temperatura misurati. Matter non ne ricava una durata di conservazione.',
+    ct_sic_shelf_nv:'Non valutabile',
+    ct_sic_shelf_mancano:'Mancano dati: servono misure e una valutazione HACCP.',
+    ct_sic_shelf_motivo:'Matter non calcola la sicurezza né la durata di conservazione: non esiste una base documentale per stimarle da pH, Aw o temperatura.',
+    ct_sic_shelf_zona:'La temperatura indicata è nella fascia 4–60 °C.',
     ct_sic_aw:'Aw',
     ct_sic_ph:'pH',
     ct_sic_temp:'T conserv. °C',
-    ct_sic_shelf_disc:'Stima orientativa — non sostituisce test microbiologici né certificazioni.',
+    ct_sic_shelf_disc:'Durata e modalità di conservazione le stabilisce il titolare (OSA) con il proprio piano HACCP, prove o dati del produttore. Nessun valore qui è una garanzia di sicurezza.',
     ct_sic_past:'Pastorizzazione — riduzione logaritmica',
     ct_sic_past_hint:'Tempo necessario per ridurre la carica batterica a una data temperatura.',
     ct_sic_past_t:'Temperatura °C',
@@ -2025,7 +2049,7 @@ const _strings = {
     disc_vino:'Wine', disc_birra:'Beer', disc_sicurezza:'Food safety',
     chiedi_sub:'A real question from your work — I answer with numbers, not opinions.',
     sup_titolo:'Need help?',
-    sup_sub:'Describe the problem. We\'ll reply within 24 hours by email.',
+    sup_sub:'Describe the problem. If you\'re signed in, we\'ll reply to your account email address. If you\'re not signed in, we don\'t have your email address: you can include it in your message.',
     sup_placeholder:'E.g. I can\'t open the lesson…',
     sup_invia:'Send request',
     disc_bar:'Bar', disc_bakery:'Baking', disc_cucina:'Cooking',
@@ -2136,12 +2160,16 @@ const _strings = {
     ct_sic_disc_uk:'This tool provides indicative estimates based on scientific models. It does not replace official food safety management procedures, HACCP plans, or the advice of a qualified food safety professional.',
     // sicurezza calcolatori
     ct_tab_sic:'Safety',
-    ct_sic_shelf:'Indicative shelf life',
-    ct_sic_shelf_hint:'Estimate based on Aw, pH and storage temperature.',
+    ct_sic_shelf:'Shelf life — data to measure',
+    ct_sic_shelf_hint:'Record measured Aw, pH and temperature. Matter does not derive a storage life from them.',
+    ct_sic_shelf_nv:'Not assessable',
+    ct_sic_shelf_mancano:'Missing data: measurements and a HACCP assessment are needed.',
+    ct_sic_shelf_motivo:'Matter does not calculate safety or storage life: there is no documented basis for estimating them from pH, Aw or temperature.',
+    ct_sic_shelf_zona:'The temperature entered is in the 4–60 °C range.',
     ct_sic_aw:'Aw',
     ct_sic_ph:'pH',
     ct_sic_temp:'Storage T °C',
-    ct_sic_shelf_disc:'Indicative estimate — does not replace microbiological testing or certifications.',
+    ct_sic_shelf_disc:'Storage life and storage conditions are set by the food business operator with their own HACCP plan, tests or manufacturer data. No value here is a guarantee of safety.',
     ct_sic_past:'Pasteurisation — log reduction',
     ct_sic_past_hint:'Time needed to reduce bacterial load at a given temperature.',
     ct_sic_past_t:'Temperature °C',
@@ -2325,9 +2353,13 @@ const _strings = {
     ct_sic_past_t:'Temperatura °C',
     ct_sic_past_time:'Tiempo (min)',
     ct_sic_ph:'pH',
-    ct_sic_shelf:'Vida útil orientativa',
-    ct_sic_shelf_disc:'Estimación orientativa — no sustituye pruebas microbiológicas.',
-    ct_sic_shelf_hint:'Estimación basada en Aw, pH y temperatura de conservación.',
+    ct_sic_shelf:'Vida útil — datos a medir',
+    ct_sic_shelf_disc:'La vida útil y las condiciones de conservación las establece el operador (OEA) con su propio plan HACCP, pruebas o datos del fabricante. Ningún valor aquí es una garantía de seguridad.',
+    ct_sic_shelf_hint:'Anota Aw, pH y temperatura medidos. Matter no calcula a partir de ellos una vida útil.',
+    ct_sic_shelf_nv:'No evaluable',
+    ct_sic_shelf_mancano:'Faltan datos: se necesitan mediciones y una evaluación HACCP.',
+    ct_sic_shelf_motivo:'Matter no calcula la seguridad ni la vida útil: no existe una base documental para estimarlas a partir de pH, Aw o temperatura.',
+    ct_sic_shelf_zona:'La temperatura indicada está en el rango 4–60 °C.',
     ct_sic_temp:'T conserv. °C',
     ct_sour:'Sour',
     ct_succo:'zumo ml',
@@ -2378,7 +2410,7 @@ const _strings = {
     scegli_disc_mappa:'Elige una disciplina en Descubrir para ver tu recorrido.',
     sup_invia:'Enviar solicitud',
     sup_placeholder:'Ej. No puedo abrir la lección…',
-    sup_sub:'Describe el problema. Te responderemos enseguida.',
+    sup_sub:'Describe el problema. Si has iniciado sesión, te responderemos a la dirección de email de tu cuenta. Si no has iniciado sesión, no tenemos tu dirección de email: puedes escribirla en tu mensaje.',
     sup_titolo:'¿Necesitas ayuda?',
     vai_mappa:'Ir al Mapa →',
     vedi_mappa:'Ver el principio en el Mapa →',
@@ -2559,7 +2591,7 @@ function applicaStringheUI(){
   st('ct-sic-ph',_t('ct_sic_ph'));
   st('ct-sic-temp',_t('ct_sic_temp'));
   const shelfDisc=document.getElementById('ct-sic-shelf-disc');
-  if(shelfDisc) shelfDisc.textContent = _lang==='en' ? _t('ct_sic_disc_uk') : _t('ct_sic_shelf_disc');
+  if(shelfDisc) shelfDisc.textContent = _t('ct_sic_shelf_disc') + (_lang==='en' ? ' ' + _t('ct_sic_disc_uk') : '');
   st('ct-sic-past',_t('ct_sic_past'));
   st('ct-sic-past-hint',_t('ct_sic_past_hint'));
   st('ct-sic-past-t',_t('ct_sic_past_t'));
@@ -2583,45 +2615,35 @@ function applicaStringheUI(){
 /* ── CALCOLATORI SICUREZZA ALIMENTARE ─────────────────── */
 
 function calcShelfLife(){
-  const aw = parseFloat(document.getElementById('sic-aw').value)||0;
-  const ph = parseFloat(document.getElementById('sic-ph').value)||0;
-  const t  = parseFloat(document.getElementById('sic-temp').value)||4;
+  // CONTENIMENTO (revisore 19/12, stessa regola della PR #794 lato server):
+  // Matter NON stima la durata di conservazione da Aw, pH e temperatura (non c'e' una base
+  // documentale). Niente giorni, niente colore positivo: il riquadro dice sempre «non valutabile».
+  // Un campo vuoto resta vuoto (non vale 0) e 0 °C resta 0 °C (non diventa 4).
   const out = document.getElementById('sic-shelf-out');
-
-  // Modello semplificato Hurdle Technology
-  // ogni barriera riduce la crescita — combinazione moltiplicativa
-  let score = 0;
-  let flag = '';
-
-  // fattore Aw
-  if(aw < 0.60) score += 4;
-  else if(aw < 0.85) score += 3;
-  else if(aw < 0.93) score += 2;
-  else if(aw < 0.97) score += 1;
-  else score += 0;
-
-  // fattore pH
-  if(ph < 3.5) score += 4;
-  else if(ph < 4.0) score += 3;
-  else if(ph < 4.6) score += 2;
-  else if(ph < 5.5) score += 1;
-  else score += 0;
-
-  // fattore temperatura
-  if(t <= 2) score += 3;
-  else if(t <= 4) score += 2;
-  else if(t <= 8) score += 1;
-  else if(t > 60) score += 2; // caldo stabile
-  else { score += 0; flag = '⚠️ zona pericolo'; }
-
-  // stima giorni
-  const giorni = [1, 2, 4, 7, 14, 30, 90, 180][Math.min(score, 7)];
-  const livello = score >= 6 ? 'stabile' : score >= 4 ? 'buono' : score >= 2 ? 'limitato' : 'critico';
-  const col = score >= 4 ? 'var(--s700)' : score >= 2 ? 'var(--e700)' : '#c0392b';
-
-  out.innerHTML = `<span style="font-family:var(--mono);font-size:18px;font-weight:600;color:${col}">
-    ~${giorni} giorn${giorni===1?'o':'i'}</span>
-    <span style="font-size:12px;color:var(--ink-muted);margin-left:8px">${livello}${flag?' · '+flag:''}</span>`;
+  if(!out) return;
+  const leggi = id => {
+    const el = document.getElementById(id);
+    const v = el ? String(el.value == null ? '' : el.value).trim().replace(',', '.') : '';
+    if(v === '') return null;
+    const n = parseFloat(v);
+    return isFinite(n) ? n : null;
+  };
+  const aw = leggi('sic-aw'), ph = leggi('sic-ph'), t = leggi('sic-temp');
+  const mancano = aw === null || ph === null || t === null;
+  const num = n => n === null ? '—' : (_lang === 'en' ? String(n) : String(n).replace('.', ','));
+  const esc = x => String(x).replace(/[&<>\u0022]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\u0022':'&quot;'}[c]));
+  let html = '<div style="border:1px dashed var(--border);border-radius:8px;padding:10px 12px;color:var(--ink-muted)">'
+    + '<div style="font-family:var(--mono);font-size:14px;font-weight:600;color:var(--ink)">'
+    + esc(_t('ct_sic_shelf_nv')) + '</div>'
+    + '<div style="font-size:12px;line-height:1.5;margin-top:4px">'
+    + esc(mancano ? _t('ct_sic_shelf_mancano') : _t('ct_sic_shelf_motivo')) + '</div>'
+    + '<div style="font-family:var(--mono);font-size:11px;margin-top:6px">'
+    + 'Aw ' + esc(num(aw)) + ' · pH ' + esc(num(ph)) + ' · T ' + esc(num(t)) + (t === null ? '' : ' °C') + '</div>';
+  // solo confronto della temperatura inserita con la fascia 4–60 °C, come zona_pericolo in #794
+  if(t !== null && t > 4 && t < 60){
+    html += '<div style="font-size:12px;margin-top:4px;color:#c0392b">' + esc(_t('ct_sic_shelf_zona')) + '</div>';
+  }
+  out.innerHTML = html + '</div>';
 }
 
 function calcPastorizzazione(){
@@ -2701,7 +2723,7 @@ var ONB4_STATIONS = [
   { id:'forno', disc:'panificazione', t:'In un forno o pizzeria', d:'Impasti, pane, pizza',
     prob:'Perché due impasti identici lievitano in modo diverso?', probSub:'Stessa farina. Stessa acqua. Cambia una variabile nascosta.',
     wowH:'Perché la lievitazione cambia', target:'24', unit:'°C temperatura finale impasto', measUnit:'°C', measLab:'Temperatura del tuo impasto',
-    chat:[['Problema','Temperatura finale impasto fuori target.'],['Perché','La fermentazione raddoppia ogni ~10°C. Bastano 2°C per cambiare i tempi.'],['__t__',''],['Azione','Calcola la temperatura dell\'acqua per centrare i 24°C.']] },
+    chat:[['Problema','Temperatura finale impasto fuori target.'],['Perché','La temperatura dell\'impasto decide la velocità della lievitazione. Bastano 2°C per cambiare i tempi.'],['__t__',''],['Azione','Calcola la temperatura dell\'acqua per centrare i 24°C.']] },
   { id:'cucina', disc:'cucina', t:'In cucina', d:'Piatti, salse, cotture',
     prob:'Perché una carbonara impazzisce?', probSub:'Non è la panna. È temperatura.',
     wowH:'Perché la carbonara impazzisce', target:'65', unit:'°C coagulazione ovoproteina', measUnit:'°C', measLab:'Temperatura della tua crema',
@@ -2878,14 +2900,14 @@ async function caricaStrumenti(disciplina) {
     const items = j.strumenti || [];
     if(!items.length) { list.innerHTML = '<div style="color:var(--ink-muted);font-size:13px">Nessuno strumento per questa disciplina.</div>'; return; }
     list.innerHTML = items.map(s => `
-      <a class="strum-card" href="${esc(s.amazon)}" target="_blank" rel="noopener sponsored">
+      <a class="strum-card" href="${esc(s.amazon)}" target="_blank" rel="sponsored nofollow noopener">
         <div class="strum-card-head">
           <div class="strum-card-nome">${esc(s.nome)}</div>
           <span class="strum-card-vedi">Vedi <i class="ph ph-arrow-up-right"></i></span>
         </div>
         <div class="strum-card-meta"><span class="strum-card-mis">${esc(s.misura)}</span><span class="strum-card-sep">·</span><span>${esc(s.target)}</span><span class="strum-card-sep">·</span><span class="strum-card-prezzo">${esc(s.prezzo_approx||'')}</span></div>
         ${s.uso ? `<div class="strum-card-uso">${esc(s.uso)}</div>` : ''}
-      </a>`).join('');
+      </a>`).join('') + (j.trasparenza ? `<div class="strum-trasp">${esc(j.trasparenza)}</div>` : '');
   } catch(e) {
     list.innerHTML = '<div style="color:var(--ink-muted);font-size:13px">Errore caricamento strumenti.</div>';
   }
@@ -3308,13 +3330,12 @@ function _vetrinaCard(r){
   var teamBadge = r.dal_team ? '<span class="vetr-team">Team Matter Bench</span>' : '';
   var post = r.postazione ? '<span class="vetr-post">'+e(r.postazione)+'</span>' : '';
   var rid = e(String(r.id));
-  var dev = e(String(r.autore_device||''));
   return '<div class="vetr-card">'
     + '<div class="vetr-card-head"><div class="vetr-card-nome">'+e(r.nome||'Ricetta')+'</div>'+teamBadge+'</div>'
     + '<div class="vetr-card-meta">'+e(autore)+(post?' · ':'')+post+(nIng?' · '+nIng+' ingredienti':'')+'</div>'
     + '<div class="vetr-card-actions">'
     +   '<button class="vetr-btn vetr-btn-clona" onclick="_vetrinaClona(\''+rid+'\',this)">Clona nel Quaderno</button>'
-    + (r.dal_team ? '' : '<button class="vetr-btn vetr-btn-connetti" onclick="_vetrinaConnetti(\''+dev+'\')">Connetti</button>')
+    + (r.dal_team ? '' : '<button class="vetr-btn vetr-btn-connetti" onclick="_vetrinaConnetti(\''+rid+'\')">Connetti</button>')
     + '</div></div>';
 }
 async function _vetrinaClona(id, btn){
@@ -3325,10 +3346,11 @@ async function _vetrinaClona(id, btn){
     if(btn){ btn.textContent = (j&&j.ok!==false) ? '✓ Nel tuo Quaderno' : 'Riprova'; btn.classList.add('fatto'); }
   }catch(e){ if(btn){ btn.disabled=false; btn.textContent='Riprova'; } }
 }
-async function _vetrinaConnetti(dev){
-  if(!dev) return;
+async function _vetrinaConnetti(idPubblica){
+  if(!idPubblica) return;
   try{
-    var r=await fetch('/v1/community/profilo?device_id='+encodeURIComponent(dev));
+    // per id della ricetta: il feed non dà più il device di chi pubblica (revisore 19/12)
+    var r=await fetch('/v1/community/profilo?id_pubblica='+encodeURIComponent(idPubblica));
     var j=await r.json();
     if(!j || j.trovato===false || !j.contatto_link){
       _apriVista('Connetti', '<div class="vetr-empty"><b>Contatto non disponibile</b><span>Questo autore non ha ancora impostato un modo per essere contattato.</span></div>');
@@ -3437,7 +3459,8 @@ async function _generaRicettaAsync(richiesta, titoloVista, _retry, _disciplina){
       body:JSON.stringify({richiesta:richiesta, disciplina:disc})});
     var j=await r.json();
     jobId=j.job_id;
-    if(!jobId){ _genRicErrore('Non riesco ad avviare la creazione.'); return; }
+    // Rifiuto del server (503 fail-closed, 429 tetti): mostra il suo "messaggio" (escapato da _genRicErrore).
+    if(!jobId){ _genRicErrore((typeof j.messaggio==='string' && j.messaggio.trim()) ? j.messaggio : 'Non riesco ad avviare la creazione.'); return; }
   }catch(e){ _genRicErrore('Errore di rete.'); return; }
   if(!_retry) _incDomande();
   var tentativi=0;
@@ -3546,12 +3569,24 @@ async function _caricaAllergeniRicetta(dati){
     // LEGALE: un errore NON deve diventare "nessun allergene" silenzioso -> box esplicito.
     if(!r.ok || j.stato==='error' || j.errore){ _mostraBoxAllerg(_ALLERG_ERR_BOX); return; }
     var dett=j.dettaglio||[];
-    if(!dett.length && !(j.allergeni||[]).length) return;
-    var chips=dett.map(function(a){
+    // Il box c'è SEMPRE (revisore 19/12 notte): "nessun allergene certo" non è "sicuro".
+    // Certi = chip pieni. Possibili (revisore 19/12 sera): NON come chip dei certi, ma in una
+    // sezione separata marcata "Da verificare", con il motivo scritto. Il warning elenca motivi
+    // e ingredienti con informazione insufficiente.
+    var poss=j.allergeni_possibili||[];
+    var insuff=j.informazione_insufficiente||[];
+    function _chip(a){
       var ico=a.icona||_ALLERGENI_ICONE[(a.id||1)-1]||'glutine';
       return '<span class="allerg-chip"><img src="/static/allergeni/'+e(ico)+'.svg" alt=""><span>'+e(a.nome||'')+'</span></span>';
-    }).join('');
-    var box='<div class="allerg-box"><div class="allerg-lab">⚠ Allergeni</div><div class="allerg-chips">'+chips+'</div>'
+    }
+    var chips=dett.map(function(a){ return _chip(a); }).join('');
+    // Revisore 19/12, terzo giro: etichette in it/en/es (i motivi arrivano gia' nella lingua
+    // richiesta da /v1/allergeni/deduci); "Da verificare" in un riquadro tratteggiato e in
+    // corsivo, diverso dai chip dei presenti.
+    var daVerificare=poss.length?'<div class="allerg-da-verificare" style="margin-top:8px;padding:6px 8px;border:1px dashed currentColor;border-radius:6px;font-style:italic"><div class="allerg-lab" style="font-style:normal">? '+_L({it:'Da verificare — possibile presenza, non accertata',en:'To be checked — possible presence, not confirmed',es:'Por verificar — posible presencia, no confirmada'})+'</div><div>'+_L({it:"Controllare sull'etichetta o sulla ricetta effettiva.",en:'Check the label or the actual recipe.',es:'Comprobar en la etiqueta o en la receta efectiva.'})+'</div><ul style="margin:4px 0 0 16px;padding:0">'+poss.map(function(a){ return '<li>'+e(a.nome||'')+': '+e(a.motivo||'')+'</li>'; }).join('')+'</ul></div>':'';
+    var box='<div class="allerg-box"><div class="allerg-lab">⚠ '+_L({it:'Allergeni presenti (certi)',en:'Allergens present (certain)',es:'Alérgenos presentes (seguros)'})+'</div>'
+      + (chips?'<div class="allerg-chips">'+chips+'</div>':'<div class="allerg-warning">'+_L({it:'Nessun allergene certo individuato',en:'No certain allergen found',es:'Ningún alérgeno seguro encontrado'})+((poss.length||insuff.length)?_L({it:': verificare i possibili e gli ingredienti indicati sotto.',en:': check the possible ones and the ingredients listed below.',es:': comprobar los posibles y los ingredientes indicados abajo.'}):'.')+'</div>')
+      + daVerificare
       + (j.warning?'<div class="allerg-warning">'+e(j.warning)+'</div>':'')
       + (j.disclaimer?'<div class="allerg-disc">'+e(j.disclaimer)+'</div>':'')
       + '</div>';
@@ -4552,6 +4587,12 @@ async function _scaricaPdfMenu(url){
     var b=await r.blob(), u=URL.createObjectURL(b), a=document.createElement('a');
     a.href=u; a.download='menu.pdf'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function(){ URL.revokeObjectURL(u); }, 10000);
+    // revisore 19/12, terzo giro: menu creato prima dell'aggiornamento -> lo si dice al ristoratore
+    if(r.headers.get('X-Matter-Avviso-Allergeni')==='menu-preesistente'){
+      alert(_L({it:"Questo menu è stato creato prima dell'aggiornamento allergeni del 19/12: la sezione «Da verificare» non è stata calcolata per tutti i piatti e non compare nel PDF. Per averla, ricrea il menu.",
+                en:"This menu was created before the 19/12 allergen update: the «To be checked» section was not calculated for all dishes and does not appear in the PDF. To get it, create the menu again.",
+                es:"Este menú se creó antes de la actualización de alérgenos del 19/12: la sección «Por verificar» no se calculó para todos los platos y no aparece en el PDF. Para tenerla, vuelve a crear el menú."}));
+    }
   }catch(e){ alert('PDF non scaricato ('+(e&&e.message||'rete')+'). Riprova.'); }
 }
 function _mostraMenuPronto(id, accent){
@@ -4878,7 +4919,7 @@ async function inviaSupporto(){
       fb.style.color='var(--e700)'; fb.style.display='block';
       return;
     }
-    fb.textContent=d.risposta||'Richiesta inviata. Ti risponderemo via email.';
+    fb.textContent=d.risposta||'Richiesta inviata.';
     fb.style.color='var(--teal)'; fb.style.display='block';
     document.getElementById('sup-testo').value='';
     setTimeout(chiudiSupporto,5000);
@@ -5256,13 +5297,14 @@ async function _caricaStrumentoPerFenomeno(disc, fenNome, target){
     });
     if(!best){ best = items[0]; } // fallback: il primo strumento della disciplina
     cont.innerHTML =
-      '<a class="les-strum-card" href="'+esc(best.amazon)+'" target="_blank" rel="noopener sponsored">'
+      '<a class="les-strum-card" href="'+esc(best.amazon)+'" target="_blank" rel="sponsored nofollow noopener">'
       +'<div class="les-strum-info">'
       +'<span class="les-strum-nome">'+esc(best.nome)+'</span>'
       +'<span class="les-strum-meta">'+esc(best.misura)+' · '+esc(best.prezzo_approx||'')+'</span>'
       +'</div>'
       +'<span class="les-strum-cta">Vedi <i class="ph ph-arrow-up-right"></i></span>'
-      +'</a>';
+      +'</a>'
+      +(j.trasparenza?'<div class="les-strum-trasp">'+esc(j.trasparenza)+'</div>':'');
     box.style.display = '';
   } catch(e){ box.style.display='none'; }
 }
@@ -6236,6 +6278,8 @@ async function _generaFilosofia(){
       body:JSON.stringify({vibe:vibe.trim(), territorio:terr.trim(), filo_conduttore:filo.trim(), tipo_menu:'wine', stagione:'', fascia_prezzo:'media'})});
     var j=await r.json();
     var e=_escV;
+    // 429 (limite di frequenza): mostro il messaggio del server, non una scheda vuota
+    if(!r.ok){ if(out) out.innerHTML='<div class="calc-err">'+e(j.messaggio||'Errore. Riprova.')+'</div>'; return; }
     _cartaFilosofia = {filosofia_riassunto:j.filosofia_riassunto||'', regola_di_coerenza:j.regola_di_coerenza||'', tema_grafico:tema, macro:j.macro_ingredienti_target||[]};
     var macro=(j.macro_ingredienti_target||[]).map(function(m){ return '<span class="cf-macro">'+e(m)+'</span>'; }).join('');
     if(out) out.innerHTML=
@@ -6646,8 +6690,8 @@ async function caricaStrumentiVista(disc){
       '<div class="stv-card-meta"><span class="stv-card-misura">'+_escV(s.misura||'')+'</span>'+
       (s.target?'<span class="stv-card-target">'+_escV(s.target)+'</span>':'')+'</div>'+
       (s.uso?'<div class="stv-card-uso">'+_escV(s.uso)+'</div>':'')+
-      (s.amazon?'<a class="stv-card-cta" href="'+_escV(s.amazon)+'" target="_blank" rel="noopener">Cerca su Amazon →</a>':'')+
-      '</div>').join('');
+      (s.amazon?'<a class="stv-card-cta" href="'+_escV(s.amazon)+'" target="_blank" rel="sponsored nofollow noopener">Cerca su Amazon →</a>':'')+
+      '</div>').join('') + (d.trasparenza?'<div class="stv-trasp">'+_escV(d.trasparenza)+'</div>':'');
   }catch(e){ out.innerHTML = '<div class="vista-empty">'+_t('err_rete')+'</div>'; }
 }
 

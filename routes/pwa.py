@@ -45,19 +45,22 @@ def scopri(ing=None):
     il template scopri.html è stato rimosso. L'ingrediente viene conservato."""
     return redirect("/scopri-nuovo/" + ing if ing else "/scopri-nuovo")
 
-@bp.route("/ingrediente/<nome>")
+@bp.route("/ingrediente/<path:nome>")
 def scheda_ingrediente(nome):
     """FUSIONE (Costituzione ART.5 #419): un ingrediente apre UN laboratorio, non due
     pagine. /ingrediente ora reindirizza a /lab/<nome>, la pagina-laboratorio v5 che
     fonde identità + profilo sensoriale (readout) + "Cosa ci fai". Redirect 301 per
     non perdere i vecchi link. La vecchia scheda-nuovo.html resta come storico."""
     from flask import redirect
-    return redirect("/lab/" + nome, code=301)
+    from urllib.parse import quote
+    # <path:> e quote: un nome con «/» (es. «Mont d'Or / Vacherin du Haut-Doubs») non finisce
+    # piu' in 404 e arriva intero a /lab/<path:...> (collaudo 22-12).
+    return redirect("/lab/" + quote(nome, safe=""), code=301)
 
 @bp.route("/banco")
 @bp.route("/banco/cocktail")
 def banco_cocktail():
-    """FRONTEND-2.0 — Banco: calcolatore cocktail (diluizione/gradazione, metodo Dave Arnold).
+    """FRONTEND-2.0 — Banco: calcolatore cocktail (diluizione/gradazione; diluizione per tecnica orientativa, regole_uniche).
     Cablato a /v1/motore/cocktail. Pagina nuova e isolata: non tocca /app né /app2."""
     from flask import make_response
     resp = make_response(render_template("banco-cocktail-nuovo.html"))
@@ -103,14 +106,45 @@ def banco_profilo_page():
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
 
+def _scheda_esiste(slug):
+    """La scheda esiste? Stessa ricerca di /v1/scheda-scienza (id esatto o nome che la
+    contiene, solo Fenomeno/Tecnica). True/False; None se il DB non risponde. Solo lettura."""
+    try:
+        from db import carica_grafo
+        righe = carica_grafo().execute(
+            "SELECT id FROM nodes WHERE (id=? OR LOWER(name) LIKE LOWER(?)) AND type IN ('Fenomeno','Tecnica') LIMIT 1",
+            (slug, f"%{slug}%")).fetchall()
+        return bool(righe)
+    except Exception:
+        return None
+
+
+def _elenco_noscript():
+    """Elenco minimo (slug, nome) per chi apre /scienza senza JavaScript: stessi nodi e stesso
+    ordine di /v1/schede-scienza (Fenomeno/Tecnica, per nome, max 500). Solo lettura; [] se il
+    DB non risponde (la pagina resta quella di sempre)."""
+    try:
+        from db import carica_grafo
+        righe = carica_grafo().execute(
+            "SELECT id, name FROM nodes WHERE type IN ('Fenomeno','Tecnica') ORDER BY name LIMIT 500").fetchall()
+        def _c(r, key, idx): return r[key] if hasattr(r, "keys") else r[idx]
+        return [{"slug": _c(r, "id", 0), "nome": _c(r, "name", 1)} for r in righe]
+    except Exception:
+        return []
+
+
 @bp.route("/scienza")
 @bp.route("/scienza/<path:slug>")
 def scienza_page(slug=None):
     """SCHEDE SCIENZA — i 355 fenomeni/tecniche del grafo, finora raggiungibili solo via JSON.
     Lista per disciplina a /scienza; dettaglio a /scienza/<slug>. Cablato a /v1/schede-scienza
-    e /v1/scheda-scienza/<slug>. Stessa pagina serve entrambi (routing lato client)."""
+    e /v1/scheda-scienza/<slug>. Stessa pagina serve entrambi (routing lato client).
+    Scheda inesistente: stessa pagina (mostra «Scheda non trovata» con ricerca) ma HTTP 404
+    (audit 19/12); se il DB non risponde resta 200."""
     from flask import make_response
-    resp = make_response(render_template("scienza.html"))
+    stato = 404 if (slug and _scheda_esiste(slug) is False) else 200
+    elenco = [] if slug else _elenco_noscript()   # solo l'elenco ha il ripiego senza JS
+    resp = make_response(render_template("scienza.html", elenco_noscript=elenco), stato)
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
 
@@ -185,24 +219,26 @@ def foto_ingrediente(nome):
 @bp.route("/admin/tassonomia")
 def admin_tassonomia():
     """FRONTEND-2.0 — pannello admin 'Tassonomia': classifica gli ingredienti da Wikidata (CC0)
-    a blocchi, col clic. Gate ?s=ADMIN_SECRET. La scrittura parte dal browser admin."""
+    a blocchi, col clic. Gate: controllo admin centrale (header X-Admin-Secret o sessione admin). La scrittura parte dal browser admin."""
     import os as _os, hmac as _hmac
     from flask import make_response
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
-    resp = make_response(render_template("tassonomia.html", sec=request.args.get("s", "")))
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
+        return _aa.vai_ad_accesso()
+    resp = make_response(render_template("tassonomia.html"))
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
 @bp.route("/admin/copertura")
 def admin_copertura():
     """FRONTEND-2.0 — pannello admin 'Copertura gusto': rivedi i derivati USDA e scrivi col clic.
-    Gate ?s=ADMIN_SECRET (stesso schema degli altri admin). La scrittura parte dal browser admin."""
+    Gate: controllo admin centrale (header X-Admin-Secret o sessione admin). La scrittura parte dal browser admin."""
     import os as _os, hmac as _hmac
     from flask import make_response
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
-    resp = make_response(render_template("copertura.html", sec=request.args.get("s", "")))
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
+        return _aa.vai_ad_accesso()
+    resp = make_response(render_template("copertura.html"))
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -261,10 +297,11 @@ def health():
 @bp.route("/health/check")
 def health_check():
     """Health ESTESO per osservabilità: DB, provider AI, conteggi chiave.
-    Protetto da chiave (?s=ADMIN_SECRET) perché espone dettagli interni.
+    Protetto da chiave (auth: header X-Admin-Secret o sessione admin) perché espone dettagli interni.
     Un solo colpo d'occhio sullo stato del sistema per un founder solo."""
     import os as _os, hmac as _hmac
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     stato = {"ts": time.time(), "componenti": {}}
     problemi = []

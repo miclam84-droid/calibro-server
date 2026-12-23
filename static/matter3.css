@@ -21,6 +21,7 @@
   --ocra-testo:#71551F;   /* ocra per TESTO: WCAG AA 4.5:1 su tutto il gradiente */
   --oxblood:#A8504A;      /* attenzione / contrasto / fuori norma */
   --tint:rgba(158,77,28,.08);  /* velo rame sotto gli elementi-accento (ex verde) */
+  --ind-testo:#985417;    /* rame di «BENCH» nel logo: stesso valore di matter-v5 (audit 19/12: prima mancava e il logo usciva nero) */
   --riga:rgba(25,25,21,.12);
 
   /* ---- superfici ---- */
@@ -241,6 +242,7 @@ h3{font-weight:600; font-size:16px}
   --verde-testo:#7FD4C4;  /* rame chiaro — testo/link su scuro (AA) */
   --ocra-testo:#d0a24a;   /* ocra-testo leggibile su scuro */
   --tint:rgba(192,106,48,.15);  /* velo rame su scuro (ex verde) */
+  --ind-testo:#E0A878;    /* rame chiaro su scuro, come matter-v5 */
   --riga:rgba(240,239,233,.14);
   --surface:#201d17;
   --panel:#1b1813;        /* pannello scuro neutro (ex verde #18231c) */

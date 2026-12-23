@@ -1,27 +1,30 @@
 # motore_cocktail.py - MOTORE OPERATIVO Cocktail Pro.
 # Parte dall'obiettivo (drink, gradazione voluta), calcola diluizione + ghiaccio + tecnica.
-# Basato su Dave Arnold (Liquid Intelligence): la diluizione dipende dalla tecnica, non dal tempo.
+# Diluizione per tecnica: dalla tabella UNICA regole_uniche.DILUIZIONE_TECNICA (CAL07), riferimento
+# orientativo senza fonte verificata e senza attribuzione ad autori (registro 14/12).
 # Output localizzato: it (default), en, es. Le etichette del frontend restano in _L; qui si traducono
 # i VALORI e le note generati dal motore, che prima restavano in italiano anche a UI inglese/spagnola.
 
-# diluizione per tecnica (% acqua aggiunta al drink finale) - Dave Arnold
+import regole_uniche as R
+
+# diluizione per tecnica (% acqua di fusione sul volume prima del ghiaccio): dalla tabella unica
 TECNICHE = {
-    "stirred": {"diluizione": 22,
+    "stirred": {"diluizione": R.diluizione_tecnica("stirred"),
                 "nome": {"it": "Miscelato", "en": "Stirred", "es": "Removido"},
                 "quando": {"it": "drink alcolici puliti (Martini, Negroni, Manhattan)",
                            "en": "clean spirit-forward drinks (Martini, Negroni, Manhattan)",
                            "es": "tragos espirituosos limpios (Martini, Negroni, Manhattan)"}},
-    "shaken": {"diluizione": 38,
+    "shaken": {"diluizione": R.diluizione_tecnica("shaken"),
                "nome": {"it": "Shakerato", "en": "Shaken", "es": "Batido"},
                "quando": {"it": "drink con agrumi/albume/sciroppi (Daiquiri, Sour)",
                           "en": "drinks with citrus/egg white/syrups (Daiquiri, Sour)",
                           "es": "tragos con cítricos/clara/jarabes (Daiquiri, Sour)"}},
-    "thrown": {"diluizione": 30,
+    "thrown": {"diluizione": R.diluizione_tecnica("thrown"),
                "nome": {"it": "Lanciato", "en": "Thrown", "es": "Lanzado"},
                "quando": {"it": "via di mezzo, aera senza schiuma (Bloody Mary)",
                           "en": "a middle ground, aerates without foam (Bloody Mary)",
                           "es": "término medio, airea sin espuma (Bloody Mary)"}},
-    "built": {"diluizione": 15,
+    "built": {"diluizione": R.diluizione_tecnica("built"),
               "nome": {"it": "Costruito nel bicchiere", "en": "Built in the glass", "es": "Construido en el vaso"},
               "quando": {"it": "highball con soda (Gin Tonic)",
                          "en": "highballs with soda (Gin & Tonic)",
@@ -43,6 +46,17 @@ STR = {
               "en": "~{x}ml (from the ice, NOT added)",
               "es": "~{x}ml (del hielo, NO añadida)"},
     "volume_finale": {"it": "{V}ml", "en": "{V}ml", "es": "{V}ml"},
+    "err_numero": {"it": "Volume e gradazioni devono essere numeri.", "en": "Volume and strengths must be numbers.",
+                   "es": "Volumen y graduaciones deben ser números."},
+    "err_volume": {"it": "Il volume finale va da {a} a {b} ml (limite dello strumento): non lo cambio da solo.",
+                   "en": "The final volume must be between {a} and {b} ml (the tool's limit): I won't change it for you.",
+                   "es": "El volumen final va de {a} a {b} ml (límite de la herramienta): no lo cambio por mi cuenta."},
+    "err_grad": {"it": "{campo}: una gradazione sta tra 0 e 100% vol.", "en": "{campo}: a strength is between 0 and 100% ABV.",
+                 "es": "{campo}: una graduación está entre 0 y 100% vol."},
+    "err_grad_ingr": {"it": "La gradazione dei distillati deve essere maggiore di 0 e al massimo 100% vol.",
+                      "en": "The spirits' strength must be above 0 and at most 100% ABV.",
+                      "es": "La graduación de los destilados debe ser mayor que 0 y como máximo 100% vol."},
+    "campo_grad_voluta": {"it": "Gradazione voluta", "en": "Target strength", "es": "Graduación deseada"},
     "grad_vol": {"it": "{g}% vol", "en": "{g}% ABV", "es": "{g}% vol"},
     "grad_pre": {"it": "~{g}% vol", "en": "~{g}% ABV", "es": "~{g}% vol"},
     "grad_nota": {"it": "Costruisci il mix non diluito a ~{pre}% vol: la diluizione ({dil}%) lo porta al {g}% finale. L'alcol puro non cambia con la diluizione (si aggiunge solo acqua).",
@@ -51,9 +65,9 @@ STR = {
     "ghiaccio": {"it": "Cubi grandi e freddi (-18°C) per stirred: diluiscono meno e più lento. Ghiaccio piccolo/umido = diluizione incontrollata.",
                  "en": "Large, cold cubes (-18°C) for stirred: they dilute less and more slowly. Small/wet ice = uncontrolled dilution.",
                  "es": "Cubos grandes y fríos (-18°C) para stirred: diluyen menos y más lento. Hielo pequeño/húmedo = dilución incontrolada."},
-    "note": {"it": "La diluizione ({dil}%) viene dalla TECNICA e dalla superficie del ghiaccio, non dal tempo. Shakerato diluisce di più (ghiaccio frantumato = più superficie).",
-             "en": "Dilution ({dil}%) comes from the TECHNIQUE and the ice surface, not from time. Shaking dilutes more (crushed ice = more surface).",
-             "es": "La dilución ({dil}%) viene de la TÉCNICA y de la superficie del hielo, no del tiempo. Batir diluye más (hielo triturado = más superficie)."},
+    "note": {"it": "Diluizione {dil}%: riferimento orientativo per questa tecnica, senza fonte verificata. Non esiste una diluizione ideale unica: dipende dalla gradazione di partenza e dalla tecnica. Assaggia e misura.",
+             "en": "Dilution {dil}%: a rough reference for this technique, with no verified source. There is no single ideal dilution: it depends on the starting strength and the technique. Taste and measure.",
+             "es": "Dilución {dil}%: referencia orientativa para esta técnica, sin fuente verificada. No existe una dilución ideal única: depende de la graduación de partida y de la técnica. Prueba y mide."},
     "punto_critico": {"it": "La gradazione finale dipende dalla diluizione. Stesso drink, tecnica diversa = drink diverso.",
                       "en": "The final strength depends on dilution. Same drink, different technique = different drink.",
                       "es": "La graduación final depende de la dilución. Mismo trago, técnica distinta = trago distinto."},
@@ -75,17 +89,25 @@ def progetta_cocktail(volume_finale_ml=90, gradazione_voluta=22, tecnica="stirre
     """Progetta il cocktail: dato il volume e la gradazione voluta, calcola le proporzioni + diluizione."""
     if lang not in ("it", "en", "es"):
         lang = "it"
-    # Validazione input: niente crash su valori assurdi (es. gradazione_ingredienti=0 -> div by zero)
-    # e niente output senza senso (volumi negativi o enormi). Come fa gia' la panificazione.
-    try: volume_finale_ml = int(volume_finale_ml)
-    except Exception: volume_finale_ml = 90
-    volume_finale_ml = max(10, min(volume_finale_ml, 2000))
-    try: gradazione_voluta = float(gradazione_voluta)
-    except Exception: gradazione_voluta = 22.0
-    gradazione_voluta = max(0.0, min(gradazione_voluta, 96.0))
-    try: gradazione_ingredienti = float(gradazione_ingredienti)
-    except Exception: gradazione_ingredienti = 40.0
-    gradazione_ingredienti = max(5.0, min(gradazione_ingredienti, 96.0))  # mai 0: niente divisione per zero
+    # CAL10: nessuna correzione silenziosa. Prima il volume veniva troncato (90,5 -> 90) e limitato a
+    # 10-2000 ml, la gradazione voluta tagliata a 0-96 e quella dei distillati ALZATA a 5% senza dirlo.
+    # Ora: un valore fuori dai limiti (regole_uniche.LIMITI_COCKTAIL: scelta di prodotto) o impossibile
+    # per definizione (una gradazione sta tra 0 e 100) -> messaggio, nessun conto.
+    def _err(chiave, **kw):
+        return {"errore": _L(STR[chiave], lang).format(**kw)}
+    try:
+        volume_finale_ml = float(volume_finale_ml)
+        gradazione_voluta = float(gradazione_voluta)
+        gradazione_ingredienti = float(gradazione_ingredienti)
+    except (TypeError, ValueError):
+        return _err("err_numero")
+    vmin, vmax = R.LIMITI_COCKTAIL["volume_finale_ml"]
+    if not (vmin <= volume_finale_ml <= vmax):
+        return _err("err_volume", a=_num(vmin), b=_num(vmax))
+    if not (0 <= gradazione_voluta <= 100):
+        return _err("err_grad", campo=_L(STR["campo_grad_voluta"], lang))
+    if not (0 < gradazione_ingredienti <= 100):
+        return _err("err_grad_ingr")
     t = TECNICHE.get(tecnica, TECNICHE["stirred"])
     dil = t["diluizione"]
     tec_nome = _L(t["nome"], lang)
@@ -101,7 +123,7 @@ def progetta_cocktail(volume_finale_ml=90, gradazione_voluta=22, tecnica="stirre
     altri_ingredienti = volume_pre_dil - parte_alcolica
     # Gradazione massima pratica con questo distillato e questa tecnica (oltre, il target e' irraggiungibile).
     gradazione_max = round(gradazione_ingredienti / (1 + dil/100), 1)
-    # Conservazione dell'alcol (Dave Arnold): la diluizione aggiunge SOLO acqua, l'alcol puro e' invariato.
+    # Conservazione dell'alcol: la diluizione aggiunge SOLO acqua, l'alcol puro e' invariato.
     gradazione_pre_dil = round(alcol_ml / volume_pre_dil * 100, 1) if volume_pre_dil else 0.0
 
     g = _num(gradazione_voluta); G = _num(gradazione_ingredienti)
@@ -114,11 +136,11 @@ def progetta_cocktail(volume_finale_ml=90, gradazione_voluta=22, tecnica="stirre
     elif altri_ingredienti < 0:
         # Target troppo alto: servirebbe piu' distillato del volume costruito. Non invento numeri, avviso.
         avviso = _L(STR["avviso"], lang).format(g=g, dil=dil, G=G, tec=tec_nome.lower(), gmax=_num(gradazione_max))
-    proporzioni["acqua_da_diluizione"] = _L(STR["acqua"], lang).format(x=acqua_diluizione)
-    proporzioni["volume_finale"] = _L(STR["volume_finale"], lang).format(V=volume_finale_ml)
+    proporzioni["acqua_da_diluizione"] = _L(STR["acqua"], lang).format(x=_num(acqua_diluizione))
+    proporzioni["volume_finale"] = _L(STR["volume_finale"], lang).format(V=_num(volume_finale_ml))
 
     risultato = {
-        "obiettivo": _L(STR["obiettivo"], lang).format(V=volume_finale_ml, g=g, tec=tec_nome),
+        "obiettivo": _L(STR["obiettivo"], lang).format(V=_num(volume_finale_ml), g=g, tec=tec_nome),
         "tecnica": {"nome": tec_nome, "diluizione": f"{dil}%", "quando": _L(t["quando"], lang)},
         "proporzioni": proporzioni,
         "gradazione": {

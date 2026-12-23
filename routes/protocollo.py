@@ -10,6 +10,7 @@ import os
 import json
 
 from flask import Blueprint, request, jsonify, Response
+from utils import device_id_valido
 
 bp_protocollo = Blueprint("protocollo", __name__)
 
@@ -23,7 +24,7 @@ def _chiave():
             from stato import _chiave_utente
             return _chiave_utente()
         except Exception:
-            dev = request.headers.get("X-Device-Id", "").strip()
+            dev = device_id_valido(request.headers.get("X-Device-Id"))
             return ("device", dev) if dev else (None, None)
 
 
@@ -105,7 +106,7 @@ def protocollo_pagina(rid):
     # la pagina chiede l'identita' via header non sempre disponibile dal browser;
     # supporta anche ?dev=<device-id> per la stampa diretta
     if not tipo_id:
-        dev = request.args.get("dev", "").strip()
+        dev = device_id_valido(request.args.get("dev"))
         if dev:
             tipo_id, chiave = ("device", dev)
     if not tipo_id:
@@ -135,7 +136,7 @@ def protocollo_pagina(rid):
     html = f"""<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Protocollo · {rec['titolo']}</title>
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@700;800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <style>{_CSS}</style></head><body>
 <div class="k">Protocollo operativo · Matter</div>
 <h1>{rec['titolo']}</h1>

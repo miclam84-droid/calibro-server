@@ -37,7 +37,6 @@ def test_ingredienti_come_dict():
     assert 2 in ids and 12 in ids
 
 
-@pytest.mark.xfail(reason="bug noto: match sottostringa — 'latte di cocco' non è un latticino", strict=False)
 def test_latte_di_cocco_non_e_latticino():
     ids, _ = deduci_allergeni(["latte di cocco"])
     assert 7 not in ids

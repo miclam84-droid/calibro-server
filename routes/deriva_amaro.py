@@ -17,7 +17,7 @@
 #  - Il match preferisce il CAS (identificatore robusto, indipendente dalla lingua);
 #    il nome è fallback.
 #
-# DRY-RUN di default (?s=ADMIN_SECRET). Con &esegui=1 scrive (fill-only, backup, transazione):
+# DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). Con &esegui=1 scrive (fill-only, backup, transazione):
 #  proprieta["amaro"] + proprieta_meta["amaro"]={stato:derivato, fonte:marcatori molecolari,
 #  formula, stima:true}. Dove il nodo non ha composti amari noti -> NON scrive (amaro resta "—").
 # ============================================================
@@ -114,16 +114,17 @@ def _indice_amaro(n):
     return _interp(n, _AMARO)
 
 
-@bp_amaro.route("/admin/deriva-amaro")
+@bp_amaro.route("/admin/deriva-amaro", methods=["GET", "POST"])
 def deriva_amaro():
-    """DRY-RUN di default (?s=ADMIN_SECRET). &esegui=1 scrive (fill-only, backup, transazione).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup, transazione).
     &limite=N / &offset=N per lavorare a blocchi. Legge i composti_aromatici del nodo e
     deriva l'asse amaro dai marcatori molecolari noti (STIMA, non misura al banco).
     Se il registro data/composti_amari.csv è vuoto, non scrive niente."""
     import os as _os, hmac as _hmac
     import psycopg2
 
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

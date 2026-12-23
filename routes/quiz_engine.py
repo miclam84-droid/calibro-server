@@ -4,6 +4,7 @@ i fenomeni hanno id TESTUALI (fen-*) nella tabella nodes, non interi.
 Non tocca quiz_cache (il vecchio sistema delle lezioni resta com'è)."""
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
+from utils import device_id_valido
 from config import DATABASE_URL
 import json
 
@@ -73,19 +74,36 @@ def lista_quiz():
         rows = cur.fetchall()
         cur.close(); _release_conn(conn)
         quiz = []
-        _traduci = None
-        if lang in ("en", "es"):
-            try:
-                from traduzioni import traduci as _traduci
-            except Exception:
-                _traduci = None
+        # GET = solo lettura (revisione 22/12): con lang=en/es si usano SOLO le traduzioni già in
+        # cache (traduci_molti solo_cache=True, una sola SELECT). Prima ogni testo non in cache era
+        # una chiamata AI dal vivo (fino a 50 quiz × domanda, opzioni e spiegazione) più una
+        # scrittura in cache_traduzioni, senza limitatore e anche per gli anonimi.
+        # I testi non ancora tradotti restano in italiano.
+        righe = []
         for r in rows:
             opz = r[6]
             if isinstance(opz, str):
                 try: opz = json.loads(opz)
                 except Exception: opz = []
+            righe.append((r, opz))
+        _tmap = None
+        if lang in ("en", "es"):
+            try:
+                from traduzioni import traduci_molti
+                _testi = []
+                for r, opz in righe:
+                    _testi += [r[5], r[8]] + ([o for o in opz if isinstance(o, str)] if isinstance(opz, list) else [])
+                _tmap = traduci_molti([t for t in _testi if isinstance(t, str) and t.strip()],
+                                      lang, solo_cache=True)
+            except Exception:
+                _tmap = None
+
+        def _traduci(t, _lang):
+            return _tmap.get(t, t) if (_tmap and isinstance(t, str)) else t
+
+        for r, opz in righe:
             _dom, _opz, _ins, _corr = r[5], opz, r[8], r[7]
-            if _traduci:
+            if _tmap is not None:
                 try:
                     _dom = _traduci(r[5], lang)
                     _opz = [_traduci(o, lang) for o in opz]
@@ -118,7 +136,8 @@ def rispondi_quiz():
     quiz_id = body.get("quiz_id")
     risposta = (body.get("risposta") or "").strip()
     indice = body.get("indice")  # opzionale: indice dell'opzione scelta (0,1,2) — lingua-indipendente
-    device_id = (request.headers.get("X-Device-Id", "") or body.get("device_id", "") or "").strip()[:80]
+    device_id = (device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
+                 or device_id_valido(body.get("device_id"), max_len=80))
     if not quiz_id:
         return jsonify({"errore": "quiz_id mancante"}), 400
     conn = _get_conn()
@@ -165,7 +184,8 @@ def progressi_quiz():
     device_id da header X-Device-Id o query param."""
     if not DATABASE_URL:
         return jsonify({"progressi": {}})
-    device_id = (request.headers.get("X-Device-Id", "") or request.args.get("device_id", "") or "").strip()[:80]
+    device_id = (device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
+                 or device_id_valido(request.args.get("device_id"), max_len=80))
     if not device_id:
         return jsonify({"progressi": {}, "nota": "device_id mancante"})
     conn = _get_conn()

@@ -6,10 +6,25 @@
 # ============================================================
 from flask import Blueprint, request, jsonify
 import os, json, re
+from utils import device_id_valido
 from db import _get_conn, _release_conn
-from auth import _utente_da_token
+from auth import _utente_da_token, blocca_account
 
 bp = Blueprint("stato", __name__)
+
+# Risposta quando l'account è stato cancellato (o disattivato) DOPO la verifica del token e
+# prima della scrittura: nessuna riga viene scritta (revisore 19/12 sera, corsa con la
+# cancellazione dell'account).
+ACCOUNT_NON_ATTIVO = {"errore": "sessione non più valida: rifai l'accesso", "codice": "account_non_attivo"}
+
+
+def puo_scrivere(cur, tipo, chiave):
+    """PRIMA istruzione della transazione di una scrittura legata a (tipo, chiave).
+    tipo 'user': True solo se l'account esiste ancora, e lo tiene bloccato contro la
+    cancellazione fino al commit (auth.blocca_account). tipo 'device': True."""
+    if tipo != "user":
+        return True
+    return blocca_account(cur, chiave)
 
 def _chiave_utente():
     """Identità: user_id se loggato (X-Token valido), altrimenti device_id (X-Device-Id).
@@ -23,9 +38,9 @@ def _chiave_utente():
         uid = _utente_da_token(token)
         if uid:
             return ("user", str(uid))
-    dev = request.headers.get("X-Device-Id","").strip()
-    # valido: UUID v4 puro, 36 char
-    if dev and re.fullmatch(r"[0-9a-fA-F-]{36}", dev):
+    # valido: UUID v4 puro, 36 char (regola di sempre) e mai il token di sessione
+    dev = device_id_valido(request.headers.get("X-Device-Id"), uuid=True)
+    if dev:
         return ("device", dev)
     return (None, None)
 
@@ -66,6 +81,9 @@ def misura():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
         _init_tabella(cur)
         # upsert: se esiste già uno stato per (chiave, fenomeno), aggiorna a 'misurato'
         cur.execute("""
@@ -120,6 +138,9 @@ def segna_studiato(fenomeno_id):
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return None
         _init_tabella(cur)
         cur.execute("""
             INSERT INTO stato_fenomeni (chiave_tipo, chiave, fenomeno, stato, quando)
@@ -137,13 +158,35 @@ def segna_studiato(fenomeno_id):
     finally:
         _release_conn(conn)
 
+def _tabella_esiste(cur, nome):
+    """True se la tabella `nome` esiste nello schema corrente (sola lettura del catalogo)."""
+    cur.execute("SELECT to_regclass(%s) IS NOT NULL", (nome,))
+    r = cur.fetchone()
+    return bool(r and r[0])
+
+
 def merge_device_su_utente(device_id, user_id):
-    """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince."""
-    if not device_id or not user_id:
-        return
+    """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince.
+    Sposta sull'account anche lo storico del banco (misure_banco), nella stessa transazione.
+    Il Quaderno no: passa sull'account solo con il sì dell'utente (routes/quaderno_unico.py).
+
+    Usa una connessione SUA: va chiamata DOPO il commit della transazione che ha attivato
+    l'account o creato la sessione (verifica email, login), altrimenti il primo controllo
+    (puo_scrivere: account attivo ADESSO, dati committati) non vede l'attivazione.
+    Restituisce l'esito (revisore 19/12 notte), senza mai sollevare eccezioni:
+      None                 niente da fare (manca il device o l'utente)
+      "fatto"              dati del device spostati sull'account (commit fatto)
+      "account_non_attivo" account non attivo o non più esistente: nulla scritto
+      "errore"             errore del database: tutto annullato, i dati restano sul device"""
+    # #810: il token di sessione non è mai un device_id; qui serve un UUID valido.
+    if not device_id_valido(device_id, uuid=True) or not user_id:
+        return None
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, "user", user_id):
+            conn.rollback()
+            return "account_non_attivo"
         _init_tabella(cur)
         # per ogni fenomeno del device, sposta su user se non esiste o se è più recente
         cur.execute("""
@@ -155,14 +198,28 @@ def merge_device_su_utente(device_id, user_id):
                           grezzo=EXCLUDED.grezzo, quando=EXCLUDED.quando
             WHERE stato_fenomeni.quando < EXCLUDED.quando
         """, (str(user_id), device_id))
-        # merge anche lo STORICO del banco (append, nessun conflitto: sposto le righe device su user)
-        cur.execute("""UPDATE misure_banco SET chiave_tipo='user', chiave=%s
-                       WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
+        # merge anche lo STORICO del banco (append, nessun conflitto: sposto le righe device su user).
+        # Le tabelle che nascono al primo uso (misure_banco, quaderno_record) si toccano solo se
+        # esistono: su un database dove nessuno le ha ancora usate non c'è niente da spostare, e
+        # un UPDATE su una tabella assente annullerebbe tutta l'unione.
+        if _tabella_esiste(cur, "misure_banco"):
+            cur.execute("""UPDATE misure_banco SET chiave_tipo='user', chiave=%s
+                           WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
+        # Il QUADERNO qui NON si sposta (revisore 23/12, PR #835 giro 2): su un telefono condiviso
+        # le voci anonime possono essere di un'altra persona. Passano sull'account solo con un sì
+        # esplicito: POST /v1/quaderno2/dispositivo/sposta (routes/quaderno_unico.py).
+        # NB: misure_banco e stato_fenomeni (sopra) si spostano ancora in automatico, come prima di
+        # questa PR: stesso problema, segnalato al revisore, da decidere a parte.
         # rimuovo le righe del device (ora fuse nell'account)
         cur.execute("DELETE FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s", (device_id,))
         conn.commit()
+        return "fatto"
     except Exception:
-        conn.rollback()
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return "errore"
     finally:
         _release_conn(conn)
 
@@ -211,6 +268,9 @@ def banco_salva():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
         _init_banco(cur)
         _init_tabella(cur)
         # 1) append allo storico

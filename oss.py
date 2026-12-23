@@ -67,6 +67,11 @@ def funnel_write(evento, user_id=None, email=None, utm_campaign=None, utm_conten
         if conn is None:
             return
         cur = conn.cursor()
+        # prima istruzione: account cancellato → evento senza id né email (revisore 19/12 sera)
+        if user_id is not None:
+            from auth import id_per_registro
+            if id_per_registro(cur, user_id) is None:
+                user_id, email = None, None
         cur.execute("""
             CREATE TABLE IF NOT EXISTS funnel_eventi (
                 id SERIAL PRIMARY KEY,
@@ -103,6 +108,9 @@ def log_write(level, endpoint, user_id, message, stack, duration_ms):
             return
         _ensure(conn)
         cur = conn.cursor()
+        # prima istruzione: niente id di un account cancellato (revisore 19/12 sera)
+        from auth import id_per_registro
+        user_id = id_per_registro(cur, user_id)
         cur.execute(
             "INSERT INTO app_logs (level, endpoint, user_id, message, stack_trace, duration_ms) "
             "VALUES (%s, %s, %s, %s, %s, %s)",

@@ -230,11 +230,12 @@ window._doveComprare = async function(ingrediente, el){
     var stores=j.stores||[];
     if(!stores.length){ box.innerHTML='<div class="store-vuoto">Nessun negozio trovato.</div>'; return; }
     var html=stores.map(function(s){
-      return '<a class="store-btn'+(/special/i.test(s.store||'')?' store-special':'')+'" href="'+e(s.url||'#')+'" target="_blank" rel="noopener sponsored">'
+      return '<a class="store-btn'+(/special/i.test(s.store||'')?' store-special':'')+'" href="'+e(s.url||'#')+'" target="_blank" rel="sponsored nofollow noopener">'
         + '<span class="store-nome">Compra su '+e(s.store||'')+'</span>'
         + (s.nota?'<span class="store-nota">'+e(s.nota)+'</span>':'')
         + '</a>';
     }).join('');
+    if(j.trasparenza){ html+='<div class="store-disclosure">'+e(j.trasparenza)+'</div>'; }
     if(j.disclosure){ html+='<div class="store-disclosure">'+e(j.disclosure)+'</div>'; }
     box.innerHTML=html;
   }catch(e){ box.innerHTML='<div class="store-vuoto">Non riesco a cercare ora.</div>'; }

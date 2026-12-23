@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Quaderno — Matter Bench</title>
 <meta name="description" content="La tua memoria del mestiere: un solo archivio. Ogni appunto, misura o ricetta resta qui, riapribile e tuo.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
      Automatico per ora (nessun toggle manuale). Prima del CSS, niente sfarfallio. */
@@ -88,6 +86,16 @@
 
   footer{margin-top:40px; padding-top:18px; border-top:1px solid var(--rule); font-size:12.5px; color:var(--soft); line-height:1.65}
   footer b{color:var(--ink); font-weight:600}
+  /* riquadro «voci scritte senza accesso su questo telefono» (static/quaderno-sposta.js) */
+  .qd-sposta{margin:14px 0 0;padding:14px 15px;border-radius:14px;border:1px solid rgba(127,127,127,.32);background:rgba(127,127,127,.07);font-size:14px;line-height:1.5;color:var(--ink)}
+  .qd-sposta-t{margin:0;font-weight:700}
+  .qd-sposta-lista{margin:8px 0 0;padding-left:18px}
+  .qd-sposta-lista li{margin:2px 0;overflow-wrap:anywhere}
+  .qd-sposta-data,.qd-sposta-altre{color:var(--ink-soft)}
+  .qd-sposta-nota{margin:8px 0 0;font-size:13px;color:var(--ink-soft)}
+  .qd-sposta-az{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .qd-sposta-az button{flex:1 1 180px; justify-content:center}
+  .qd-sposta-esito{margin:10px 0 0;font-size:13.5px}
 </style>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0E5A4F">
@@ -111,6 +119,11 @@
     <h1 style="margin-top:4px" id="h-titolo" data-i18n="qd_nome">Quaderno</h1>
     <p class="lede" id="h-regola" data-i18n-html="lede"><b>Un solo archivio.</b> Ogni cosa che salvi — un appunto, una misura, una ricetta — resta qui, riapribile e tua.</p>
     <div class="srcline"><span class="dot"></span><span id="src" data-i18n="src">Archivio unico, sempre aggiornato.</span></div>
+    <!-- C9 (23/12) + PR quaderno-account: da collegato le pagine del Quaderno mandano il token,
+         quindi il Quaderno è dell'account; senza account resta del dispositivo. Detto com'è. -->
+    <p class="lede" id="qd-dove" data-i18n-html="dove" style="font-size:13.5px;margin-top:12px"><b>Dove sta il Quaderno.</b> Se hai fatto l'accesso, il tuo Quaderno è sull'account: lo ritrovi su ogni telefono con cui accedi. Senza account resta solo su questo dispositivo; quando accedi, ti chiediamo se spostare sull'account le voci scritte qui senza accesso (passano solo se dici sì). Dopo «Esci» questo telefono non lo mostra più.</p>
+    <!-- voci scritte senza accesso su questo telefono: passano sull'account solo col sì (PR #835 giro 2) -->
+    <div id="qd-sposta" hidden></div>
   </header>
 
   <!-- VISTA: LISTA -->
@@ -178,7 +191,6 @@
     <div class="res-card" id="dettaglio" style="margin-top:16px"></div>
     <div class="qd-actions">
       <button class="qd-btn" id="btn-modifica" type="button" data-i18n="btn_modifica">Modifica</button>
-      <button class="qd-btn" id="btn-pubblica" type="button" data-i18n="btn_pubblica">Pubblica nella Vetrina</button>
       <button class="qd-btn danger" id="btn-archivia" type="button" data-i18n="btn_archivia">Archivia</button>
     </div>
     <div class="state" id="dettaglio-state" hidden></div>
@@ -193,6 +205,7 @@
 window.I18N_TITLE = {it:"Quaderno — Matter Bench", en:"Quaderno — Matter Bench", es:"Quaderno — Matter Bench"};
 window.I18N_DICT = {
   qd_nome:      {it:"Quaderno", en:"Notebook", es:"Cuaderno"},
+  dove:         {it:"<b>Dove sta il Quaderno.</b> Se hai fatto l'accesso, il tuo Quaderno è sull'account: lo ritrovi su ogni telefono con cui accedi. Senza account resta solo su questo dispositivo; quando accedi, ti chiediamo se spostare sull'account le voci scritte qui senza accesso (passano solo se dici sì). Dopo «Esci» questo telefono non lo mostra più.", en:"<b>Where your Notebook lives.</b> If you're signed in, your Notebook is on your account: you'll find it on every phone you sign in with. Without an account it stays only on this device; when you sign in, we ask whether to move the entries written here without signing in to your account (they move only if you say yes). After «Sign out» this phone no longer shows it.", es:"<b>Dónde está tu Cuaderno.</b> Si has iniciado sesión, tu Cuaderno está en la cuenta: lo encuentras en cada teléfono con el que inicies sesión. Sin cuenta se queda solo en este dispositivo; al iniciar sesión, te preguntamos si pasar a la cuenta las entradas escritas aquí sin iniciar sesión (solo pasan si dices que sí). Después de «Salir» este teléfono ya no lo muestra."},
   eyebrow:      {it:"La tua memoria del mestiere", en:"Your memory of the craft", es:"Tu memoria del oficio"},
   lede:         {it:"<b>Un solo archivio.</b> Ogni cosa che salvi — un appunto, una misura, una ricetta — resta qui, riapribile e tua.", en:"<b>One single archive.</b> Everything you save — a note, a measurement, a recipe — stays here, reopenable and yours.", es:"<b>Un solo archivo.</b> Todo lo que guardas — una nota, una medida, una receta — se queda aquí, reabrible y tuyo."},
   src:          {it:"Archivio unico, sempre aggiornato.", en:"A single archive, always up to date.", es:"Un archivo único, siempre actualizado."},
@@ -218,28 +231,33 @@ window.I18N_DICT = {
   btn_annulla:  {it:"← Annulla", en:"← Cancel", es:"← Cancelar"},
   btn_indietro: {it:"← Tutti gli appunti", en:"← All notes", es:"← Todas las notas"},
   btn_modifica: {it:"Modifica", en:"Edit", es:"Editar"},
-  btn_pubblica: {it:"Pubblica nella Vetrina", en:"Publish to the Showcase", es:"Publicar en la Vitrina"},
   btn_archivia: {it:"Archivia", en:"Archive", es:"Archivar"},
   footer:       {it:"<b>Archivio unico del Quaderno.</b> L'identità è la tua (account o dispositivo): i tuoi appunti non si incrociano con quelli di nessun altro. Niente dati finti — se non c'è ancora nulla, lo dice.", en:"<b>The Quaderno's single archive.</b> The identity is yours (account or device): your notes never cross with anyone else's. No fake data — if there's nothing yet, it says so.", es:"<b>Archivo único del Quaderno.</b> La identidad es la tuya (cuenta o dispositivo): tus notas no se cruzan con las de nadie más. Nada de datos falsos — si todavía no hay nada, lo dice."}
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
 <script src="/static/numero.js?v=1"></script>
+<script src="/static/quaderno-sposta.js?v=1"></script>
 <script>
-// ─── identità: solo X-Device-Id. Il backend decide user vs device. ───
+// ─── identità: X-Device-Id sempre, X-Token se hai fatto l'accesso. Il backend decide: con un
+// token valido il Quaderno è quello dell'ACCOUNT (da qualunque dispositivo), senza token quello del
+// dispositivo (PR quaderno-account). Tutte le chiamate della pagina passano da _h(). ───
 function _uuid(){
   try{ if(crypto&&crypto.randomUUID) return crypto.randomUUID(); }catch(e){}
-  return 'dev-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c==='x'?r:(r&0x3|0x8);return v.toString(16);});
 }
+// MAI il token di sessione come device_id (revisore 19/12). Se manca matter_device_id
+// si genera un UUID v4.
 function _dev(){
   try{
-    var d = localStorage.getItem('matter_device_id') || localStorage.getItem('matter_token');
+    var d = localStorage.getItem('matter_device_id');
     if(!d){ d = _uuid(); try{ localStorage.setItem('matter_device_id', d); }catch(e){} }
     return d;
   }catch(e){ return 'anon'; }
 }
 function _h(extra){
   var h = {'Accept':'application/json','X-Device-Id':_dev()};
+  try{ var tk = localStorage.getItem('matter_token'); if(tk) h['X-Token'] = tk; }catch(e){}
   if(extra) for(var k in extra) h[k]=extra[k];
   return h;
 }
@@ -250,15 +268,18 @@ var esc = function(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c
 var _ETICH_FUNZIONE = {
   'appunto':             {it:"Appunto", en:"Note", es:"Nota"},
   'scheda_ingrediente':  {it:"Scheda ingrediente", en:"Ingredient card", es:"Ficha de ingrediente"},
-  'laboratorio_perche':  {it:"Perché funziona", en:"Why it works", es:"Por qué funciona"},
-  'laboratorio_sostituisci': {it:"Sostituzioni", en:"Substitutions", es:"Sustituciones"},
+  'laboratorio_perche':  {it:"Molecole in comune", en:"Shared molecules", es:"Moléculas en común"},
+  'laboratorio_sostituisci': {it:"Vicini per aroma", en:"Aroma neighbours", es:"Vecinos por aroma"},
   'laboratorio_confronta':   {it:"Confronto", en:"Comparison", es:"Comparación"},
-  'composer':            {it:"Composizione", en:"Composition", es:"Composición"}
+  'composer':            {it:"Composizione", en:"Composition", es:"Composición"},
+  'esperimento':         {it:"Esperimento al banco", en:"Bench experiment", es:"Experimento en la mesa"},
+  'analisi_preparazione': {it:"Analisi preparazione", en:"Preparation analysis", es:"Análisis de preparación"}
 };
 var _ETICH_TIPO = {
   'calcolo': {it:"Calcolo", en:"Calculation", es:"Cálculo"},
   'grafo':   {it:"Rete dei sapori", en:"Flavour map", es:"Red de sabores"},
-  'nota':    {it:"Nota", en:"Note", es:"Nota"}
+  'nota':    {it:"Nota", en:"Note", es:"Nota"},
+  'esperimento': {it:"Esperimento", en:"Experiment", es:"Experimento"}
 };
 function etichFunzione(c){ if(!c) return ''; return _ETICH_FUNZIONE[c] ? _L(_ETICH_FUNZIONE[c]) : (String(c).charAt(0).toUpperCase()+String(c).slice(1).replace(/_/g,' ')); }
 function etichTipo(c){ if(!c) return ''; return _ETICH_TIPO[c] ? _L(_ETICH_TIPO[c]) : (String(c).charAt(0).toUpperCase()+String(c).slice(1)); }
@@ -373,6 +394,63 @@ function testoDa(rec){
   if(o && typeof o==='object' && typeof o.testo==='string') return o.testo;
   return null;
 }
+// Testo di un'analisi salvata da /analizza (funzione analisi_preparazione, stato_output.analisi).
+function analisiDa(rec){
+  if(!rec || rec.funzione!=='analisi_preparazione') return null;
+  var o = rec.stato_output;
+  if(o && typeof o==='object' && typeof o.analisi==='string' && o.analisi.trim()) return o.analisi;
+  return null;
+}
+// VECCHIO LABORATORIO (/laboratorio, unificato in /lab/<ingrediente> il 22/12): le voci salvate
+// con laboratorio_perche / _confronta / _sostituisci si rileggono qui (solo dati salvati, niente
+// rete) e si riaprono nella pagina unica: /lab/<a>?con=<b> rifà il confronto, senza AI.
+function _labLista(arr){
+  arr = (Array.isArray(arr)?arr:[]).filter(Boolean).map(function(x){ return esc(String(x)); });
+  return arr.length ? arr.join(', ') : '—';
+}
+function labDa(rec){
+  var fn = rec && rec.funzione;
+  if(fn!=='laboratorio_perche' && fn!=='laboratorio_confronta' && fn!=='laboratorio_sostituisci') return null;
+  var si = rec.stato_input || {}, so = (rec.stato_output && typeof rec.stato_output==='object') ? rec.stato_output : {};
+  var righe = [], nota = '', href = null, testoLink = null;
+  if(fn==='laboratorio_sostituisci'){
+    var ing = si.ingrediente || so.ingrediente || '';
+    var nomi = (Array.isArray(so.sostituti)?so.sostituti:[]).map(function(s){ return s && s.ingrediente; });
+    righe.push('<b>'+_L({it:"Ingrediente", en:"Ingredient", es:"Ingrediente"})+'</b>'+esc(ing||'—'));
+    righe.push('<b>'+_L({it:"Vicini per molecole d'aroma", en:"Neighbours by aroma molecules", es:"Vecinos por moléculas de aroma"})+'</b>'+_labLista(nomi));
+    nota = (_L({it:"Lo strumento «Sostituisci» non c'è più: questi ingredienti hanno molecole d'aroma in comune, ma non fanno lo stesso lavoro in ricetta. Non usarli come sostituti senza provarli.",
+                   en:"The «Substitute» tool is gone: these ingredients share aroma molecules, but they don't do the same job in a recipe. Don't use them as substitutes without testing.",
+                   es:"La herramienta «Sustituir» ya no existe: estos ingredientes comparten moléculas de aroma, pero no hacen el mismo trabajo en una receta. No los uses como sustitutos sin probarlos."}));
+    if(ing){ href = '/lab/'+encodeURIComponent(ing); testoLink = _L({it:"Apri nel Laboratorio", en:"Open in the Lab", es:"Abrir en el Laboratorio"}); }
+  } else {
+    var a = si.a || so.a || '', b = si.b || so.b || '';
+    var comp = so.composti || so;   // perche: campi in cima; confronta: dentro «composti»
+    var n = (comp && comp.composti_condivisi!=null) ? comp.composti_condivisi : (comp && comp.condivisi!=null ? comp.condivisi : null);
+    if(so.condividono===false) n = 0;
+    righe.push('<b>'+_L({it:"Ingredienti", en:"Ingredients", es:"Ingredientes"})+'</b>'+esc(a||'—')+' · '+esc(b||'—'));
+    if(n!=null) righe.push('<b>'+_L({it:"Molecole d'aroma in comune", en:"Shared aroma molecules", es:"Moléculas de aroma en común"})+'</b>'+esc(String(n)));
+    var rare = (comp && (comp.composti_caratterizzanti || comp.condivisi_caratterizzanti)) || [];
+    if(rare.length) righe.push('<b>'+_L({it:"Le più rare in comune", en:"The rarest shared", es:"Las más raras en común"})+'</b>'+_labLista(rare));
+    var prof = Array.isArray(so.profilo_sensoriale) ? so.profilo_sensoriale : [];
+    if(prof.length){
+      righe.push('<b>'+_L({it:"Profilo di gusto", en:"Taste profile", es:"Perfil de sabor"})+'</b>'+prof.map(function(r){
+        function v(x, st){ return (x==null) ? '—' : (st ? '~'+esc(String(x)) : esc(String(x))); }
+        return esc(String(r.asse||''))+' '+v(r.a, r.a_stima)+' / '+v(r.b, r.b_stima);
+      }).join(' · '));
+    }
+    nota = (_L({it:"Molecole in comune vuol dire aroma imparentato, non che i due stiano bene insieme.",
+                   en:"Shared molecules mean a related aroma, not that the two go well together.",
+                   es:"Moléculas en común significa aroma emparentado, no que los dos combinen bien."}));
+    if(a){
+      href = '/lab/'+encodeURIComponent(a)+(b ? '?con='+encodeURIComponent(b) : '');
+      testoLink = _L({it:"Rifai il confronto nel Laboratorio", en:"Redo the comparison in the Lab", es:"Rehaz la comparación en el Laboratorio"});
+    }
+  }
+  var h = righe.map(function(r){ return '<div class="qd-det-note">'+r+'</div>'; }).join('');
+  if(nota) h += '<p class="gloss" style="margin-top:12px">'+nota+'</p>';
+  if(href) h += '<a class="qd-btn primary" id="qd-riapri-lab" style="display:inline-flex;align-items:center;margin-top:6px;text-decoration:none" href="'+href+'">'+testoLink+' →</a>';
+  return h;
+}
 function renderDettaglio(rec){
   var meta = [];
   if(rec.funzione) meta.push('<span class="qd-tag">'+esc(etichFunzione(rec.funzione))+'</span>');
@@ -381,8 +459,24 @@ function renderDettaglio(rec){
   var html = '<div class="res-head"><div class="qd-item-t">'+esc(rec.titolo||_L(L_SENZA_TIT))+'</div>'+
              '<div class="qd-item-m" style="margin-top:8px">'+meta.join('')+(dt?'<span>'+esc(dt)+'</span>':'')+'</div></div>';
   var testo = testoDa(rec);
+  var analisi = analisiDa(rec);
+  var lab = (testo==null) ? labDa(rec) : null;
   if(testo!=null){
     html += '<div class="qd-det-body">'+esc(testo)+'</div>';
+  }else if(analisi){
+    // ANALIZZA (A-1): l'analisi salvata si rilegge qui (preparazione, ingredienti, passaggi
+    // e testo di Matter) e si riapre in Analizza. Solo dati già salvati, nessuna AI.
+    var _si = rec.stato_input || {};
+    var _righe = [];
+    if(_si.preparazione) _righe.push('<b>'+_L({it:"Preparazione", en:"Preparation", es:"Preparación"})+'</b>'+esc(_si.preparazione));
+    if(_si.ingredienti) _righe.push('<b>'+_L({it:"Ingredienti", en:"Ingredients", es:"Ingredientes"})+'</b>'+esc(_si.ingredienti));
+    if(_si.passaggi) _righe.push('<b>'+_L({it:"Passaggi", en:"Steps", es:"Pasos"})+'</b>'+esc(_si.passaggi));
+    _righe.forEach(function(r){ html += '<div class="qd-det-note">'+r+'</div>'; });
+    html += '<div class="qd-det-body" id="qd-analisi">'+esc(analisi)+'</div>';
+    html += '<a class="qd-btn primary" id="qd-riapri-analizza" style="display:inline-flex;align-items:center;margin-top:6px;text-decoration:none" href="/analizza?ric='+encodeURIComponent(rec.id)+'">'+
+      _L({it:"Riapri in Analizza", en:"Reopen in Analyse", es:"Reabrir en Analiza"})+' →</a>';
+  }else if(lab){
+    html += lab;
   }else{
     var fn = esc(etichFunzione(rec.funzione) || _L({it:"un’altra funzione", en:"another function", es:"otra función"}));
     html += '<p class="gloss" style="margin-top:14px">'+_L({
@@ -398,9 +492,15 @@ function renderDettaglio(rec){
   // offri di riaprirlo nel laboratorio da cui arriva. Rende vera la frase "si riapre nella
   // funzione che l'ha creato". Solo se l'origine c'è davvero: niente link morti.
   var _orig = rec.stato_input && (rec.stato_input.ingrediente || rec.stato_input.nome);
-  if(_orig){
+  if(_orig && !lab){
     html += '<a class="qd-btn primary" style="display:inline-flex;align-items:center;margin-top:18px;text-decoration:none" href="/lab/'+encodeURIComponent(_orig)+'">'+
       _L({it:"Apri nel laboratorio", en:"Open in the lab", es:"Abrir en el laboratorio"})+' →</a>';
+  }
+  // Un esperimento di «Provalo al banco» si riapre nella sua pagina (/esperimenti?f=<fenomeno>).
+  var _fen = rec.stato_input && rec.stato_input.fenomeno_id;
+  if(rec.funzione==='esperimento' && _fen){
+    html += '<a class="qd-btn primary" style="display:inline-flex;align-items:center;margin-top:18px;text-decoration:none" href="/esperimenti?f='+encodeURIComponent(_fen)+'">'+
+      _L({it:"Rifai l’esperimento", en:"Redo the experiment", es:"Repite el experimento"})+' →</a>';
   }
   // RIUSO CROSS-MODULO (ordine #3): una ricetta del Componi si RIAPRE in Componi (precarico ?ric=),
   // rendendo vera la frase "si riapre nella funzione che l'ha creato".
@@ -480,34 +580,7 @@ $('btn-archivia').addEventListener('click', function(){
     })
     .catch(function(){ stato('dettaglio-state', _L(L_RETE), true); });
 });
-// ─── PUBBLICA NELLA VETRINA (community) ───
-$('btn-pubblica').addEventListener('click', function(){
-  if(!RECORD_CORRENTE) return;
-  var btn = $('btn-pubblica');
-  var nome = RECORD_CORRENTE.titolo || _L(L_SENZA_TIT);
-  if(!window.confirm(_L({
-    it:"Pubblicare “"+nome+"” nella Vetrina del Banco? Sarà visibile agli altri, che potranno clonarla.",
-    en:"Publish “"+nome+"” to the Bench Showcase? It will be visible to others, who can clone it.",
-    es:"¿Publicar “"+nome+"” en la Vitrina del Banco? Será visible para otros, que podrán clonarla."
-  }))) return;
-  btn.disabled = true; btn.textContent = _L({it:"Pubblico…", en:"Publishing…", es:"Publicando…"});
-  // nome/postazione dal profilo community se c'è, altrimenti anonimo
-  fetch('/v1/community/profilo?device_id='+encodeURIComponent(_dev()), {headers:{Accept:'application/json'}})
-    .then(function(r){ return r.ok?r.json():{}; }).catch(function(){ return {}; })
-    .then(function(prof){
-      return fetch('/v1/community/pubblica', {method:'POST', headers:_h({'Content-Type':'application/json'}),
-        body: JSON.stringify({ nome:nome, dati:RECORD_CORRENTE, ricetta_id:RECORD_CORRENTE.id||'',
-          autore_nome:(prof&&prof.nome)||'', autore_postazione:(prof&&prof.postazione)||'',
-          lingua:(window._lang||'it') })});
-    })
-    .then(function(r){ return r.json().catch(function(){ return {}; }); })
-    .then(function(d){
-      if(d&&d.ok){ btn.textContent=_L({it:"Pubblicata ✓", en:"Published ✓", es:"Publicada ✓"}); }
-      else { btn.disabled=false; btn.textContent=_L({it:"Pubblica nella Vetrina", en:"Publish to the Showcase", es:"Publicar en la Vitrina"});
-        stato('dettaglio-state', _L({it:"Non pubblicata, riprova.", en:"Not published, try again.", es:"No publicada, inténtalo de nuevo."}), true); }
-    })
-    .catch(function(){ btn.disabled=false; btn.textContent=_L({it:"Pubblica nella Vetrina", en:"Publish to the Showcase", es:"Publicar en la Vitrina"}); stato('dettaglio-state', _L(L_RETE), true); });
-});
+// (22/12, decisione di Michele: il pulsante di pubblicazione pubblica è stato tolto.)
 
 // ─── EDITOR ───
 function apriEditor(rec){
@@ -649,7 +722,20 @@ window.onI18nApply = function(){
   if(!VISTE.listino.hidden && LISTINO_CACHE){ renderListino(); }
 };
 
+// Collegato, con voci scritte senza accesso su questo telefono: il riquadro chiede se spostarle
+// (solo se non hai già detto «no» per queste voci). Dopo il sì la lista si ricarica.
+if(window.MatterQuadernoSposta) MatterQuadernoSposta.monta($('qd-sposta'), {classeSi:'qd-btn primary', classeNo:'qd-btn ghost',
+  dopo:function(){ if(!VISTE.lista.hidden) caricaLista(); }});
 caricaLista();
 </script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
 </body>
 </html>

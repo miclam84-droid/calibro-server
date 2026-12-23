@@ -17,6 +17,7 @@ import os
 import json
 
 from flask import Blueprint, request, jsonify
+from utils import device_id_valido
 
 try:
     from db import _get_conn, _release_conn
@@ -40,7 +41,7 @@ def _chiave():
         return _chiave_utente()
     except Exception:
         pass
-    dev = request.headers.get("X-Device-Id", "").strip()
+    dev = device_id_valido(request.headers.get("X-Device-Id"))
     tok = request.headers.get("X-Token", "").strip()
     if dev:
         return ("device", dev)
@@ -128,7 +129,16 @@ def registra_verifica():
     conn = None; pooled = False
     try:
         conn, pooled = _conn()
-        cur = conn.cursor(); _init(cur)
+        cur = conn.cursor()
+        # prima istruzione: l'account esiste ancora? (corsa con la cancellazione, revisore 19/12 sera)
+        try:
+            from routes.stato import puo_scrivere, ACCOUNT_NON_ATTIVO
+        except Exception:
+            from stato import puo_scrivere, ACCOUNT_NON_ATTIVO
+        if not puo_scrivere(cur, tipo_id, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
+        _init(cur)
         cur.execute("""INSERT INTO verifiche_proprieta
             (chiave_tipo, chiave, nodo_id, asse, valore, stato, autore, metodo, condizioni, base)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, creato_at""",

@@ -10,7 +10,7 @@
 # vede ESATTAMENTE dove sta il dato sporco e perché.
 #
 # Euristiche ONESTE (funzioni pure, testabili senza DB), vedi CRITERIO sotto.
-# Gate: ADMIN_SECRET + ?s= (hmac.compare_digest), stesso schema di routes/pwa.py.
+# Gate: controllo admin centrale admin_auth.admin_ok (header X-Admin-Secret o sessione admin).
 # Solo SELECT id, type, name, data FROM nodes — nessun UPDATE/INSERT/DELETE.
 # ============================================================
 import os
@@ -274,11 +274,10 @@ def audita_righe(righe):
 
 @bp_audit_fonti.route("/admin/audit-fonti")
 def audit_fonti():
-    """READ-ONLY. ?s=ADMIN_SECRET. Elenca i nodi/campi con provenienza sospetta.
+    """READ-ONLY. Auth: header X-Admin-Secret o sessione admin. Elenca i nodi/campi con provenienza sospetta.
     Solo SELECT id, type, name, data FROM nodes — zero scritture, mai."""
-    atteso = os.environ.get("ADMIN_SECRET") or ""
-    secret = request.args.get("s", "")
-    if not atteso or not hmac.compare_digest(str(secret), str(atteso)):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
 
     try:

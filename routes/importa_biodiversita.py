@@ -11,8 +11,8 @@
 # quindi NON perde i campi gia' presenti (composti, specie, gusto...).
 #
 # Sicurezza: _admin_ok, DRY-RUN di default; scrive solo con &esegui=1. Idempotente.
-# Uso:  /admin/importa-biodiversita?s=SECRET            (anteprima)
-#       /admin/importa-biodiversita?s=SECRET&esegui=1   (scrive)
+# Uso:  /admin/importa-biodiversita            (anteprima)
+#       /admin/importa-biodiversita?esegui=1   (scrive)
 # ============================================================
 import os, json, re, unicodedata
 from flask import Blueprint, request, jsonify
@@ -49,7 +49,7 @@ def _norm_tutela(t):
     return ""  # "da verificare" o ignoto -> niente tutela (resta varieta' non conteggiata)
 
 
-@bp_importa_biodiversita.route("/admin/importa-biodiversita")
+@bp_importa_biodiversita.route("/admin/importa-biodiversita", methods=["GET", "POST"])
 def importa_biodiversita():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

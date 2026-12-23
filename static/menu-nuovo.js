@@ -23,7 +23,7 @@
   /* ─── identita' dispositivo (stesso pattern delle altre pagine nuove) ─── */
   function devId() {
     try {
-      var d = localStorage.getItem("matter_device_id") || localStorage.getItem("matter_token");
+      var d = localStorage.getItem("matter_device_id");   // mai il token di sessione (revisore 19/12)
       if (!d) {
         d = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()
@@ -42,6 +42,15 @@
     var h = extra || {};
     h["X-Device-Id"] = devId();
     try { var tk = localStorage.getItem("matter_token"); if (tk) h["X-Token"] = tk; } catch (e) {}
+    return h;
+  }
+  /* Quaderno sull'account (PR quaderno-account): le preparazioni salvate (lista, dettaglio) e il
+     food cost col TUO listino si leggono con la stessa identità del Quaderno: X-Device-Id sempre,
+     X-Token se hai fatto l'accesso. Senza token, da collegato, la lista resterebbe vuota e il
+     food cost perderebbe i tuoi prezzi (spostati sull'account all'accesso). */
+  function hdrQuaderno(extra) {
+    var h = hdrId(extra);
+    h["Accept"] = h["Accept"] || "application/json";
     return h;
   }
   /* G1: se il token salvato non vale più (scaduto), le rotte dei menu rispondono 401
@@ -186,7 +195,7 @@
     if (btn) { btn.disabled = true; btn.textContent = L({ it: "aggiungo…", en: "adding…", es: "añadiendo…" }); }
     // best-effort: leggo i componenti della preparazione per dedurre gli allergeni lato backend
     fetch("/v1/quaderno2/" + encodeURIComponent(p.id), {
-      headers: { "Accept": "application/json", "X-Device-Id": devId() }
+      headers: hdrQuaderno()
     })
       .then(function (r) { return r.ok ? r.json() : null; })
       .catch(function () { return null; })
@@ -476,7 +485,7 @@
   }
   function caricaDisponibili() {
     mostraDispStato(L({ it: "Carico le tue preparazioni salvate…", en: "Loading your saved preparations…", es: "Cargando tus preparaciones guardadas…" }));
-    fetch("/v1/quaderno2/lista", { headers: { "Accept": "application/json", "X-Device-Id": devId() } })
+    fetch("/v1/quaderno2/lista", { headers: hdrQuaderno() })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, body: d }; }); })
       .then(function (res) {
         var d = res.body || {};
@@ -507,10 +516,35 @@
         dispStato.hidden = true;
         dispBox.hidden = false;
         renderDisp();
+        portaDaComponi();
       })
       .catch(function () {
         mostraDispStato(L({ it: "Il server non è raggiungibile ora: preparazioni profilate non caricate. Le voci libere funzionano lo stesso.", en: "The server is unreachable now: profiled preparations not loaded. Free items still work.", es: "El servidor no está disponible ahora: preparaciones perfiladas no cargadas. Los elementos libres funcionan igual." }), true);
       });
+  }
+
+  /* ─── «PORTA NEL MENU» da Componi (C-5, collaudo 22/12) ───
+     /menu-nuovo?ric=<id> arriva dal pulsante dopo il salvataggio in Componi: la preparazione
+     appena salvata entra nella carta in costruzione, con lo stesso percorso di «+ nel menu»
+     (aggiungiProfilata). Una volta sola: poi ?ric= si toglie dall'indirizzo. Nessun backend nuovo. */
+  var _ricDaComponi = (function () {
+    try { return new URLSearchParams(location.search).get("ric") || ""; } catch (e) { return ""; }
+  })();
+  function portaDaComponi() {
+    if (!_ricDaComponi) return;
+    var rid = _ricDaComponi;
+    _ricDaComponi = "";
+    try { history.replaceState(null, "", location.pathname); } catch (e) {}
+    var p = null;
+    disponibili.forEach(function (x) { if (x.id === rid) p = x; });
+    if (p) {
+      aggiungiProfilata(p, null);
+      try { var mio = $("h-mio"); if (mio && mio.scrollIntoView) mio.scrollIntoView({ block: "start" }); } catch (e) {}
+      return;
+    }
+    mostraEsito(L({ it: "Non trovo questa ricetta nel tuo Quaderno: aggiungila da «Mostra le mie ricette con le dosi».",
+                    en: "I can't find this recipe in your Quaderno: add it from «Show my recipes with quantities».",
+                    es: "No encuentro esta receta en tu Quaderno: añádela desde «Mostrar mis recetas con cantidades»." }), "err");
   }
 
   /* ─── SALVA il menu (crea o aggiorna) ─── */
@@ -576,8 +610,21 @@
         if (ok && !nuovaCreazione) { /* mid invariato */ }
         if (ok) {
           var h = '<div class="esito-t">✓ ' + L({ it: "Carta salvata", en: "Card saved", es: "Carta guardada" }) + "</div>";
-          h += '<p class="esito-d">' + L({ it: "“%T” è pronta — %N voci. Allergeni dedotti dal backend (Reg. UE 1169/2011).", en: "“%T” is ready — %N items. Allergens deduced by the backend (EU Reg. 1169/2011).", es: "“%T” está lista — %N elementos. Alérgenos deducidos por el backend (Reg. UE 1169/2011)." })
-            .replace("%T", esc(titolo)).replace("%N", voci.length) + "</p>";
+          // voci salvate senza analisi (revisore 19/12, quarto giro): non dire «allergeni dedotti»
+          var nonAn = Array.isArray(d.voci_non_analizzate) ? d.voci_non_analizzate : [];
+          if (nonAn.length) {
+            h += '<p class="esito-d">' + L({ it: "“%T” è salvata — %N voci. Allergeni non analizzati per: %V. Sulla carta e sul PDF queste voci sono segnate «allergeni non analizzati», con un avviso ai clienti. Per analizzarle, scrivi ingredienti o descrizione e salva di nuovo.", en: "“%T” is saved — %N items. Allergens not analysed for: %V. On the menu and the PDF these items are marked «allergens not analysed», with a notice for customers. To analyse them, add ingredients or a description and save again.", es: "“%T” está guardada — %N elementos. Alérgenos no analizados para: %V. En la carta y en el PDF estos elementos aparecen como «alérgenos no analizados», con un aviso para los clientes. Para analizarlos, escribe ingredientes o una descripción y vuelve a guardar." })
+              .replace("%T", esc(titolo)).replace("%N", voci.length).replace("%V", esc(nonAn.join(", "))) + "</p>";
+          } else {
+            h += '<p class="esito-d">' + L({ it: "“%T” è pronta — %N voci. Allergeni dedotti dal backend (Reg. UE 1169/2011).", en: "“%T” is ready — %N items. Allergens deduced by the backend (EU Reg. 1169/2011).", es: "“%T” está lista — %N elementos. Alérgenos deducidos por el backend (Reg. UE 1169/2011)." })
+              .replace("%T", esc(titolo)).replace("%N", voci.length) + "</p>";
+          }
+          // allergeni dedotti dal SOLO nome (revisore 19/12 notte): deduzione limitata, non verifica
+          var dalNome = Array.isArray(d.voci_dedotte_dal_nome) ? d.voci_dedotte_dal_nome : [];
+          if (dalNome.length) {
+            h += '<p class="esito-d">' + L({ it: "Allergeni dedotti dal solo nome per: %V. È una deduzione limitata, non una verifica: la ricetta reale può contenere altri allergeni. Per un'analisi completa, scrivi gli ingredienti e salva di nuovo.", en: "Allergens deduced from the name only for: %V. It is a limited deduction, not a check: the actual recipe may contain other allergens. For a complete analysis, add the ingredients and save again.", es: "Alérgenos deducidos solo del nombre para: %V. Es una deducción limitada, no una verificación: la receta real puede contener otros alérgenos. Para un análisis completo, escribe los ingredientes y vuelve a guardar." })
+              .replace("%V", esc(dalNome.join(", "))) + "</p>";
+          }
           h += '<p class="esito-id">' + esc(stato.mid) + "</p>";
           mostraEsito(h, "ok");
           apriDesign();
@@ -761,8 +808,11 @@
     return ({ food: "cucina", pizze: "bakery", drink: "bar", vini: "cucina" })[stato.tipoUI] || "cucina";
   }
   function strumOut() { return $("strum-out"); }
-  function strumPost(path, body) {
-    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Device-Id": devId() }, body: JSON.stringify(body) })
+  function strumPost(path, body, conQuaderno) {
+    // conQuaderno: la chiamata legge il TUO listino (food cost) → identità del Quaderno, col token
+    var h = conQuaderno ? hdrQuaderno({ "Content-Type": "application/json" })
+                        : { "Content-Type": "application/json", "X-Device-Id": devId() };
+    return fetch(path, { method: "POST", headers: h, body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }); });
   }
 
@@ -912,7 +962,7 @@
     if (strumDisc() === "bar") { strumDrinkCost(); return; }
     out.innerHTML = '<div class="strum-box"><div class="strum-lab">◇ ' + L({ it: "Food cost della carta", en: "Card food cost", es: "Food cost de la carta" }) + '</div><div class="strum-fonte" id="strum-fc-body">' + L({ it: "Calcolo…", en: "Computing…", es: "Calculando…" }) + "</div></div>";
     var payload = voci.map(function (v) { return { nome: v.nome, ingredienti: v.ingredienti || [] }; });
-    strumPost("/v1/menu/food-cost", { voci: payload }).then(function (j) {
+    strumPost("/v1/menu/food-cost", { voci: payload }, true).then(function (j) {
       var body = $("strum-fc-body"); if (!body) return;
       var vv = (j && j.voci) || [];
       var rows = vv.map(function (x) {
@@ -940,6 +990,7 @@
     var disc = strumDisc();
     strumPost("/v1/menu/naming", { ingredienti: ings, disciplina: disc }).then(function (j) {
       if (btn) btn.disabled = false;
+      if (j && j.errore === "troppe_richieste") { out.textContent = L({ it: "Troppe richieste in poco tempo. Aspetta un minuto e riprova.", en: "Too many requests in a short time. Wait a minute and try again.", es: "Demasiadas solicitudes en poco tiempo. Espera un minuto y vuelve a intentarlo." }); return; }
       var nome = (j && j.nome || "").trim();
       if (!nome) { out.textContent = L({ it: "Nessun nome convincente — scrivilo tu.", en: "No convincing name — write it yourself.", es: "Ningún nombre convincente — escríbelo tú." }); return; }
       $("vl-nome").value = nome;
@@ -958,6 +1009,7 @@
     fetch("/v1/menu/riconosci-ingredienti", { method: "POST", headers: { "X-Device-Id": devId() }, body: fd })
       .then(function (r) { return r.json().catch(function () { return {}; }); })
       .then(function (j) {
+        if (j && j.errore === "troppe_richieste") { out.textContent = L({ it: "Troppe richieste in poco tempo. Aspetta un minuto e riprova.", en: "Too many requests in a short time. Wait a minute and try again.", es: "Demasiadas solicitudes en poco tiempo. Espera un minuto y vuelve a intentarlo." }); return; }
         var ings = (j && j.ingredienti) || [];
         if (!ings.length) { out.textContent = L({ it: "Nessun ingrediente riconosciuto. Riprova con una foto più chiara.", en: "No ingredient recognised. Try a clearer photo.", es: "Ningún ingrediente reconocido. Prueba con una foto más clara." }); return; }
         var nomi = ings.map(function (x) { return x.nome; });

@@ -27,15 +27,15 @@ button{padding:14px 28px;border:none;border-radius:10px;font-size:15px;cursor:po
 <button style="background:#4A6B4A;margin-top:6px" onclick="buildTargets()">Popola target number</button>
 <button style="background:#2C4A6B;margin-top:6px" onclick="migrateModello()">Migrate DB modello</button>
 <div id="log">Premi Stato per vedere i progressi...</div>
+<script src="/static/admin-sessione.js"></script>
 <script>
-function getS() {
-  return new URLSearchParams(window.location.search).get('s') || '';
-}
+// Chiave admin fuori dagli indirizzi (C7): la sessione arriva da /admin/accesso; le POST
+// portano il token CSRF (adminCsrf), mai la chiave.
 function avvia() {
   document.getElementById('log').textContent = 'Avvio...';
   fetch('/admin/build-ingredienti', {
     method: 'POST',
-    headers: { 'X-Admin-Secret': getS(), 'Content-Type': 'application/json' },
+    headers: { 'X-CSRF-Token': adminCsrf(), 'Content-Type': 'application/json' },
     body: '{}'
   }).then(function(r) {
     return r.json();
@@ -51,7 +51,7 @@ async function buildArchi(){
   try {
     var r = await fetch('/admin/build-archi', {
       method: 'POST',
-      headers: { 'X-Admin-Secret': getS(), 'Content-Type': 'application/json' }
+      headers: { 'X-CSRF-Token': adminCsrf(), 'Content-Type': 'application/json' }
     });
     var j = await r.json();
     document.getElementById('log').textContent = JSON.stringify(j, null, 2);
@@ -64,8 +64,8 @@ async function migrateModello(){
   try {
     var r = await fetch('/v1/admin/migrate-modello', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({secret: getS()})
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': adminCsrf() },
+      body: '{}'
     });
     var j = await r.json();
     document.getElementById('log').textContent = JSON.stringify(j, null, 2);
@@ -78,7 +78,7 @@ async function buildTargets(){
   try {
     var r = await fetch('/admin/build-targets', {
       method: 'POST',
-      headers: { 'X-Admin-Secret': getS(), 'Content-Type': 'application/json' }
+      headers: { 'X-CSRF-Token': adminCsrf(), 'Content-Type': 'application/json' }
     });
     var j = await r.json();
     document.getElementById('log').textContent = JSON.stringify(j, null, 2);
@@ -91,7 +91,7 @@ async function seedSicurezza(){
   try {
     var r = await fetch('/admin/seed-sicurezza', {
       method: 'POST',
-      headers: { 'X-Admin-Secret': getS(), 'Content-Type': 'application/json' }
+      headers: { 'X-CSRF-Token': adminCsrf(), 'Content-Type': 'application/json' }
     });
     var j = await r.json();
     document.getElementById('log').textContent = 
@@ -116,7 +116,7 @@ async function buildCron(){
   var tot = 0;
   _cronTimer = setInterval(async function(){
     try {
-      var r = await fetch('/admin/build-cron?s='+getS());
+      var r = await fetch('/admin/build-cron');
       var j = await r.json();
       if(!j.ok){ clearInterval(_cronTimer); _cronTimer=null; btn.textContent='⚡ Build rapido'; document.getElementById('log').textContent='Errore: '+(j.errore||'?'); return; }
       if(j.completato){ clearInterval(_cronTimer); _cronTimer=null; btn.textContent='✓ COMPLETATO'; document.getElementById('log').textContent='COMPLETATO! Totale: '+j.totale; return; }
@@ -132,7 +132,7 @@ async function buildContinuo(){
   try {
     var r = await fetch('/admin/build-continuo', {
       method:'POST',
-      headers:{'X-Admin-Secret':getS(),'Content-Type':'application/json'}
+      headers:{'X-CSRF-Token': adminCsrf(),'Content-Type':'application/json'}
     });
     var j = await r.json();
     document.getElementById('log').textContent = j.messaggio || JSON.stringify(j);
@@ -153,7 +153,7 @@ async function avviaBatch(){
     try {
       var r = await fetch('/admin/build-batch', {
         method:'POST',
-        headers:{'X-Admin-Secret':getS(),'Content-Type':'application/json'},
+        headers:{'X-CSRF-Token': adminCsrf(),'Content-Type':'application/json'},
         body:JSON.stringify({n:15})
       });
       var j = await r.json();
@@ -172,7 +172,7 @@ async function avviaDisc(disc){
   document.getElementById('log').textContent = 'Avvio build disciplina: ' + disc + '...';
   try {
     var r = await fetch('/admin/build-ingredienti', {
-      method:'POST', headers:{'X-Admin-Secret':getS(),'Content-Type':'application/json'},
+      method:'POST', headers:{'X-CSRF-Token': adminCsrf(),'Content-Type':'application/json'},
       body:JSON.stringify({discipline:[disc]})
     });
     var j = await r.json();
@@ -182,7 +182,7 @@ async function avviaDisc(disc){
 }
 function stato() {
   fetch('/admin/build-status', {
-    headers: { 'X-Admin-Secret': getS() }
+    headers: {}
   }).then(function(r) {
     return r.json();
   }).then(function(j) {
