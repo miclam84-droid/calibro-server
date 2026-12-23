@@ -161,7 +161,8 @@ window._caricaLibroAffiliato = async function(params, containerSelector){
       + '<div class="libro-aff-tit">'+e(l.titolo)+'</div>'
       + (l.autore?'<div class="libro-aff-aut">'+e(l.autore)+'</div>':'')
       + (l.perche?'<div class="libro-aff-perche">'+e(l.perche)+'</div>':'')
-      + (l.link?'<a class="libro-aff-link" href="'+e(l.link)+'" target="_blank" rel="noopener">Vedi su Amazon →</a>':'');
+      + ((l.link||l.url)?'<a class="libro-aff-link" href="'+e(l.link||l.url)+'" target="_blank" rel="sponsored nofollow noopener">Vedi su Amazon →</a>'
+         +(j.trasparenza?'<div class="libro-aff-trasp">'+e(j.trasparenza)+'</div>':''):'');
     cont.appendChild(box);
   }catch(e){}
 }
