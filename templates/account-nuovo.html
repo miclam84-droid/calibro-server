@@ -141,7 +141,7 @@
   <section class="section" aria-labelledby="acc-h">
     <span class="eyebrow" id="acc-h" data-i18n="acc_eyebrow">Il tuo account</span>
     <h1 class="acc-titolo" style="font-family:var(--display);font-weight:800;font-size:24px;margin:8px 0 0;color:var(--ink)" data-i18n="acc_titolo">Crea un account o accedi</h1>
-    <p style="font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0" data-i18n="acc_intro">Il quaderno e le misure che salvi oggi sono legati a questo dispositivo: cambiando telefono li perderesti. Con un account gratuito restano tuoi.</p>
+    <p style="font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0" data-i18n="acc_intro">Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito le conversazioni di Chiedi e le misure della Memoria del banco restano tue anche su altri dispositivi. Il Quaderno, per ora, resta su questo dispositivo anche con l'account.</p>
 
     <!-- ============ STATO: LOGGATO ============ -->
     <div class="acc-stato" id="acc-stato" hidden aria-live="polite">
@@ -166,8 +166,8 @@
 
         <div class="acc-canc-box" id="canc-passo1" hidden>
           <h3 data-i18n="acc_cancella_titolo">Vuoi cancellare l'account?</h3>
-          <p data-i18n="acc_cancella_cosa">Cancelliamo: email e password, quaderno, misure, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.</p>
-          <p data-i18n="acc_cancella_non">Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe) e i dati salvati su un dispositivo senza account. Per questi scrivi a privacy@matterlab.app.</p>
+          <p data-i18n="acc_cancella_cosa">Cancelliamo: email e password, misure della Memoria del banco, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.</p>
+          <p data-i18n="acc_cancella_non">Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe), il Quaderno (oggi resta su questo dispositivo anche con l'account) e gli altri dati salvati su un dispositivo senza account. Per questi scrivi a privacy@matterlab.app.</p>
           <div class="acc-canc-azioni">
             <button type="button" class="btn btn--ghost" id="btn-canc-annulla1" data-i18n="acc_cancella_annulla">Annulla</button>
             <button type="button" class="btn acc-canc-avanti" id="btn-canc-avanti" data-i18n="acc_cancella_avanti">Continua</button>
@@ -287,7 +287,7 @@ window.I18N_DICT = {
   tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
   acc_eyebrow: {it:"Il tuo account", en:"Your account", es:"Tu cuenta"},
   acc_titolo: {it:"Crea un account o accedi", en:"Create an account or sign in", es:"Crea una cuenta o inicia sesión"},
-  acc_intro: {it:"Il quaderno e le misure che salvi oggi sono legati a questo dispositivo: cambiando telefono li perderesti. Con un account gratuito restano tuoi.", en:"The notebook and measurements you save today are tied to this device: change phone and you'd lose them. With a free account they stay yours.", es:"El cuaderno y las medidas que guardas hoy están ligados a este dispositivo: si cambias de teléfono los perderías. Con una cuenta gratuita siguen siendo tuyos."},
+  acc_intro: {it:"Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito le conversazioni di Chiedi e le misure della Memoria del banco restano tue anche su altri dispositivi. Il Quaderno, per ora, resta su questo dispositivo anche con l'account.", en:"Without an account, what you save stays only on this device: change phone and you won't find it. With a free account, your Ask conversations and your Bench memory measurements stay yours on other devices too. The Notebook, for now, stays on this device even with an account.", es:"Sin cuenta, lo que guardas se queda solo en este dispositivo: si cambias de teléfono no lo encontrarás. Con una cuenta gratuita, las conversaciones de Pregunta y las medidas de la Memoria de la mesa siguen siendo tuyas también en otros dispositivos. El Cuaderno, por ahora, se queda en este dispositivo incluso con la cuenta."},
   acc_tabs_aria: {it:"Accedi, iscriviti o recupera password", en:"Sign in, sign up or recover password", es:"Inicia sesión, regístrate o recupera la contraseña"},
   acc_tab_accedi: {it:"Accedi", en:"Sign in", es:"Entrar"},
   acc_tab_iscriviti: {it:"Iscriviti", en:"Sign up", es:"Registrarse"},
@@ -308,8 +308,8 @@ window.I18N_DICT = {
   // elimina account — testi della spec SPEC-CANCELLAZIONE-ACCOUNT §5 (PR #790); l'esito è il testo del server
   acc_cancella_btn: {it:"Elimina account", en:"Delete account", es:"Eliminar cuenta"},
   acc_cancella_titolo: {it:"Vuoi cancellare l'account?", en:"Do you want to delete your account?", es:"¿Quieres eliminar tu cuenta?"},
-  acc_cancella_cosa: {it:"Cancelliamo: email e password, quaderno, misure, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.", en:"We will delete: email and password, notebook, measurements, menus (links and QR codes stop working), saved conversations and support requests. Usage statistics remain without your name. This cannot be undone.", es:"Eliminaremos: email y contraseña, cuaderno, mediciones, menús (los enlaces y QR dejan de funcionar), conversaciones guardadas y solicitudes de soporte. Las estadísticas de uso se mantienen sin tu nombre. No se puede deshacer."},
-  acc_cancella_non: {it:"Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe) e i dati salvati su un dispositivo senza account. Per questi scrivi a privacy@matterlab.app.", en:"We will not delete: your paid subscription (cancel it separately on Stripe) and data saved on a device without an account. For these, write to privacy@matterlab.app.", es:"No eliminaremos: la suscripción de pago (hay que cancelarla aparte en Stripe) ni los datos guardados en un dispositivo sin cuenta. Para esto escribe a privacy@matterlab.app."},
+  acc_cancella_cosa: {it:"Cancelliamo: email e password, misure della Memoria del banco, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.", en:"We will delete: email and password, Bench memory measurements, menus (links and QR codes stop working), saved conversations and support requests. Usage statistics remain without your name. This cannot be undone.", es:"Eliminaremos: email y contraseña, medidas de la Memoria de la mesa, menús (los enlaces y QR dejan de funcionar), conversaciones guardadas y solicitudes de soporte. Las estadísticas de uso se mantienen sin tu nombre. No se puede deshacer."},
+  acc_cancella_non: {it:"Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe), il Quaderno (oggi resta su questo dispositivo anche con l'account) e gli altri dati salvati su un dispositivo senza account. Per questi scrivi a privacy@matterlab.app.", en:"We will not delete: your paid subscription (cancel it separately on Stripe), the Notebook (today it stays on this device even with an account) and other data saved on a device without an account. For these, write to privacy@matterlab.app.", es:"No eliminaremos: la suscripción de pago (hay que cancelarla aparte en Stripe), el Cuaderno (hoy se queda en este dispositivo incluso con la cuenta) ni los demás datos guardados en un dispositivo sin cuenta. Para esto escribe a privacy@matterlab.app."},
   acc_cancella_avanti: {it:"Continua", en:"Continue", es:"Continuar"},
   acc_cancella_annulla: {it:"Annulla", en:"Cancel", es:"Cancelar"},
   acc_cancella_pw: {it:"Scrivi la tua password per confermare", en:"Enter your password to confirm", es:"Escribe tu contraseña para confirmar"},
@@ -392,12 +392,20 @@ window.I18N_DICT = {
     });
     // il form di conferma reset è fuori dalle tab: nascondilo sempre quando si cambia tab
     var fc = $("form-reset-conferma"); if(fc) fc.hidden = true;
+    // le tab nascoste dal link di reset tornano visibili (dopo «Imposta la password» restavano
+    // nascoste: si vedeva solo «Accedi», senza Iscriviti/Password — verifica C9, 23/12)
+    var tabsEl = document.querySelector(".acc-tabs"); if(tabsEl) tabsEl.style.display = "";
   }
   Object.keys(tabs).forEach(function(k){
     if(tabs[k].btn) tabs[k].btn.addEventListener("click", function(){ vaiTab(k); });
   });
   if($("vai-reset")) $("vai-reset").addEventListener("click", function(){ vaiTab("reset"); });
 
+  // Cosa sta davvero sull'account (verifica da utente C9, 23/12): conversazioni di Chiedi e
+  // misure della Memoria del banco sì; il Quaderno no (le sue pagine salvano col solo X-Device-Id).
+  var DOVE_SALVA = {it:"Sull'account sono salvate le conversazioni di Chiedi e le misure della Memoria del banco. Il Quaderno, per ora, resta su questo dispositivo.",
+                    en:"Your account keeps your Ask conversations and your Bench memory measurements. The Notebook, for now, stays on this device.",
+                    es:"En la cuenta se guardan las conversaciones de Pregunta y las medidas de la Memoria de la mesa. El Cuaderno, por ahora, se queda en este dispositivo."};
   // ── render stato loggato / ospite ──
   var accountCancellato = false;   // dopo una cancellazione riuscita resta visibile solo l'esito
   function render(){
@@ -427,8 +435,8 @@ window.I18N_DICT = {
     if(sub){
       var email = getEmail();
       sub.innerHTML = email
-        ? LL({it:"Collegato come ", en:"Signed in as ", es:"Conectado como "}) + '<span class="acc-email"></span>' + LL({it:". Il tuo quaderno e le tue misure sono al sicuro sull'account.", en:". Your notebook and measurements are safe on your account.", es:". Tu cuaderno y tus medidas están a salvo en la cuenta."})
-        : LL({it:"Il tuo quaderno e le tue misure sono al sicuro sull'account.", en:"Your notebook and measurements are safe on your account.", es:"Tu cuaderno y tus medidas están a salvo en la cuenta."});
+        ? LL({it:"Collegato come ", en:"Signed in as ", es:"Conectado como "}) + '<span class="acc-email"></span>. ' + LL(DOVE_SALVA)
+        : LL(DOVE_SALVA);
       if(email){ var span=sub.querySelector(".acc-email"); if(span) span.textContent = email; }
     }
 
