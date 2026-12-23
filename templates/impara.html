@@ -100,6 +100,10 @@
   .caso{display:block; text-align:left; background:var(--surface); border:1px solid var(--riga); border-radius:var(--r-sm); box-shadow:var(--shadow-sm); padding:12px 14px; text-decoration:none; color:var(--ink)}
   .caso:hover{border-color:var(--verde-testo)}
   .caso .disc{font-size:10.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--ink-soft)}
+  /* l'etichetta del caso porta la classe .disc come i pulsanti della griglia: senza questo
+     azzeramento sembrava un campo di testo vuoto (bordo, ombra, riquadro) */
+  .caso .disc{display:block; width:auto; background:none; border:0; border-radius:0; box-shadow:none; padding:0; cursor:inherit}
+  .quiz-prep{font-size:13px; color:var(--ink-soft); line-height:1.5}
   .caso .q{display:block; margin-top:3px; font-weight:600; font-size:14px; line-height:1.4; color:var(--ink)}
   .caso .go{display:inline-block; margin-top:6px; font-size:12.5px; color:var(--verde-testo); font-weight:600}
 </style>
@@ -119,6 +123,9 @@
     <p class="lede" data-i18n-html="lede">Scegli una disciplina e <b>studia i fenomeni uno a uno</b>: il perché dietro il gesto, poi un quiz per metterti alla prova. I contenuti provengono dall'archivio di Matter, con la loro provenienza.</p>
   </header>
 
+  <!-- INTRO (Oggi al banco + 4 card): visibile mentre scegli la disciplina, nascosta mentre studi
+       una lezione, così la lezione si apre in cima e non 1.700 px più giù. -->
+  <div id="impara-intro">
   <!-- OGGI AL BANCO: stimolo del giorno (esperimento + 3 casi). Nascosto finché un motore non risponde. -->
   <section class="oggi" id="oggi" hidden>
     <div class="oggi-h"><span class="pallino"></span><span data-i18n="oggi_h">Oggi al banco</span></div>
@@ -131,7 +138,7 @@
   <a href="/esperimenti" style="display:block; margin:16px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
     <span style="font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)">Provalo al banco</span>
     <span style="display:block; margin-top:3px; font-weight:600">Fai l'esperimento, non solo leggerlo →</span>
-    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)">78 fenomeni con un esperimento pratico. Provalo stasera, segna com'è andato, resta nel tuo Quaderno.</span>
+    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)"><span id="n-esperimenti"></span>Provalo stasera, segna com'è andato, resta nel tuo Quaderno.</span>
   </a>
 
   <a href="/scienza" style="display:block; margin:10px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
@@ -151,6 +158,7 @@
     <span style="display:block; margin-top:3px; font-weight:600">I fenomeni fondamentali e dove si manifestano →</span>
     <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)">Lo stesso fenomeno — fermentazione, cristallizzazione, emulsione — in tutte le ricette dei mestieri dove succede, col numero da tenere.</span>
   </a>
+  </div>
 
   <!-- scelta disciplina -->
   <section id="vista-discipline">
@@ -211,13 +219,8 @@ window.I18N_DICT = {
       di:{it:"di", en:"of", es:"de"},
       scava:{it:"Collegato a", en:"Connected to", es:"Conectado a"},
       mettiti:{it:"Mettiti alla prova", en:"Test yourself", es:"Ponte a prueba"},
-      quiz_no:{it:"Nessun quiz per questo fenomeno, per ora.", en:"No quiz for this phenomenon yet.", es:"Ningún test para este fenómeno por ahora."},
+      quiz_prep:{it:"Quiz in preparazione per questa lezione.", en:"Quiz for this lesson in preparation.", es:"Test de esta lección en preparación."},
       quiz_err:{it:"Quiz non raggiungibile adesso. Riprova.", en:"Quiz unreachable right now. Try again.", es:"Test no accesible ahora. Inténtalo de nuevo."},
-      quiz_non_pronto:{it:"Il quiz di questa lezione non è ancora pronto.", en:"The quiz for this lesson is not ready yet.", es:"El test de esta lección todavía no está listo."},
-      quiz_genera:{it:"Genera il quiz", en:"Generate the quiz", es:"Generar el test"},
-      quiz_usa_ai:{it:"Usa l'AI: le domande le scrive un modello di intelligenza artificiale.", en:"Uses AI: the questions are written by an artificial intelligence model.", es:"Usa IA: las preguntas las escribe un modelo de inteligencia artificial."},
-      quiz_generando:{it:"Genero il quiz…", en:"Generating the quiz…", es:"Generando el test…"},
-      quiz_troppe:{it:"Troppe richieste in poco tempo. Attendi un minuto e riprova.", en:"Too many requests. Wait a minute and try again.", es:"Demasiadas solicitudes. Espera un minuto y vuelve a intentarlo."},
       giusto:{it:"Giusto.", en:"Correct.", es:"Correcto."},
       sbagliato:{it:"Non ci siamo.", en:"Not quite.", es:"No del todo."},
       prec:{it:"← Precedente", en:"← Previous", es:"← Anterior"},
@@ -225,6 +228,42 @@ window.I18N_DICT = {
     };
     var o = D[k]; return o ? (o[window._lang] != null ? o[window._lang] : o.it) : k;
   }
+
+  // Etichetta di dominio della lezione: nome leggibile oppure niente. I valori interni del dato
+  // («matter», «cross», «tecnologie»…) non arrivano mai sullo schermo così come sono.
+  var DOMINI = {
+    bar:{it:"Bar", en:"Bar", es:"Bar"},
+    panificazione:{it:"Panificazione", en:"Baking", es:"Panadería"},
+    cucina:{it:"Cucina", en:"Kitchen", es:"Cocina"},
+    pasticceria:{it:"Pasticceria", en:"Pastry", es:"Pastelería"},
+    caffetteria:{it:"Caffetteria", en:"Coffee", es:"Cafetería"},
+    gelateria:{it:"Gelateria", en:"Gelato", es:"Heladería"},
+    vino:{it:"Vino", en:"Wine", es:"Vino"},
+    birra:{it:"Birra", en:"Beer", es:"Cerveza"},
+    sicurezza:{it:"Sicurezza alimentare", en:"Food safety", es:"Seguridad alimentaria"},
+    trasversale:{it:"Trasversale", en:"Cross-discipline", es:"Transversal"}
+  };
+  var DOMINI_ALIAS = {cross:'trasversale', bakery:'panificazione', pane:'panificazione', caffe:'caffetteria', 'caffè':'caffetteria', coffee:'caffetteria'};
+  function etichettaDominio(dom){
+    var k = String(dom||'').trim().toLowerCase(); k = DOMINI_ALIAS[k] || k;
+    var o = DOMINI[k]; if(!o) return '';            // matter, tecnologie, vuoto: nessuna etichetta
+    return o[window._lang] != null ? o[window._lang] : o.it;
+  }
+  function conEtichetta(f){
+    var c = {}; for(var k in f){ if(Object.prototype.hasOwnProperty.call(f,k)) c[k]=f[k]; }
+    c.dominio = etichettaDominio(f.dominio);
+    return c;
+  }
+
+  // La lezione si apre IN VISTA: subito sotto la barra in alto (che è fissa), non in cima alla pagina.
+  function vaiAllaLezione(){
+    var el = $('vista-lezione'); if(!el || el.hidden) return;
+    var tb = document.querySelector('.topbar');
+    var off = tb ? tb.getBoundingClientRect().height : 0;
+    var y = el.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - off - 8;
+    try{ window.scrollTo(0, Math.max(0, Math.round(y))); }catch(e){}
+  }
+  var scorriDopo = false;  // true quando la prossima lezione disegnata va portata in vista
 
   var discipline = [];     // [{id,nome,n_lezioni}]
   var discAttiva = null;   // id disciplina corrente
@@ -274,15 +313,19 @@ window.I18N_DICT = {
   // ---------- lezione ----------
   function apriDisciplina(id){
     discAttiva = id; step = 0;
+    $('impara-intro').hidden = true;
     $('vista-discipline').hidden = true;
     $('vista-lezione').hidden = false;
-    try{ window.scrollTo(0,0); }catch(e){}
+    scorriDopo = true; vaiAllaLezione();
     caricaLezione();
   }
   function tornaDiscipline(){
     $('vista-lezione').hidden = true;
+    $('impara-intro').hidden = false;
     $('vista-discipline').hidden = false;
-    try{ window.scrollTo(0,0); }catch(e){}
+    // si torna alla scelta della disciplina, non in cima alla pagina
+    try{ var g=$('vista-discipline'), tb=document.querySelector('.topbar');
+      window.scrollTo(0, Math.max(0, Math.round(g.getBoundingClientRect().top + (window.pageYOffset||0) - (tb?tb.getBoundingClientRect().height:0) - 8))); }catch(e){}
   }
   function caricaLezione(){
     $('lez-state').hidden = true;
@@ -300,7 +343,7 @@ window.I18N_DICT = {
     return String(testo||'').split(/\n{1,}/).map(function(p){ p=p.trim(); return p?('<p>'+esc(p)+'</p>'):''; }).join('');
   }
   function renderLezione(d){
-    var f = d.fenomeno || {};
+    var f = conEtichetta(d.fenomeno || {});
     var tot = d.totale_passi || (discipline.filter(function(x){return x.id===discAttiva;})[0]||{}).n_lezioni || 0;
     $('lez-prog').textContent = L('lezione')+' '+((d.step||step)+1)+' '+L('di')+' '+tot;
 
@@ -328,14 +371,37 @@ window.I18N_DICT = {
         (d.ha_successivo?'<button class="btn" id="btn-succ" type="button">'+esc(L('succ'))+'</button>':'')+
       '</div>';
 
-    var bq = $('btn-quiz'); if(bq) bq.addEventListener('click', function(){ caricaQuiz(f.id, bq); });
-    var bp = $('btn-prec'); if(bp) bp.addEventListener('click', function(){ if(step>0){ step--; caricaLezione(); try{window.scrollTo(0,0);}catch(e){} } });
-    var bs = $('btn-succ'); if(bs) bs.addEventListener('click', function(){ step++; caricaLezione(); try{window.scrollTo(0,0);}catch(e){} });
+    var bq = $('btn-quiz'); if(bq){ bq.style.display = 'none'; verificaQuiz(f.id, bq); }
+    var bp = $('btn-prec'); if(bp) bp.addEventListener('click', function(){ if(step>0){ step--; scorriDopo = true; vaiAllaLezione(); caricaLezione(); } });
+    var bs = $('btn-succ'); if(bs) bs.addEventListener('click', function(){ step++; scorriDopo = true; vaiAllaLezione(); caricaLezione(); });
+    if(scorriDopo){ scorriDopo = false; vaiAllaLezione(); }
   }
 
   // ---------- quiz ----------
-  // Pagina pubblica: il GET legge il quiz SOLO dalla cache, mai l'AI. Se non è ancora
-  // pronto compare «Genera il quiz»: il POST (che chiama l'AI, con limite) parte solo al clic.
+  // Il quiz si legge SOLO dalla cache (GET, mai l'AI). Il pulsante «Mettiti alla prova» compare
+  // solo se il quiz c'è; altrimenti «Quiz in preparazione», senza pulsanti che finiscono nel vuoto.
+  // La pagina non genera quiz con l'AI (22/12: se mostrare quiz scritti dall'AI lo decide Michele).
+  function verificaQuiz(fenId, btn){
+    if(!fenId){ renderQuizVuoto(L('quiz_prep'), false, true); return; }
+    fetch('/quiz/'+encodeURIComponent(fenId), {headers:{'Accept':'application/json'}})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(!lezCorrente || !lezCorrente.fenomeno || lezCorrente.fenomeno.id !== fenId) return;  // lezione già cambiata
+        var q = d && d.quiz;
+        if(q && q.opzioni && q.opzioni.length){
+          btn.style.display = '';
+          btn.addEventListener('click', function(){ renderQuiz(q); });
+          return;
+        }
+        renderQuizVuoto(L('quiz_prep'), false, true);
+      })
+      .catch(function(){
+        // rete giù: il pulsante resta e riprova al tocco
+        if(!lezCorrente || !lezCorrente.fenomeno || lezCorrente.fenomeno.id !== fenId) return;
+        btn.style.display = '';
+        btn.addEventListener('click', function(){ caricaQuiz(fenId, btn); });
+      });
+  }
   function caricaQuiz(fenId, btn){
     if(!fenId) return;
     btn.setAttribute('disabled','true'); btn.textContent = L('caricamento');
@@ -344,38 +410,14 @@ window.I18N_DICT = {
       .then(function(d){
         var q = d && d.quiz;
         if(q && q.opzioni && q.opzioni.length){ renderQuiz(q); return; }
-        if(d && d.pronto === false && d.generabile){ renderQuizDaGenerare(fenId, ''); return; }
-        renderQuizVuoto(L('quiz_no'));
+        renderQuizVuoto(L('quiz_prep'), false, true);
       })
       .catch(function(){ renderQuizVuoto(L('quiz_err'), true); });
   }
-  function devId(){
-    try{ var d=localStorage.getItem('matter_device_id'); if(d) return d; }catch(e){}
-    return '';
-  }
-  function renderQuizDaGenerare(fenId, avviso, err){
+  function renderQuizVuoto(msg, err, sobrio){
     var w = $('quiz-wrap'); if(!w) return;
-    w.innerHTML = '<div class="state'+(err?' err':'')+'">'+esc(avviso || L('quiz_non_pronto'))+'</div>'+
-      '<button class="btn btn--block btn-quiz" id="btn-quiz-genera" type="button" style="margin-top:12px">'+esc(L('quiz_genera'))+'</button>'+
-      '<p id="quiz-nota-ai" style="margin:8px 0 0;font-size:13px;opacity:.75">'+esc(L('quiz_usa_ai'))+'</p>';
-    var b = $('btn-quiz-genera');
-    b.addEventListener('click', function(){ generaQuiz(fenId, b); });
-  }
-  function generaQuiz(fenId, btn){
-    btn.setAttribute('disabled','true'); btn.textContent = L('quiz_generando');
-    var h = {'Accept':'application/json'}; var dv = devId(); if(dv) h['X-Device-Id'] = dv;
-    fetch('/quiz/'+encodeURIComponent(fenId), {method:'POST', headers:h})
-      .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(d){ return {st:r.status, d:d||{}}; }); })
-      .then(function(res){
-        var q = res.d.quiz;
-        if(res.st===200 && q && q.opzioni && q.opzioni.length){ renderQuiz(q); return; }
-        renderQuizDaGenerare(fenId, res.st===429 ? (res.d.messaggio || L('quiz_troppe')) : L('quiz_err'), true);
-      })
-      .catch(function(){ renderQuizDaGenerare(fenId, L('quiz_err'), true); });
-  }
-  function renderQuizVuoto(msg, err){
-    var w = $('quiz-wrap'); if(!w) return;
-    w.innerHTML = '<div class="state'+(err?' err':'')+'">'+esc(msg)+'</div>';
+    w.innerHTML = sobrio ? '<p class="quiz-prep" id="quiz-prep">'+esc(msg)+'</p>'
+                         : '<div class="state'+(err?' err':'')+'">'+esc(msg)+'</div>';
   }
   function renderQuiz(q){
     var w = $('quiz-wrap'); if(!w) return;
@@ -433,6 +475,21 @@ window.I18N_DICT = {
     vai:         {it:"Portalo in chat →", en:"Take it to chat →", es:"Llévalo al chat →"}
   };
   function mostraSezione(){ var s=$('oggi'); if(s) s.hidden=false; }
+
+  // --- card «Provalo al banco»: il numero viene dallo STESSO elenco che apre /esperimenti
+  // (/v1/esperimenti/elenco, totale = lunghezza della lista). Prima era un «78» scritto a mano
+  // che contava i fenomeni «provabili», nessuno dei quali ha un esperimento (collaudo 22-12).
+  // Se l'elenco non risponde, nessun numero.
+  fetch('/v1/esperimenti/elenco', {headers:{'Accept':'application/json'}})
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){
+      var el=$('n-esperimenti'); if(!el || !d || !Array.isArray(d.esperimenti)) return;
+      var n=d.esperimenti.length; if(!n) return;
+      el.textContent = T({it: n+(n===1?' fenomeno':' fenomeni')+' con un esperimento pratico. ',
+                          en: n+(n===1?' phenomenon':' phenomena')+' with a practical experiment. ',
+                          es: n+(n===1?' fenómeno':' fenómenos')+' con un experimento práctico. '});
+    })
+    .catch(function(){});
 
   // --- esperimento del giorno ---
   fetch('/v1/esperimento-del-giorno', {headers:{'Accept':'application/json'}})

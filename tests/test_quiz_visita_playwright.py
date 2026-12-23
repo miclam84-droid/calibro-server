@@ -1,7 +1,7 @@
-"""/impara nel browser vero (Playwright), rilievi del revisore 17/12.
-Una semplice visita, e anche l'apertura del quiz di una lezione non in cache, NON fanno POST
-(il POST chiama l'AI): compare «Genera il quiz» con una riga che dice che usa l'AI, e il POST
-parte solo al clic. Se il POST risponde 429 si legge il messaggio del server.
+"""/impara nel browser vero (Playwright), rilievi del revisore 17/12, aggiornati il 22/12.
+Una semplice visita, e anche l'apertura di una lezione il cui quiz non è in cache, NON fanno POST
+(il POST chiama l'AI). Dal 22/12 la pagina non mostra più «Genera il quiz»: senza quiz pronto
+compare «Quiz in preparazione».
 La pagina è il template VERO servito da Flask; le API sono finte (intercettate dal browser).
 Senza Playwright o senza Chromium il test viene saltato (in CI non c'è)."""
 import json
@@ -15,7 +15,6 @@ sync_api = pytest.importorskip("playwright.sync_api")
 from js_funzioni import RADICE  # noqa: E402
 from routes.pagina_impara import bp_pag_impara  # noqa: E402
 
-MSG = "Troppe generazioni in poco tempo. Attendi un minuto."
 QUIZ = {"quiz": {"domanda": "Quanto sale?", "opzioni": ["2%", "5%"], "corretta": 0, "spiegazione": "2 g"}}
 
 
@@ -76,33 +75,26 @@ def _pagina(browser, server, risposta_post):
     return ctx, pg, quiz
 
 
-def test_visita_e_apertura_quiz_senza_post(browser, server):
+def test_visita_e_apertura_lezione_senza_post(browser, server):
+    """22/12: la pagina non offre più «Genera il quiz» (quiz scritti dall'AI: decide Michele).
+    Aprire la lezione legge il quiz dalla cache con UN GET; se manca, «Quiz in preparazione»."""
     ctx, pg, quiz = _pagina(browser, server, (200, QUIZ))
     try:
         assert quiz == []                       # la sola visita non tocca /quiz
-        pg.click(".disc")
-        pg.click("#btn-quiz")                   # «Mettiti alla prova»: solo lettura della cache
-        pg.wait_for_selector("#btn-quiz-genera")
+        pg.click("#disc-grid .disc")
+        pg.wait_for_selector("#quiz-prep")
         pg.wait_for_timeout(300)
-        assert quiz == ["GET"]                  # nessun POST automatico
-        testo = pg.inner_text("#quiz-wrap")
-        assert "Genera il quiz" in testo
-        assert "AI" in pg.inner_text("#quiz-nota-ai")
-        pg.click("#btn-quiz-genera")            # solo il clic esplicito fa POST
-        pg.wait_for_selector(".quiz-opt, #quiz-wrap :text('Quanto sale?')")
-        assert quiz == ["GET", "POST"]
+        assert quiz == ["GET"]                  # solo lettura della cache, nessun POST
+        assert "Quiz in preparazione" in pg.inner_text("#quiz-wrap")
+        assert pg.query_selector("#btn-quiz-genera") is None
+        assert not pg.is_visible("#btn-quiz")
     finally:
         ctx.close()
 
 
-def test_post_429_mostra_il_messaggio_del_server(browser, server):
-    ctx, pg, quiz = _pagina(browser, server, (429, {"errore": "rate_limit", "messaggio": MSG}))
-    try:
-        pg.click(".disc")
-        pg.click("#btn-quiz")
-        pg.click("#btn-quiz-genera")
-        pg.wait_for_function("document.getElementById('quiz-wrap').innerText.indexOf(%s) >= 0" % json.dumps(MSG),
-                             timeout=5000)
-        assert quiz == ["GET", "POST"]
-    finally:
-        ctx.close()
+def test_pagina_senza_post_al_quiz():
+    """Nel template non c'è più nessuna chiamata POST a /quiz (la generazione AI resta solo lato
+    server, raggiungibile da chi la chiama esplicitamente: decisione di Michele se riaprirla)."""
+    t = open(RADICE + "/templates/impara.html", encoding="utf-8").read()
+    assert "method:'POST'" not in t and 'method:"POST"' not in t
+    assert "Genera il quiz" not in t

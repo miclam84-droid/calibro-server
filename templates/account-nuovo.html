@@ -92,6 +92,28 @@
   }
   .acc-pro-info strong{ color:var(--ink); }
 
+  /* elimina account: separato da una riga, colore di avviso, non il primo pulsante che si vede */
+  .acc-canc{ margin-top:26px; padding-top:16px; border-top:1px solid var(--riga); }
+  .acc-canc-btn{
+    font-family:var(--sans); font-weight:600; font-size:13px; color:var(--oxblood);
+    background:none; border:0; padding:0; cursor:pointer; text-decoration:underline;
+  }
+  .acc-canc-btn:focus-visible{ outline:2px solid var(--ink); outline-offset:2px; }
+  .acc-canc-box{
+    margin-top:12px; background:var(--panel); border:1px solid var(--oxblood); border-radius:var(--r);
+    padding:13px 14px;
+  }
+  .acc-canc-box[hidden]{ display:none; }
+  .acc-canc-box h3{ font-family:var(--display); font-weight:800; font-size:16px; margin:0; color:var(--ink); }
+  .acc-canc-box p{ font-size:13px; color:var(--ink-soft); line-height:1.5; margin:8px 0 0; }
+  .acc-canc-spunta{ display:flex; gap:8px; align-items:flex-start; margin-top:12px; font-size:13px; color:var(--ink); line-height:1.4; }
+  .acc-canc-spunta input{ margin-top:2px; }
+  .acc-canc-azioni{ display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  .acc-canc-azioni .btn{ flex:1 1 140px; }
+  .acc-canc-avanti, .acc-canc-conferma{ background:var(--oxblood); border-color:var(--oxblood); color:#fff; }
+  .acc-canc-conferma[disabled]{ opacity:.5; cursor:default; filter:none; }
+  .acc-canc-esito{ font-size:14px !important; color:var(--ink) !important; line-height:1.55; white-space:pre-line; }
+
   /* nota onestà in fondo */
   .acc-nota{
     margin-top:22px; background:var(--panel); border:1px solid var(--riga); border-radius:var(--r);
@@ -136,6 +158,49 @@
 
       <div class="acc-logout">
         <button type="button" class="btn btn--ghost btn--block" id="btn-logout" data-i18n="acc_esci">Esci</button>
+      </div>
+
+      <!-- ELIMINA ACCOUNT (spec SPEC-CANCELLAZIONE-ACCOUNT §5): due passi DENTRO la pagina.
+           Il primo clic apre solo la spiegazione; la chiamata parte solo dal pulsante finale,
+           attivo con password scritta e casella spuntata. Nessuna finestra di dialogo del browser. -->
+      <div class="acc-canc" id="acc-canc">
+        <button type="button" class="acc-canc-btn" id="btn-canc-apri" aria-expanded="false" aria-controls="canc-passo1" data-i18n="acc_cancella_btn">Elimina account</button>
+
+        <div class="acc-canc-box" id="canc-passo1" hidden>
+          <h3 data-i18n="acc_cancella_titolo">Vuoi cancellare l'account?</h3>
+          <p data-i18n="acc_cancella_cosa">Cancelliamo: email e password, quaderno, misure, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.</p>
+          <p data-i18n="acc_cancella_non">Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe) e i dati salvati su un dispositivo senza account. Per questi scrivi a privacy@matterlab.app.</p>
+          <div class="acc-canc-azioni">
+            <button type="button" class="btn btn--ghost" id="btn-canc-annulla1" data-i18n="acc_cancella_annulla">Annulla</button>
+            <button type="button" class="btn acc-canc-avanti" id="btn-canc-avanti" data-i18n="acc_cancella_avanti">Continua</button>
+          </div>
+        </div>
+
+        <form class="acc-canc-box" id="canc-passo2" novalidate hidden>
+          <label class="acc-field">
+            <span data-i18n="acc_cancella_pw">Scrivi la tua password per confermare</span>
+            <input type="password" name="password" id="canc-pw" autocomplete="current-password" placeholder="••••••••">
+          </label>
+          <label class="acc-canc-spunta">
+            <input type="checkbox" id="canc-spunta">
+            <span data-i18n="acc_cancella_spunta">Ho capito che non si può annullare</span>
+          </label>
+          <div class="acc-canc-azioni">
+            <button type="button" class="btn btn--ghost" id="btn-canc-annulla2" data-i18n="acc_cancella_annulla">Annulla</button>
+            <button type="submit" class="btn acc-canc-conferma" id="btn-canc-conferma" disabled data-i18n="acc_cancella_conferma">Cancella definitivamente</button>
+          </div>
+          <div class="acc-msg" id="canc-msg" hidden role="status" aria-live="polite"></div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ============ ESITO: ACCOUNT CANCELLATO ============
+         Mostra PER INTERO il testo del server (cancellazione_account.MESSAGGI), poi «Vai alla home».
+         La sessione su questo dispositivo è già stata tolta. -->
+    <div class="acc-stato" id="acc-cancellato" hidden aria-live="polite">
+      <p class="acc-canc-esito" id="acc-cancellato-txt"></p>
+      <div class="acc-actions">
+        <a class="btn btn--block" href="/nuovo" id="btn-canc-home" data-i18n="acc_cancella_home">Vai alla home</a>
       </div>
     </div>
 
@@ -242,6 +307,17 @@ window.I18N_DICT = {
   acc_imposta_password: {it:"Imposta la password", en:"Set the password", es:"Establecer la contraseña"},
   acc_esci: {it:"Esci", en:"Sign out", es:"Salir"},
   acc_sei_dentro: {it:"Sei collegato", en:"You're signed in", es:"Has iniciado sesión"},
+  // elimina account — testi della spec SPEC-CANCELLAZIONE-ACCOUNT §5 (PR #790); l'esito è il testo del server
+  acc_cancella_btn: {it:"Elimina account", en:"Delete account", es:"Eliminar cuenta"},
+  acc_cancella_titolo: {it:"Vuoi cancellare l'account?", en:"Do you want to delete your account?", es:"¿Quieres eliminar tu cuenta?"},
+  acc_cancella_cosa: {it:"Cancelliamo: email e password, quaderno, misure, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.", en:"We will delete: email and password, notebook, measurements, menus (links and QR codes stop working), saved conversations and support requests. Usage statistics remain without your name. This cannot be undone.", es:"Eliminaremos: email y contraseña, cuaderno, mediciones, menús (los enlaces y QR dejan de funcionar), conversaciones guardadas y solicitudes de soporte. Las estadísticas de uso se mantienen sin tu nombre. No se puede deshacer."},
+  acc_cancella_non: {it:"Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe) e i dati salvati su un dispositivo senza account. Per questi scrivi a privacy@matterlab.app.", en:"We will not delete: your paid subscription (cancel it separately on Stripe) and data saved on a device without an account. For these, write to privacy@matterlab.app.", es:"No eliminaremos: la suscripción de pago (hay que cancelarla aparte en Stripe) ni los datos guardados en un dispositivo sin cuenta. Para esto escribe a privacy@matterlab.app."},
+  acc_cancella_avanti: {it:"Continua", en:"Continue", es:"Continuar"},
+  acc_cancella_annulla: {it:"Annulla", en:"Cancel", es:"Cancelar"},
+  acc_cancella_pw: {it:"Scrivi la tua password per confermare", en:"Enter your password to confirm", es:"Escribe tu contraseña para confirmar"},
+  acc_cancella_spunta: {it:"Ho capito che non si può annullare", en:"I understand this cannot be undone", es:"Entiendo que no se puede deshacer"},
+  acc_cancella_conferma: {it:"Cancella definitivamente", en:"Delete permanently", es:"Eliminar definitivamente"},
+  acc_cancella_home: {it:"Vai alla home", en:"Go to the home page", es:"Ir al inicio"},
   acc_piano_free: {it:"Piano Free", en:"Free plan", es:"Plan Free"},
   acc_piano_pro: {it:"Piano Pro", en:"Pro plan", es:"Plan Pro"},
   acc_pro_in_arrivo: {it:"<strong>Abbonamento Pro in arrivo.</strong> Le funzioni avanzate (voce e foto) arriveranno con un piano Pro. Non è ancora attivabile: per ora l'account è gratuito e serve a non perdere i tuoi dati.", en:"<strong>Pro plan coming soon.</strong> Advanced features (voice and photo) will arrive with a Pro plan. It isn't available to activate yet: for now the account is free and keeps your data from being lost.", es:"<strong>Suscripción Pro en camino.</strong> Las funciones avanzadas (voz y foto) llegarán con un plan Pro. Aún no se puede activar: por ahora la cuenta es gratuita y sirve para no perder tus datos."},
@@ -325,10 +401,14 @@ window.I18N_DICT = {
   if($("vai-reset")) $("vai-reset").addEventListener("click", function(){ vaiTab("reset"); });
 
   // ── render stato loggato / ospite ──
+  var accountCancellato = false;   // dopo una cancellazione riuscita resta visibile solo l'esito
   function render(){
     var loggato = !!getTok();
     var stato = $("acc-stato");
     var ospite = $("acc-ospite");
+    var esito = $("acc-cancellato");
+    if(esito) esito.hidden = !accountCancellato;
+    if(accountCancellato){ if(stato) stato.hidden = true; if(ospite) ospite.hidden = true; return; }
     if(stato) stato.hidden = !loggato;
     if(ospite) ospite.hidden = loggato;
     if(!loggato) return;
@@ -491,9 +571,99 @@ window.I18N_DICT = {
 
   // ── ESCI ──
   if($("btn-logout")) $("btn-logout").addEventListener("click", function(){
+    cancChiudi();
     pulisciSessione();
     render();
     vaiTab("accedi");
+  });
+
+  // ── ELIMINA ACCOUNT (DELETE /v1/auth/cancella-account, PR #790) ──
+  // Passo 1: solo spiegazione, nessuna chiamata. Passo 2: password + casella; il pulsante
+  // finale si attiva solo con entrambe. Una sola chiamata per clic (pulsante bloccato in volo).
+  // Testi dell'esito e degli errori: quelli del server (cancellazione_account.MESSAGGI).
+  var ERRORI_SESSIONE = ["autenticazione richiesta", "authentication required", "autenticación requerida"];
+  var cancInVolo = false;
+  function cancMsg(){ return $("canc-msg"); }
+  function cancAggiornaConferma(){
+    var b = $("btn-canc-conferma"), pw = $("canc-pw"), sp = $("canc-spunta");
+    if(b) b.disabled = cancInVolo || !(pw && pw.value) || !(sp && sp.checked);
+  }
+  function cancChiudi(){
+    var p1 = $("canc-passo1"), p2 = $("canc-passo2"), ap = $("btn-canc-apri");
+    if(p1) p1.hidden = true;
+    if(p2) p2.hidden = true;
+    if(ap){ ap.hidden = false; ap.setAttribute("aria-expanded", "false"); }
+    if($("canc-pw")) $("canc-pw").value = "";
+    if($("canc-spunta")) $("canc-spunta").checked = false;
+    pulisciMsg(cancMsg());
+    cancAggiornaConferma();
+  }
+  if($("btn-canc-apri")) $("btn-canc-apri").addEventListener("click", function(){
+    var p1 = $("canc-passo1");
+    if(p1) p1.hidden = false;
+    this.setAttribute("aria-expanded", "true");
+  });
+  if($("btn-canc-annulla1")) $("btn-canc-annulla1").addEventListener("click", cancChiudi);
+  if($("btn-canc-annulla2")) $("btn-canc-annulla2").addEventListener("click", cancChiudi);
+  if($("btn-canc-avanti")) $("btn-canc-avanti").addEventListener("click", function(){
+    var p1 = $("canc-passo1"), p2 = $("canc-passo2");
+    if(p1) p1.hidden = true;
+    if(p2) p2.hidden = false;
+    try{ $("canc-pw").focus(); }catch(e){}
+    cancAggiornaConferma();
+  });
+  if($("canc-pw")) $("canc-pw").addEventListener("input", cancAggiornaConferma);
+  if($("canc-spunta")) $("canc-spunta").addEventListener("change", cancAggiornaConferma);
+  if($("canc-passo2")) $("canc-passo2").addEventListener("submit", function(e){
+    e.preventDefault();
+    var pw = $("canc-pw") ? $("canc-pw").value : "";
+    var sp = $("canc-spunta");
+    var msg = cancMsg();
+    if(cancInVolo) return;
+    if(!pw || !(sp && sp.checked)){ cancAggiornaConferma(); return; }   // nessuna chiamata senza i due passi
+    var btn = $("btn-canc-conferma");
+    cancInVolo = true; cancAggiornaConferma();
+    var orig = btn ? btn.textContent : "";
+    if(btn) btn.textContent = LL({it:"Cancellazione…", en:"Deleting…", es:"Eliminando…"});
+    pulisciMsg(msg);
+    fetch("/v1/auth/cancella-account", {
+      method:"DELETE",
+      headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + getTok() },
+      body: JSON.stringify({ password:pw, lang:(window._lang||"it") })
+    }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {status:r.status, ok:r.ok, j:j}; }); })
+    .then(function(res){
+      cancInVolo = false;
+      if(btn) btn.textContent = orig;
+      var j = res.j || {};
+      if(res.ok && j.ok){
+        // riuscita: via la sessione da questo dispositivo, poi l'esito del server per intero
+        pulisciSessione();
+        accountCancellato = true;
+        var t = $("acc-cancellato-txt");
+        if(t) t.textContent = j.messaggio || "";
+        render();
+        try{ $("btn-canc-home").focus(); }catch(e){}
+        return;
+      }
+      var err = j.errore || LL({
+        it:"Il server non ha risposto come previsto (codice " + res.status + "). Riprova tra poco o scrivi a privacy@matterlab.app.",
+        en:"The server did not respond as expected (code " + res.status + "). Try again shortly or write to privacy@matterlab.app.",
+        es:"El servidor no ha respondido como se esperaba (código " + res.status + "). Inténtalo de nuevo en un momento o escribe a privacy@matterlab.app."
+      });
+      if(res.status === 401 && ERRORI_SESSIONE.indexOf(String(j.errore||"").toLowerCase()) >= 0){
+        // sessione scaduta o non valida: si torna ad «Accedi» con il messaggio del server
+        cancChiudi(); pulisciSessione(); render(); vaiTab("accedi");
+        mostraMsg(msgDi(tabs.accedi.form), err, "err");
+        return;
+      }
+      cancAggiornaConferma();
+      mostraMsg(msg, err, "err");   // password sbagliata, 500, 503…: si resta al secondo passo
+    }).catch(function(){
+      cancInVolo = false;
+      if(btn) btn.textContent = orig;
+      cancAggiornaConferma();
+      mostraMsg(msg, LL({it:"Rete non raggiungibile. Riprova.", en:"Network unreachable. Try again.", es:"Red no disponible. Inténtalo de nuevo."}), "err");
+    });
   });
 
   // ── query string: verifica email · reset token ──
