@@ -70,6 +70,57 @@ def test_ogni_url_dei_font_esiste():
     assert mancanti == [], mancanti
 
 
+def _url_di_font_face():
+    """(file, url, percorso risolto o None) per ogni url() dentro una @font-face di qualunque
+    CSS in static/ e dei template (stili in linea). Gli url relativi si risolvono rispetto al
+    CSS che li contiene, come fa il browser; quelli /static/... rispetto alla radice."""
+    out = []
+    sorgenti = glob.glob(os.path.join(RADICE, "static/**/*.css"), recursive=True)
+    sorgenti += glob.glob(os.path.join(RADICE, "templates/**/*.html"), recursive=True)
+    for p in sorgenti:
+        testo = open(p, encoding="utf-8", errors="ignore").read()
+        for blocco in re.findall(r"@font-face\s*\{([^}]*)\}", testo):
+            for u in re.findall(r"url\(\s*['\"]?([^'\")]+?)['\"]?\s*\)", blocco):
+                if u.startswith("data:") or re.match(r"^(https?:)?//", u):
+                    continue                                   # esterni: li guarda l'altro test
+                u = u.split("?")[0].split("#")[0]
+                if u.startswith("/static/"):
+                    risolto = os.path.join(RADICE, u.lstrip("/"))
+                elif p.endswith(".css") and not u.startswith("/"):
+                    risolto = os.path.normpath(os.path.join(os.path.dirname(p), u))
+                else:
+                    risolto = None                             # relativo in un template: ambiguo
+                out.append((os.path.relpath(p, RADICE), u, risolto))
+    return out
+
+
+def test_ogni_url_di_font_face_punta_a_un_file_esistente():
+    """Tutte le @font-face del progetto (CSS in static/ e template), non solo i woff2 dei CSS
+    dei font: anche i .ttf di matter.css e gli stili in linea di templates/index2.html."""
+    voci = _url_di_font_face()
+    assert len(voci) >= 120, len(voci)
+    sbagliati = ["%s -> %s" % (f, u) for f, u, r in voci if r is None or not os.path.isfile(r)]
+    assert sbagliati == [], sbagliati
+
+
+def test_leggimi_elenca_ogni_file_di_font():
+    """static/fonts/LEGGIMI.md documenta ogni file di font (chi lo carica, peso, licenza,
+    residui): un file nuovo senza riga nel LEGGIMI fa fallire il test."""
+    leggimi = leggi("static/fonts/LEGGIMI.md")
+    righe = re.findall(r"`([^`]+\.(?:woff2|ttf))`", leggimi)
+    coperti = set()
+    for r in righe:
+        for variante in (r.replace("[-ext]", ""), r.replace("[-ext]", "-ext")):
+            m = re.search(r"\{([\d,]+)\}", variante)
+            for peso in (m.group(1).split(",") if m else [None]):
+                coperti.add(variante.replace(m.group(0), peso) if m else variante)
+    file_font = sorted(os.path.relpath(p, os.path.join(RADICE, "static/fonts"))
+                       for p in glob.glob(os.path.join(RADICE, "static/fonts/**/*"), recursive=True)
+                       if p.endswith((".woff2", ".ttf", ".otf", ".woff")))
+    mancanti = [f for f in file_font if f not in coperti]
+    assert mancanti == [], mancanti
+
+
 def test_font_display_swap_ovunque():
     for c in glob.glob(os.path.join(RADICE, "static/fonts/**/*.css"), recursive=True):
         testo = open(c, encoding="utf-8").read()
