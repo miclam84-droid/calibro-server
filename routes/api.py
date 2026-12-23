@@ -443,15 +443,15 @@ def _alias_ahn(nome):
     return _ALIAS_AHN.get(k) or (kn if kn.isalpha() or "_" in kn else None)
 
 
-# ── AFFILIATI VINO/BIRRA ────────────────────────────────────────────────
-# Tag affiliato da impostare dopo l'iscrizione ai programmi (ottobre 2026).
-# Struttura come Amazon Associates per gli strumenti: link di ricerca verso
-# e-commerce, il tag si aggiunge in coda quando disponibile.
-AFFILIATE_TAGS = {
-    "tannico": os.environ.get("TANNICO_TAG", ""),      # es. "?ref=matterlab"
-    "vivino": os.environ.get("VIVINO_TAG", ""),
-    "callmewine": os.environ.get("CALLMEWINE_TAG", ""),
-}
+# ── NEGOZI VINO/BIRRA ───────────────────────────────────────────────────
+# Tutti SPENTI per default con l'unica bandiera LINK_NEGOZI_ATTIVI (affiliati.py).
+# Nessun programma di affiliazione e' attivo oggi (Vivino: nessun programma aperto per
+# l'Italia; Tannico: Webgains; Callmewine: da verificare) e per gli alcolici serve prima
+# il parere dell'avvocato (L. 125/2001, art. 13). Quando ci sara' una rete approvata,
+# _link_vino_birra va riscritta col deeplink della rete al posto del parametro.
+# Variabili per i tag (facoltative): TANNICO_TAG, VIVINO_TAG, CALLMEWINE_TAG
+# ("ref=abc", "?ref=abc" o "abc"); vengono aggiunte come parametro con urllib.parse.
+import affiliati
 
 def _classifica_bevanda(query):
     """Classifica una bevanda come 'vino' o 'birra' in modo affidabile (era il bug: IPA->vino).
@@ -476,23 +476,48 @@ def _classifica_bevanda(query):
     return "vino"  # default prudente
 
 def _link_vino_birra(query, categoria="vino"):
-    """Genera link di ricerca verso e-commerce per un vino/birra.
-    Il tag affiliato viene aggiunto se configurato (via env var)."""
-    from urllib.parse import quote_plus
-    q = quote_plus(query)
-    links = []
+    """Link di ricerca verso i negozi per un vino/birra. Lista VUOTA se LINK_NEGOZI_ATTIVI
+    e' spenta (default). URL costruiti con urllib.parse (prima: '?q=...?ref=' rotto)."""
+    if not affiliati.negozi_attivi():
+        return []
+    query = (query or "").strip()
+    if not query:
+        return []
     if categoria in ("vino", "wine"):
-        links = [
-            {"store": "Tannico", "url": f"https://www.tannico.it/catalogsearch/result/?q={q}{AFFILIATE_TAGS['tannico']}"},
-            {"store": "Vivino", "url": f"https://www.vivino.com/search/wines?q={q}{AFFILIATE_TAGS['vivino']}"},
-            {"store": "Callmewine", "url": f"https://www.callmewine.com/ricerca?q={q}{AFFILIATE_TAGS['callmewine']}"},
+        candidati = [
+            ("Tannico", "https://www.tannico.it/catalogsearch/result/", [("q", query)], "TANNICO_TAG"),
+            ("Vivino", "https://www.vivino.com/search/wines", [("q", query)], "VIVINO_TAG"),
+            ("Callmewine", "https://www.callmewine.com/ricerca", [("q", query)], "CALLMEWINE_TAG"),
         ]
     else:  # birra
-        links = [
-            {"store": "Vivino", "url": f"https://www.vivino.com/search?q={q}{AFFILIATE_TAGS['vivino']}"},
-            {"store": "Amazon", "url": f"https://www.amazon.it/s?k={q}+birra+artigianale"},
+        candidati = [
+            ("Vivino", "https://www.vivino.com/search", [("q", query)], "VIVINO_TAG"),
         ]
+    links = []
+    for store, base, param, tag_env in candidati:
+        url = affiliati.url_negozio(base, param, tag_env)
+        if url:
+            links.append({"store": store, "url": url})
+    if categoria not in ("vino", "wine"):
+        # Amazon segue le regole Amazon: tag + bandiera di ricerca, altrimenti niente.
+        amz = affiliati.amazon_ricerca_url(query + " birra artigianale")
+        if amz:
+            links.append({"store": "Amazon", "url": amz})
     return links
+
+
+def _campi_link_negozi(links, lang="it"):
+    """Testi di trasparenza per una lista di link negozi. Vuoto se non ci sono link."""
+    out = {}
+    if not links:
+        return out
+    if any(l.get("store") == "Amazon" for l in links):
+        out.update(affiliati.campi_trasparenza(lang))
+    if any(l.get("store") != "Amazon" for l in links) and any(
+            os.environ.get(k, "").strip() for k in ("TANNICO_TAG", "VIVINO_TAG", "CALLMEWINE_TAG")):
+        out["disclosure"] = "Link affiliati: acquistando tramite questi link supporti Matter senza costi aggiuntivi."
+    out["rel"] = affiliati.REL_LINK_AFFILIATI
+    return out
 
 
 def _estrai_nome_bevanda(testo):
@@ -685,10 +710,9 @@ def genera_ricetta_endpoint():
 def abbina_bevanda():
     """Dato un abbinamento vino/birra (query testuale), restituisce l'abbinamento.
     ?q=Barolo&cat=vino  oppure  ?q=IPA&cat=birra
-    NB: i link e-commerce sono CONGELATI per il lancio (il rilevamento categoria
-    sbagliava, es. IPA->vino, e un link sbagliato distrugge la fiducia più di
-    quanto renda l'affiliazione). Si riattivano dopo aver stabilizzato il rilevamento.
-    Flag: ABBINA_BEVANDA_LINK_ATTIVI (env, default off)."""
+    NB: i link e-commerce sono SPENTI (il rilevamento categoria sbagliava, es. IPA->vino,
+    e nessun programma di affiliazione e' attivo). Unica bandiera per tutti i negozi:
+    LINK_NEGOZI_ATTIVI (env, default off; prima era ABBINA_BEVANDA_LINK_ATTIVI)."""
     query = request.args.get("q", "").strip()
     cat = request.args.get("cat", "").strip()
     if not query:
@@ -696,19 +720,14 @@ def abbina_bevanda():
     # rilevamento categoria robusto: se non esplicito, classifico (IPA=birra, Barolo=vino)
     if cat not in ("vino", "birra", "wine"):
         cat = _classifica_bevanda(query)
-    import os as _os
-    link_attivi = _os.environ.get("ABBINA_BEVANDA_LINK_ATTIVI", "").lower() in ("1", "true", "yes")
     risp = {
         "query": query,
         "categoria": cat,
         "beta": True,
         "nota": "Suggerimento di categoria. Gli abbinamenti commerciali sono in preparazione.",
     }
-    if link_attivi:
-        risp["links"] = _link_vino_birra(query, cat)
-        risp["disclosure"] = "Link affiliati: acquistando tramite questi link supporti Matter Lab senza costi aggiuntivi."
-    else:
-        risp["links"] = []
+    risp["links"] = _link_vino_birra(query, cat)   # [] se LINK_NEGOZI_ATTIVI e' spenta
+    risp.update(_campi_link_negozi(risp["links"], request.args.get("lang", "it")))
     return jsonify(risp)
 
 
@@ -824,7 +843,7 @@ def _attrezzatura_per_tecnica(tecnica_id, tecnica_nome=""):
 
 @bp.route("/v1/attrezzatura/<tecnica_id>")
 def attrezzatura_tecnica(tecnica_id):
-    """Utensili consigliati per una tecnica, con link affiliati Amazon (tag via env AMAZON_TAG).
+    """Utensili consigliati per una tecnica; link Amazon solo se affiliati.py lo consente.
     Match per id esatto o per parola chiave (tecniche nuove del grafo)."""
     # recupero il nome della tecnica dal grafo per il match a parole chiave
     tecnica_nome = ""
@@ -838,56 +857,48 @@ def attrezzatura_tecnica(tecnica_id):
     if not utensili:
         return jsonify({"tecnica": tecnica_id, "attrezzatura": [],
                         "nota": "Nessuna attrezzatura specifica mappata per questa tecnica."})
-    from urllib.parse import quote_plus
-    tag = os.environ.get("AMAZON_TAG", "")
-    items = []
-    for u in utensili:
-        q = quote_plus(u)
-        url = f"https://www.amazon.it/s?k={q}"
-        if tag:
-            url += f"&tag={tag}"
-        items.append({"nome": u, "url": url})
+    # "url": link di ricerca Amazon solo con AMAZON_TAG + AMAZON_LINK_RICERCA_ATTIVI=1,
+    # altrimenti null (affiliati.py). /lab/<nome> usa solo "nome".
+    items = [{"nome": u, "url": affiliati.amazon_ricerca_url(u)} for u in utensili]
     out = {"tecnica": tecnica_id, "attrezzatura": items}
-    # La disclosure d'affiliazione si mostra SOLO quando il tag e' configurato: senza tag sono
-    # link di ricerca onesti, non affiliati — niente promessa falsa ("supporti Matter").
-    if tag:
-        out["disclosure"] = "Link affiliati: acquistando tramite questi link supporti Matter Lab senza costi aggiuntivi."
+    if any(i["url"] for i in items):
+        out.update(affiliati.campi_trasparenza(request.args.get("lang", "it")))
     return jsonify(out)
 
 @bp.route("/v1/prodotto")
 def prodotto_affiliato():
-    """Link affiliato per un prodotto/ingrediente specializzato. ?q=destrosio+gelateria
-    Restituisce Amazon + Special Ingredients (per additivi/texture: agar, xantana, lecitina...)."""
+    """Link negozio per un prodotto/ingrediente specializzato. ?q=destrosio+gelateria
+    Amazon + Special Ingredients (additivi/texture), ognuno solo se acceso (affiliati.py)."""
     query = request.args.get("q", "").strip()
     if not query:
         return jsonify({"errore": "query mancante (?q=...)"}), 400
-    from urllib.parse import quote_plus
-    q = quote_plus(query)
-    tag = os.environ.get("AMAZON_TAG", "")
-    tag_special = os.environ.get("SPECIAL_INGREDIENTS_TAG", "")
-    # Special Ingredients: negozio specializzato in additivi/texture per cucina tecnica.
-    # È lo store giusto per idrocolloidi, gelificanti, addensanti (agar, xantana, lecitina, ecc.).
+    # Amazon: solo con AMAZON_TAG + AMAZON_LINK_RICERCA_ATTIVI=1. Special Ingredients:
+    # solo con LINK_NEGOZI_ATTIVI=1 (nessun programma di affiliazione trovato, dominio da
+    # verificare). Senza link: "url" null e "stores" vuoto.
     _kw_special = ("agar", "xantana", "xanthan", "lecitina", "gellan", "gluco", "calcic",
                    "alginat", "carragenina", "pectina", "maltodestrina", "destrosio", "isomalto",
                    "sferificaz", "gelifica", "addensant", "idrocolloid", "citrato", "transglutaminasi")
     stores = []
-    amazon_url = f"https://www.amazon.it/s?k={q}"
-    if tag:
-        amazon_url += f"&tag={tag}"
-    stores.append({"store": "Amazon", "url": amazon_url})
+    amazon_url = affiliati.amazon_ricerca_url(query)
+    if amazon_url:
+        stores.append({"store": "Amazon", "url": amazon_url})
     if any(k in query.lower() for k in _kw_special):
-        si_url = f"https://www.specialingredients.it/ricerca?controller=search&s={q}"
-        if tag_special:
-            si_url += f"&ref={tag_special}"
-        stores.append({"store": "Special Ingredients", "url": si_url,
-                       "nota": "specializzato in additivi e texture per cucina tecnica"})
+        si_url = affiliati.url_negozio("https://www.specialingredients.it/ricerca",
+                                       [("controller", "search"), ("s", query)],
+                                       "SPECIAL_INGREDIENTS_TAG")
+        if si_url:
+            stores.append({"store": "Special Ingredients", "url": si_url,
+                           "nota": "specializzato in additivi e texture per cucina tecnica"})
     out = {
         "query": query,
-        "url": stores[0]["url"],   # retrocompatibile: url singolo = il primo
+        "url": stores[0]["url"] if stores else None,   # retrocompatibile: url singolo = il primo
         "stores": stores,
     }
-    # Disclosure SOLO col tag configurato: senza tag sono link di ricerca onesti, non affiliati.
-    if tag or tag_special:
+    if amazon_url:
+        out.update(affiliati.campi_trasparenza(request.args.get("lang", "it")))
+    if stores:
+        out["rel"] = affiliati.REL_LINK_AFFILIATI
+    if any(st["store"] != "Amazon" for st in stores) and os.environ.get("SPECIAL_INGREDIENTS_TAG", "").strip():
         out["disclosure"] = "Link affiliati: acquistando tramite questi link supporti Matter senza costi aggiuntivi."
     return jsonify(out)
 
@@ -927,66 +938,68 @@ def lievitazione_meteo():
 @bp.route("/v1/strumenti/<disciplina>")
 def strumenti(disciplina=None):
     """Restituisce gli strumenti di misura per disciplina.
-    Ogni strumento ha: nome, misura, numero_bersaglio, link_amazon."""
+    Ogni strumento ha: nome, misura, target, uso, amazon (link di ricerca o null).
+    Nessun prezzo: vietato accanto ai link Amazon senza le API di Amazon.
+    "cerca" (testo di ricerca) e' interno e non esce nella risposta."""
     STRUMENTI_DB = {
         "bar": [
-            {"nome":"pH-metro da banco","misura":"pH","target":"0-14","uso":"Misura l'acidità reale del cocktail. Un sour equilibrato sta tra pH 3,0 e 3,4 — sotto è aggressivo, sopra è piatto.","amazon":"https://www.amazon.it/s?k=phmetro+digitale+professionale","prezzo_approx":"€25-80"},
-            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"0-85°","uso":"Legge lo zucchero disciolto in sciroppi e liquori. Ti dà la dolcezza esatta invece di andare a occhio.","amazon":"https://www.amazon.it/s?k=rifrattometro+brix+professionale","prezzo_approx":"€15-60"},
-            {"nome":"Bilancia di precisione 0.1g","misura":"grammi","target":"0-500g","uso":"Pesa acidi, zuccheri e soluzioni con precisione 0,1g. La base per ricette ripetibili al decimo.","amazon":"https://www.amazon.it/s?k=bilancia+precisione+0.1g+cocktail","prezzo_approx":"€20-50"},
-            {"nome":"Alcolimetro/ebulliometro","misura":"ABV%","target":"0-100%","uso":"Verifica il grado alcolico finale del drink. Utile per batch e pre-mix dove l'ABV deve essere costante.","amazon":"https://www.amazon.it/s?k=alcolimetro+digitale","prezzo_approx":"€30-150"},
-            {"nome":"Termometro digitale sonda","misura":"°C","target":"-50/+300°C","uso":"Controlla la temperatura di servizio e degli infusi. La T finale di un drink shakerato sta tra -4 e -6°C.","amazon":"https://www.amazon.it/s?k=termometro+digitale+sonda+cucina","prezzo_approx":"€10-40"},
-            {"nome":"Jigger graduato","misura":"ml","target":"5-60ml","uso":"Dosa i volumi al millilitro. La differenza tra un drink ripetibile e uno che cambia ogni volta.","amazon":"https://www.amazon.it/s?k=jigger+professionale+graduato","prezzo_approx":"€5-25"},
+            {"nome":"pH-metro da banco","misura":"pH","target":"0-14","uso":"Misura l'acidità reale del cocktail. Un sour equilibrato sta tra pH 3,0 e 3,4 — sotto è aggressivo, sopra è piatto.","cerca":"phmetro digitale professionale"},
+            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"0-85°","uso":"Legge lo zucchero disciolto in sciroppi e liquori. Ti dà la dolcezza esatta invece di andare a occhio.","cerca":"rifrattometro brix professionale"},
+            {"nome":"Bilancia di precisione 0.1g","misura":"grammi","target":"0-500g","uso":"Pesa acidi, zuccheri e soluzioni con precisione 0,1g. La base per ricette ripetibili al decimo.","cerca":"bilancia precisione 0.1g cocktail"},
+            {"nome":"Alcolimetro/ebulliometro","misura":"ABV%","target":"0-100%","uso":"Verifica il grado alcolico finale del drink. Utile per batch e pre-mix dove l'ABV deve essere costante.","cerca":"alcolimetro digitale"},
+            {"nome":"Termometro digitale sonda","misura":"°C","target":"-50/+300°C","uso":"Controlla la temperatura di servizio e degli infusi. La T finale di un drink shakerato sta tra -4 e -6°C.","cerca":"termometro digitale sonda cucina"},
+            {"nome":"Jigger graduato","misura":"ml","target":"5-60ml","uso":"Dosa i volumi al millilitro. La differenza tra un drink ripetibile e uno che cambia ogni volta.","cerca":"jigger professionale graduato"},
         ],
         "caffe": [
-            {"nome":"Rifrattometro TDS caffè (VST/Atago)","misura":"TDS%","target":"1.15-1.55% filtro · 7-12% espresso","uso":"Misura la concentrazione dell'estratto. Filtro ben fatto sta a 1,15-1,55% TDS, espresso a 7-12%.","amazon":"https://www.amazon.it/s?k=rifrattometro+caffe+tds","prezzo_approx":"€50-300"},
-            {"nome":"Bilancia barista 0.1g con timer","misura":"grammi + tempo","target":"ratio 1:2-17","uso":"Pesa dose e resa col tempo. La base per un ratio costante (1:2 espresso, 1:16 filtro).","amazon":"https://www.amazon.it/s?k=bilancia+barista+timer+professionale","prezzo_approx":"€25-150"},
-            {"nome":"Termometro sonda digitale","misura":"°C","target":"90-96°C","uso":"Controlla la temperatura dell'acqua. L'estrazione ideale sta tra 90 e 96°C.","amazon":"https://www.amazon.it/s?k=termometro+sonda+caffetteria","prezzo_approx":"€10-40"},
-            {"nome":"Manometro espresso","misura":"bar","target":"9 bar","uso":"Verifica la pressione in erogazione. Lo standard è 9 bar — fuori range l'estrazione cambia.","amazon":"https://www.amazon.it/s?k=manometro+macchina+espresso","prezzo_approx":"€15-60"},
+            {"nome":"Rifrattometro TDS caffè (VST/Atago)","misura":"TDS%","target":"1.15-1.55% filtro · 7-12% espresso","uso":"Misura la concentrazione dell'estratto. Filtro ben fatto sta a 1,15-1,55% TDS, espresso a 7-12%.","cerca":"rifrattometro caffe tds"},
+            {"nome":"Bilancia barista 0.1g con timer","misura":"grammi + tempo","target":"ratio 1:2-17","uso":"Pesa dose e resa col tempo. La base per un ratio costante (1:2 espresso, 1:16 filtro).","cerca":"bilancia barista timer professionale"},
+            {"nome":"Termometro sonda digitale","misura":"°C","target":"90-96°C","uso":"Controlla la temperatura dell'acqua. L'estrazione ideale sta tra 90 e 96°C.","cerca":"termometro sonda caffetteria"},
+            {"nome":"Manometro espresso","misura":"bar","target":"9 bar","uso":"Verifica la pressione in erogazione. Lo standard è 9 bar — fuori range l'estrazione cambia.","cerca":"manometro macchina espresso"},
         ],
         "panificazione": [
-            {"nome":"pH-metro","misura":"pH","target":"pH madre: 3.7-3.9","uso":"Legge l'acidità della madre. Una madre in forza sta a pH 3,7-3,9: sotto è troppo acida, sopra è debole.","amazon":"https://www.amazon.it/s?k=phmetro+lievito+madre","prezzo_approx":"€25-80"},
-            {"nome":"Termometro sonda digitale","misura":"°C","target":"96-98°C interno pane","uso":"Controlla la temperatura dell'impasto e la cottura interna. Il pane è cotto a 96-98°C al cuore.","amazon":"https://www.amazon.it/s?k=termometro+sonda+forno+pane","prezzo_approx":"€10-40"},
-            {"nome":"Bilancia professionale 1g","misura":"grammi","target":"baker%","uso":"Pesa gli ingredienti in baker's percentage. La precisione fa la differenza sull'idratazione.","amazon":"https://www.amazon.it/s?k=bilancia+professionale+panificazione","prezzo_approx":"€20-80"},
-            {"nome":"Igrometro forno","misura":"umidità%","target":"80-90% primi minuti cottura","uso":"Controlla l'umidità in camera. I primi minuti a 80-90% danno crosta e sviluppo giusti.","amazon":"https://www.amazon.it/s?k=igrometro+forno+cottura+pane","prezzo_approx":"€15-50"},
-            {"nome":"Acidimetro titolabile","misura":"acido lattico%","target":"0.5-2%","uso":"Misura l'acidità totale, non solo il pH. Dice quanto acido c'è davvero da tamponare.","amazon":"https://www.amazon.it/s?k=kit+acidita+titolabile+vino","prezzo_approx":"€20-60"},
+            {"nome":"pH-metro","misura":"pH","target":"pH madre: 3.7-3.9","uso":"Legge l'acidità della madre. Una madre in forza sta a pH 3,7-3,9: sotto è troppo acida, sopra è debole.","cerca":"phmetro lievito madre"},
+            {"nome":"Termometro sonda digitale","misura":"°C","target":"96-98°C interno pane","uso":"Controlla la temperatura dell'impasto e la cottura interna. Il pane è cotto a 96-98°C al cuore.","cerca":"termometro sonda forno pane"},
+            {"nome":"Bilancia professionale 1g","misura":"grammi","target":"baker%","uso":"Pesa gli ingredienti in baker's percentage. La precisione fa la differenza sull'idratazione.","cerca":"bilancia professionale panificazione"},
+            {"nome":"Igrometro forno","misura":"umidità%","target":"80-90% primi minuti cottura","uso":"Controlla l'umidità in camera. I primi minuti a 80-90% danno crosta e sviluppo giusti.","cerca":"igrometro forno cottura pane"},
+            {"nome":"Acidimetro titolabile","misura":"acido lattico%","target":"0.5-2%","uso":"Misura l'acidità totale, non solo il pH. Dice quanto acido c'è davvero da tamponare.","cerca":"kit acidita titolabile vino"},
         ],
         "pasticceria": [
-            {"nome":"Termometro digitale sonda","misura":"°C","target":"crema 82-84°C · caramello 160°C","uso":"Controlla creme e zuccheri cotti. Crema inglese a 82-84°C, caramello a 160°C.","amazon":"https://www.amazon.it/s?k=termometro+sonda+pasticceria","prezzo_approx":"€10-40"},
-            {"nome":"Bilancia 0.1g","misura":"grammi","target":"precisione fondamentale","uso":"In pasticceria la precisione è tutto: 0,1g cambia la resa di meringhe e gel.","amazon":"https://www.amazon.it/s?k=bilancia+precisione+pasticceria","prezzo_approx":"€20-50"},
-            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"sciroppi · confetture ≥65°","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","amazon":"https://www.amazon.it/s?k=rifrattometro+brix+pasticceria","prezzo_approx":"€15-60"},
-            {"nome":"Termometro IR (infrarossi)","misura":"°C","target":"temperaggio cioccolato 28-32°C","uso":"Legge la superficie senza contatto. Fondamentale per il temperaggio (28-32°C).","amazon":"https://www.amazon.it/s?k=termometro+infrarossi+cucina+professionale","prezzo_approx":"€20-60"},
+            {"nome":"Termometro digitale sonda","misura":"°C","target":"crema 82-84°C · caramello 160°C","uso":"Controlla creme e zuccheri cotti. Crema inglese a 82-84°C, caramello a 160°C.","cerca":"termometro sonda pasticceria"},
+            {"nome":"Bilancia 0.1g","misura":"grammi","target":"precisione fondamentale","uso":"In pasticceria la precisione è tutto: 0,1g cambia la resa di meringhe e gel.","cerca":"bilancia precisione pasticceria"},
+            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"sciroppi · confetture ≥65°","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","cerca":"rifrattometro brix pasticceria"},
+            {"nome":"Termometro IR (infrarossi)","misura":"°C","target":"temperaggio cioccolato 28-32°C","uso":"Legge la superficie senza contatto. Fondamentale per il temperaggio (28-32°C).","cerca":"termometro infrarossi cucina professionale"},
         ],
         "gelateria": [
-            {"nome":"Termometro sonda digitale","misura":"°C","target":"-10/-12°C servizio · -18°C conservazione","uso":"Controlla la temperatura di servizio e conservazione. Il gelato in vetrina sta a -10/-12°C, in conservazione a -18°C.","amazon":"https://www.amazon.it/s?k=termometro+sonda+gelateria+professionale","prezzo_approx":"€10-40"},
-            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"POD/PAC mix gelato","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","amazon":"https://www.amazon.it/s?k=rifrattometro+brix+gelateria","prezzo_approx":"€15-60"},
-            {"nome":"Bilancia professionale 1g","misura":"grammi","target":"overrun: peso × volume","uso":"Pesa gli ingredienti per il bilanciamento del mix. Base per calcolare PAC, POD e overrun.","amazon":"https://www.amazon.it/s?k=bilancia+professionale+gelateria","prezzo_approx":"€20-80"},
-            {"nome":"Misuratore Aw (attività acqua)","misura":"Aw","target":"<0.85 per sicurezza","uso":"Misura l'acqua libera. Sotto 0,85 il prodotto è sicuro dalla proliferazione.","amazon":"https://www.amazon.it/s?k=misuratore+attivita+acqua+aw","prezzo_approx":"€200-800"},
+            {"nome":"Termometro sonda digitale","misura":"°C","target":"-10/-12°C servizio · -18°C conservazione","uso":"Controlla la temperatura di servizio e conservazione. Il gelato in vetrina sta a -10/-12°C, in conservazione a -18°C.","cerca":"termometro sonda gelateria professionale"},
+            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"POD/PAC mix gelato","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","cerca":"rifrattometro brix gelateria"},
+            {"nome":"Bilancia professionale 1g","misura":"grammi","target":"overrun: peso × volume","uso":"Pesa gli ingredienti per il bilanciamento del mix. Base per calcolare PAC, POD e overrun.","cerca":"bilancia professionale gelateria"},
+            {"nome":"Misuratore Aw (attività acqua)","misura":"Aw","target":"<0.85 per sicurezza","uso":"Misura l'acqua libera. Sotto 0,85 il prodotto è sicuro dalla proliferazione.","cerca":"misuratore attivita acqua aw"},
         ],
         "vino": [
-            {"nome":"pH-metro da banco","misura":"pH","target":"pH vino 3.0-3.8","uso":"Legge l'acidità del vino. Bianchi freschi a pH 3,0-3,4, rossi 3,4-3,6.","amazon":"https://www.amazon.it/s?k=phmetro+enologico+vino","prezzo_approx":"€25-150"},
-            {"nome":"Kit acidità volatile","misura":"g/L acido acetico","target":"<0.6 g/L","uso":"Misura l'acido acetico. Sopra 0,6 g/L il vino sa di aceto: difetto da tenere sotto controllo.","amazon":"https://www.amazon.it/s?k=kit+acidita+volatile+vino","prezzo_approx":"€20-80"},
-            {"nome":"Rifrattometro mosto","misura":"°Brix/Babo","target":"maturità uva","uso":"Misura gli zuccheri dell'uva. Dice quando l'uva è matura per la vendemmia.","amazon":"https://www.amazon.it/s?k=rifrattometro+mosto+uva","prezzo_approx":"€15-50"},
-            {"nome":"Alcoolmetro Gay-Lussac","misura":"ABV%","target":"vino 10-15% vol","uso":"Verifica il grado del vino finito, tipicamente 10-15% vol.","amazon":"https://www.amazon.it/s?k=alcoolmetro+gay+lussac+vino","prezzo_approx":"€10-40"},
-            {"nome":"Kit SO2 libera/totale","misura":"mg/L","target":"SO2 libera 20-40 mg/L","uso":"Misura l'anidride solforosa. La SO2 libera va tenuta a 20-40 mg/L per proteggere il vino.","amazon":"https://www.amazon.it/s?k=kit+analisi+so2+vino","prezzo_approx":"€30-100"},
+            {"nome":"pH-metro da banco","misura":"pH","target":"pH vino 3.0-3.8","uso":"Legge l'acidità del vino. Bianchi freschi a pH 3,0-3,4, rossi 3,4-3,6.","cerca":"phmetro enologico vino"},
+            {"nome":"Kit acidità volatile","misura":"g/L acido acetico","target":"<0.6 g/L","uso":"Misura l'acido acetico. Sopra 0,6 g/L il vino sa di aceto: difetto da tenere sotto controllo.","cerca":"kit acidita volatile vino"},
+            {"nome":"Rifrattometro mosto","misura":"°Brix/Babo","target":"maturità uva","uso":"Misura gli zuccheri dell'uva. Dice quando l'uva è matura per la vendemmia.","cerca":"rifrattometro mosto uva"},
+            {"nome":"Alcoolmetro Gay-Lussac","misura":"ABV%","target":"vino 10-15% vol","uso":"Verifica il grado del vino finito, tipicamente 10-15% vol.","cerca":"alcoolmetro gay lussac vino"},
+            {"nome":"Kit SO2 libera/totale","misura":"mg/L","target":"SO2 libera 20-40 mg/L","uso":"Misura l'anidride solforosa. La SO2 libera va tenuta a 20-40 mg/L per proteggere il vino.","cerca":"kit analisi so2 vino"},
         ],
         "birra": [
-            {"nome":"Densimetro/areometro","misura":"densità/OG/FG","target":"OG 1.040-1.080","uso":"Misura la densità del mosto. OG prima della fermentazione (1.040-1.080), FG dopo.","amazon":"https://www.amazon.it/s?k=densimetro+birra+homebrewing","prezzo_approx":"€5-20"},
-            {"nome":"Rifrattometro birra","misura":"°Brix/Plato","target":"attenuation%","uso":"Legge i gradi Plato. Comodo per controlli veloci durante la cotta.","amazon":"https://www.amazon.it/s?k=rifrattometro+birra+professionale","prezzo_approx":"€15-50"},
-            {"nome":"pH-metro digitale","misura":"pH","target":"mash pH 5.2-5.4","uso":"Controlla il pH del mash. La zona giusta è 5,2-5,4 per l'azione degli enzimi.","amazon":"https://www.amazon.it/s?k=phmetro+digitale+birra","prezzo_approx":"€25-80"},
-            {"nome":"Termometro sonda","misura":"°C","target":"mash 62-72°C · lagerizzazione 0-2°C","uso":"Governa le soste enzimatiche del mash (62-72°C) e la lagerizzazione.","amazon":"https://www.amazon.it/s?k=termometro+sonda+birra+homebrewing","prezzo_approx":"€10-40"},
-            {"nome":"Manometro CO2 keg","misura":"bar","target":"carbonatazione 1.5-3 bar","uso":"Regola la carbonatazione in fusto, tra 1,5 e 3 bar secondo lo stile.","amazon":"https://www.amazon.it/s?k=manometro+co2+fusto+birra","prezzo_approx":"€15-50"},
+            {"nome":"Densimetro/areometro","misura":"densità/OG/FG","target":"OG 1.040-1.080","uso":"Misura la densità del mosto. OG prima della fermentazione (1.040-1.080), FG dopo.","cerca":"densimetro birra homebrewing"},
+            {"nome":"Rifrattometro birra","misura":"°Brix/Plato","target":"attenuation%","uso":"Legge i gradi Plato. Comodo per controlli veloci durante la cotta.","cerca":"rifrattometro birra professionale"},
+            {"nome":"pH-metro digitale","misura":"pH","target":"mash pH 5.2-5.4","uso":"Controlla il pH del mash. La zona giusta è 5,2-5,4 per l'azione degli enzimi.","cerca":"phmetro digitale birra"},
+            {"nome":"Termometro sonda","misura":"°C","target":"mash 62-72°C · lagerizzazione 0-2°C","uso":"Governa le soste enzimatiche del mash (62-72°C) e la lagerizzazione.","cerca":"termometro sonda birra homebrewing"},
+            {"nome":"Manometro CO2 keg","misura":"bar","target":"carbonatazione 1.5-3 bar","uso":"Regola la carbonatazione in fusto, tra 1,5 e 3 bar secondo lo stile.","cerca":"manometro co2 fusto birra"},
         ],
         "cucina": [
-            {"nome":"Termometro sonda digitale","misura":"°C","target":"manzo MR 55-57°C · pollo 74°C","uso":"Controlla la cottura al cuore. Manzo medium-rare 55-57°C, pollo sicuro a 74°C.","amazon":"https://www.amazon.it/s?k=termometro+sonda+cucina+professionale","prezzo_approx":"€10-40"},
-            {"nome":"pH-metro","misura":"pH","target":"fermentati pH<4.6","uso":"Legge l'acidità dei fermentati. Sotto pH 4,6 il prodotto è sicuro dalla proliferazione batterica.","amazon":"https://www.amazon.it/s?k=phmetro+cucina+fermentati","prezzo_approx":"€25-80"},
-            {"nome":"Termometro IR infrarossi","misura":"°C","target":"olio frittura 170-180°C","uso":"Legge la superficie: olio di frittura ideale a 170-180°C.","amazon":"https://www.amazon.it/s?k=termometro+infrarossi+cucina","prezzo_approx":"€20-60"},
-            {"nome":"Bilancia precisione 1g","misura":"grammi","target":"dosaggi sale/acido","uso":"Dosaggi esatti di sale e acidi, dove l'occhio sbaglia.","amazon":"https://www.amazon.it/s?k=bilancia+precisione+cucina+professionale","prezzo_approx":"€20-50"},
-            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"confetture ≥65°","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","amazon":"https://www.amazon.it/s?k=rifrattometro+brix+marmellata","prezzo_approx":"€15-60"},
+            {"nome":"Termometro sonda digitale","misura":"°C","target":"manzo MR 55-57°C · pollo 74°C","uso":"Controlla la cottura al cuore. Manzo medium-rare 55-57°C, pollo sicuro a 74°C.","cerca":"termometro sonda cucina professionale"},
+            {"nome":"pH-metro","misura":"pH","target":"fermentati pH<4.6","uso":"Legge l'acidità dei fermentati. Sotto pH 4,6 il prodotto è sicuro dalla proliferazione batterica.","cerca":"phmetro cucina fermentati"},
+            {"nome":"Termometro IR infrarossi","misura":"°C","target":"olio frittura 170-180°C","uso":"Legge la superficie: olio di frittura ideale a 170-180°C.","cerca":"termometro infrarossi cucina"},
+            {"nome":"Bilancia precisione 1g","misura":"grammi","target":"dosaggi sale/acido","uso":"Dosaggi esatti di sale e acidi, dove l'occhio sbaglia.","cerca":"bilancia precisione cucina professionale"},
+            {"nome":"Rifrattometro Brix","misura":"°Brix","target":"confetture ≥65°","uso":"Misura lo zucchero di sciroppi e confetture. Gelificazione sopra i 65° Brix.","cerca":"rifrattometro brix marmellata"},
         ],
     }
 
     # i18n: traduce solo i campi utente-facing (nome/misura/target/uso) via cache DB;
-    # amazon e prezzo_approx restano invariati. Fallback all'italiano se la traduzione fallisce.
+    # il link amazon resta invariato. Fallback all'italiano se la traduzione fallisce.
     lang = (request.args.get("lang") or "it").strip().lower()
     if lang not in ("it", "en", "es"):
         lang = "it"
@@ -1011,17 +1024,33 @@ def strumenti(disciplina=None):
             out.append(d)
         return out
 
+    def _con_link(lista):
+        # "amazon": ricerca Amazon solo con AMAZON_TAG + AMAZON_LINK_RICERCA_ATTIVI=1, altrimenti null
+        out = []
+        for st in lista:
+            d = {k: v for k, v in st.items() if k != "cerca"}
+            d["amazon"] = affiliati.amazon_ricerca_url(st.get("cerca", ""))
+            out.append(d)
+        return out
+
+    def _risposta(corpo, liste):
+        if any(st.get("amazon") for l in liste for st in l):
+            corpo.update(affiliati.campi_trasparenza(lang))
+        return jsonify(corpo)
+
     if disciplina:
         disc_norm = disciplina.lower().replace("caffetteria","caffe")
-        strumenti_disc = STRUMENTI_DB.get(disc_norm, [])
+        strumenti_disc = _con_link(STRUMENTI_DB.get(disc_norm, []))
         # per-disciplina: lista corta -> traduzione dal vivo (riscalda la cache), rientra nel timeout
-        return jsonify({"disciplina":disciplina,"strumenti":_tr_lista(strumenti_disc, solo_cache=False)})
+        lista = _tr_lista(strumenti_disc, solo_cache=False)
+        return _risposta({"disciplina":disciplina,"strumenti":lista}, [lista])
 
     # Tutti
-    if lang == "it":
-        return jsonify({"strumenti":STRUMENTI_DB})
-    # lista COMPLETA: cache-only -> mai timeout; i mancanti restano IT finché la cache si riscalda
-    return jsonify({"strumenti":{k:_tr_lista(v, solo_cache=True) for k,v in STRUMENTI_DB.items()}})
+    tutti = {k: _con_link(v) for k, v in STRUMENTI_DB.items()}
+    if lang != "it":
+        # lista COMPLETA: cache-only -> mai timeout; i mancanti restano IT finché la cache si riscalda
+        tutti = {k: _tr_lista(v, solo_cache=True) for k, v in tutti.items()}
+    return _risposta({"strumenti":tutti}, list(tutti.values()))
 
 @bp.route("/v1/stt", methods=["POST"])
 def stt():
@@ -1364,8 +1393,9 @@ def api_ricette_list():
             if lang=="en" and r.get("scheda_en"): desc=r["scheda_en"]
             elif lang=="es" and r.get("scheda_es"): desc=r["scheda_es"]
             vb = _parse(r.get("vino_birra")) or {}
-            # arricchisci con link affiliati estratti dal testo
-            if isinstance(vb, dict) and vb:
+            # arricchisci con link negozi estratti dal testo: SOLO con LINK_NEGOZI_ATTIVI
+            # (prima uscivano sempre, senza guardare nessuna bandiera)
+            if isinstance(vb, dict) and vb and affiliati.negozi_attivi():
                 vb_arricchito = dict(vb)
                 if vb.get("vino"):
                     nome_v = _estrai_nome_bevanda(vb["vino"])
@@ -3091,7 +3121,7 @@ def vino_per_piatto():
         suggerimenti.append({
             "categoria": cat,
             "descrizione": dati.get("descrizione", ""),
-            # ogni vino con i link shop (affiliati P2: compaiono nel Menu, contestuali - "cercalo su...")
+            # dove_comprarlo: [] finche' LINK_NEGOZI_ATTIVI e' spenta (default)
             "vini_consigliati": [{"nome": v["nome"], "territorio": v["territorio"], "perche": v["perche"],
                                   "dove_comprarlo": _link_vino_birra(v["nome"], "vino")} for v in vini[:3]],
         })
@@ -3101,9 +3131,8 @@ def vino_per_piatto():
         "suggerimenti": suggerimenti,
         "nota": "Il vino dialoga col piatto: l'acidità pulisce il grasso, il tannino sgrassa, la bollicina rinfresca il fritto.",
     }
-    # Disclosure SOLO se almeno un tag e-commerce e' configurato: altrimenti sono link di ricerca onesti.
-    if any(AFFILIATE_TAGS.values()):
-        out["disclosure"] = "I link ai negozi sono affiliati: acquistando tramite questi supporti Matter, senza costi aggiuntivi per te."
+    tutti_link = [l for sg in suggerimenti for v in sg["vini_consigliati"] for l in v["dove_comprarlo"]]
+    out.update(_campi_link_negozi(tutti_link, request.args.get("lang", "it")))
     return jsonify(out)
 
 

@@ -657,9 +657,10 @@ function mnCartaVini(){
           var vini=(s.vini_consigliati||[]).slice(0,2).map(function(vc){return esc(vc.nome)+(vc.territorio?' ('+esc(vc.territorio)+')':'');}).join(' · ');
           var aff='';
           var dove=vc0.dove_comprarlo||[];
-          if(dove.length){ aff='<div class="aff-links">'+dove.slice(0,3).map(function(st){return '<a class="aff-link" href="'+esc(st.url)+'" target="_blank" rel="noopener">'+esc(st.store)+'</a>';}).join('<span class="aff-sep">·</span>')+'</div>'; }
+          if(dove.length){ aff='<div class="aff-links">'+dove.slice(0,3).map(function(st){return '<a class="aff-link" href="'+esc(st.url)+'" target="_blank" rel="sponsored nofollow noopener">'+esc(st.store)+'</a>';}).join('<span class="aff-sep">·</span>')+'</div>'; }
           return '<div class="mn-vino-cat"><div class="mn-vino-cat-n">'+esc(s.categoria||'')+'</div>'+(s.descrizione?'<div class="mn-vino-cat-d">'+esc(s.descrizione)+'</div>':'')+(vini?'<div class="mn-vino-v">'+vini+'</div>':'')+aff+'</div>';
         }).join('')
+        +(x.d.trasparenza?'<div class="aff-disc">'+esc(x.d.trasparenza)+'</div>':'')
         +(x.d.disclosure?'<div class="aff-disc">'+esc(x.d.disclosure)+'</div>':'')
         +'</div>';
     });
