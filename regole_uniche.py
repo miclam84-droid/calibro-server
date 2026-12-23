@@ -26,6 +26,9 @@ import math
 #   Saccharomyces», Appl. Environ. Microbiol. 77(7) (2011) 2292-2302, tabella 3.
 #   https://pmc.ncbi.nlm.nih.gov/articles/PMC3067424
 #   Tmin 2,84 °C · Topt 32,27 °C · Tmax 45,39 °C.
+# STATUTO (giro 2, revisore): è un MODELLO OPERATIVO DI RIFERIMENTO, non una validazione scientifica
+#   della lievitazione. Descrive la velocità di CRESCITA del lievito misurata in laboratorio, non la
+#   produzione di gas nell'impasto; lo usiamo perché ha parametri pubblicati e controllabili.
 # LIMITI: il modello è tarato sulla velocità di crescita del lievito in laboratorio, non sul gas
 #   nell'impasto. Lo usiamo solo tra 12 e 32 °C (per tutte e due le temperature). Fuori: nessun numero.
 #   Con il lievito madre (lieviti e batteri diversi) il numero è solo indicativo.
@@ -36,8 +39,9 @@ VALIDO_DA_C = 12.0
 VALIDO_A_C = 32.0
 T_RIFERIMENTO_C = 24.0   # temperatura a cui si riferiscono i tempi-base (convenzione di Matter, non una fonte)
 
-FONTE_CTMI = ("Modello CTMI (Rosso e altri, J. Theor. Biol. 1993) con i parametri del lievito di birra "
-              "di Salvadó e altri, Appl. Environ. Microbiol. 77 (2011), tabella 3")
+FONTE_CTMI = ("Modello operativo di riferimento: CTMI (Rosso e altri, J. Theor. Biol. 1993) con i parametri "
+              "del lievito di birra di Salvadó e altri, Appl. Environ. Microbiol. 77 (2011), tabella 3. "
+              "Descrive la crescita del lievito, non il gas nell'impasto")
 
 
 def velocita_lievito(t_c):
@@ -62,6 +66,7 @@ def in_intervallo(t_c):
 NOTA_FUORI_INTERVALLO = ("Fuori da 12–32 °C questa regola non regge: niente numero. "
                          "Guarda l'impasto (il raddoppio), non l'orologio.")
 NOTA_ORIENTAMENTO = "È un orientamento: l'impasto resta il giudice (guarda il raddoppio)."
+NOTA_DATI = "Servono ore maggiori di zero e temperature numeriche: niente numero."
 
 
 def fattore_tempo(t_base_c, t_nuova_c):
@@ -79,7 +84,13 @@ def tempo_lievitazione(tempo_base_h, t_base_c, t_nuova_c):
     r = fattore_tempo(t_base_c, t_nuova_c)
     if not r["valido"]:
         return {"tempo_h": None, "valido": False, "nota": r["nota"]}
-    return {"tempo_h": float(tempo_base_h) * r["fattore"], "valido": True, "nota": r["nota"]}
+    try:
+        tb = float(tempo_base_h)
+    except (TypeError, ValueError):
+        tb = float("nan")
+    if not (math.isfinite(tb) and tb > 0):
+        return {"tempo_h": None, "valido": False, "nota": NOTA_DATI}
+    return {"tempo_h": tb * r["fattore"], "valido": True, "nota": r["nota"]}
 
 
 # ── Frigo (maturazione a freddo) ──────────────────────────────────────────────
@@ -99,6 +110,12 @@ def ore_equivalenti_24(fasi):
     tot = 0.0
     note = []
     for ore, temp in fasi:
+        try:
+            ore = float(ore)
+        except (TypeError, ValueError):
+            return {"ore": None, "valido": False, "nota": NOTA_DATI}
+        if not (math.isfinite(ore) and ore >= 0):
+            return {"ore": None, "valido": False, "nota": NOTA_DATI}
         if temp == "frigo":
             tot += float(ore) * FRIGO_FRAZIONE
             if NOTA_FRIGO not in note:
@@ -222,9 +239,9 @@ def descrizione_pubblica():
     d1, d2, d3, d4 = (num_it(DILUIZIONE_TECNICA[k]) for k in ("stirred", "shaken", "thrown", "built"))
     return {
         "lievitazione": {
-            "it": f"Lievitazione e temperatura: modello CTMI (Rosso 1993) con i parametri del lievito di birra di Salvadó e altri (Appl. Environ. Microbiol. 2011, tab. 3). Vale tra {da} e {a} °C; fuori, nessun numero. È la stessa regola in tutta l'app.",
-            "en": f"Rising and temperature: CTMI model (Rosso 1993) with the baker's yeast parameters from Salvadó et al. (Appl. Environ. Microbiol. 2011, table 3). Valid from {da} to {a} °C; outside it, no number. It's the same rule across the app.",
-            "es": f"Fermentación y temperatura: modelo CTMI (Rosso 1993) con los parámetros de la levadura de Salvadó y otros (Appl. Environ. Microbiol. 2011, tabla 3). Vale entre {da} y {a} °C; fuera, ningún número. Es la misma regla en toda la app.",
+            "it": f"Lievitazione e temperatura: modello operativo di riferimento, CTMI (Rosso 1993) con i parametri del lievito di birra di Salvadó e altri (Appl. Environ. Microbiol. 2011, tab. 3). Descrive la velocità di crescita del lievito, non il gas nell'impasto: è un orientamento, non una misura della tua lievitazione. Vale tra {da} e {a} °C; fuori, nessun numero. È la stessa regola in tutta l'app.",
+            "en": f"Rising and temperature: an operational reference model, CTMI (Rosso 1993) with the baker's yeast parameters from Salvadó et al. (Appl. Environ. Microbiol. 2011, table 3). It describes yeast growth rate, not gas in the dough: a guide, not a measurement of your rise. Valid from {da} to {a} °C; outside it, no number. It's the same rule across the app.",
+            "es": f"Fermentación y temperatura: modelo operativo de referencia, CTMI (Rosso 1993) con los parámetros de la levadura de Salvadó y otros (Appl. Environ. Microbiol. 2011, tabla 3). Describe la velocidad de crecimiento de la levadura, no el gas en la masa: es una orientación, no una medida de tu fermentación. Vale entre {da} y {a} °C; fuera, ningún número. Es la misma regla en toda la app.",
         },
         "lievito": {
             "it": f"Dose di lievito: stima di mestiere ({num_it(LIEVITO_BASE_PCT)}% per circa {num_it(LIEVITO_BASE_ORE)} h a {num_it(T_RIFERIMENTO_C)} °C), senza fonte con pagina, adattata con la stessa regola.",

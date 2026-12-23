@@ -4,6 +4,8 @@
 # Output localizzato: it (default), en, es. Le etichette del frontend restano in _L; qui si traducono
 # i VALORI e le note generati dal motore (obiettivo, metodo, timeline, note), prima solo in italiano.
 
+import math
+
 import regole_uniche as R
 
 
@@ -38,6 +40,9 @@ STR = {
     "lievito_pre_nota": {"it": "Lievito {pre}: stessa regola unica, per {ore} h a {t}°C sulla sua farina. Stima di mestiere da tarare al banco.",
                          "en": "Yeast in {pre}: same single rule, for {ore} h at {t}°C on its flour. A craft estimate to fine-tune at the bench.",
                          "es": "Levadura {pre}: misma regla única, para {ore} h a {t}°C sobre su harina. Estimación de oficio para ajustar en la mesa."},
+    "note_fuori_pre": {"it": "A {t}°C la regola della lievitazione non regge (vale tra 12 e 32 °C): il lievito del prefermento è da decidere al banco.",
+                       "en": "At {t}°C the rising rule doesn't hold (it's valid from 12 to 32 °C): decide the preferment's yeast at the bench.",
+                       "es": "A {t}°C la regla de la fermentación no vale (vale entre 12 y 32 °C): la levadura del prefermento se decide en la mesa."},
     "acqua_nota": {"it": "Temperatura dell'acqua per arrivare a {tf}°C finali.",
                    "en": "Water temperature to reach {tf}°C final.",
                    "es": "Temperatura del agua para llegar a {tf}°C finales."},
@@ -316,9 +321,15 @@ def progetta(tipo, n_panetti, peso_panetto, metodo="diretto", idratazione=None,
         if metodo in PREFERMENTO_ORE_T:
             ore_pre, t_pre = PREFERMENTO_ORE_T[metodo]
             lievito_pre_pct = R.dose_lievito_pct([(ore_pre, t_pre)])["pct"]
-            lievito_pre = round(farina_pre * lievito_pre_pct/100, 2)
-            nota_pre = _L(STR["lievito_pre_nota"], lang).format(pre=_L(met["del"], lang),
-                                                                ore=_num(ore_pre), t=_num(t_pre))
+            if lievito_pre_pct is None:
+                # giro 2 (revisore): se la regola non dà numero (fuori 12-32 °C) niente conto con None,
+                # ma «da decidere al banco», come per l'impasto finale.
+                lievito_pre = None
+                nota_pre = _L(STR["note_fuori_pre"], lang).format(t=_num(t_pre))
+            else:
+                lievito_pre = round(farina_pre * lievito_pre_pct/100, 2)
+                nota_pre = _L(STR["lievito_pre_nota"], lang).format(pre=_L(met["del"], lang),
+                                                                    ore=_num(ore_pre), t=_num(t_pre))
         prefermento = {
             "tipo": _L(met["nome"], lang), "farina": farina_pre, "acqua": acqua_pre,
             "lievito": lievito_pre, "lievito_pct": lievito_pre_pct, "lievito_nota": nota_pre,
@@ -390,7 +401,15 @@ def ricalcola_sbalzo(temp_originale, temp_nuova, ore_rimanenti):
     """Sbalzo di temperatura al banco: quante ore restano con la nuova temperatura.
     CAL04: stessa regola unica del calcolatore, della chat e del meteo (regole_uniche.tempo_lievitazione);
     fuori 12-32 °C nessun numero. (Output in italiano: la pagina ha i suoi testi tradotti.)"""
-    temp_originale = float(temp_originale); temp_nuova = float(temp_nuova); ore_rimanenti = float(ore_rimanenti)
+    try:
+        temp_originale = float(temp_originale); temp_nuova = float(temp_nuova); ore_rimanenti = float(ore_rimanenti)
+    except (TypeError, ValueError):
+        return {"errore": "temperature e ore devono essere numeri", "valido": False}
+    # C3 giro 2: validazione PRIMA del modello (NaN, infinito, ore non positive)
+    if not all(math.isfinite(x) for x in (temp_originale, temp_nuova, ore_rimanenti)):
+        return {"errore": "temperature e ore devono essere numeri finiti", "valido": False}
+    if not ore_rimanenti > 0:
+        return {"errore": "le ore che restano devono essere più di zero", "valido": False}
     r = R.tempo_lievitazione(ore_rimanenti, temp_originale, temp_nuova)
     base = {"temp_originale": temp_originale, "temp_nuova": temp_nuova, "valido": r["valido"],
             "nota": r["nota"], "fonte": R.FONTE_CTMI}

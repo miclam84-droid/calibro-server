@@ -941,6 +941,12 @@ def motore_panificazione_endpoint():
             adesso=d.get("adesso"),   # ora locale del telefono (PR planner, CAL03)
         )
         return jsonify(r)
+    except (TypeError, ValueError):
+        # giro 2: un dato non numerico non è un errore del server
+        _m = {"it": "Valori non numerici: controlla panetti, peso, temperature e ore.",
+              "en": "Non-numeric values: check dough balls, weight, temperatures and hours.",
+              "es": "Valores no numéricos: revisa bollos, peso, temperaturas y horas."}
+        return jsonify({"errore": _m.get((d or {}).get("lang"), _m["it"])}), 400
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 
@@ -953,11 +959,9 @@ def motore_sbalzo_endpoint():
     try:
         d = request.get_json(force=True) or {}
         from motore_panificazione import ricalcola_sbalzo
-        return jsonify(ricalcola_sbalzo(
-            float(d.get("temp_originale", 22)),
-            float(d.get("temp_nuova", 22)),
-            float(d.get("ore_rimanenti", 8))
-        ))
+        # giro 2: i valori passano al motore così come arrivano; un dato non numerico -> 400 con messaggio
+        r = ricalcola_sbalzo(d.get("temp_originale", 22), d.get("temp_nuova", 22), d.get("ore_rimanenti", 8))
+        return jsonify(r), (400 if r.get("errore") else 200)
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 

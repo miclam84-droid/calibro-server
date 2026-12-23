@@ -5,6 +5,8 @@ Nessuna dipendenza esterna. Ogni funzione restituisce un dict con risultato + sp
 Le regole e le costanti (lievitazione, idratazione, diluizione, caffè, vino) NON stanno qui:
 vengono tutte da regole_uniche.py, l'unica fonte (criterio di lancio C3).
 """
+import math
+
 import regole_uniche as R
 
 
@@ -125,9 +127,15 @@ def q10_fermentazione(tempo_base_h, temp_ref_c, temp_reale_c) -> dict:
     CAL04: UNA sola regola per tutta l'app, regole_uniche.tempo_lievitazione (modello CTMI con i
     parametri del lievito di Salvadó 2011), valida tra 12 e 32 °C; fuori nessun numero.
     (Il nome resta q10_fermentazione per compatibilità con la chat e le pagine.)"""
-    tempo_base_h = float(tempo_base_h); temp_ref_c = float(temp_ref_c); temp_reale_c = float(temp_reale_c)
-    if tempo_base_h <= 0:
-        return {"errore": "tempo base zero"}
+    try:
+        tempo_base_h = float(tempo_base_h); temp_ref_c = float(temp_ref_c); temp_reale_c = float(temp_reale_c)
+    except (TypeError, ValueError):
+        return {"errore": "tempo e temperature devono essere numeri"}
+    # C3 giro 2: validazione PRIMA del modello: NaN e infinito non arrivano mai al CTMI
+    if not all(math.isfinite(x) for x in (tempo_base_h, temp_ref_c, temp_reale_c)):
+        return {"errore": "tempo e temperature devono essere numeri finiti"}
+    if not tempo_base_h > 0:
+        return {"errore": "il tempo base deve essere maggiore di zero"}
     r = R.tempo_lievitazione(tempo_base_h, temp_ref_c, temp_reale_c)
     out = {
         "calcolo": "q10_fermentazione",
