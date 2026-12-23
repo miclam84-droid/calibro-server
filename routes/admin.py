@@ -10,6 +10,7 @@
 #   Auth unificata su _admin_ok() (header X-Admin-Secret o sessione admin; ?s= rifiutato). NON spezzare le route ora:
 #   rischio regressioni sui percorsi di import Flask. Prima il lancio, poi il refactoring.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, traceback, time, hmac
 import html as _html
 from flask import Blueprint, request, jsonify, render_template, Response
@@ -562,7 +563,7 @@ def admin_init():
             cur.execute("CREATE INDEX IF NOT EXISTS idx_esp_user ON esperimenti(user_id, ts DESC)")
             conn.commit(); cur.close(); _release_conn(conn)
         except Exception as e:
-            return jsonify({"errore":str(e)}), 500
+            return jsonify({"errore":_testo_errore(e)}), 500
         finally:
             if conn is not None:
                 _release_conn(conn)
@@ -605,7 +606,7 @@ def admin_sottografo():
         })
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[:500]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/admin/confronta-doppioni")
 def admin_confronta_doppioni():
@@ -636,7 +637,7 @@ def admin_confronta_doppioni():
         return jsonify({"confronto": out})
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[:500]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/admin/edges-di")
 def admin_edges_di():
@@ -653,7 +654,7 @@ def admin_edges_di():
         return jsonify({"id": nid, "uscenti": out_e, "entranti": in_e})
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[:400]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/admin/reset-trial", methods=["GET", "POST"])
 def admin_reset_trial():
@@ -669,7 +670,7 @@ def admin_reset_trial():
         cur.close()
         return jsonify({"ok": True, "trial_azzerati": n})
     except Exception as e:
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[:300]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -721,7 +722,7 @@ def admin_coeff_zuccheri():
         cur.close()
         return jsonify({"ok": True, "zuccheri": fatti})
     except Exception as e:
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[:400]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -787,7 +788,7 @@ def admin_coverage_fenomeni():
                         "peggiori_20":report[:20], "senza":senza,
                         "nota":"score 5 = completo (Bibbia); score<=1 = orfano"})
     except Exception as e:
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[:400]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -854,7 +855,7 @@ def admin_fenomeni_ranking():
             "fenomeni": report,
         })
     except Exception as e:
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[:400]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -878,7 +879,7 @@ def admin_causalita_fonte():
         with open(path, encoding="utf-8") as f:
             reg = json.load(f)
     except Exception as e:
-        return jsonify({"errore": "registro non leggibile: " + str(e)[:120]}), 500
+        return jsonify({"errore": "registro non leggibile: " + _testo_errore(e)}), 500
     voci = {k: v for k, v in reg.items() if not k.startswith("_")}
     esegui = request.args.get("esegui") == "1"
     sovrascrivi = request.args.get("sovrascrivi") == "1"
@@ -932,7 +933,7 @@ def admin_causalita_fonte():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:300]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 # ------------------------------------------------------------------
@@ -984,7 +985,7 @@ def _ricerca_web_openai(prompt_input, modello="gpt-4o-mini", timeout=60):
             except Exception:
                 _body = ""
             return "", "HTTP %s: %s" % (getattr(e, "code", "?"), _body or getattr(e, "reason", ""))
-        return "", str(e)[:200]
+        return "", _testo_errore(e)
 
 def _estrai_json(testo):
     """Estrae il primo oggetto JSON ben bilanciato dal testo (il modello a volte lo avvolge
@@ -1187,7 +1188,7 @@ def admin_ricercatore_causalita():
             conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:300]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -1222,7 +1223,7 @@ def admin_ricercatore_proposte():
                         "nota": "Rivedi URL+citazioni con /admin/ricercatore-causalita?id=<id> (rida la proposta completa) "
                                 "o approva con /admin/ricercatore-approva?id=<id>&esegui=1."})
     except Exception as e:
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:300]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -1295,7 +1296,7 @@ def admin_ricercatore_approva():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:300]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/admin/declassa-verificato", methods=["GET", "POST"])
 def admin_declassa_verificato():
@@ -1378,7 +1379,7 @@ def admin_declassa_verificato():
             if esegui or ripristina:
                 conn.commit()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:300]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
     if ripristina:
         return jsonify({"modalita": "RIPRISTINO ESEGUITO", "ripristinati": ripristinati, "totale_protocolli": tot})
@@ -1522,7 +1523,7 @@ def admin_pulisci_fonti_ai():
             if esegui:
                 conn.commit()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:300]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
     out = {
         "modalita": ("ESEGUITO — fonti fabbricate CANCELLATE (backup in _backup_fonti_ai)"
@@ -1563,7 +1564,7 @@ def admin_benchmark_modelli():
     try:
         import ai_gateway as GW
     except Exception as e:
-        return jsonify({"errore": "gateway non importabile: " + str(e)[:120]}), 500
+        return jsonify({"errore": "gateway non importabile: " + _testo_errore(e)}), 500
 
     DOMANDE = [
         "Perché la mia focaccia si sgonfia appena esce dal forno?",
@@ -1643,7 +1644,7 @@ def admin_benchmark_modelli():
             try:
                 testo = fn(q) or "(nessuna risposta)"
             except Exception as e:
-                testo = "ERRORE: " + str(e)[:120]
+                testo = "ERRORE: " + _testo_errore(e)
             lat = int((_t.time() - t0) * 1000)
             tin = len(q) // 4 + 220
             tout = len(str(testo)) // 4
@@ -1756,7 +1757,7 @@ def admin_principi_cardine():
         return jsonify({"ok":True,"principi_creati":creati,"fenomeni_collegati":collegati,
                         "gia_collegati":gia,"non_mappati":nonmappati})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:400]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -1816,7 +1817,7 @@ def admin_coeff_farine():
         conn.commit()
         return jsonify({"ok":True,"farine_arricchite":fatti,"tabella_W_creata":True})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:400]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -1881,7 +1882,7 @@ def admin_tabella_temperature():
         conn.commit()
         return jsonify({"ok":True,"tabella":azione,"proteine":list(TEMPERATURE.keys())})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:400]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -1933,7 +1934,7 @@ def admin_audit_ricette():
             "peggiori":[r for r in report if r["score"]<6][:25],
             "nota":"score 7 = ricetta 'legge' (criteri pro completi); <=3 = riempitivo da curare"})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:400]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -1983,7 +1984,7 @@ def admin_warmup_cache():
             if not (isinstance(dd,dict) and dd.get(cache_key)): restano+=1
         return jsonify({"ok":True,"scaldati":scaldati,"gia_caldi":gia,"saltati":saltati,"restano_freddi":restano})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:400]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
 
 @bp.route("/admin/trova-doppioni")
 def admin_trova_doppioni():
@@ -2023,7 +2024,7 @@ def admin_trova_doppioni():
                         sospetti.append({"tipo":tipo,"a":id1,"nome_a":n1,"b":id2,"nome_b":n2,"comune":list(common)})
         return jsonify({"totale_sospetti":len(sospetti),"doppioni":sospetti})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:400]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -2125,7 +2126,7 @@ def admin_conta_nodi():
         })
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[-200:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 # ── Rigenerazione IMMAGINI in background (tracciata, varia le foto) ──
 _IMG_STATO = {"attivo": False, "fatte": 0, "totale": 0, "errori": 0, "corrente": ""}
@@ -2265,7 +2266,7 @@ def admin_riempi_immagini():
                         "dettaglio": fatte, "nota": "ripeti per le altre"})
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/admin/colonne-ricette")
 def admin_colonne_ricette():
@@ -2290,7 +2291,7 @@ def admin_colonne_ricette():
                         "ha_twist": "twist" in cols, "campioni": campioni,
                         "ricette_con_immagine": con_img, "ricette_totali": tot, "img_campioni": img_campioni})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -2314,7 +2315,7 @@ def admin_cancella_nodo():
         db.execute("DELETE FROM nodes WHERE id=?", (nid,))
         return jsonify({"cancellato": nid, "nome": nome})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/admin/conta-ricette-vecchie")
 def admin_conta_ricette_vecchie():
@@ -2611,7 +2612,7 @@ def admin_espandi_ricette():
     except Exception as e:
         conn.rollback()
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         from db import _release_conn
         _release_conn(conn)
@@ -2657,7 +2658,7 @@ def admin_fenomeni_senza_ricetta():
         return jsonify({"totale_fenomeni":len(fen),"con_ricetta":con,"senza_ricetta":len(senza),
                         "per_disciplina":{k:{"quanti":len(v),"fenomeni":v} for k,v in sorted(per_disc.items())}})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:400]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -2854,7 +2855,7 @@ def _trad_nodi_worker():
                     pass
         _TRAD_NODI_STATO["corrente"] = "completato"
     except Exception as _e:
-        _TRAD_NODI_STATO["errore_fatale"] = str(_e)[:160]
+        _TRAD_NODI_STATO["errore_fatale"] = _testo_errore(_e)
     finally:
         _TRAD_NODI_STATO["attivo"] = False
         try:
@@ -2955,7 +2956,7 @@ def _trad_nomi_worker():
                     pass
         _TRAD_NOMI_STATO["corrente"] = "completato"
     except Exception as _e:
-        _TRAD_NOMI_STATO["errore_fatale"] = str(_e)[:160]
+        _TRAD_NOMI_STATO["errore_fatale"] = _testo_errore(_e)
     finally:
         _TRAD_NOMI_STATO["attivo"] = False
         try:
@@ -2989,7 +2990,7 @@ def admin_traduci_nomi_preview():
         return jsonify({"anteprima": True, "campione": out, "n": len(out),
                         "nota": "Sola lettura, niente scritto. Il giro vero: /admin/traduci-nomi-ingredienti"})
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         try:
             if conn:
@@ -3134,7 +3135,7 @@ def _trad_descr_worker():
                     pass
         _TRAD_DESCR_STATO["corrente"] = "completato"
     except Exception as _e:
-        _TRAD_DESCR_STATO["errore_fatale"] = str(_e)[:160]
+        _TRAD_DESCR_STATO["errore_fatale"] = _testo_errore(_e)
     finally:
         _TRAD_DESCR_STATO["attivo"] = False
         try:
@@ -3178,7 +3179,7 @@ def admin_traduci_descr_preview():
                         "metodo": "batch (assaggio veloce); il giro vero traduce uno-a-uno",
                         "nota": "Sola lettura, niente scritto. Il giro vero: /admin/traduci-descrittori"})
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         try:
             if conn:
@@ -3277,20 +3278,20 @@ def _eval_opus_worker():
                     voce["sonnet"] = _eval_testo(d_s)
                     voce["sonnet_diag"] = _eval_diag(d_s)
                 except Exception as e:
-                    voce["sonnet"] = "ERRORE: " + str(e)[:120]
+                    voce["sonnet"] = "ERRORE: " + _testo_errore(e)
                 try:
                     d_o, _ = _G._anthropic_call(_G._MODEL_OPUS, msgs, max_tokens=1800, system=sistema, timeout=90)
                     voce["opus"] = _eval_testo(d_o)
                     voce["opus_diag"] = _eval_diag(d_o)
                 except Exception as e:
-                    voce["opus"] = "ERRORE: " + str(e)[:120]
+                    voce["opus"] = "ERRORE: " + _testo_errore(e)
             except Exception as e:
-                voce["errore"] = str(e)[:150]
+                voce["errore"] = _testo_errore(e)
             _EVAL_OPUS_STATO["risultati"].append(voce)
             _EVAL_OPUS_STATO["fatte"] += 1
         _EVAL_OPUS_STATO["corrente"] = "completato"
     except Exception as e:
-        _EVAL_OPUS_STATO["errore_fatale"] = str(e)[:160]
+        _EVAL_OPUS_STATO["errore_fatale"] = _testo_errore(e)
     finally:
         _EVAL_OPUS_STATO["attivo"] = False
 
@@ -3369,7 +3370,7 @@ def admin_traduci_copertura():
         out["nota"] = ("Sola lettura. 'mancanti' = quanti un rilancio idempotente di "
                        "/admin/traduci-bg (ricette) o /admin/traduci-nodi-bg (schede) tradurrebbe.")
     except Exception as e:
-        out["errore"] = str(e)[:160]
+        out["errore"] = _testo_errore(e)
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -3434,7 +3435,7 @@ def admin_quota_selftest():
         _c.commit(); _cur.close(); _release_conn(_c)
         esiti["pulizia"] = "ok"
     except Exception as _e:
-        esiti["pulizia"] = "saltata: " + str(_e)[:80]
+        esiti["pulizia"] = "saltata: " + _testo_errore(_e)
     esiti["tutto_ok"] = all(v.get("pass") for v in esiti.values() if isinstance(v, dict))
     return jsonify(esiti)
 
@@ -3546,7 +3547,7 @@ def admin_orchestratore_test():
         _c.commit(); _cur.close(); _release_conn(_c)
         esiti["pulizia"] = "ok"
     except Exception as _e:
-        esiti["pulizia"] = "saltata: " + str(_e)[:80]
+        esiti["pulizia"] = "saltata: " + _testo_errore(_e)
     esiti["tutto_ok"] = all(v.get("pass") for v in esiti.values() if isinstance(v, dict))
     return jsonify(esiti)
 
@@ -3642,7 +3643,7 @@ def admin_adattatori_test():
         next(gen); next(gen); next(gen)
         gen.close()
     except Exception as _e:
-        disc_ok = False; disc_err = str(_e)[:120]
+        disc_ok = False; disc_err = _testo_errore(_e)
     out["streaming_interruzione"] = {"pass": disc_ok, "errore": disc_err}
 
     # 6) MISTO — raccogli() non perde gli eventi widget degli strumenti
@@ -4004,13 +4005,13 @@ def admin_traduci_ricette():
                 conn.commit()
                 fatti.append(f"{rid}: {len(passi_tr)}/{len(passi)} passi -> {lang}")
             except Exception as le:
-                errori.append(f"{rid}: {str(le)[:60]}")
+                errori.append(f"{rid}: {_testo_errore(le)}")
             n+=1
         cur.execute(f"SELECT COUNT(*) FROM ricette WHERE nome_{lang} IS NULL OR procedimento_{lang} IS NULL")
         restano = cur.fetchone()[0]
         return jsonify({"ok":True,"tradotti":fatti,"errori":errori,"restano":restano})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:400]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -4033,7 +4034,7 @@ def admin_azzera_traduzioni_sbagliate():
         cur.execute("SELECT COUNT(*) FROM ricette WHERE procedimento_en IS NULL")
         return jsonify({"ok":True,"da_ritradurre_en":cur.fetchone()[0]})
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:300]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -4071,7 +4072,7 @@ def admin_costi_ai():
         })
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[-200:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/admin/classifica-flavor", methods=["GET", "POST"])
 def admin_classifica_flavor():
@@ -4113,7 +4114,7 @@ def admin_classifica_flavor():
                                 else "applicato: data.kind + data.visibility scritti"})
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[-200:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/audit-flavor")
@@ -4157,7 +4158,7 @@ def admin_audit_flavor():
         out["nomi_sporchi_stimati"] = cur.fetchone()[0]
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore":str(e),"trace":traceback.format_exc()[:300]}),500
+        return jsonify({"errore":_testo_errore(e)}),500
     finally:
         _release_conn(conn)
 
@@ -4197,7 +4198,7 @@ def admin_stato_madri():
         cur.close(); _release_conn(conn)
         return jsonify({"madri": out})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -4295,7 +4296,7 @@ def admin_build_cron():
         except Exception as db_e:
             try: conn_ing.rollback(); _release_conn(conn_ing)
             except: pass
-            return jsonify({"ok":False,"errore":str(db_e)[:80]})
+            return jsonify({"ok":False,"errore":_testo_errore(db_e)})
 
         return jsonify({
             "ok": True,
@@ -4306,7 +4307,7 @@ def admin_build_cron():
             "token": usage.get("total_tokens",0)
         })
     except Exception as e:
-        return jsonify({"ok":False,"errore":str(e)[:100]}), 500
+        return jsonify({"ok":False,"errore":_testo_errore(e)}), 500
 
 @bp.route("/admin/build-continuo", methods=["POST"])
 def admin_build_continuo():
@@ -4445,12 +4446,12 @@ def admin_build_batch():
                 except Exception as db_e:
                     try: conn_ing.rollback(); _release_conn(conn_ing)
                     except: pass
-                    errori.append(f"{ing}: {str(db_e)[:40]}")
+                    errori.append(f"{ing}: {_testo_errore(db_e)}")
                     continue
                 token_tot += tok
                 ok += 1
             except Exception as e:
-                errori.append(f"{ing}: {str(e)[:40]}")
+                errori.append(f"{ing}: {_testo_errore(e)}")
 
         costo = token_tot * 0.000000375
         return jsonify({
@@ -4462,7 +4463,7 @@ def admin_build_batch():
             "prossimo_batch": len(da_fare) - ok > 0
         })
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/admin/build-ingredienti", methods=["POST"])
 def admin_build_ingredienti():
@@ -4530,7 +4531,7 @@ def admin_build_status():
             "per_disciplina": per_disc
         })
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -4584,7 +4585,7 @@ def _assistenza_query(fn):
         cur.close()
         return out, None
     except Exception as e:
-        return None, f"{type(e).__name__}: {str(e)[:200]}"
+        return None, _testo_errore(e)
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -4749,7 +4750,7 @@ def admin_assistenza_genera(user_id):
         risposta_ai = msg.content[0].text if msg.content else ""
     except Exception as e:
         return _json_no_store({"errore": "generazione non riuscita",
-                               "dettaglio": f"{type(e).__name__}"}, 502)
+                               "dettaglio": _testo_errore(e)}, 502)
     return _json_no_store({"risposta_ai": risposta_ai})   # testo grezzo: la pagina usa .value
 
 
@@ -4824,7 +4825,7 @@ def admin_verifica_errori():
             tot += len(names)
             tot_tec += len(tnames)
         except Exception as e:
-            out[fid] = f"ERR: {str(e)[:60]}"
+            out[fid] = f"ERR: {_testo_errore(e)}"
     # conteggio totale errori nel grafo
     try:
         r = db.execute("SELECT COUNT(*) FROM nodes WHERE type='Errore'").fetchall()
@@ -4867,7 +4868,7 @@ def admin_diag_trial():
         cur.execute("DELETE FROM trial_uso WHERE ip=%s", (test_ip,))
         conn.commit(); cur.close(); _release_conn(conn)
     except Exception as e:
-        out["errore_db"] = str(e)
+        out["errore_db"] = _testo_errore(e)
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -4912,7 +4913,7 @@ def admin_diag_ip():
         out["top_ip_foto"] = [{"ip": r[0], "usi": r[1]} for r in cur.fetchall()]
         cur.close(); _release_conn(conn)
     except Exception as e:
-        out["errore"] = str(e)
+        out["errore"] = _testo_errore(e)
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -5026,7 +5027,7 @@ def admin_proponi_target():
                     cur.execute("UPDATE nodes SET data=%s WHERE id=%s",
                                 (json.dumps(nd, ensure_ascii=False), node_id))
             except Exception as e:
-                proposte.append({"id": node_id, "nome": nome, "errore": str(e)[:60], "prima": target[:90]})
+                proposte.append({"id": node_id, "nome": nome, "errore": _testo_errore(e), "prima": target[:90]})
 
         if salva: conn.commit()
         cur.close(); _release_conn(conn)
@@ -5127,7 +5128,7 @@ def admin_diag_costi():
                 rows = cur.fetchall()
                 risultati[nome] = {"ok": True, "righe": len(rows), "primo": str(rows[0]) if rows else None}
             except Exception as e:
-                risultati[nome] = {"ok": False, "errore": str(e)[:200]}
+                risultati[nome] = {"ok": False, "errore": _testo_errore(e)}
                 try: conn.rollback()
                 except Exception: pass
         cur.close(); _release_conn(conn)
@@ -5401,7 +5402,7 @@ def admin_applica_immagini_cascata():
         from risolutore_immagini import risolvi_immagine
         from mappa_piatti import cerca_piatto
     except Exception as e:
-        return jsonify({"errore": f"import: {e}"}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
     # elenco file su Cloudinary (HTTP diretto, come immagini.py — la libreria non è configurata)
     import urllib.request as _ur, base64 as _b64, json as _json
@@ -5423,7 +5424,7 @@ def admin_applica_immagini_cascata():
             if pid:
                 lista_file.append(f"{pid}.{fmt}")
     except Exception as e:
-        return jsonify({"errore": f"cloudinary: {e}"}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
     conn = _get_conn(); cur = conn.cursor()
     stat = {"piatto": 0, "ingrediente": 0, "niente": 0, "totale": 0}
@@ -5501,7 +5502,7 @@ def admin_inserisci_materia_prima():
     try:
         from nuova_materia_prima import MATERIA_PRIMA as _MP1
     except Exception as e:
-        return jsonify({"errore": f"import: {e}"}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     try:
         from materia_prima_discipline import MATERIA_PRIMA_DISC as _MP2
     except Exception:
@@ -5750,7 +5751,7 @@ def admin_pixabay_riempi():
     try:
         from pixabay_riempi import _pixabay_cerca, _tag_pertinente, _scarica, _carica_cloudinary
     except Exception as e:
-        return jsonify({"errore": f"import: {e}"}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     conn = _get_conn(); cur = conn.cursor()
     trovate = 0; caricate = 0; scartate = 0; esempi = []
     try:
@@ -5908,7 +5909,7 @@ def admin_test_retrieval():
     try:
         from retrieval import retrieval_ranked
     except Exception as e:
-        return jsonify({"errore": f"retrieval non disponibile: {e}"}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
     casi = [
         ("a quanto deve stare l'idratazione della pizza", "idratazione"),
@@ -5937,7 +5938,7 @@ def admin_test_retrieval():
             risultati.append({"domanda": domanda, "atteso": atteso, "top": top_nome,
                               "top3": top3, "hit@1": hit, "hit@3": hit3})
         except Exception as e:
-            risultati.append({"domanda": domanda, "errore": repr(e)[:80]})
+            risultati.append({"domanda": domanda, "errore": _testo_errore(e)})
     ok3 = sum(1 for r in risultati if r.get("hit@3"))
     return jsonify({
         "retrieval_at_1": f"{ok}/{len(casi)} = {round(100*ok/len(casi))}%",
@@ -5981,7 +5982,7 @@ def admin_test_chat():
         })
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[:400]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/debug-chiedi", methods=["GET", "POST"])
@@ -6022,12 +6023,11 @@ def admin_debug_chiedi():
             _extra["log_evento_ok"] = True
         except Exception as _le:
             import traceback as _tb
-            _extra["log_evento_errore"] = str(_le)
-            _extra["log_evento_trace"] = _tb.format_exc()[:600]
+            _extra["log_evento_errore"] = _testo_errore(_le)
         return jsonify({"ok": True, "fenomeno": top, "risposta_len": len(risposta or ""),
                         "numero_grezzo": agg, "numero_validato": agg2, "extra": _extra})
     except Exception as e:
-        return jsonify({"ok": False, "errore": str(e), "traceback": traceback.format_exc()[:1500]}), 200
+        return jsonify({"ok": False, "errore": _testo_errore(e)}), 200
 
 
 
@@ -6284,13 +6284,13 @@ def admin_marca_avanzati():
                             (json.dumps(d, ensure_ascii=False), fid))
                 fatti += 1
             except Exception as e:
-                errori.append(f"{fid}: {e}")
+                errori.append(f"{fid}: {_testo_errore(e)}")
         conn.commit()
         return jsonify({"ok": True, "marcati": fatti, "su_totale": len(_FENOMENI_AVANZATI),
                         "errori": errori})
     except Exception as e:
         conn.rollback()
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -6351,7 +6351,7 @@ def admin_batch_quiz_raccogli():
         return jsonify({"ok": True, "salvati": salvati, "totale_risultati": len(risultati)})
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "tb": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -6387,7 +6387,7 @@ def admin_setup_madre_figlia():
         return jsonify({"ok": True, "madri": madri, "messaggio": "schema madre/figlia pronto"})
     except Exception as e:
         conn.rollback(); _release_conn(conn)
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -6465,7 +6465,7 @@ def admin_setup_italian_layer():
     except Exception as e:
         conn.rollback(); _release_conn(conn)
         import traceback
-        return jsonify({"errore": str(e), "tb": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -6534,7 +6534,7 @@ def admin_traduci_ingredienti():
     except Exception as e:
         conn.rollback(); _release_conn(conn)
         import traceback
-        return jsonify({"errore": str(e), "tb": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -6624,7 +6624,7 @@ def admin_setup_confidence():
     except Exception as e:
         conn.rollback(); _release_conn(conn)
         import traceback
-        return jsonify({"errore": str(e), "tb": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -6692,7 +6692,7 @@ def admin_cerca_foto_ricette():
     except Exception as e:
         conn.rollback(); _release_conn(conn)
         import traceback
-        return jsonify({"errore": str(e), "tb": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             _release_conn(conn)
@@ -6786,7 +6786,7 @@ def admin_worker_log():
         cur.close(); conn.close()
         return jsonify({"log": logs})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -6826,7 +6826,7 @@ def admin_trova_foto_sospette():
                         "nota": "Tutte le foto esterne staccate → blueprint ovunque. Zero rischio foto sbagliate." if fix
                                 else "Aggiungi &fix=1 per staccarle tutte e mettere blueprint."})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -6858,7 +6858,7 @@ def admin_diag_openai():
         out["nota"] = "Chiave OK. Posso usarla per verificare le foto (vision) e generare immagini (dall-e)."
     except Exception as e:
         out["chiave_valida"] = False
-        out["errore"] = str(e)[:100]
+        out["errore"] = _testo_errore(e)
     return jsonify(out)
 
 
@@ -6925,13 +6925,13 @@ def admin_verifica_foto_vision():
                         conn.commit()
                 risultati.append({"nome": nome, "verdetto": "TIENI" if giusta else "SCARTA"})
             except Exception as _e:
-                risultati.append({"nome": nome, "errore": str(_e)[:50]})
+                risultati.append({"nome": nome, "errore": _testo_errore(_e)})
         cur.close(); conn.close()
         return jsonify({"controllate": len(risultati), "tenute": tenute, "scartate": scartate,
                         "applicato": fix, "dettaglio": risultati})
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e)[:120], "traceback": traceback.format_exc()[-400:]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -6954,7 +6954,7 @@ def admin_diag_formato_foto():
         cur.close(); conn.close()
         return jsonify({"esempi": esempi})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7045,11 +7045,13 @@ def admin_test_dalle():
         else:
             return jsonify({"ok": True, "modello": modello, "chiavi": list(item.keys())})
     except urllib.error.HTTPError as he:
-        try: body = he.read().decode()[:300]
-        except: body = str(he)
-        return jsonify({"ok": False, "errore_http": he.code, "dettaglio": body})
+        # il corpo della risposta del fornitore va SOLO nel log (con il codice), non al client
+        try: _corpo_he = he.read().decode()[:300]
+        except Exception: _corpo_he = ""
+        return jsonify({"ok": False, "errore_http": he.code,
+                        "dettaglio": _testo_errore(he, contesto="corpo: " + _corpo_he)})
     except Exception as e:
-        return jsonify({"ok": False, "errore": str(e)[:200]})
+        return jsonify({"ok": False, "errore": _testo_errore(e)})
 
 
 @bp.route("/admin/test-img-bg", methods=["GET", "POST"])
@@ -7080,7 +7082,7 @@ def admin_test_img_bg():
             try: esito = f"HTTP {he.code}: {he.read().decode()[:150]}"
             except: esito = f"HTTP {he.code}"
         except Exception as e:
-            esito = f"ERR: {str(e)[:120]}"
+            esito = f"ERR: {_testo_errore(e)}"
         conn = None
         try:
             conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
@@ -7173,7 +7175,7 @@ def admin_conta_punto_critico():
         return jsonify({"totale_ricette": tot, "senza_punto_critico": vuoti,
                         "percentuale": round(vuoti/tot*100,1) if tot else 0, "per_disciplina": per_disc})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7196,7 +7198,7 @@ def admin_test_mistral():
         })
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e)[:100], "tb": traceback.format_exc()[-200:]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/admin/test-builder-pc", methods=["GET", "POST"])
@@ -7218,7 +7220,7 @@ def admin_test_builder_pc():
         })
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e)[:100], "tb": traceback.format_exc()[-200:]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/admin/test-provider", methods=["GET", "POST"])
@@ -7243,21 +7245,21 @@ def admin_test_provider():
         except _ue.HTTPError as _he:
             out["anthropic"] = f"HTTP {_he.code}: "+_he.read().decode()[:200]
     except Exception as e:
-        out["anthropic"] = "ERR: "+str(e)[:100]
+        out["anthropic"] = "ERR: "+_testo_errore(e)
     # OpenAI (gpt chat)
     try:
         import ai_gateway as GW
         r = GW._gpt_chat("Di' solo: ciao", max_tokens=20)
         out["openai_gpt"] = "OK: "+r[:40] if r else "VUOTO"
     except Exception as e:
-        out["openai_gpt"] = "ERR: "+str(e)[:80]
+        out["openai_gpt"] = "ERR: "+_testo_errore(e)
     # Mistral
     try:
         import ai_gateway as GW
         r = GW._mistral_call("Di' solo: ciao")
         out["mistral"] = "OK: "+r[:40] if r else "VUOTO"
     except Exception as e:
-        out["mistral"] = "ERR: "+str(e)[:80]
+        out["mistral"] = "ERR: "+_testo_errore(e)
     return jsonify(out)
 
 
@@ -7287,7 +7289,7 @@ def admin_conta_foto():
         return jsonify({"totale": tot, "foto_ai_cloudinary": cloud, "foto_stock": stock,
                         "blueprint": blueprint, "blueprint_per_disciplina": per_disc})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7315,7 +7317,7 @@ def admin_diag_fonti_foto():
         except Exception as e:
             _det = ""
             try: _det = e.read().decode()[:100]
-            except: _det = str(e)[:60]
+            except: _det = _testo_errore(e)
             out["pexels_test"] = "ERR: " + _det
     # Pixabay
     px = os.environ.get("PIXABAY_API_KEY", "")
@@ -7326,7 +7328,7 @@ def admin_diag_fonti_foto():
             d = _j.loads(r.read().decode())
             out["pixabay_test"] = "OK: " + str(d.get("totalHits", 0)) + " hits"
         except Exception as e:
-            out["pixabay_test"] = "ERR: " + str(e)[:60]
+            out["pixabay_test"] = "ERR: " + _testo_errore(e)
     # Unsplash
     uk = os.environ.get("UNSPLASH_ACCESS_KEY", "")
     out["unsplash_key"] = bool(uk)
@@ -7358,7 +7360,7 @@ def admin_conta_ricette_complete():
         cur.close(); conn.close()
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7498,11 +7500,11 @@ def admin_trova_quiz_anisakis():
                 if righe: risultati[t] = [{k: str(v)[:250] for k, v in r.items()} for r in righe]
             except Exception as _e:
                 conn.rollback()
-                risultati[t + "_err"] = str(_e)[:50]
+                risultati[t + "_err"] = _testo_errore(_e)
         cur.close(); conn.close()
         return jsonify(risultati)
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7617,7 +7619,7 @@ def admin_mostra_quiz_anisakis():
         cur.close(); conn.close()
         return jsonify({"trovate": len(righe), "domande": [{k: str(v)[:300] for k, v in r.items()} for r in righe]})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7639,7 +7641,7 @@ def admin_quiz_22():
         cur.close(); conn.close()
         return jsonify({"quiz": [{k: str(v)[:500] for k, v in r.items()} for r in righe]})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7672,7 +7674,7 @@ def admin_stato_foto():
                         "di_cui_pexels": foto_pexels, "senza_foto_o_blueprint": senza,
                         "percentuale_con_foto": round(con_foto/tot*100, 1) if tot else 0})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7708,9 +7710,9 @@ def admin_verifica_foto_esistenti():
                     r=ur.urlopen(req,timeout=25); d=json.loads(r.read().decode())
                     return "SI" in d["choices"][0]["message"]["content"].strip().upper()
                 except Exception as _e2:
-                    if len(_vision_err)<2: _vision_err.append("retry: "+str(_e2)[:50])
+                    if len(_vision_err)<2: _vision_err.append("retry: "+_testo_errore(_e2))
                     return None
-            if len(_vision_err)<2: _vision_err.append(str(_e)[:70])
+            if len(_vision_err)<2: _vision_err.append(_testo_errore(_e))
             return None
 
     def _cerca_pexels(nome):
@@ -7910,7 +7912,7 @@ def admin_conta_traduzioni():
         cur.close(); conn.close()
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -7980,7 +7982,7 @@ def admin_categorizza_portate():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"categorizzate": len(righe), "per_portata": conteggi})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8004,7 +8006,7 @@ def admin_esempi_da_rivedere():
         cur.close(); conn.close()
         return jsonify({"esempi": esempi, "da_rivedere_per_disciplina": per_disc})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8036,7 +8038,7 @@ def admin_categorizza_ai():
                 if v in risp:
                     return v
         except Exception as e:
-            if len(_err) < 2: _err.append(str(e)[:60])
+            if len(_err) < 2: _err.append(_testo_errore(e))
         return None
 
     def _w(n):
@@ -8078,7 +8080,7 @@ def admin_conta_portate():
         cur.close(); conn.close()
         return jsonify({"per_portata": out})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8101,7 +8103,7 @@ def admin_conta_fonti_foto():
         cur.close(); conn.close()
         return jsonify({"pexels_sicure": pexels, "wikimedia_arischio": wiki, "cloudinary_ai": cloud})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8192,7 +8194,7 @@ def admin_diag_duplicati_ingredienti():
         cur.close(); conn.close()
         return jsonify({"totale_nodi": tot, "nomi_con_duplicati": n_nomi_dup, "top_duplicati": dup})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8239,7 +8241,7 @@ def admin_mappa_grafo():
         cur.close(); conn.close()
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8272,7 +8274,7 @@ def admin_diag_clausole():
         cur.close(); conn.close()
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8303,7 +8305,7 @@ def admin_surface_zero_foto():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"foto_stock_tolte": tolte, "nota": "Ricette ora senza foto sbagliate. Meglio vuoto che errato."})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8334,7 +8336,7 @@ def admin_surface_zero_pubblica():
         return jsonify({"campo_pubblica": "pronto", "pubbliche": pubb, "totali": tot,
                         "nota": "Tutte nascoste di default. Le specchietto validate si marcano pubblica=true una a una."})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8379,7 +8381,7 @@ def admin_trova_refusi():
         cur.close(); conn.close()
         return jsonify({"refusi_trovati": conteggi, "esempio_fenomeno": esempi})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8452,7 +8454,7 @@ def admin_amplia_contrasto():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"archi_contrasto_creati": creati, "vettori": [v[2] for v in VETTORI]})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8490,7 +8492,7 @@ def admin_diag_copertura_composti():
         return jsonify({"totale_ingredienti": tot, "con_composti": con_comp,
                         "italiani_senza_composti": ita_senza, "esempi_vuoti": esempi})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8532,7 +8534,7 @@ def admin_duplicati_anteprima():
         cur.close(); conn.close()
         return jsonify({"nomi_con_duplicati": tot_nomi_dup, "anteprima_primi_12": anteprima})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8584,7 +8586,7 @@ def admin_unisci_duplicati():
         cur.close(); conn.close()
         return jsonify({"nomi_uniti": uniti, "copie_rimosse": copie_rimosse, "archi_spostati": archi_spostati})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8617,7 +8619,7 @@ def admin_danno_unione():
         return jsonify({"ahn_con_meno_di_5_archi": n_poveri, "archi_aromatici_totali_ora": tot_archi,
                         "erano_circa": 4078, "esempi_poveri": poveri})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8650,7 +8652,7 @@ def admin_ingredienti_poveri_composti():
         cur.close(); conn.close()
         return jsonify({"composti_pubchem": n_pub, "ingredienti_senza_composti": senza})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8686,7 +8688,7 @@ def admin_top_ingredienti_chiave():
         return jsonify({"top_ingredienti": len(righe), "gia_con_proprieta": con_prop,
                         "da_mappare_esempi": senza_prop})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8786,7 +8788,7 @@ def admin_vedi_proprieta():
         cur.close(); conn.close()
         return jsonify({"totale_con_proprieta": tot, "esempi": out})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8832,7 +8834,7 @@ def admin_proprieta_eredita_varianti():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"varianti_ereditate": ereditati})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8871,7 +8873,7 @@ def admin_rivedi_varieta():
         cur.close(); conn.close()
         return jsonify({"totale": len(out), "varieta": out})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8930,7 +8932,7 @@ def admin_attributi_operativi():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"ingredienti_con_attributi_operativi": aggiornati})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -8960,7 +8962,7 @@ def admin_vedi_data_raw():
                         "ha_operativo": "operativo" in dd, "ha_proprieta": "proprieta" in dd,
                         "operativo_valore": dd.get("operativo")})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9021,7 +9023,7 @@ def admin_operativo_per_categoria_ahn():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"operativo_assegnato": aggiornati})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9051,7 +9053,7 @@ def admin_anteprima_doppioni_ai():
         cur.close(); conn.close()
         return jsonify({"totale_doppioni_ai": tot, "esempi": coppie})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9091,7 +9093,7 @@ def admin_unisci_doppioni_ai():
         cur.close(); conn.close()
         return jsonify({"doppioni_uniti": uniti, "archi_spostati": archi})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9128,7 +9130,7 @@ def admin_hq_crediti_ai():
             "modello_assistente": "gpt-4o-mini",
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9174,7 +9176,7 @@ def admin_hq_stato_ecosistema():
         out["stato"] = "ok"
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9196,7 +9198,7 @@ def hq_panel():
         resp.headers["Cache-Control"] = "no-store"
         return resp
     except Exception as e:
-        return f"Pannello HQ non disponibile: {str(e)[:100]}", 500
+        return f"Pannello HQ non disponibile: {_testo_errore(e)}", 500
 
 
 @bp.route("/admin/debug-analogia")
@@ -9232,7 +9234,7 @@ def admin_debug_analogia():
         cur.close(); conn.close()
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9307,7 +9309,7 @@ def admin_grafo_gerarchia():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"tipo_base_assegnati": assegnati, "senza_match": senza_match, "totale_processati": len(righe)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9338,7 +9340,7 @@ def admin_conta_gerarchia():
         cur.close(); conn.close()
         return jsonify({"totale": tot, "con_tipo_base": con, "percentuale": round(con/tot*100,1) if tot else 0, "esempi": esempi})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9369,7 +9371,7 @@ def admin_conta_prezzi():
         return jsonify({"totale": tot, "con_prezzo": con_prezzo,
                         "percentuale": round(con_prezzo/tot*100,1) if tot else 0, "esempi_senza": esempi})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9400,7 +9402,7 @@ def admin_vedi_fenomeno_completo():
         cur.close(); conn.close()
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9438,7 +9440,7 @@ def admin_marca_preparazioni():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"preparazioni_marcate": marcati})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9483,7 +9485,7 @@ def admin_prezzi_bar():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"prezzi_bar_assegnati": agg})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9563,7 +9565,7 @@ def admin_target_type_fenomeni():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"totale": tot, "numero": n_num, "multiplo": n_multi, "concetto": n_concetto})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9612,7 +9614,7 @@ def admin_calcola_maturita_schede():
                         "solo_fondamenta": fondamenta,
                         "indice_copertura_pct": round(completa/tot*100) if tot else 0})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9671,7 +9673,7 @@ def admin_coverage_score():
                         "distribuzione": dist,
                         "knowledge_coverage_score": round(somma/tot) if tot else 0})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9704,7 +9706,7 @@ def admin_atlas_coda():
                         "quasi_pronte": [s for s in schede if s["score"] >= 65][:30],
                         "coda_completa": schede[:100]})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9762,7 +9764,7 @@ def admin_atlas_salva():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"slug": r[0], "strato": strato, "salvato": True})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9797,7 +9799,7 @@ def admin_atlas_stato():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"slug": r[0], "nuovo_stato": nuovo, "spostata": True})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9937,7 +9939,7 @@ def admin_compiler_valida():
                         "gate_a": gate_a, "gate_b": gate_b,
                         "fonti_trovate": len(fonti), "tier_migliore": min(tiers) if tiers else 4})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -9969,7 +9971,7 @@ def admin_compiler_versiona():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"slug": r[0], "versione_salvata": len(versioni), "versioni_totali": len(dd["_versioni"])})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10025,7 +10027,7 @@ def admin_knowledge_density():
         return jsonify({"totale": tot, "density_media": round(somma/tot) if tot else 0,
                         "distribuzione": dist, "esempi_poveri_da_arricchire": poveri[:20]})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10114,7 +10116,7 @@ def admin_atlas_batch():
                     interrotto = True
                     break
             except Exception as _e:
-                falliti += 1; processate.append({"nome": nome, "errore": str(_e)[:40]})
+                falliti += 1; processate.append({"nome": nome, "errore": _testo_errore(_e)})
                 if falliti > soglia_errori: interrotto = True; break
         cur.close(); conn.close()
         return jsonify({"ondata": len(processate), "compilate": compilate, "falliti": falliti,
@@ -10122,7 +10124,7 @@ def admin_atlas_batch():
                         "dettaglio": processate,
                         "nota": "STOP: troppi errori" if interrotto else "Ondata ok, puoi lanciare la successiva"})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10154,7 +10156,7 @@ def admin_marca_nodi_grezzi():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"nodi_grezzi_nascosti": marcati})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10201,7 +10203,7 @@ def admin_categorizza_schede():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"assegnate": assegnate, "gia_categorizzate": gia, "nessuna_in_altro": True})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10283,7 +10285,7 @@ def admin_evidence_costruisci():
                         "link_creati": link_creati, "blog_scartati": blog_scartati,
                         "nota": "Evidence Layer costruito: le fonti sono nodi condivisi, i blog scartati."})
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10307,7 +10309,7 @@ def get_evidence(ev_id):
         ev["citata_da"] = citata_da; ev["n_citazioni"] = len(citata_da)
         return jsonify(ev)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10330,7 +10332,7 @@ def get_causalita(slug):
         if not caus: return jsonify({"slug":slug, "causalita": None, "nota":"causalita non ancora generata"})
         return jsonify({"slug": slug, "nome": dd.get("nome"), "causalita": caus})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10381,7 +10383,7 @@ def admin_grafo_governance():
             "regola": "Gli archi 'abbinamento_aromatico' (Ahn) restano layer SCOPERTA (bassa). Mai in Tradizione. Lo Score di Senso li filtra."
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10405,7 +10407,7 @@ def admin_composti_top():
         cur.close(); conn.close()
         return jsonify({"composti_piu_comuni": composti})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10432,7 +10434,7 @@ def admin_leggi_nodo(nid):
         cur.close(); conn.close()
         return jsonify({"id": r[0], "nome": r[1], "type": r[2], "data": dd, "archi_uscita": archi})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10718,7 +10720,7 @@ def _riempitore_worker(max_ondate):
             cur.close(); conn.close()
         _RIEMPITORE_STATO["fase"] = "completato"; _RIEMPITORE_STATO["attivo"] = False
     except Exception as e:
-        _RIEMPITORE_STATO["fase"] = "errore: " + str(e)[:100]; _RIEMPITORE_STATO["attivo"] = False
+        _RIEMPITORE_STATO["fase"] = "errore: " + _testo_errore(e); _RIEMPITORE_STATO["attivo"] = False
 
 @bp.route("/admin/riempitore/avvia", methods=["GET", "POST"])
 def admin_riempitore_avvia():
@@ -10806,7 +10808,7 @@ def get_varieta(ingrediente):
         cur.close(); conn.close()
         return jsonify({"ingrediente": ingrediente, "varieta": varieta, "n_varieta": len(varieta)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -10860,7 +10862,7 @@ def admin_onesta_dati():
         try:
             if conn: conn.rollback(); conn.close()
         except Exception: pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             conn.close()
@@ -10938,7 +10940,7 @@ def admin_tradizione_da_ricette():
         return jsonify({"archi_tradizione_creati":creati,"coppie_documentate":sum(1 for v in coppie.values() if v['n']>=2),
                         "nota":"Estratti dai co-ingredienti delle ricette. Zero spesa AI."})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11017,7 +11019,7 @@ def admin_marca_fenomeni_madre():
         return jsonify({"madri_marcate":madri_marcate,"manifestazioni_collegate":manifest_collegate,
                         "madri_trovate":list(madre_id.keys()),"dry_run":dry})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11058,7 +11060,7 @@ def admin_marca_madre_extra():
         conn.commit(); cur.close(); conn.close()
         return jsonify({"marcati":marcati,"manifestazioni_collegate":collegati})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11144,7 +11146,7 @@ def admin_ricuratela_dry_run():
         cur.close(); conn.close()
         return jsonify({"dry_run":True, "nota":"NON salvato - mostra cosa farebbe. Michele verifica.", "casi":risultati})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11231,7 +11233,7 @@ def admin_ricura_ricette_scienza():
         return jsonify({"modalita":"APPLICATO" if applica else "DRY-RUN","curati":len(curati),
                         "processati":processati,"saltati_non_sospetti":saltati,"esempi":curati[:12]})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11272,7 +11274,7 @@ def admin_dedup_ricette():
         return jsonify({"modalita":"APPLICATO" if applica else "DRY-RUN",
                         "gruppi_duplicati":len(gruppi),"ricette_da_eliminare":len(da_eliminare),"esempi":esempi})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11301,7 +11303,7 @@ def admin_test_import_uno():
         cur.close();conn.close()
         return jsonify({"ok":True,"nota":"import singolo riuscito"})
     except Exception as e:
-        return jsonify({"errore_vero":str(e)})
+        return jsonify({"errore_vero":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11369,7 +11371,7 @@ def admin_classifica_modo_punto():
         cur.close();conn.close()
         return jsonify({"modalita":"APPLICATO" if applica else "DRY-RUN","conteggio":risultati,"esempi_limite_range":esempi})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11443,7 +11445,7 @@ def admin_revisione_prepara():
         return jsonify({"modalita":"APPLICATO" if applica else "ANTEPRIMA","totale_casi":len(casi),
                         "per_sospetto":dict(per_sospetto)})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11542,7 +11544,7 @@ def admin_revisione_prossimo():
         cont=r[3] if isinstance(r[3],dict) else json.loads(r[3])
         return jsonify({"id":r[0],"tipo":r[1],"nome":r[2],"contenuto":cont,"sospetto":r[4],"rimasti":rimasti,"fatti":fatti})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11571,7 +11573,7 @@ def admin_revisione_giudica():
         conn.commit(); cur.close();conn.close()
         return jsonify({"ok":True})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11610,7 +11612,7 @@ def admin_conta_ingredienti_stato():
                         "col_profilo_pieno":col_profilo,
                         "campione_NASCOSTI":nascosti,"campione_VISIBILI":visibili})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11679,7 +11681,7 @@ def admin_traduci_ingredienti_inglesi():
         return jsonify({"modalita":"APPLICATO" if applica else "DRY-RUN","tradotti_consultabili":len(tradotti),
                         "restano_scientifici":restano_scientifici,"esempi":tradotti[:15]})
     except Exception as e:
-        return jsonify({"errore":str(e)[:200]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             conn.close()
@@ -11724,7 +11726,7 @@ def admin_vedi_tipo_base(nome):
             out.append({"id":_c(r,"id",0),"tipo_base":tb,"altri_con_stesso_tipo_base":altri})
         return jsonify({"nome":nome,"nodi":out})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]})
+        return jsonify({"errore":_testo_errore(e)})
 
 
 # ── MIGRAZIONI SPOSTATE ───────────────────────────────────────────────
@@ -11778,7 +11780,7 @@ def admin_traduci_protocolli_anteprima():
             "campione": campione,
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         try:
             if conn:
@@ -11873,7 +11875,7 @@ def admin_schede_scienza_anteprima():
             "campione": campione,
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         try:
             if conn:
@@ -12040,7 +12042,7 @@ def _trad_schede_i18n_worker():
                     pass
         _SCHEDE_I18N_STATO["corrente"] = "completato"
     except Exception as _e:
-        _SCHEDE_I18N_STATO["errore_fatale"] = str(_e)[:160]
+        _SCHEDE_I18N_STATO["errore_fatale"] = _testo_errore(_e)
     finally:
         _SCHEDE_I18N_STATO["attivo"] = False
         try:
@@ -12112,7 +12114,7 @@ def admin_traduci_schede_scienza():
             "campione": campione,
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         try:
             if conn:
@@ -12178,7 +12180,7 @@ def _trad_protocolli_i18n_worker():
                     pass
         _PROT_I18N_STATO["corrente"] = "completato"
     except Exception as _e:
-        _PROT_I18N_STATO["errore_fatale"] = str(_e)[:160]
+        _PROT_I18N_STATO["errore_fatale"] = _testo_errore(_e)
     finally:
         _PROT_I18N_STATO["attivo"] = False
         try:
@@ -12244,7 +12246,7 @@ def admin_traduci_protocolli():
             "campione": campione,
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         try:
             if conn:

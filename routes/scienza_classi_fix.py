@@ -12,6 +12,7 @@
 # trasversale -> lasciata stare; le creme/pasticceria erano falsi positivi).
 # fill-safe: scrive solo se la categoria attuale è diversa. Backup + dry-run.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -127,7 +128,7 @@ def scienza_classi_fix():
                 conn.rollback()
             except Exception:
                 pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             try:

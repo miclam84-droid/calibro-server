@@ -4,6 +4,7 @@
 # Stati: mai_aperto -> studiato (ha letto la scheda) -> misurato (ha inserito un valore).
 # in_finestra (dentro il bersaglio) = TEMPO 2, quando i bersagli saranno strutturati.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 import os, json, re
 from utils import device_id_valido
@@ -98,7 +99,7 @@ def misura():
                         "in_finestra":None, "bersaglio":None, "stato":"misurato"})
     except Exception as e:
         conn.rollback()
-        return jsonify({"errore":str(e)[:200]}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -126,7 +127,7 @@ def stato_fenomeni():
         return jsonify({"stati": stati})
     except Exception as e:
         conn.rollback()
-        return jsonify({"errore":str(e)[:200], "stati":[]}), 500
+        return jsonify({"errore":_testo_errore(e), "stati":[]}), 500
     finally:
         _release_conn(conn)
 
@@ -291,7 +292,7 @@ def banco_salva():
         return jsonify({"ok": True, "fenomeno": fen, "valore": valore, "unita": unita, "pattern": pattern})
     except Exception as e:
         conn.rollback()
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -360,7 +361,7 @@ def banco_pattern():
         return jsonify(pattern)
     except Exception as e:
         conn.rollback()
-        return jsonify({"errore": str(e)[:200], "misure": 0, "pronto": False}), 500
+        return jsonify({"errore": _testo_errore(e), "misure": 0, "pronto": False}), 500
     finally:
         _release_conn(conn)
 
@@ -399,6 +400,6 @@ def banco_profilo():
         return jsonify({"profilo": profilo, "fenomeni_tracciati": len(profilo)})
     except Exception as e:
         conn.rollback()
-        return jsonify({"errore": str(e)[:200], "profilo": []}), 500
+        return jsonify({"errore": _testo_errore(e), "profilo": []}), 500
     finally:
         _release_conn(conn)

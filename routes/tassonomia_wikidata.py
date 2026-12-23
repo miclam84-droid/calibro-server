@@ -7,6 +7,7 @@
 # Due passi: wbsearchentities (nome→QID, solo se è un taxon) → SPARQL (QID→tassonomia).
 # I PARSER sono funzioni pure, testate senza rete (tests/test_tassonomia_wikidata.py).
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 import time
@@ -192,7 +193,7 @@ def ingerisci_tassonomia_wikidata():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_tax.route("/v1/tassonomia/<path:nome>")

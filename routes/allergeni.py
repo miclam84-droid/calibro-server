@@ -2,6 +2,7 @@
 Deduzione DETERMINISTICA dagli ingredienti (non AI: su una cosa legale non si può "dimenticare"
 un allergene). Vantaggio su One2One: deduciamo dagli ingredienti reali, non da una foto del menu.
 I 14 allergeni sono un ENUM FISSO UE, non modificabile."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import re
 
 from flask import Blueprint, request, jsonify
@@ -1129,7 +1130,7 @@ def allergeni_ricetta(rid):
         # Allergene omesso per un errore = responsabilita' legale. Mai 200 senza allergeni dedotti.
         return jsonify({"stato": "error",
                         "errore": "impossibile dedurre gli allergeni (errore interno): riprova",
-                        "dettaglio": str(e)[:120],
+                        "dettaglio": _testo_errore(e),
                         "disclaimer": _DISCLAIMER_NON_CALCOLATI[lang]}), 500
 
 

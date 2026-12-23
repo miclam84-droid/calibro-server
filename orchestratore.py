@@ -20,6 +20,7 @@
 #   5) token (costi) registrati; se NIENTE e' riuscito (errore nostro), rimborso
 #      idempotente del messaggio.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import quota
 import classificatore
 
@@ -142,7 +143,7 @@ def esegui(ctx, adattatori, pull_scienza=None, usa_llm=True, salta_quota=False):
             accumulato.append({"intento": tipo, "sintesi": (res.get("testo", "") or "")[:500],
                                "valori": res.get("valori")})
         except Exception as e:
-            fallito = {"tipo": tipo, "errore": str(e)[:160]}
+            fallito = {"tipo": tipo, "errore": _testo_errore(e)}
             break
 
     # 4) token (costi) + eventuale RIMBORSO del messaggio se NIENTE e' riuscito.

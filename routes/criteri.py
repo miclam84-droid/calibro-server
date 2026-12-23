@@ -18,6 +18,7 @@
 #    miglior risultato di quell'ingrediente.
 #  - COUNT(DISTINCT) + filtro firma + padre<>base: restano (archi doppi, varianti dello stesso ingrediente).
 
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 from flask import Blueprint, jsonify, request
@@ -31,19 +32,10 @@ _log = __import__("logging").getLogger("criteri")
 
 
 def _errore(e):
-    """Gestione errori regola d'arte: logga il traceback (lo cattura Railway + Sentry),
-    NON espone i dettagli interni al pubblico (solo messaggio generico), ma li mostra
-    all'admin col secret per il debug. Sostituisce i vecchi 'return str(e)'."""
-    import traceback
-    _log.exception("errore endpoint criteri")
-    try:
-        import sentry_sdk
-        sentry_sdk.capture_exception(e)
-    except Exception:
-        pass
-    if _admin_ok():
-        return jsonify({"errore": str(e)[:300], "trace": traceback.format_exc()[-900:]}), 500
-    return jsonify({"errore": "errore interno"}), 500
+    """Gestione errori: il dettaglio (ripulito) va nel log del server e su Sentry con un codice di
+    riferimento (errori_interni); al client, admin compreso, solo il messaggio generico nella sua
+    lingua con lo stesso codice (PR errori-generici: prima l'admin riceveva messaggio e traceback)."""
+    return jsonify({"errore": _testo_errore(e)}), 500
 
 # IT -> nome Ahn canonico, per i casi che la risoluzione per nome sbagliava.
 _ALIAS = {
@@ -2056,7 +2048,7 @@ def criteri_usda_gusti_blocco():
                 try:
                     nutr = _usda_nutrienti(fdc, key)
                 except Exception as e:
-                    r["stato"] = "USDA errore: " + str(e)[:60]
+                    r["stato"] = "USDA errore: " + _testo_errore(e)
                     righe.append(r)
                     continue
                 dolce = _scala(nutr["zuccheri_g"], _ANCORE_DOLCE)
@@ -3084,7 +3076,7 @@ def criteri_diag_deploy():
             out["ricette_indici"] = [r[0] for r in cur.fetchall()]
             cur.close()
     except Exception as e:
-        out["ricette_errore"] = str(e)[:150]
+        out["ricette_errore"] = _testo_errore(e)
     try:
         import importlib.metadata as _md
         pkgs = ["flask", "gunicorn", "psycopg2-binary", "qrcode", "sentry-sdk", "reportlab", "cloudinary", "openai", "anthropic", "requests", "Pillow"]
@@ -3095,5 +3087,5 @@ def criteri_diag_deploy():
             except Exception:
                 out["versioni"][p] = "(non installato)"
     except Exception as e:
-        out["versioni_errore"] = str(e)[:150]
+        out["versioni_errore"] = _testo_errore(e)
     return jsonify(out)

@@ -32,6 +32,7 @@
 # Regola costituzionale (come criteri.py): numero reale -> criterio -> perche'.
 # Mai cucina inventata, mai abbinamento non sorretto da composti condivisi reali.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import math
 
@@ -320,7 +321,7 @@ def fusione(ingrediente):
                 conn.rollback()
             except Exception:
                 pass
-        return jsonify({"errore": str(e)[:200], "cucina_disponibile": False}), 500
+        return jsonify({"errore": _testo_errore(e), "cucina_disponibile": False}), 500
     finally:
         if conn is not None and _release_conn is not None:
             _release_conn(conn)

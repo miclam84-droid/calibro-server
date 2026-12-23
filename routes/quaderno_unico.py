@@ -8,6 +8,7 @@
 # Questa e' la FONDAZIONE: non fa migrazione distruttiva dei 3 store vecchi
 # (quella arriva DOPO, superato il test di accettazione). Qui: schema + CRUD del ciclo di vita.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 import uuid
@@ -154,7 +155,7 @@ def salva():
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -186,7 +187,7 @@ def apri(rid):
             rec[k] = rec[k].isoformat() if rec[k] else None
         return jsonify({"trovato": True, "record": rec})
     except Exception as e:
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -217,7 +218,7 @@ def lista():
         cur.close()
         return jsonify({"identita": {"tipo": tipo_id}, "n": len(out), "record": out})
     except Exception as e:
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -254,7 +255,7 @@ def aggiorna(rid):
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -344,7 +345,7 @@ def voci_dispositivo():
         return jsonify({"n": n, "voci": elenco, "altre": max(n - len(elenco), 0), "ids": ids,
                         "firma": firma, "account": str(uid)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -425,6 +426,6 @@ def sposta_voci_dispositivo():
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)

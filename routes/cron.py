@@ -4,6 +4,7 @@ Protetti da ADMIN_SECRET: solo chi ha il segreto (il cron configurato da Michele
 - /cron/ricarica-free   : ogni lunedì, +1 domanda gratis a chi ha esaurito (il "gancio")
 - /cron/diario-settimanale : ogni domenica, email riepilogo "questa settimana hai misurato X"
 """
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, hmac
 from flask import Blueprint, request, jsonify
 
@@ -69,7 +70,7 @@ def ricarica_free():
         return jsonify({"ok": True, "ricaricati_device": n_device, "ricaricati_user": n_user})
     except Exception as e:
         conn.rollback()
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -107,6 +108,6 @@ def diario_settimanale():
                         "email_inviate": inviate,
                         "nota": "invio email attivo quando device_id sarà legato all'account"})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)

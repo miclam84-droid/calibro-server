@@ -9,6 +9,7 @@
 # DETERMINISTICO dal nome (Reg. UE 1169/2011), riusando routes/allergeni.py.
 # Dove un dato non c'è: "—" / null, mai inventato. Sola lettura.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -172,7 +173,7 @@ def _cerca_nodo(nome):
                 conn.close()
         except Exception:
             pass
-        return None, str(e)[:150]
+        return None, _testo_errore(e)
 
 
 @bp_nutri.route("/v1/nutrizionale/<path:nome>", methods=["GET"])

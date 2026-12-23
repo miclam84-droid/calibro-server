@@ -13,6 +13,7 @@
 # Gate: controllo admin centrale admin_auth.admin_ok (header X-Admin-Secret o sessione admin).
 # Solo SELECT id, type, name, data FROM nodes — nessun UPDATE/INSERT/DELETE.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import re
 import hmac
@@ -287,6 +288,6 @@ def audit_fonti():
             righe = cur.fetchall()
             cur.close()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
     return jsonify(audita_righe(righe))

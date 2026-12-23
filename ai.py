@@ -997,17 +997,18 @@ def log_errore_strutturato(endpoint, errore, contesto=None):
     dover decodificare il monolite. Non tocca la logica: solo osservabilità."""
     try:
         import json as _j, sys as _sys, datetime as _dt, traceback as _tb
+        from errori_interni import ripulisci as _rip_log   # niente email/token/chiavi nel log
         riga = {
             "livello": "ERRORE",
             "ts": _dt.datetime.utcnow().isoformat() + "Z",
             "endpoint": endpoint,
-            "errore": str(errore)[:300],
+            "errore": _rip_log(str(errore), 300),
             "tipo_errore": type(errore).__name__ if isinstance(errore, Exception) else "manuale",
         }
         if contesto:
             riga["contesto"] = {k: str(v)[:120] for k, v in dict(contesto).items()}
         if isinstance(errore, Exception):
-            riga["traceback"] = _tb.format_exc()[-400:]
+            riga["traceback"] = _rip_log(_tb.format_exc(), 400)
         print("MATTER_LOG " + _j.dumps(riga, ensure_ascii=False), file=_sys.stderr, flush=True)
     except Exception:
         pass  # il logging non deve mai rompere l'app

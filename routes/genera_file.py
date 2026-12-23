@@ -2,6 +2,7 @@
 # Fondazione della capability "la chat ti sforna il file". Il cablaggio nella chat (tool-calling)
 # arriva in un secondo passo: qui c'e' il motore, testabile da solo.
 
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import re, io, uuid
 import psycopg2
 from flask import Blueprint, request, send_file, jsonify
@@ -94,5 +95,5 @@ def genera_file_endpoint():
     try:
         buf, mime, ext = GF.genera(tipo, titolo, contenuto)
     except Exception as e:
-        return jsonify({"errore": "generazione_fallita", "dettaglio": str(e)[:200]}), 500
+        return jsonify({"errore": "generazione_fallita", "dettaglio": _testo_errore(e)}), 500
     return send_file(buf, mimetype=mime, as_attachment=True, download_name=f"{_slug(titolo)}.{ext}")

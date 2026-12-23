@@ -11,6 +11,7 @@ Il risultato porta "lingua": chi lo serve sa che è già nella lingua giusta.
 """
 import contextlib
 import contextvars
+import inspect
 import math
 
 import regole_uniche as R
@@ -258,6 +259,8 @@ TESTI = {
                     "es": "cálculo '{n}' no encontrado. Disponibles: {l}"},
     "param_errati": {"it": "parametri errati per '{n}': {e}", "en": "wrong parameters for '{n}': {e}",
                      "es": "parámetros erróneos para '{n}': {e}"},
+    "param_attesi": {"it": "parametri attesi: {p}", "en": "expected parameters: {p}",
+                     "es": "parámetros esperados: {p}"},
 }
 
 FASCE_IDR_L = {"bassa": {"it": "bassa", "en": "low", "es": "baja"},
@@ -940,13 +943,22 @@ def esegui(nome: str, parametri: dict, lang=None) -> dict:
     msg = R.controlla_ingressi(nome, parametri, lingua)
     if msg:
         return {"errore": msg, "lingua": lingua}
+    # PR errori-generici. Parametri che non corrispondono alla firma del calcolo: messaggio VOLUTO
+    # per chi chiama (quali parametri servono), senza il testo dell'eccezione di Python.
+    try:
+        _firma = inspect.signature(fn)
+        _firma.bind(**parametri)
+    except TypeError:
+        return {"errore": _t("param_errati", n=nome, e=_t("param_attesi", p=", ".join(_firma.parameters))),
+                "lingua": lingua}
     try:
         r = fn(**parametri)
         r = _interpreta(nome, r)
-    except TypeError as e:
-        return {"errore": _t("param_errati", n=nome, e=e), "lingua": lingua}
     except Exception as e:
-        return {"errore": str(e), "lingua": lingua}
+        # eccezione INATTESA durante il calcolo: al client il messaggio generico col codice di
+        # riferimento; il dettaglio solo nel log del server (errori_interni)
+        from errori_interni import testo_errore
+        return {"errore": testo_errore(e, lang=lingua, contesto="calcolo " + str(nome)[:40]), "lingua": lingua}
     if isinstance(r, dict):
         if "errore" not in r:
             avvisi = R.avvisi_insoliti(nome, r, parametri, lingua)

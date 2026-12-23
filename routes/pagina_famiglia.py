@@ -16,6 +16,7 @@
 # Le funzioni pure (_righe_ingredienti, _aggrega_categorie, _ingredienti_di_categoria)
 # lavorano su nodi (nome, data) finti nei test: niente DB.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 
 from flask import Blueprint, render_template, make_response, jsonify, request
@@ -164,7 +165,7 @@ def v1_famiglie():
     try:
         nodi = _leggi_nodi_ingrediente()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200], "categorie": []}), 500
+        return jsonify({"errore": _testo_errore(e), "categorie": []}), 500
     if nodi is None:
         return jsonify({"nota": "DB non disponibile", "categorie": []})
     categorie = _aggrega_categorie(nodi)
@@ -190,7 +191,7 @@ def v1_famiglia(slug):
     try:
         nodi = _leggi_nodi_ingrediente()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200], "ingredienti": []}), 500
+        return jsonify({"errore": _testo_errore(e), "ingredienti": []}), 500
     if nodi is None:
         return jsonify({"nota": "DB non disponibile", "ingredienti": []})
     ingredienti = _ingredienti_di_categoria(nodi, slug, lingua)

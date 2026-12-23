@@ -1,6 +1,7 @@
 # ============================================================
 # routes/cifra.py — integrazione Matter→Cifra: ricette, token SSO, sicurezza, quaderno.
 # Dipende da: db, auth, cifra_utils, contenuto.
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 from db import carica_grafo, _dati, _get_conn, _release_conn
 from auth import _utente_da_token, _genera_token
@@ -36,7 +37,7 @@ def quaderno_lista():
         cur.close(); _release_conn(conn)
         return jsonify({"esperimenti":rows,"totale":len(rows)})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/quaderno", methods=["POST"])
 def quaderno_salva():
@@ -91,7 +92,7 @@ def quaderno_salva():
         if conn is not None:
             try: conn.rollback(); _release_conn(conn)
             except Exception: pass
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/prezzi/<ingrediente>")
 def prezzi_ingrediente(ingrediente):
@@ -135,7 +136,7 @@ def prezzi_ingrediente(ingrediente):
         cur.close(); _release_conn(conn)
         return jsonify({"ingrediente":ingrediente,"prezzi":prezzi})
     except Exception as e:
-        return jsonify({"ingrediente":ingrediente,"prezzi":[],"errore":str(e)})
+        return jsonify({"ingrediente":ingrediente,"prezzi":[],"errore":_testo_errore(e)})
 
 @bp.route("/v1/quaderno/<int:exp_id>/costo", methods=["GET","POST"])
 def quaderno_calcola_costo(exp_id):
@@ -261,7 +262,7 @@ def quaderno_calcola_costo(exp_id):
             "fonte": "Matter Lab / ISMEA"
         })
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/ricetta/<int:exp_id>")
 def ricetta_per_cifra(exp_id):
@@ -310,7 +311,7 @@ def ricetta_per_cifra(exp_id):
             "nota": "Matter possiede la fisica. Cifra applica i prezzi reali del fornitore."
         })
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 # PULIZIA: era "/v1/ricette" — lo STESSO path di api.py (lista ricette del corpus). api_bp e'
 # registrato PRIMA di cifra_bp in app.py, quindi questo endpoint era IRRAGGIUNGIBILE: Cifra
@@ -342,7 +343,7 @@ def ricette_per_cifra():
             "ts": str(r[3])
         } for r in rows])
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/v1/sicurezza", methods=["POST", "GET"], strict_slashes=False)
 def sicurezza_stateless():
@@ -473,7 +474,7 @@ def ricetta_sicurezza(exp_id):
         profilo["disciplina"] = disc
         return jsonify(profilo)
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/v1/token/generate", methods=["POST"])
 def token_generate():
@@ -535,7 +536,7 @@ def token_generate():
         if conn is not None:            # niente lucchetto lasciato preso (verifica finale #790)
             try: conn.rollback(); _release_conn(conn)
             except Exception: pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/v1/token/verify")
 def token_verify():
@@ -604,4 +605,4 @@ def token_verify():
             "ricetta_id": ricetta_id
         })
     except Exception as e:
-        return jsonify({"valid": False, "errore": str(e)}), 500
+        return jsonify({"valid": False, "errore": _testo_errore(e)}), 500

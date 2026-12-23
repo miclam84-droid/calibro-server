@@ -1,4 +1,5 @@
 """Le cose dell'utente: ricette salvate, per device_id. Chiude il buco 'salvo ma sparisce'."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
@@ -333,7 +334,7 @@ def quaderno_insight():
     except Exception as e:
         try: _release_conn(conn)
         except Exception: pass
-        return jsonify({"insight": [], "errore": str(e)[:80]}), 500
+        return jsonify({"insight": [], "errore": _testo_errore(e)}), 500
 
 
 @bp_mie.route("/v1/misure/storico", methods=["GET"])
@@ -507,7 +508,7 @@ def export_dati_utente():
     except Exception as e:
         try: _release_conn(conn)
         except Exception: pass
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_mie.route("/v1/chat/salva", methods=["POST"])
@@ -561,7 +562,7 @@ def salva_conversazione():
         return jsonify({"ok": True, "id": cid, "titolo": titolo, "tag": tag})
     except Exception as e:
         conn.rollback(); _release_conn(conn)
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_mie.route("/v1/chat/mie", methods=["GET"])
@@ -599,7 +600,7 @@ def leggi_conversazione(cid):
     except Exception as e:
         try: _release_conn(conn)
         except Exception: pass
-        return jsonify({"errore": str(e)[:100]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_mie.route("/v1/dna-professionale", methods=["GET"])
@@ -693,7 +694,7 @@ def dna_professionale():
         try: _release_conn(conn)
         except Exception: pass
         import traceback
-        return jsonify({"errore": str(e)[:120], "tb": traceback.format_exc()[-200:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_mie.route("/v1/dna-contesto", methods=["GET"])
