@@ -66,7 +66,7 @@ CASI = [
     ('tuber', 'plant', 'altro'),
     ('chenopodium', 'plant', 'nascosto'),
     ('geraniaceae', 'plant', 'nascosto'),
-    ('capsicum', 'plant', 'nascosto'),
+    ('capsicum', 'plant', 'ortaggi'),
     ('horseradish', 'plant derivative', 'erbe_spezie'),
     ('palm', 'plant', 'altro'),
     ('imperatoria', 'plant', 'erbe_spezie'),
@@ -132,12 +132,12 @@ def test_conteggi_per_decisione():
     conta = {}
     for _, _, d in CASI:
         conta[d] = conta.get(d, 0) + 1
-    assert conta["nascosto"] == 47 and conta[ALTRO] == 16
-    assert sum(v for k, v in conta.items() if k not in ("nascosto", ALTRO)) == 25
+    assert conta["nascosto"] == 46 and conta[ALTRO] == 16
+    assert sum(v for k, v in conta.items() if k not in ("nascosto", ALTRO)) == 26
 
 
 def test_insiemi_espliciti_e_separati():
-    assert len(cc.FAMIGLIE_E_GENERI_BOTANICI) == 27
+    assert len(cc.FAMIGLIE_E_GENERI_BOTANICI) == 26
     assert len(cc.RAZZE_DI_API) == 3 and len(cc.ESSENZE_NON_DI_CUCINA) == 17
     assert not (cc.FAMIGLIE_E_GENERI_BOTANICI & cc.RAZZE_DI_API)
     assert not (cc.FAMIGLIE_E_GENERI_BOTANICI & cc.ESSENZE_NON_DI_CUCINA)
@@ -160,7 +160,7 @@ def test_pagina_famiglie_nasconde_ma_il_resto_resta():
     righe = pf._righe_ingredienti(nodi)
     nascosti = {n.lower() for n, _, d in CASI if d == "nascosto"}
     assert not (nascosti & set(righe))
-    assert len(righe) == 88 - 47 + 1
+    assert len(righe) == 88 - 46 + 1
     altro = [v["nome"] for v in pf._ingredienti_di_categoria(nodi, ALTRO)]
     assert "solanaceae" not in altro and "Swiss Black Bee" not in altro and "vetiver" not in altro
     assert "spike" in altro and "tuber" in altro                      # ambigui: restano in Altro

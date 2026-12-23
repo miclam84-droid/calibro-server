@@ -219,6 +219,7 @@ ECCEZIONI_NOME = {
     "starch": "cereali",              # amido (maizena, fecola), con le farine
     "sassafras": "erbe_spezie",       # foglie in polvere (filé) della cucina cajun
     "cascarilla": "erbe_spezie",      # corteccia amara dei bitter
+    "capsicum": "ortaggi",            # in inglese è il peperone (Capsicum annuum, CIQUAL 20041)
     # Casi dubbi decisi da Michele (23-12), regola 4: reparto incerto -> il reparto più
     # usato in cucina.
     "acido citrico": "condimenti",                    # acidulante, come aceto e limone
@@ -246,7 +247,7 @@ FAMIGLIE_E_GENERI_BOTANICI = {
     "cupressaceae", "caprifoliaceae", "verbenaceae", "pinaceae", "compositae",
     # generi (rhizopus è un genere di muffe: quella del tempeh)
     "cinnamomum", "michelia", "brassica", "prunus", "vitis", "larix", "chenopodium",
-    "capsicum", "callitris", "orthodon", "rhizopus", "artemisia",
+    "callitris", "orthodon", "rhizopus", "artemisia",
 }
 RAZZE_DI_API = {"swiss black bee", "belgian black bee", "macedonian honeybee"}
 ESSENZE_NON_DI_CUCINA = {
