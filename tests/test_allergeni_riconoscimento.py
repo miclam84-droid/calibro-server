@@ -210,3 +210,80 @@ def test_planner_tre_stati_con_i_nuovi_riconoscimenti():
     # lo stabilizzante resta da verificare (prodotto composto)
     stato, v = valuta("Gelato fior di latte", ["latte", "zucchero", "stabilizzante"], {2}, [])
     assert v["ingredienti"] == [{"ingrediente": "stabilizzante", "tipo": "composto"}]
+
+
+# ── 5. secondo commit (#831): conservati con solfiti, noodles di riso, «bitter» ──
+
+@pytest.mark.parametrize("nome", ["ciliegie al maraschino", "ciliegina al maraschino",
+                                  "Ciliegine al maraschino", "maraschino cherries",
+                                  "ciliegie da cocktail", "sciroppo di maraschino"])
+def test_ciliegie_al_maraschino_solfiti_possibili(nome):
+    # prima: «ciliegina al maraschino» riconosciuta SENZA allergeni (comincia con «cilieg»)
+    c, p, ins = _esito(nome)
+    assert 12 in p and 12 not in c and ins == [], nome
+    r = analizza_allergeni([nome])
+    assert "verificare l'etichetta" in r["possibili"][0]["motivo"]
+
+
+def test_maraschino_liquore_e_ciliegie_semplici_invariati():
+    assert _esito("maraschino") == (set(), set(), [])
+    assert _esito("ciliegie") == (set(), set(), [])
+    assert 12 in _esito("ciliegie candite")[1]          # regola «candit» di prima
+
+
+@pytest.mark.parametrize("nome", ["frutti di bosco misti disidratati", "mango essiccato",
+                                  "fragole disidratate"])
+def test_frutta_disidratata_solfiti_possibili(nome):
+    c, p, _ = _esito(nome)
+    assert 12 in p and 12 not in c
+
+
+@pytest.mark.parametrize("nome", ["frutta essiccata", "albicocche secche", "uvetta", "fichi secchi"])
+def test_frutta_secca_solforata_resta_certa(nome):
+    assert 12 in _esito(nome)[0]
+
+
+@pytest.mark.parametrize("nome", ["spaghetti di riso", "vermicelli di riso", "noodle di riso",
+                                  "noodles di riso", "tagliatelle di riso", "spaghettini di riso"])
+def test_noodles_di_riso_niente_glutine(nome):
+    assert _esito(nome) == (set(), set(), [])
+
+
+def test_spaghetti_di_grano_restano_glutine():
+    for nome in ("spaghetti", "vermicelli", "tagliatelle"):
+        c, _p, ins = _esito(nome)
+        assert 1 in c or ins == [al._MOTIVO_SCONOSCIUTO], nome   # «vermicelli» da solo: da verificare
+    assert 1 in _esito("spaghetti")[0] and 1 in _esito("tagliatelle")[0]
+
+
+@pytest.mark.parametrize("nome", ["angostura bitters", "angostura bitter", "bitter angostura",
+                                  "bitter all'angostura", "Angostura"])
+def test_angostura_bitters_come_angostura(nome):
+    # stesso prodotto, stesso esito di «angostura»: nessuno dei 14 nella composizione tipica
+    assert _esito(nome) == (set(), set(), [])
+
+
+@pytest.mark.parametrize("nome", ["bitter", "bitter all'arancia", "peychaud's bitters",
+                                  "bitter aromatico"])
+def test_bitter_solfiti_possibili_non_certi(nome):
+    # la regola «bitter → Solfiti certi» non aveva fonte: ora possibile
+    c, p, _ = _esito(nome)
+    assert 12 not in c and 12 in p
+
+
+def test_bitter_con_vino_o_marca_resta_certo():
+    assert 12 in _esito("bitter campari")[0]             # «campari» resta tra i certi
+    assert 12 in _esito("negroni")[0]                    # vermouth = vino
+    assert 12 in analizza_allergeni(["bitter", "prosecco"])["allergeni"]
+
+
+def test_bittering_del_luppolo_non_e_bitter():
+    for nome in ("luppolo citra (bittering, 60 min)", "Luppolo (bittering)"):
+        assert _esito(nome) == (set(), set(), []), nome
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_motivi_secondo_commit_tradotti(lang):
+    for chiave in ("ciliegie conservate", "frutta disidratata", "bitter"):
+        for _aid, motivo in al._POSSIBILI[chiave]:
+            assert al._traduci_motivo(motivo, lang) != motivo, chiave

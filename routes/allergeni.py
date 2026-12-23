@@ -100,7 +100,9 @@ _MAPPA = {
     11: ("sesamo", "tahin", "gomasio", "hummus", "za'atar", "zaatar"),
     # 12 solfiti (VINO/spumanti/aperitivi quasi sempre, frutta secca, aceto)
     12: ("vino", "vin santo", "vinsanto", "vin brul", "passito", "prosecco", "spumante",
-         "champagne", "franciacorta", "lambrusco", "moscato", "aperol", "campari", "bitter",
+         "champagne", "franciacorta", "lambrusco", "moscato", "aperol", "campari",
+         # 23/12 (#831): «bitter» TOLTO dai certi: la regola non aveva fonte e la parola copre
+         # prodotti diversi (aperitivi amari, bitter da cocktail). Ora è POSSIBILE, vedi _POSSIBILI.
          "vermouth", "vermut", "martini", "sherry", "porto", "marsala", "spritz", "negroni",
          "bellini", "sangria", "aceto balsamico", "aceto di vino", "solfiti", "frutta essiccata",
          "albicocche secche", "uvetta", "prugne secche", "fichi secchi"),
@@ -181,6 +183,26 @@ _RE_FALSE_FRIEND = (
     # «pasta di curry» ha una regola sua (composizione variabile, vedi _POSSIBILI «miscela curry»).
     (_RE_PASTA_CURRY, " miscela curry "),
     (_RE_PASTA_NON_GRANO, " "),
+    # 23/12 (#831) — falsi negativi e falsi positivi chiusi con regole esplicite:
+    # «bittering» (luppolo da amaricatura nelle ricette di birra) non è un bitter
+    (r"\bbittering\b", " amaricatura "),
+    # Angostura: «angostura bitters», «bitter (all')angostura» = lo stesso prodotto di «angostura»
+    (r"\bangostura\s+bitters?\b", " angostura "),
+    (r"\bbitters?\s+(?:all'|all’|di\s+|d')?\s*angostura\b", " angostura "),
+    # ciliegie da cocktail (al maraschino) e il loro sciroppo: prodotti conservati, solfiti
+    # POSSIBILI (vedi _POSSIBILI «ciliegie conservate»). Senza questa regola «ciliegina al
+    # maraschino» era riconosciuta senza allergeni (comincia con «cilieg»).
+    (r"\bciliegi\w*\s+(?:al|allo|da|del|per)\s+(?:maraschino|cocktail)\b", " ciliegie conservate "),
+    (r"\b(?:maraschino|cocktail)\s+cherr\w*", " ciliegie conservate "),
+    (r"\bsciroppo\s+(?:di|al|del)\s+maraschino\b", " sciroppo ciliegie conservate "),
+    # frutta disidratata/essiccata nominata per frutto: solfiti POSSIBILI. «frutta essiccata»,
+    # «albicocche secche», «prugne secche», «fichi secchi», «uvetta» restano certi come prima.
+    ((r"\b(?:frutti\s+di\s+bosco|mel[ae]|pere|pesche|fragol\w*|lampon\w*|mirtill\w*|mango|"
+      r"ananas|banan\w*|cilieg\w*|papaya|kiwi)\s+(?:mist[ie]\s+)?(?:disidratat\w*|essiccat\w*)"),
+     " frutta disidratata "),
+    # spaghetti/vermicelli/noodles DI RISO: farina di riso e acqua, come «noodles di riso»
+    ((r"\b(?:spaghetti(?:ni)?|vermicelli|tagliatelle|fettuccine|tagliolini|capellini|noodles?)\s+"
+      r"(?:di\s+|d')riso\b"), " riso "),
     # uova di pesce: Allegato II punto 3 = uova di volatili; le uova di pesce sono "pesce"
     (r"\buova\s+di\s+(?:lompo|salmone|pesce|trota|storione|aringa)", " pesce "),
     (r"\buova\s+di\s+ricci", " echinoderma "),
@@ -241,6 +263,16 @@ _POSSIBILI = {
                     (9, "spesso sale al sedano o gambo di sedano")),
     "frutti di mare": ((2, "il misto può contenere crostacei"),),
     "candit": ((12, "la frutta candita è spesso trattata con solfiti"),),
+    # 23/12 (#831), vedi _RE_FALSE_FRIEND. Solfiti = Allegato II punto 12 (oltre 10 mg/kg o
+    # 10 mg/l di SO2 totale). Anidride solforosa e solfiti sono gli additivi E220-E228 (Reg. CE
+    # 1333/2008), ammessi tra l'altro nella frutta secca/disidratata.
+    "ciliegie conservate": ((12, "prodotto composto: le ciliegie da cocktail (al maraschino) e il loro "
+                                 "sciroppo sono di solito conservati con anidride solforosa o solfiti "
+                                 "(E220-E228): verificare l'etichetta"),),
+    "frutta disidratata": ((12, "la frutta disidratata è spesso trattata con anidride solforosa o "
+                                "solfiti (E220-E228): verificare l'etichetta"),),
+    "bitter": ((12, "il nome «bitter» copre prodotti diversi (aperitivi amari, alcuni a base di "
+                    "vino, e bitter da cocktail): verificare l'etichetta"),),
     # revisore 19/12 sera: «la classificazione deve essere riferita a una ricetta o a un prodotto
     # identificabile, non al nome generico». Dal solo nome non si sa quale prodotto è stato usato.
     "frangelico": ((8, "liquore alla nocciola: " + _MOTIVO_MARCA),),
@@ -299,6 +331,7 @@ _ETICHETTE = {
     "soffritt": "soffritto", "candit": "canditi", "worcester": "salsa Worcestershire",
     "torron": "torrone",
     "tonnarell": "tonnarelli", "miscela curry": "pasta di curry",
+    "ciliegie conservate": "ciliegie al maraschino",
 }
 
 
@@ -553,6 +586,25 @@ _MOTIVI_TR = {
     "di solito contiene latte, ma esistono versioni senza":
         ("usually contains milk, but there are milk-free versions",
          "normalmente lleva leche, pero existen versiones sin ella"),
+    # 23/12 (#831, secondo commit)
+    "prodotto composto: le ciliegie da cocktail (al maraschino) e il loro sciroppo sono di solito "
+    "conservati con anidride solforosa o solfiti (E220-E228): verificare l'etichetta":
+        ("compound product: cocktail (maraschino) cherries and their syrup are usually preserved "
+         "with sulphur dioxide or sulphites (E220-E228): check the label",
+         "producto compuesto: las cerezas de cóctel (al marrasquino) y su almíbar suelen "
+         "conservarse con dióxido de azufre o sulfitos (E220-E228): comprobar la etiqueta"),
+    "la frutta disidratata è spesso trattata con anidride solforosa o solfiti (E220-E228): "
+    "verificare l'etichetta":
+        ("dried fruit is often treated with sulphur dioxide or sulphites (E220-E228): check the "
+         "label",
+         "la fruta deshidratada a menudo se trata con dióxido de azufre o sulfitos (E220-E228): "
+         "comprobar la etiqueta"),
+    "il nome «bitter» copre prodotti diversi (aperitivi amari, alcuni a base di vino, e bitter da "
+    "cocktail): verificare l'etichetta":
+        ("the name «bitter» covers different products (bitter aperitifs, some wine-based, and "
+         "cocktail bitters): check the label",
+         "el nombre «bitter» abarca productos distintos (aperitivos amargos, algunos a base de "
+         "vino, y bitters de cóctel): comprobar la etiqueta"),
     # 23/12
     "composizione tipica: il brodo si fa con carota, cipolla e sedano; verificare la ricetta o "
     "l'etichetta":
