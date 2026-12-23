@@ -7,7 +7,7 @@
 #   Questo file è grande (~6.500 righe). Congelato per il lancio: stabile e testato.
 #   PIANO post-lancio: spezzare in moduli per dominio →
 #     admin_fenomeni.py · admin_ricette.py · admin_generazione.py · admin_monitoraggio.py
-#   Auth unificata su _admin_ok() (header X-Admin-Secret o query ?s=). NON spezzare le route ora:
+#   Auth unificata su _admin_ok() (header X-Admin-Secret o sessione admin; ?s= rifiutato). NON spezzare le route ora:
 #   rischio regressioni sui percorsi di import Flask. Prima il lancio, poi il refactoring.
 # ============================================================
 import os, json, traceback, time, hmac
@@ -38,14 +38,10 @@ def _strumento_disattivato(nome, motivo=None):
 
 
 def _admin_ok(req):
-    """Auth admin unificata: accetta il secret dall'header X-Admin-Secret (preferito, non finisce
-    nei log del browser/proxy) O dal query param ?s= (retrocompatibile per i tool interni).
-    Sicurezza migliorata senza rompere gli endpoint esistenti."""
-    _secret = os.environ.get("ADMIN_SECRET") or ""
-    if not _secret:
-        return False
-    _dato = req.headers.get("X-Admin-Secret", "") or req.args.get("s", "")
-    return hmac.compare_digest(str(_dato), str(_secret))
+    """Auth admin: delega al controllo centrale admin_auth.admin_ok (header X-Admin-Secret o
+    sessione admin da /admin/accesso; mai ?s=, rifiutato prima ancora di arrivare qui)."""
+    import admin_auth
+    return admin_auth.admin_ok(req)
 
 
 RICETTE_PANIFICATI = {
@@ -537,8 +533,9 @@ def quality_test():
 @bp.route("/v1/admin/init", methods=["POST"])
 def admin_init():
     """Inizializza le tabelle account/quaderno. Da chiamare una volta dalla Console Railway."""
-    secret = request.json.get("secret","") if request.json else ""
-    if (not os.environ.get("ADMIN_SECRET")) or not hmac.compare_digest(str(secret), str(os.environ.get("ADMIN_SECRET"))):
+    import admin_auth as _aa
+    secret = (request.get_json(silent=True) or {}).get("secret", "")
+    if not (_aa.admin_ok(request) or _aa.segreto_giusto(secret)):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("admin-init")
     _init_account_tables()
@@ -865,7 +862,7 @@ def admin_fenomeni_ranking():
 def admin_causalita_fonte():
     """ONDATA 2 — scrive node.data.causalita_fonte dai dati VAGLIATI in data/causalita_fonte.json.
     A differenza del riempitore AI (che genera dal nulla e si autocertifica), ogni voce qui ha
-    fonte reale citabile + grado dichiarato. DRY-RUN default (?s=ADMIN_SECRET). &esegui=1 scrive
+    fonte reale citabile + grado dichiarato. DRY-RUN default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive
     (fill-only, backup in _backup_causalita_fonte, transazione). Fill-only: non sovrascrive un
     causalita_fonte gia presente, salvo &sovrascrivi=1. NON tocca mai il campo causalita (AI)."""
     from flask import request, jsonify
@@ -1106,7 +1103,7 @@ def admin_ricercatore_causalita():
     coda di revisione: node.data.causalita_fonte_proposta. NON scrive mai causalita_fonte
     (riservata al writer vagliato dopo approvazione umana) ne causalita (AI).
 
-    Uso:  ?id=<fenomeno-id>&s=ADMIN_SECRET   -> DRY-RUN (mostra la proposta, NON scrive)
+    Uso:  ?id=<fenomeno-id>   -> DRY-RUN (mostra la proposta, NON scrive)
           &salva=1                           -> salva la proposta in coda (fill-only)
           &sovrascrivi=1                     -> rimpiazza una proposta gia presente
           &modello=gpt-4o                    -> modello piu forte (default gpt-4o-mini)
@@ -1312,9 +1309,9 @@ def admin_declassa_verificato():
     rivendicazione non sostenuta. Reversibile (conserva verificato_era/stato_era).
 
     Uso (apri l'URL nel browser, serve il tuo secret):
-      /admin/declassa-verificato?s=ADMIN_SECRET            -> DRY-RUN: conta e mostra, NON scrive
-      /admin/declassa-verificato?s=ADMIN_SECRET&esegui=1   -> APPLICA il declassamento
-      /admin/declassa-verificato?s=ADMIN_SECRET&ripristina=1 -> ANNULLA (ripristina verificato_era)
+      /admin/declassa-verificato            -> DRY-RUN: conta e mostra, NON scrive
+      /admin/declassa-verificato?esegui=1   -> APPLICA il declassamento
+      /admin/declassa-verificato?ripristina=1 -> ANNULLA (ripristina verificato_era)
     """
     if not _admin_ok(request):
         return jsonify({"errore": "auth"}), 403
@@ -1406,9 +1403,9 @@ def admin_pulisci_fonti_ai():
     NON inventa nulla: puo' solo TOGLIERE una citazione non sostenuta. Backup completo
     in _backup_fonti_ai -> reversibile.
 
-      /admin/pulisci-fonti-ai?s=SECRET                -> DRY-RUN (conta tutto, NON scrive)
-      /admin/pulisci-fonti-ai?s=SECRET&esegui=1       -> CANCELLA (a lotti; &limite=N, default 1500)
-      /admin/pulisci-fonti-ai?s=SECRET&ripristina=1   -> ANNULLA (ripristina dal backup)
+      /admin/pulisci-fonti-ai                -> DRY-RUN (conta tutto, NON scrive)
+      /admin/pulisci-fonti-ai?esegui=1       -> CANCELLA (a lotti; &limite=N, default 1500)
+      /admin/pulisci-fonti-ai?ripristina=1   -> ANNULLA (ripristina dal backup)
     """
     if not _admin_ok(request):
         return jsonify({"errore": "auth"}), 403
@@ -1556,8 +1553,8 @@ def admin_benchmark_modelli():
     FIANCO A FIANCO con latenza reale e costo stimato. La qualità la giudica un
     umano leggendo (non la auto-certifica l'AI).
 
-    Uso:  /admin/benchmark-modelli?s=SECRET            -> DRY-RUN (lista domande+modelli, NON chiama, $0)
-          /admin/benchmark-modelli?s=SECRET&esegui=1   -> ESEGUE (chiamate reali, COSTA)
+    Uso:  /admin/benchmark-modelli            -> DRY-RUN (lista domande+modelli, NON chiama, $0)
+          /admin/benchmark-modelli?esegui=1   -> ESEGUE (chiamate reali, COSTA)
           &n=3                                         -> quante domande (default 3, per contenere il costo)
     """
     if not _admin_ok(request):
@@ -4208,7 +4205,8 @@ def admin_stato_madri():
 @bp.route("/admin/build")
 def admin_build_page():
     if not _admin_ok(request):
-        return "<h2>Secret non valido</h2>", 403
+        import admin_auth as _aa
+        return _aa.vai_ad_accesso()
     # audit 19/12: la pagina stava in static/ ed era pubblica (/static/build.html, pulsanti
     # «Migrate DB»…). Ora sta fra i template, che Flask non serve da solo: si apre solo da qui.
     from flask import send_from_directory
@@ -4218,7 +4216,6 @@ def admin_build_page():
 @bp.route("/admin/build-archi", methods=["POST"])
 def admin_build_archi():
     """Crea archi abbinamento tra nodi Ingrediente già nel grafo."""
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     import threading
@@ -4235,7 +4232,6 @@ def admin_build_archi():
 @bp.route("/admin/build-targets", methods=["POST"])
 def admin_build_targets():
     """Popola target number nei nodi Ingrediente."""
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     import threading
@@ -4255,7 +4251,6 @@ def admin_build_cron():
     Railway può chiamarlo ogni 30 secondi via cron.
     Alternativa: chiamarlo in loop dal browser con setInterval.
     """
-    secret = request.args.get("s","") or request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-cron")
@@ -4319,7 +4314,6 @@ def admin_build_continuo():
     Gira finché non finisce — non dipende dal browser.
     Usa threading con loop interno che salva ogni ingrediente.
     """
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-continuo")
@@ -4401,7 +4395,6 @@ def admin_build_batch():
     Chiamare ripetutamente finché totale_generati non aumenta.
     Body: {"n": 20, "discipline": ["cucina"]}  # opzionali
     """
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-batch")
@@ -4483,7 +4476,6 @@ def admin_build_ingredienti():
     Risposta immediata — il build gira in background.
     Controlla lo stato con GET /admin/build-status
     """
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     
@@ -4511,7 +4503,6 @@ def admin_build_ingredienti():
 @bp.route("/admin/build-status")
 def admin_build_status():
     """Stato del dataset ingredienti."""
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-status")
@@ -4804,7 +4795,6 @@ def admin_assistenza_invia(user_id):
 def admin_verifica_errori():
     """Verifica quali errori (fallisce_come) sono collegati ai fenomeni.
     Usa carica_grafo() — funziona anche per fenomeni Pro senza login."""
-    secret = request.args.get("s","") or request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     db = carica_grafo()
@@ -4892,9 +4882,8 @@ def admin_ip_client():
     non salva nulla. Segreto SOLO nell'header X-Admin-Secret (?s= nell'URL non vale qui).
     Metodo: docs/sprint2/VERIFICA-PROXY-PRODUZIONE.md."""
     from utils import ip_client_dettaglio
-    atteso = os.environ.get("ADMIN_SECRET") or ""
-    dato = request.headers.get("X-Admin-Secret", "")
-    if not atteso or not hmac.compare_digest(str(dato), str(atteso)):
+    import admin_auth as _aa
+    if not _aa.header_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     d = ip_client_dettaglio()
     r = jsonify({"ip_calcolato": d["ip"], "fonte": d["fonte"],
@@ -4933,7 +4922,7 @@ def admin_diag_ip():
 @bp.route("/admin/analizza-target")
 def admin_analizza_target():
     """Analizza tutti i target dei fenomeni: quali sono numeri puliti, quali frasi discorsive.
-    Uso: /admin/analizza-target?s=SECRET"""
+    Uso: /admin/analizza-target"""
     import os as _os, re as _re
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
@@ -4977,7 +4966,7 @@ def admin_analizza_target():
 def admin_proponi_target():
     """Genera proposte di target pulito (eroe + condizioni) per i fenomeni con target discorsivo.
     NON salva: mostra le proposte per revisione. Aggiungi &salva=1 per salvare.
-    Uso: /admin/proponi-target?s=SECRET"""
+    Uso: /admin/proponi-target"""
     import os as _os, re as _re
     import ai_gateway as GW
     if not _admin_ok(request):
@@ -5050,7 +5039,7 @@ def admin_proponi_target():
 @bp.route("/admin/set-target")
 def admin_set_target():
     """Imposta manualmente il target di un fenomeno.
-    Uso: /admin/set-target?s=SECRET&id=fen-x&target=...(url-encoded)"""
+    Uso: /admin/set-target?id=fen-x&target=...(url-encoded)"""
     import os as _os
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
@@ -6218,7 +6207,7 @@ def admin_debug_proposte():
 def admin_audit_principi():
     """Audit della QUALITÀ dei principi: per ogni fenomeno, il primo principio (quello che
     l'utente legge in cima nella nuova scheda). Serve a trovare i fenomeni col primo-principio
-    sbagliato o mancante. ?s=SECRET."""
+    sbagliato o mancante. Auth: header X-Admin-Secret o sessione admin."""
     if not _admin_ok(request):
         return "Forbidden", 403
     from db import carica_grafo
@@ -9196,11 +9185,12 @@ def admin_hq_stato_ecosistema():
 @bp.route("/hq")
 def hq_panel():
     """Serve la pagina del pannello Galileo-HQ (monitoraggio ecosistema).
-    Gate server-side ?s=ADMIN_SECRET (oltre al gate client-side sugli endpoint /admin/hq/*)."""
+    Gate server-side: controllo admin centrale (header X-Admin-Secret o sessione admin); senza, rimanda a /admin/accesso."""
     import os as _os, hmac as _hmac
     from flask import render_template, make_response
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
+        return _aa.vai_ad_accesso()
     try:
         resp = make_response(render_template("hq.html"))
         resp.headers["Cache-Control"] = "no-store"
@@ -9722,11 +9712,12 @@ def admin_atlas_coda():
 
 @bp.route("/atlas-studio")
 def atlas_studio():
-    """Atlas Studio (#300): il laboratorio editoriale interno. Gate server-side ?s=ADMIN_SECRET."""
+    """Atlas Studio (#300): il laboratorio editoriale interno. Gate server-side: controllo admin centrale (header X-Admin-Secret o sessione admin); senza, rimanda a /admin/accesso."""
     import os as _os, hmac as _hmac
     from flask import make_response
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
+        return _aa.vai_ad_accesso()
     resp = make_response(render_template("atlas-studio.html"))
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -10830,8 +10821,8 @@ def admin_onesta_dati():
     Idempotente: dopo la correzione le righe hanno 'fonte' e non rientrano piu' nel filtro."""
     from flask import request, jsonify
     import os, psycopg2
-    _sec = os.environ.get("ADMIN_SECRET")
-    if not _sec or request.args.get("s") != _sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     esegui = request.args.get("esegui") == "1"
     W_VAR = "type='Varieta' AND data->>'verificato'='true' AND (data->>'fonte') IS NULL"
@@ -11464,7 +11455,8 @@ def admin_revisione_pagina():
     from flask import request, Response
     import os
     if not _admin_ok(request):
-        return Response("non autorizzato", status=403)
+        import admin_auth as _aa
+        return _aa.vai_ad_accesso()
     html = """<!DOCTYPE html><html lang=it><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Revisione Patrimonio Matter</title><style>
@@ -11490,11 +11482,11 @@ button{padding:18px;font-size:16px;font-weight:700;border:none;border-radius:4px
 </style></head><body>
 <div class=prog id=prog>Carico...</div>
 <div id=app></div>
+<script src="/static/admin-sessione.js"></script>
 <script>
-const S=new URLSearchParams(location.search).get('s');
 let caso=null;
 async function carica(){
-  const r=await fetch('/admin/revisione/prossimo?s='+encodeURIComponent(S));
+  const r=await fetch('/admin/revisione/prossimo');
   const d=await r.json();
   if(d.finito){document.getElementById('app').innerHTML='<div class=fine>Finito! '+d.fatti+' casi giudicati. Grazie.</div>';document.getElementById('prog').innerHTML='';return;}
   caso=d;
@@ -11520,7 +11512,7 @@ function mostraNota(){document.getElementById('nota').style.display='block';}
 async function giudica(g){
   let nota=document.getElementById('nota')?document.getElementById('nota').value:'';
   if(g==='correggi'&&!nota){alert('scrivi la correzione nella nota');return;}
-  await fetch('/admin/revisione/giudica?s='+encodeURIComponent(S),{method:'POST',
+  await adminFetch('/admin/revisione/giudica',{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({id:caso.id,giudizio:g,nota:nota})});
   carica();
 }

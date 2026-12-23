@@ -75,7 +75,6 @@
 </div>
 
 <script>
-const SEC = {{ sec|tojson }};
 const BASE = '/admin/ingerisci-tassonomia-wikidata';
 const BATCH = 25;
 let OFFSET = 0, totScritti = 0, bloccoCorrente = null;
@@ -100,7 +99,7 @@ function render(camp){
 }
 
 async function chiama(esegui){
-  const u = `${BASE}?s=${encodeURIComponent(SEC)}&offset=${OFFSET}&limite=${BATCH}${esegui?'&esegui=1':''}`;
+  const u = `${BASE}?offset=${OFFSET}&limite=${BATCH}${esegui?'&esegui=1':''}`;
   const r = await fetch(u, {headers:{'Accept':'application/json'}});
   if(!r.ok){ const d=await r.json().catch(()=>({})); throw new Error(d.errore||('HTTP '+r.status)); }
   return r.json();

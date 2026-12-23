@@ -348,15 +348,15 @@ def _sweep_nodi(righe, key, soglia, limite, cur, esegui):
 
 @bp_gusti_search.route("/admin/deriva-gusti-search")
 def deriva_gusti_search():
-    """DRY-RUN di default (?s=SECRET). &esegui=1 scrive (fill-only, backup+transazione).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup+transazione).
     &limite=N limita le ricerche USDA per chiamata (default 30, tienilo <=20 per non
     sfondare i 120s di gunicorn). &soglia=0.7 per alzare il cancello.
     &offset=N riparte dal nodo N: la risposta torna 'prossimo_offset' per la chiamata
     successiva (None quando 'fine' e' true = grafo esaurito). Cosi' si copre tutto a lotti."""
     import psycopg2
 
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     key = os.environ.get("USDA_API_KEY", "")
     if not key:

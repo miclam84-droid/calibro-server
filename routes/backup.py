@@ -33,13 +33,10 @@ _NOME_RE = re.compile(r"^matter-\d{8}-\d{6}\.dump$")
 
 
 def _admin_ok(req):
-    """Auth admin fail-closed: nega se ADMIN_SECRET è assente, confronto a
-    tempo costante, secret da header X-Admin-Secret (preferito) o ?s=."""
-    _secret = os.environ.get("ADMIN_SECRET") or ""
-    if not _secret:
-        return False
-    _dato = req.headers.get("X-Admin-Secret", "") or req.args.get("s", "")
-    return hmac.compare_digest(str(_dato), str(_secret))
+    """Auth admin: delega al controllo centrale admin_auth.admin_ok (header X-Admin-Secret o
+    sessione admin; mai ?s=). Fail-closed se ADMIN_SECRET è assente."""
+    import admin_auth
+    return admin_auth.admin_ok(req)
 
 
 def _dir_backup():

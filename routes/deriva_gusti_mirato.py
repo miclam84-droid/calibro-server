@@ -38,13 +38,13 @@ _IDS = [
 
 @bp_gusti_mirato.route("/admin/deriva-gusti-mirato")
 def deriva_gusti_mirato():
-    """DRY-RUN di default (?s=ADMIN_SECRET). &esegui=1 scrive. &soglia=N per il
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive. &soglia=N per il
     cancello (default 0.6). Rilancia il motore del search SOLO sui 29 cibi veri
     appena sbloccati col nome EN. Stesso fill-only/backup del search normale."""
     import psycopg2
 
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     key = os.environ.get("USDA_API_KEY", "")
     if not key:

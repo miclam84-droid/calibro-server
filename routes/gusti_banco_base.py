@@ -149,13 +149,14 @@ def _pianifica(nodi_db, profili):
 
 @bp_gusti_base.route("/admin/deriva-gusti-base")
 def deriva_gusti_base():
-    """DRY-RUN di default (?s=ADMIN_SECRET). &esegui=1 scrive (fill-only, backup,
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup,
     transazione). Profili gusto a regola di mestiere per bar/birra/base che USDA
     non copre. Match per ID nodo. Stato 'stimato' — da verificare al banco."""
     import hmac as _hmac
     import psycopg2
 
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

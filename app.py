@@ -55,8 +55,14 @@ from auth import (_init_account_tables, _hash_pw, _e_hash_legacy, _verifica_pw,
 
 app = Flask(__name__)
 
+# ── Chiave admin MAI nell'indirizzo (criterio C7): ?s= rifiutato su ogni rotta, prima di tutto
+#    il resto. Si entra con l'header X-Admin-Secret o dal modulo di /admin/accesso (admin_auth.py).
+import admin_auth as _admin_auth
+app.before_request(_admin_auth.rifiuta_segreto_in_url)
+from routes.admin_accesso import bp_admin_accesso; app.register_blueprint(bp_admin_accesso)
+
 # ── Rotta di test Sentry: genera un errore apposta per verificare che Sentry lo catturi.
-#    Protetta da admin secret (nessun utente la trova). Uso: /admin/test-sentry?s=SECRET
+#    Protetta dal controllo admin centrale (header X-Admin-Secret o sessione admin).
 @app.route("/admin/test-sentry")
 def _test_sentry():
     if not _admin_autenticato():

@@ -19,7 +19,7 @@ def _client():
 
 
 def test_rotta_registrata_e_html_200():
-    r = _client().get("/admin/gusti-search-runner?s=qualsiasi")
+    r = _client().get("/admin/gusti-search-runner")
     assert r.status_code == 200
     assert "text/html" in r.headers.get("Content-Type", "")
     assert b"<!doctype html>" in r.data.lower()
@@ -28,9 +28,10 @@ def test_rotta_registrata_e_html_200():
 def test_chiama_endpoint_esistente_con_esegui_e_lotti():
     html = _client().get("/admin/gusti-search-runner").data.decode()
     # richiama l'endpoint REALE, non ne reimplementa la logica
-    assert "/admin/deriva-gusti-search?s=" in html
+    assert "/admin/deriva-gusti-search?limite=" in html
+    assert "?s=" not in html   # criterio C7: la chiave non viaggia nell'indirizzo
     assert "&esegui=1" in html
-    assert "&limite=" in html and "&offset=" in html
+    assert "&offset=" in html
 
 
 def test_pausa_anti_rate_presente():

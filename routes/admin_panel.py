@@ -15,14 +15,10 @@ bp = Blueprint("admin_panel", __name__)
 
 
 def _admin_ok(req):
-    """Auth admin fail-closed (stesso standard di routes/admin.py _admin_ok e della wave-2):
-    accetta il secret dall'header X-Admin-Secret (preferito, non finisce nei log) O dal query
-    param ?s= (retrocompatibile), confronto a tempo costante, e NEGA se ADMIN_SECRET è assente."""
-    _secret = os.environ.get("ADMIN_SECRET") or ""
-    if not _secret:
-        return False
-    _dato = req.headers.get("X-Admin-Secret", "") or req.args.get("s", "")
-    return hmac.compare_digest(str(_dato), str(_secret))
+    """Auth admin: delega al controllo centrale admin_auth.admin_ok (header X-Admin-Secret o
+    sessione admin; mai ?s=). Fail-closed se ADMIN_SECRET è assente."""
+    import admin_auth
+    return admin_auth.admin_ok(req)
 
 
 @bp.route("/admin/context")

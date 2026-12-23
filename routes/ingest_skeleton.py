@@ -13,7 +13,7 @@
 #   data["fonte"] = "Wikidata CC0"
 #
 # FILL-ONLY: non duplica mai un nodo che esiste già (confronto per nome e per
-# QID Wikidata). DRY-RUN di default (?s=SECRET); con &esegui=1 scrive dentro una
+# QID Wikidata). DRY-RUN di default (auth: header X-Admin-Secret o sessione admin); con &esegui=1 scrive dentro una
 # transazione, registrando gli id inseriti in _ingest_scheletro_log (per poter
 # disfare col clic). AMBITO LIMITATO per chiamata: una famiglia/categoria alla
 # volta, con &limite/&offset per lavorare a blocchi (Wikidata ha rate-limit).
@@ -234,7 +234,7 @@ def ingest_wikidata_skeleton():
     """Crea nodi ingrediente-scheletro dalle specie di una famiglia Wikidata (CC0).
 
     Parametri:
-      ?s=ADMIN_SECRET          (obbligatorio, gate hmac)
+      auth admin obbligatoria (header X-Admin-Secret o sessione admin)
       &famiglia=rosacee        nome famiglia (vedi FAMIGLIE_NOTE) risolto a QID runtime
       &qid=Q46299              in alternativa, il QID della famiglia/genere diretto
       &limite=50               specie per chiamata (cap 300; Wikidata ha rate-limit)
@@ -245,8 +245,8 @@ def ingest_wikidata_skeleton():
     tabella _ingest_scheletro_log. Solo dati Wikidata: nome, famiglia, QID."""
     import psycopg2
 
-    sec = os.environ.get("ADMIN_SECRET") or ""
-    if not hmac.compare_digest(str(request.args.get("s", "")), str(sec)):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

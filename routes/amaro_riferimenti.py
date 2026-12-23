@@ -19,8 +19,8 @@
 # dal composto amaro, NON misurato al palato.
 #
 # Sicurezza: _admin_ok, DRY-RUN di default, &esegui=1 scrive (backup in _backup_amaro).
-# Uso:  /admin/amaro-riferimenti?s=SECRET          (anteprima)
-#       /admin/amaro-riferimenti?s=SECRET&esegui=1 (scrive)
+# Uso:  /admin/amaro-riferimenti          (anteprima)
+#       /admin/amaro-riferimenti?esegui=1 (scrive)
 # ============================================================
 import json, traceback
 from flask import Blueprint, request, jsonify

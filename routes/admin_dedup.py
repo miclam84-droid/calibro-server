@@ -17,8 +17,8 @@
 # La dry-run mostra anche, SOLO IN LETTURA, quanti gruppi-omonimi restano fuori
 # dall'allowlist ("da rivedere"), senza toccarli.
 #
-# Uso:  /admin/dedup-nodi?s=SECRET            (anteprima, NON scrive)
-#       /admin/dedup-nodi?s=SECRET&esegui=1   (scrive, in transazione)
+# Uso:  /admin/dedup-nodi            (anteprima, NON scrive)
+#       /admin/dedup-nodi?esegui=1   (scrive, in transazione)
 # ============================================================
 import json
 from flask import Blueprint, request, jsonify

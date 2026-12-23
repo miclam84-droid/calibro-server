@@ -219,24 +219,26 @@ def foto_ingrediente(nome):
 @bp.route("/admin/tassonomia")
 def admin_tassonomia():
     """FRONTEND-2.0 — pannello admin 'Tassonomia': classifica gli ingredienti da Wikidata (CC0)
-    a blocchi, col clic. Gate ?s=ADMIN_SECRET. La scrittura parte dal browser admin."""
+    a blocchi, col clic. Gate: controllo admin centrale (header X-Admin-Secret o sessione admin). La scrittura parte dal browser admin."""
     import os as _os, hmac as _hmac
     from flask import make_response
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
-    resp = make_response(render_template("tassonomia.html", sec=request.args.get("s", "")))
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
+        return _aa.vai_ad_accesso()
+    resp = make_response(render_template("tassonomia.html"))
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
 @bp.route("/admin/copertura")
 def admin_copertura():
     """FRONTEND-2.0 — pannello admin 'Copertura gusto': rivedi i derivati USDA e scrivi col clic.
-    Gate ?s=ADMIN_SECRET (stesso schema degli altri admin). La scrittura parte dal browser admin."""
+    Gate: controllo admin centrale (header X-Admin-Secret o sessione admin). La scrittura parte dal browser admin."""
     import os as _os, hmac as _hmac
     from flask import make_response
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
-    resp = make_response(render_template("copertura.html", sec=request.args.get("s", "")))
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
+        return _aa.vai_ad_accesso()
+    resp = make_response(render_template("copertura.html"))
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -295,10 +297,11 @@ def health():
 @bp.route("/health/check")
 def health_check():
     """Health ESTESO per osservabilità: DB, provider AI, conteggi chiave.
-    Protetto da chiave (?s=ADMIN_SECRET) perché espone dettagli interni.
+    Protetto da chiave (auth: header X-Admin-Secret o sessione admin) perché espone dettagli interni.
     Un solo colpo d'occhio sullo stato del sistema per un founder solo."""
     import os as _os, hmac as _hmac
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     stato = {"ts": time.time(), "componenti": {}}
     problemi = []

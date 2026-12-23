@@ -10,7 +10,7 @@
 #  - Annullabile: DELETE FROM quaderno_record WHERE id LIKE 'qr-mig-%'.
 #  - Backup esplicito (solo in esegui): _backup_mig_ricette/_misure/_chat.
 #  - DRY-RUN di default: senza &esegui=1 conta e basta, non scrive nulla.
-# Auth: ADMIN_SECRET via ?s=  (stesso schema del resto dell'admin).
+# Auth: controllo admin centrale (header X-Admin-Secret o sessione admin).
 # ============================================================
 import os
 import json
@@ -26,9 +26,9 @@ bp_migra_q = Blueprint("admin_migra_quaderno", __name__)
 
 
 def _auth():
-    # Gate HMAC (confronto a tempo costante), stesso schema di pwa.admin_copertura.
-    atteso = os.environ.get("ADMIN_SECRET") or ""
-    return bool(atteso) and hmac.compare_digest(str(request.args.get("s", "")), str(atteso))
+    # Controllo admin centrale (header X-Admin-Secret o sessione admin; mai ?s=).
+    import admin_auth
+    return admin_auth.admin_ok(request)
 
 
 def _mid(prefix, *parti):
@@ -125,7 +125,7 @@ def _gia_presenti(cur, ids):
 
 @bp_migra_q.route("/admin/migra-quaderno", methods=["GET"])
 def migra_quaderno():
-    """Dry-run di default. ?s=<ADMIN_SECRET>  [&esegui=1 per scrivere davvero].
+    """Dry-run di default. auth admin (header X-Admin-Secret o sessione admin)  [&esegui=1 per scrivere davvero].
 
     Garanzie: ADDITIVO (solo INSERT ... ON CONFLICT DO NOTHING; mai DELETE/UPDATE,
     i 3 store vecchi NON vengono toccati), idempotente (id deterministico qr-mig-...),

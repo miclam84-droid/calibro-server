@@ -93,9 +93,7 @@ body{background:#e4e2da;color:var(--ink);font-family:var(--sans);padding:16px;pa
 <body>
 <div id="gate" class="as-gate-secret">
   <h1>Atlas <span style="color:#c77b3f">Studio</span></h1>
-  <p>Il laboratorio editoriale di Matter. Inserisci il secret curatore.</p>
-  <input id="secret" type="password" placeholder="ADMIN_SECRET" onkeydown="if(event.key==='Enter')entra()">
-  <button onclick="entra()">Entra →</button>
+  <p>Il laboratorio editoriale di Matter. Carico…</p>
   <div id="gate-err" class="as-err" style="display:none"></div>
 </div>
 
@@ -117,16 +115,18 @@ body{background:#e4e2da;color:var(--ink);font-family:var(--sans);padding:16px;pa
   <div id="pipeline"><div class="as-load">Carico la coda…</div></div>
 </div>
 
+<script src="/static/admin-sessione.js"></script>
 <script>
-var _s='', _COLONNE=['da_fare','ai_pronta','in_revisione','validata','pubblicata'];
+// Chiave admin fuori dagli indirizzi (C7): la sessione arriva da /admin/accesso; le POST
+// passano da adminFetch, che aggiunge il token CSRF. Nessuna chiave in pagina.
+var _COLONNE=['da_fare','ai_pronta','in_revisione','validata','pubblicata'];
 var _COL_LAB={da_fare:'Da fare',ai_pronta:'AI pronta',in_revisione:'In revisione',validata:'Validata',pubblicata:'Pubblicata'};
 function entra(){
-  _s=document.getElementById('secret').value.trim(); if(!_s) return;
   var err=document.getElementById('gate-err');
-  fetch('/admin/coverage-score?s='+encodeURIComponent(_s)).then(function(r){
-    if(r.status===403){ err.style.display='block'; err.textContent='Secret errato.'; return null; }
+  fetch('/admin/coverage-score').then(function(r){
+    if(r.status===401||r.status===403){ adminAccesso(); return null; }
     return r.json();
-  }).then(function(j){ if(!j) return; document.getElementById('gate').style.display='none'; document.getElementById('studio').style.display='block'; try{sessionStorage.setItem('as_s',_s);}catch(e){} renderDash(j); carica(); }).catch(function(){ err.style.display='block'; err.textContent='Errore di rete.'; });
+  }).then(function(j){ if(!j) return; document.getElementById('gate').style.display='none'; document.getElementById('studio').style.display='block'; renderDash(j); carica(); }).catch(function(){ err.style.display='block'; err.textContent='Errore di rete.'; });
 }
 function renderDash(d){
   var dist=d.distribuzione||{};
@@ -134,8 +134,8 @@ function renderDash(d){
     + '<div class="as-distrib">'+['0-25','26-50','51-75','76-100'].map(function(k){ return '<div class="as-dist-seg"><div class="as-dist-n">'+(dist[k]||0)+'</div><div class="as-dist-l">'+k+'</div></div>'; }).join('')+'</div></div>';
 }
 function carica(){
-  fetch('/admin/coverage-score?s='+encodeURIComponent(_s)).then(function(r){return r.json();}).then(renderDash).catch(function(){});
-  fetch('/admin/atlas-studio/coda?s='+encodeURIComponent(_s)).then(function(r){return r.json();}).then(function(d){
+  fetch('/admin/coverage-score').then(function(r){return r.json();}).then(renderDash).catch(function(){});
+  fetch('/admin/atlas-studio/coda').then(function(r){return r.json();}).then(function(d){
     var schede=(d.coda_completa||d.quasi_pronte||[]);
     window._asSchede=schede; window._asReg=[];
     var perCol={}; _COLONNE.forEach(function(c){ perCol[c]=[]; });
@@ -212,7 +212,7 @@ window._asGeneraCompleta=function(slug){
     if(i>=strati.length){ _asMostraGenerata(slug, risultati); return; }
     var st=strati[i];
     var pr=document.getElementById('as-prog'); if(pr) pr.textContent='Strato '+(i+1)+'/3: '+st+'…';
-    fetch('/admin/atlas-studio/genera?s='+encodeURIComponent(_s),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, strato:st, web:(st!=='fondamenta')})})
+    adminFetch('/admin/atlas-studio/genera',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, strato:st, web:(st!=='fondamenta')})})
       .then(function(r){return r.json();}).then(function(j){ risultati.push(Object.assign({strato:st},j)); i++; next(); })
       .catch(function(){ risultati.push({strato:st, errore:true}); i++; next(); });
   }
@@ -239,13 +239,13 @@ window._asSalvaStrati=function(slug){
   function salva(){
     if(i>=arr.length){
       // dopo i 3 strati -> stato ai_verified
-      fetch('/admin/atlas-studio/stato?s='+encodeURIComponent(_s),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, nuovo_stato:'ai_verified'})})
+      adminFetch('/admin/atlas-studio/stato',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, nuovo_stato:'ai_verified'})})
         .then(function(){ _asEsito('<div style="padding:12px;background:rgba(58,157,93,.1);border:1.5px solid var(--verde);color:#2d7d48"><b>✓ Scheda salvata → AI Verified.</b><br><span style="color:#5a6c70;font-size:12px">Ricarico la pipeline.</span></div>'); setTimeout(function(){ var ov=document.querySelector('.as-gate-ov'); if(ov)ov.remove(); carica(); }, 1200); })
         .catch(function(){});
       return;
     }
     var ta=arr[i];
-    fetch('/admin/atlas-studio/salva?s='+encodeURIComponent(_s),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, strato:ta.getAttribute('data-strato'), testo:ta.value})})
+    adminFetch('/admin/atlas-studio/salva',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, strato:ta.getAttribute('data-strato'), testo:ta.value})})
       .then(function(){ i++; salva(); }).catch(function(){ i++; salva(); });
   }
   salva();
@@ -256,12 +256,12 @@ window._asCorreggi=function(slug){
 window._asSalvaUno=function(slug, strato){
   var ta=document.getElementById('as-bozza'); var testo=ta?ta.value:'';
   if(!testo.trim()){ _asEsito('<div style="color:#c77b3f;padding:12px">Niente da salvare.</div>'); return; }
-  fetch('/admin/atlas-studio/salva?s='+encodeURIComponent(_s),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, strato:strato, testo:testo})})
+  adminFetch('/admin/atlas-studio/salva',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, strato:strato, testo:testo})})
     .then(function(){ _asEsito('<div style="padding:12px;background:rgba(58,157,93,.1);border:1.5px solid var(--verde);color:#2d7d48"><b>✓ Salvato.</b></div>'); setTimeout(carica,1000); }).catch(function(){});
 };
 window._asCambiaStato=function(slug, nuovo){
   _asEsito('<div style="padding:12px;color:#5a6c70">Elevo a "'+esc(nuovo)+'"…</div>');
-  fetch('/admin/atlas-studio/stato?s='+encodeURIComponent(_s),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, nuovo_stato:nuovo})})
+  adminFetch('/admin/atlas-studio/stato',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:slug, nuovo_stato:nuovo})})
     .then(function(r){return r.json();}).then(function(j){
       _asEsito('<div style="padding:12px;background:rgba(58,157,93,.1);border:1.5px solid var(--verde);color:#2d7d48"><b>✓ Elevata a "'+esc(nuovo)+'".</b></div>');
       setTimeout(function(){ var ov=document.querySelector('.as-gate-ov'); if(ov)ov.remove(); carica(); }, 1200);
@@ -275,7 +275,7 @@ window._lanciaOndata=function(){
   var box=document.getElementById('batch-esito');
   box.innerHTML='<div class="as-batch-run"><div class="as-batch-spin"></div><div><b>Ondata in corso…</b><br><span style="color:#5a6c70;font-size:12px">L\'AI sta scrivendo '+esc(n)+' schede dalle fonti. Fino a ~50 secondi. Non chiudere.</span></div></div>';
   var body={n:parseInt(n,10), soglia:3}; if(dom) body.dominio=dom;
-  fetch('/admin/atlas-studio/batch?s='+encodeURIComponent(_s),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  adminFetch('/admin/atlas-studio/batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
     .then(function(r){return r.json();}).then(function(j){
       if(go){ go.disabled=false; go.textContent='Lancia ondata →'; }
       if(j.errore){ box.innerHTML='<div class="as-batch-err">Errore: '+esc(j.errore)+'</div>'; return; }
@@ -292,7 +292,8 @@ window._lanciaOndata=function(){
     }).catch(function(){ if(go){ go.disabled=false; go.textContent='Lancia ondata →'; } box.innerHTML='<div class="as-batch-err">Errore di rete o timeout. L\'ondata potrebbe essere andata comunque: ricarica.</div>'; });
 };
 
-try{ var ss=sessionStorage.getItem('as_s'); if(ss){ _s=ss; document.getElementById('gate').style.display='none'; document.getElementById('studio').style.display='block'; carica(); } }catch(e){}
+try{ sessionStorage.removeItem('as_s'); }catch(e){}   // vecchia chiave salvata: via
+entra();
 </script>
 </body>
 </html>

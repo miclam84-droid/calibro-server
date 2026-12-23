@@ -39,7 +39,8 @@ def test_build_html_non_e_piu_pubblica(client):
 
 
 def test_build_resta_solo_per_admin(client):
-    assert client.get("/admin/build").status_code == 403
+    r = client.get("/admin/build")   # C7: senza sessione rimanda al modulo di accesso
+    assert r.status_code == 302 and r.headers["Location"].startswith("/admin/accesso?prossima=")
     r = client.get("/admin/build", headers={"X-Admin-Secret": "chiave-di-prova"})
     assert r.status_code == 200
     assert b"Build Dataset Ingredienti" in r.data

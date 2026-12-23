@@ -88,7 +88,6 @@
 </div>
 
 <script>
-const SEC = {{ sec|tojson }};
 const BATCH = 8;
 const FONTI = {
   usda:   {base:'/admin/deriva-gusti-usda',   assi:['dolce','salato','grasso'],
@@ -132,7 +131,7 @@ function render(camp){
 async function scorri(esegui, onProg){
   let offset=0, total=null, camp=[], scritti=0, saltati=0, errori=0;
   while(total===null || offset<total){
-    const u=`${BASE}?s=${encodeURIComponent(SEC)}&offset=${offset}&limite=${BATCH}${esegui?'&esegui=1':''}`;
+    const u=`${BASE}?offset=${offset}&limite=${BATCH}${esegui?'&esegui=1':''}`;
     try{
       const r=await fetch(u,{headers:{'Accept':'application/json'}});
       const d=await r.json();

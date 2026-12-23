@@ -1,0 +1,501 @@
+"""Criterio di lancio C7 (23/12/2026): la chiave admin NON viaggia più nell'indirizzo.
+
+Cosa si verifica:
+  1. INVENTARIO: tutte le rotte che passano dal controllo admin (scoperte dal codice, ~300) per
+     ogni metodo: ?s=<chiave giusta> -> 400 chiaro (mai 500) e la rotta NON parte; header giusto ->
+     il controllo dice sì; header sbagliato -> il controllo dice no e la rotta rifiuta.
+  2. Nessun punto del codice, dei template o del JS legge o costruisce ?s=.
+  3. /admin/accesso: cookie firmato HttpOnly, Secure, SameSite=Strict, 8 ore; uscita; ritorno
+     solo a percorsi interni; limite tentativi (5 ogni 15 minuti per IP).
+  4. CSRF: con il cookie, le POST passano solo col token (header o campo del modulo).
+  5. La chiave non compare mai nei log catturati (caplog + stdout/stderr) né nelle risposte.
+
+Niente DB né rete: per il caso "header giusto" il controllo centrale viene avvolto e, quando
+dice sì, ferma la rotta con un'eccezione (BaseException) prima che faccia qualunque cosa.
+"""
+import inspect
+import logging
+import os
+import pathlib
+import re
+import subprocess
+
+import pytest
+
+RADICE = pathlib.Path(__file__).resolve().parent.parent
+GIUSTA = "chiave-di-prova-C7-7f3a9c1e5b"
+SBAGLIATA = "chiave-sbagliata-C7-000000"
+
+# chiamate al controllo admin che una rotta può fare (centrale o tramite i vecchi helper delegati)
+_CHIAMA_CONTROLLO = re.compile(
+    r"_admin_ok\(|_admin_autenticato\(|\badmin_ok\(|\bheader_ok\(|\b_auth\(\)|\b_admin\(req")
+# rotte di routes/criteri.py: la prova a secco è pubblica, la chiave serve per ?conferma=applica
+_QUERY_EXTRA = {"routes.criteri": "conferma=applica"}
+
+
+@pytest.fixture(autouse=True)
+def _ambiente(monkeypatch):
+    monkeypatch.setenv("ADMIN_SECRET", GIUSTA)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    import admin_auth
+    monkeypatch.setattr(admin_auth, "_tentativi", {})
+    yield
+
+
+def _app():
+    os.environ.setdefault("ADMIN_SECRET", GIUSTA)
+    import app as A
+    return A.app
+
+
+def _url(regola):
+    u = regola.rule
+    for conv in re.findall(r"<[^>]+>", u):
+        u = u.replace(conv, "1" if conv.startswith(("<int", "<float")) else "x")
+    return u
+
+
+def _inventario():
+    """(regola, metodo, modulo) di ogni rotta il cui codice chiama il controllo admin."""
+    app = _app()
+    righe = []
+    for r in app.url_map.iter_rules():
+        if r.endpoint == "static" or r.rule in ("/admin/accesso", "/admin/uscita"):
+            continue
+        fn = app.view_functions[r.endpoint]
+        try:
+            src = inspect.getsource(fn)
+        except (OSError, TypeError):
+            continue
+        if not _CHIAMA_CONTROLLO.search(src):
+            continue
+        for m in sorted(r.methods - {"HEAD", "OPTIONS"}):
+            righe.append((r.rule, m, fn.__module__, _url(r)))
+    return sorted(set(righe))
+
+
+INVENTARIO = _inventario()
+
+
+def test_inventario_completo():
+    regole = {r for r, *_ in INVENTARIO}
+    assert len(INVENTARIO) >= 280, len(INVENTARIO)
+    # i punti citati nel criterio C7 ci sono tutti
+    for attesa in ("/admin/tassonomia", "/admin/copertura", "/health/check",
+                   "/admin/deriva-gusti-ciqual", "/admin/audit-nomi-ambigui-ciqual",
+                   "/admin/disambigua-nodo", "/admin/copertura-gusti", "/admin/nodi-doppioni",
+                   "/admin/ampiezza-candidati", "/admin/ingest-wikidata-skeleton",
+                   "/hq", "/atlas-studio", "/copertura-stato", "/admin/onesta-dati",
+                   "/cron/ricarica-free", "/cron/diario-settimanale", "/admin/kpi",
+                   "/admin/audit-fonti", "/admin/audit-provenienza", "/admin/backup-grafo",
+                   "/v1/criteri/link-fenomeni/applica", "/admin/test-sentry"):
+        assert attesa in regole, attesa
+
+
+class _Superato(BaseException):
+    """Il controllo ha detto sì: la rotta si ferma qui, prima di fare qualunque cosa."""
+
+
+@pytest.fixture
+def controllo(monkeypatch):
+    import admin_auth
+    esiti = []
+    vero_ok, vero_h = admin_auth.admin_ok, admin_auth.header_ok
+
+    def ok(req=None):
+        r = vero_ok(req)
+        esiti.append(r)
+        if r:
+            raise _Superato()
+        return r
+
+    def solo_header(req):
+        r = vero_h(req)
+        esiti.append(r)
+        if r:
+            raise _Superato()
+        return r
+
+    monkeypatch.setattr(admin_auth, "admin_ok", ok)
+    monkeypatch.setattr(admin_auth, "header_ok", solo_header)
+    import routes.criteri as cr   # la prova del DB viene prima del controllo: non si connette mai
+    monkeypatch.setattr(cr, "DATABASE_URL", "postgres://finto-mai-usato")
+    return esiti
+
+
+def _q(url, modulo, extra=""):
+    parti = [p for p in (_QUERY_EXTRA.get(modulo, ""), extra) if p]
+    return url + ("?" + "&".join(parti) if parti else "")
+
+
+@pytest.mark.parametrize("regola,metodo,modulo,url", INVENTARIO,
+                         ids=[f"{m} {r}" for r, m, _, _ in INVENTARIO])
+def test_rifiuta_s_nell_indirizzo(controllo, regola, metodo, modulo, url):
+    c = _app().test_client()
+    r = c.open(_q(url, modulo, "s=" + GIUSTA), method=metodo,
+               headers={"Accept": "application/json"})
+    assert r.status_code == 400
+    assert r.get_json()["errore"] == "chiave_nell_indirizzo"
+    assert "/admin/accesso" in r.get_json()["messaggio"]
+    assert controllo == []            # la rotta non è nemmeno partita
+    assert GIUSTA not in r.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("regola,metodo,modulo,url", INVENTARIO,
+                         ids=[f"{m} {r}" for r, m, _, _ in INVENTARIO])
+def test_accetta_header_giusto(controllo, regola, metodo, modulo, url):
+    c = _app().test_client()
+    with pytest.raises(_Superato):
+        c.open(_q(url, modulo), method=metodo, headers={"X-Admin-Secret": GIUSTA},
+               json={} if metodo != "GET" else None)
+    assert controllo and controllo[-1] is True
+
+
+@pytest.mark.parametrize("regola,metodo,modulo,url", INVENTARIO,
+                         ids=[f"{m} {r}" for r, m, _, _ in INVENTARIO])
+def test_rifiuta_header_sbagliato(controllo, regola, metodo, modulo, url):
+    c = _app().test_client()
+    r = c.open(_q(url, modulo), method=metodo, headers={"X-Admin-Secret": SBAGLIATA},
+               json={} if metodo != "GET" else None)
+    assert controllo and not any(controllo)
+    if r.status_code == 302:     # pagine HTML: rimandano al modulo di accesso
+        assert r.headers["Location"].startswith("/admin/accesso?prossima=")
+    else:
+        assert r.status_code in (401, 403), r.status_code
+
+
+# ── nessuno legge o costruisce più ?s= ──
+
+_LEGGE_S = re.compile(r"""args\.get\(\s*['"]s['"]|args\[\s*['"]s['"]\s*\]|values\.get\(\s*['"]s['"]""")
+_COSTRUISCE_S = re.compile(r"""[?&]s=['"]?\s*\+|[?&]s=\$\{|[?&]s=\{|get\(\s*['"]s['"]\s*\)""")
+
+
+def _file_git(*percorsi):
+    out = subprocess.run(["git", "ls-files", *percorsi], cwd=RADICE,
+                         capture_output=True, text=True, check=True).stdout.split()
+    return [RADICE / p for p in out]
+
+
+def test_nessun_codice_legge_s_dall_indirizzo():
+    colpevoli = []
+    for f in _file_git("*.py"):
+        if "tests/" in str(f.relative_to(RADICE)):
+            continue
+        righe = f.read_text(encoding="utf-8").splitlines()
+        for i, riga in enumerate(righe, 1):
+            if not _LEGGE_S.search(riga):
+                continue
+            # unica eccezione: /admin/context legge PANEL_SECRET (non la chiave admin) da ?s=,
+            # contratto con Cifra e col pannello Galileo; da spostare in header con loro
+            if f.name == "admin_panel.py" and "PANEL_SECRET" in righe[i - 2]:
+                continue
+            colpevoli.append(f"{f.relative_to(RADICE)}:{i}")
+    assert colpevoli == []
+
+
+def test_nessuna_pagina_o_js_costruisce_s():
+    colpevoli = []
+    for f in _file_git("templates/*.html", "static/*.js", "routes/*.py"):
+        testo = f.read_text(encoding="utf-8", errors="ignore")
+        for i, riga in enumerate(testo.splitlines(), 1):
+            if _COSTRUISCE_S.search(riga) and "args.get" not in riga:
+                colpevoli.append(f"{f.relative_to(RADICE)}:{i}")
+    assert colpevoli == []
+
+
+def test_migrazioni_usano_il_controllo_centrale():
+    # routes/admin_migrazioni.py si carica solo con ABILITA_MIGRAZIONI=1: controllo statico
+    testo = (RADICE / "routes" / "admin_migrazioni.py").read_text(encoding="utf-8")
+    assert not _LEGGE_S.search(testo)
+    assert "from routes.admin import" in testo and "_admin_ok," in testo
+
+
+# ── ?s= : risposta chiara, mai 500 ──
+
+def test_s_su_pagina_html_risposta_leggibile_senza_chiave():
+    r = _app().test_client().get("/hq?s=" + GIUSTA, headers={"Accept": "text/html"})
+    assert r.status_code == 400
+    html = r.get_data(as_text=True)
+    assert "/admin/accesso?prossima=%2Fhq" in html
+    assert GIUSTA not in html
+    assert r.headers["Referrer-Policy"] == "no-referrer"
+    assert r.headers["Cache-Control"] == "no-store"
+
+
+def test_s_vuoto_o_su_rotta_pubblica_rifiutato_uguale():
+    c = _app().test_client()
+    assert c.get("/admin/kpi?s=").status_code == 400
+    assert c.get("/health/check?s=x", headers={"X-Admin-Secret": GIUSTA}).status_code == 400
+
+
+def test_admin_context_resta_esente(monkeypatch):
+    # /admin/context usa PANEL_SECRET (contratto con Cifra/pannello), non ADMIN_SECRET
+    monkeypatch.setenv("PANEL_SECRET", "pannello-prova")
+    r = _app().test_client().get("/admin/context?s=sbagliato")
+    assert r.status_code == 403
+
+
+# ── /admin/accesso e la sessione ──
+
+def _entra(c, chiave=GIUSTA, prossima="/admin/build"):
+    return c.post("/admin/accesso", data={"chiave": chiave, "prossima": prossima})
+
+
+def _set_cookie(r, nome):
+    for v in r.headers.getlist("Set-Cookie"):
+        if v.startswith(nome + "="):
+            return v
+    return None
+
+
+def test_pagina_accesso_e_modulo_post():
+    r = _app().test_client().get("/admin/accesso?prossima=/hq")
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert "method='post'" in html and "type='password'" in html
+    assert "value='/hq'" in html
+    assert r.headers["Cache-Control"] == "no-store"
+    assert r.headers["X-Frame-Options"] == "DENY"
+
+
+def test_accesso_imposta_cookie_con_attributi_giusti():
+    c = _app().test_client()
+    r = _entra(c)
+    assert r.status_code == 303 and r.headers["Location"] == "/admin/build"
+    sess = _set_cookie(r, "matter_admin")
+    assert sess is not None
+    for attr in ("HttpOnly", "Secure", "SameSite=Strict", "Max-Age=28800", "Path=/"):
+        assert attr in sess, attr
+    assert GIUSTA not in sess        # il cookie è firmato, non contiene la chiave
+    csrf = _set_cookie(r, "matter_admin_csrf")
+    for attr in ("Secure", "SameSite=Strict", "Max-Age=28800"):
+        assert attr in csrf
+    assert "HttpOnly" not in csrf    # lo legge il JS delle pagine admin
+    # con la sessione la pagina admin si apre senza chiave
+    p = c.get("/admin/build")
+    assert p.status_code == 200 and b"Build Dataset Ingredienti" in p.data
+
+
+def test_accesso_chiave_sbagliata_401_senza_cookie():
+    c = _app().test_client()
+    r = _entra(c, SBAGLIATA)
+    assert r.status_code == 401
+    assert _set_cookie(r, "matter_admin") is None
+    assert c.get("/admin/build").status_code == 302
+
+
+def test_accesso_senza_admin_secret_configurato(monkeypatch):
+    monkeypatch.delenv("ADMIN_SECRET", raising=False)
+    c = _app().test_client()
+    assert _entra(c, "").status_code == 401
+    assert _entra(c, "qualunque").status_code == 401
+
+
+@pytest.mark.parametrize("prossima", ["//evil.example/x", "https://evil.example/", "javascript:alert(1)",
+                                      "\\\\evil.example", "admin/build", "/\\evil.example"])
+def test_ritorno_solo_a_percorsi_interni(prossima):
+    r = _entra(_app().test_client(), prossima=prossima)
+    assert r.status_code == 303 and r.headers["Location"] == "/admin/accesso"
+
+
+def test_ritorno_toglie_s_dalla_prossima():
+    r = _entra(_app().test_client(), prossima="/admin/copertura?s=vecchia&x=1")
+    assert r.headers["Location"] == "/admin/copertura?x=1"
+
+
+def test_pagina_admin_senza_sessione_rimanda_all_accesso():
+    r = _app().test_client().get("/atlas-studio")
+    assert r.status_code == 302
+    assert r.headers["Location"] == "/admin/accesso?prossima=%2Fatlas-studio"
+
+
+def test_sessione_scaduta_non_vale(monkeypatch):
+    import admin_auth
+    c = _app().test_client()
+    _entra(c)
+    monkeypatch.setattr(admin_auth, "DURATA_SESSIONE", -1)
+    assert c.get("/admin/build").status_code == 302
+
+
+def test_cookie_manomesso_o_di_altra_chiave_non_vale(monkeypatch):
+    c = _app().test_client()
+    _entra(c)
+    valore = c.get_cookie("matter_admin").value
+    c.set_cookie("matter_admin", valore[:-2] + ("AA" if not valore.endswith("AA") else "BB"))
+    assert c.get("/admin/build").status_code == 302
+    c.set_cookie("matter_admin", valore)
+    assert c.get("/admin/build").status_code == 200
+    monkeypatch.setenv("ADMIN_SECRET", GIUSTA + "-ruotata")   # chiave cambiata: sessioni decadute
+    assert c.get("/admin/build").status_code == 302
+
+
+def test_header_sbagliato_nega_anche_con_sessione():
+    c = _app().test_client()
+    _entra(c)
+    assert c.get("/admin/build", headers={"X-Admin-Secret": SBAGLIATA}).status_code == 302
+
+
+def test_uscita_cancella_la_sessione():
+    c = _app().test_client()
+    _entra(c)
+    assert c.get("/admin/accesso").get_data(as_text=True).count("Sei dentro") >= 1
+    r = c.post("/admin/uscita")
+    assert r.status_code == 200
+    for nome in ("matter_admin", "matter_admin_csrf"):
+        v = _set_cookie(r, nome)
+        assert v is not None and "Max-Age=0" in v
+    assert c.get("/admin/build").status_code == 302
+    assert c.get("/admin/uscita").status_code == 200   # la GET mostra solo il bottone
+
+
+# ── CSRF sulle POST con il cookie ──
+# /admin/build-batch: POST admin, dopo il controllo risponde 410 (strumento disattivato), senza DB.
+
+def test_post_con_cookie_senza_token_csrf_rifiutata():
+    c = _app().test_client()
+    _entra(c)
+    assert c.post("/admin/build-batch", json={}).status_code == 403
+    assert c.post("/admin/build-batch", json={}, headers={"X-CSRF-Token": "falso"}).status_code == 403
+
+
+def test_post_con_cookie_e_token_csrf_passa():
+    c = _app().test_client()
+    _entra(c)
+    token = c.get_cookie("matter_admin_csrf").value
+    assert c.post("/admin/build-batch", json={}, headers={"X-CSRF-Token": token}).status_code == 410
+    assert c.post("/admin/build-batch", data={"csrf_token": token}).status_code == 410
+
+
+def test_post_con_header_non_chiede_csrf():
+    c = _app().test_client()
+    assert c.post("/admin/build-batch", json={}, headers={"X-Admin-Secret": GIUSTA}).status_code == 410
+
+
+def test_get_con_cookie_non_chiede_csrf():
+    c = _app().test_client()
+    _entra(c)
+    assert c.get("/admin/build-status").status_code == 410
+
+
+def test_token_csrf_di_un_altra_sessione_non_vale():
+    a, b = _app().test_client(), _app().test_client()
+    _entra(a)
+    _entra(b)
+    token_b = b.get_cookie("matter_admin_csrf").value
+    assert a.post("/admin/build-batch", json={}, headers={"X-CSRF-Token": token_b}).status_code == 403
+
+
+# ── limite tentativi su /admin/accesso ──
+
+def test_limite_tentativi_accesso():
+    import admin_auth
+    c = _app().test_client()
+    for _ in range(admin_auth.LIMITE_TENTATIVI):
+        assert _entra(c, SBAGLIATA).status_code == 401
+    r = _entra(c, GIUSTA)                 # anche la chiave giusta aspetta: niente oracolo
+    assert r.status_code == 429
+    assert r.headers["Retry-After"] == str(15 * 60)
+    assert _set_cookie(r, "matter_admin") is None
+
+
+def test_limite_tentativi_finestra_scorre(monkeypatch):
+    import admin_auth
+    ora = [1_000_000.0]
+    monkeypatch.setattr(admin_auth.time, "time", lambda: ora[0])
+    c = _app().test_client()
+    for _ in range(admin_auth.LIMITE_TENTATIVI):
+        _entra(c, SBAGLIATA)
+    assert _entra(c, GIUSTA).status_code == 429
+    ora[0] += 15 * 60 + 1
+    assert _entra(c, GIUSTA).status_code == 303
+
+
+# ── la chiave non finisce nei log ──
+
+def test_chiave_mai_nei_log(caplog, capsys):
+    caplog.set_level(logging.DEBUG)
+    c = _app().test_client()
+    risposte = [
+        _entra(c, SBAGLIATA),
+        _entra(c, GIUSTA),
+        c.get("/admin/kpi?s=" + GIUSTA),
+        c.get("/hq?s=" + GIUSTA, headers={"Accept": "text/html"}),
+        c.get("/admin/build", headers={"X-Admin-Secret": GIUSTA}),
+        c.get("/admin/build", headers={"X-Admin-Secret": SBAGLIATA}),
+        c.post("/admin/build-batch", json={}),
+        c.post("/admin/uscita"),
+    ]
+    fuori = capsys.readouterr()
+    assert GIUSTA not in caplog.text
+    assert GIUSTA not in fuori.out and GIUSTA not in fuori.err
+    for r in risposte:
+        assert GIUSTA not in r.get_data(as_text=True)
+        assert all(GIUSTA not in v for _, v in r.headers.items())
+    assert "[admin-accesso] chiave sbagliata" in fuori.out   # l'esito sì, la chiave no
+
+
+# ── nel browser vero (Playwright, viewport da telefono) ──
+
+def test_flusso_nel_browser_telefono():
+    sync_api = pytest.importorskip("playwright.sync_api")
+    import threading
+    from werkzeug.serving import make_server
+    srv = make_server("127.0.0.1", 0, _app(), threaded=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://localhost:{srv.server_port}"   # localhost: contesto sicuro, i cookie Secure valgono
+    try:
+        try:
+            pw = sync_api.sync_playwright().start()
+        except Exception as e:
+            pytest.skip(f"Playwright non avviabile: {e}")
+        try:
+            try:
+                browser = pw.chromium.launch()
+            except Exception as e:
+                pytest.skip(f"Chromium non disponibile: {e}")
+            ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True,
+                                      has_touch=True, device_scale_factor=3)
+            page = ctx.new_page()
+
+            # pagina admin senza sessione -> modulo di accesso
+            page.goto(base + "/admin/build")
+            assert "/admin/accesso?prossima=%2Fadmin%2Fbuild" in page.url
+            page.fill("#chiave", SBAGLIATA)
+            page.click("button[type=submit]")
+            assert "Chiave sbagliata" in page.inner_text("body")
+            page.fill("#chiave", GIUSTA)
+            page.click("button[type=submit]")
+            page.wait_for_url(base + "/admin/build")
+            assert "Build Dataset Ingredienti" in page.inner_text("body")
+            assert "s=" not in page.url
+
+            cookie = {c["name"]: c for c in ctx.cookies()}
+            s = cookie["matter_admin"]
+            assert s["httpOnly"] is True and s["secure"] is True and s["sameSite"] == "Strict"
+            assert cookie["matter_admin_csrf"]["httpOnly"] is False
+            # il JS della pagina non vede il cookie di sessione, vede solo il token CSRF
+            assert "matter_admin=" not in page.evaluate("document.cookie").replace("matter_admin_csrf=", "")
+
+            # POST dalla pagina: con adminFetch (token CSRF) passa, con fetch nudo no
+            con = page.evaluate("adminFetch('/admin/build-batch',{method:'POST',"
+                                "headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.status)")
+            senza = page.evaluate("fetch('/admin/build-batch',{method:'POST',"
+                                  "headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.status)")
+            assert (con, senza) == (410, 403)
+
+            # vecchio segnalibro con ?s=: pagina chiara, nessun 500, link all'accesso
+            page.goto(base + "/admin/build?s=" + GIUSTA)
+            assert "La chiave non va nell'indirizzo" in page.inner_text("body")
+            page.click("text=Vai alla pagina di accesso")
+            assert "Sei dentro" in page.inner_text("body")
+
+            # uscita
+            page.click("text=Esci")
+            assert "Sei uscito" in page.inner_text("body")
+            page.goto(base + "/admin/build")
+            assert "/admin/accesso" in page.url
+            browser.close()
+        finally:
+            pw.stop()
+    finally:
+        srv.shutdown()

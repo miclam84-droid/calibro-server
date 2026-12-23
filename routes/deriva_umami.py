@@ -214,13 +214,13 @@ _MATCH = {
 
 @bp_umami.route("/admin/deriva-umami")
 def deriva_umami():
-    """DRY-RUN di default (?s=SECRET). Con &esegui=1 scrive (fill-only, backup+transazione).
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). Con &esegui=1 scrive (fill-only, backup+transazione).
     &offset / &limite per blocchi. &supera_manuale=1 per sovrascrivere anche umami
     'manuale'/'stimato' non taggato (default: no). Dati locali: niente rete."""
     import psycopg2
 
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:
@@ -401,15 +401,15 @@ def ripristina_umami():
     SOLO in POST, cosi' un'operazione distruttiva non e' attivabile visitando un link
     (niente GET distruttivo, niente attivazione accidentale). Autorizzazione via
     ADMIN_SECRET lato server. Ogni ripristino salva prima lo stato corrente.
-    DRY-RUN di default (?s=SECRET): mostra, per ogni nodo con backup, il valore
+    DRY-RUN di default (auth: header X-Admin-Secret o sessione admin): mostra, per ogni nodo con backup, il valore
     umami ATTUALE e quello a cui tornerebbe (dal backup), SENZA scrivere.
     Con &esegui=1 (in POST) ripristina SOLO i campi umami (proprieta.umami +
     proprieta_meta.umami) dallo stato di backup — chirurgico, non tocca il resto del
     nodo. &nodo=<id> per un solo nodo (lotto di test); &limite per un blocco.
     Usa il backup PIU' VECCHIO per id (stato originale pre-intervento)."""
     import psycopg2
-    sec = os.environ.get("ADMIN_SECRET")
-    if not sec or request.args.get("s") != sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

@@ -104,13 +104,14 @@ def _pianifica(nodi_db, nomi_en):
 
 @bp_nomi_en_curati.route("/admin/nomi-en-curati")
 def nomi_en_curati():
-    """DRY-RUN di default (?s=ADMIN_SECRET). &esegui=1 scrive (fill-only, backup,
+    """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup,
     transazione). Assegna data.nomi.en curato ai cibi senza nome EN, sbloccando
     il search USDA. Dopo: girare deriva-gusti-search per derivarne il gusto."""
     import hmac as _hmac
     import psycopg2
 
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(os.environ.get("ADMIN_SECRET") or "")):
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     dburl = os.environ.get("DATABASE_URL")
     if not dburl:

@@ -11,8 +11,8 @@
 # quindi NON perde i campi gia' presenti (composti, specie, gusto...).
 #
 # Sicurezza: _admin_ok, DRY-RUN di default; scrive solo con &esegui=1. Idempotente.
-# Uso:  /admin/importa-biodiversita?s=SECRET            (anteprima)
-#       /admin/importa-biodiversita?s=SECRET&esegui=1   (scrive)
+# Uso:  /admin/importa-biodiversita            (anteprima)
+#       /admin/importa-biodiversita?esegui=1   (scrive)
 # ============================================================
 import os, json, re, unicodedata
 from flask import Blueprint, request, jsonify

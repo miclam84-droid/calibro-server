@@ -1087,7 +1087,7 @@ def applica_causalita(dd, spec, esegui):
 @bp_causalita.route("/admin/causalita-specifica", methods=["GET"])
 def causalita_specifica():
     """Scrive/reverte la causalità sui protocolli dell'allowlist.
-    DRY-RUN di default; scrive con &esegui=1. Auth: header X-Admin-Secret o ?s=."""
+    DRY-RUN di default; scrive con &esegui=1. Auth: header X-Admin-Secret o sessione admin."""
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     esegui = request.args.get("esegui") == "1"
