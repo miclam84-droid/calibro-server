@@ -79,6 +79,41 @@ def home_api():
     _cache_home[lang] = {"ts": now, "data": result}
     return jsonify(result)
 
+# ── REGOLA DEI PERCORSI DI IMPARA (22/12) ─────────────────────────────────────────────
+# Un percorso di disciplina contiene SOLO:
+#   - i fenomeni con dominio uguale alla disciplina (alias compresi: bakery = panificazione…);
+#   - i fenomeni dichiarati trasversali nel dato (dominio «trasversale» o «cross»):
+#     la pagina li marca «Trasversale»;
+#   - i fenomeni senza disciplina nel dato (dominio vuoto o «matter», cioè nodo del nucleo
+#     non ancora assegnato): restano, senza etichetta.
+# Tutto il resto (dominio di un ALTRO mestiere, o «tecnologie») resta fuori, anche se arriva
+# dalla lista PRIORITA o da un arco si_manifesta_in. Il dato NON si modifica qui: i nodi con
+# dominio incoerente vanno corretti a parte (elenco nel rapporto della PR).
+_DOMINI_TRASVERSALI = {"trasversale", "cross"}
+_DOMINI_NON_ASSEGNATI = {"", "matter"}
+_ALIAS_DISCIPLINA = {"caffe": "caffetteria", "caffè": "caffetteria", "coffee": "caffetteria",
+                     "bakery": "panificazione", "pane": "panificazione"}
+
+
+def _disciplina_canonica(nome):
+    n = (nome or "").strip().lower()
+    return _ALIAS_DISCIPLINA.get(n, n)
+
+
+def _dominio_ammesso(disciplina_key, dominio):
+    """True se un fenomeno con questo dominio può stare nel percorso della disciplina."""
+    d = _disciplina_canonica(dominio)
+    return d == disciplina_key or d in _DOMINI_TRASVERSALI or d in _DOMINI_NON_ASSEGNATI
+
+
+def _lezioni_percorso(nome):
+    """Le lezioni di un percorso, nell'ordine in cui si studiano. UNICA fonte sia per
+    /lezione (passo N di M) sia per i conteggi della griglia (/v1/discipline)."""
+    if nome not in _lezione_cache:
+        _lezione_cache[nome] = disciplina(nome).get_json().get("fenomeni", [])
+    return _lezione_cache[nome]
+
+
 @bp.route("/disciplina/<nome>")
 @bp.route("/v1/disciplina/<nome>")
 def disciplina(nome):
@@ -98,13 +133,15 @@ def disciplina(nome):
             (p["id"],)
         ):
             fen_ids.add(e["from_id"])
-    # Priorità per disciplina: fenomeni fondamentali prima, poi gli altri
+    # Priorità per disciplina: fenomeni fondamentali prima, poi gli altri. La lista dà solo
+    # l'ORDINE: chi entra nel percorso lo decide _dominio_ammesso (22/12: tolti da panificazione
+    # gli id di sicurezza e bar, da pasticceria quelli di vino, birra e caffè, finiti qui per errore).
     PRIORITA = {
         "bar":          ["fen-acidita","fen-diluizione","fen-concentrazione","fen-carbonatazione","fen-estrazione","fen-emulsione","fen-crioscopia","fen-osmosi","fen-ossidazione","fen-clarificazione-cocktail","fen-batch-cocktail","fen-texture-agents","fen-ghiaccio-cocktail","fen-fat-washing"],
         "caffetteria":  ["fen-estrazione","fen-estrazione-caffe","fen-concentrazione","fen-pressione","fen-trasferimento-calore","fen-acidita","fen-attivita-enzimatica","fen-temperatura-latte","fen-tostatura-caffe","fen-water-recipe-caffe"],
-        "panificazione":["fen-acidita","fen-fermentazione","fen-fermentazione-lattica","fen-maglia-glutinica","fen-lievitazione","fen-crosta","fen-sale-impasto","fen-enzimi-farina","fen-shelf-life-pane","fen-poolish-biga","fen-lievito-madre","fen-tangzhong-yudane","fen-levain-pate-fermentee","fen-frittura-lievitati","fen-haccp","fen-attivita-acqua","fen-catena-freddo","fen-conserve-botulino","fen-anisakis","fen-ustioni-olio","fen-equilibrio-cocktail","fen-shakerare-mescolare","fen-emulsione-bar","fen-ghiaccio","fen-carbonatazione","fen-laminazione","fen-gelatinizzazione","fen-retrogradazione","fen-concentrazione","fen-osmosi","fen-autolisi","fen-grassi-impasto","fen-zuccheri-impasto","fen-uova-impasto","fen-latte-impasto","fen-idratazione","fen-farina-forza","fen-temperatura-impasto"],
+        "panificazione":["fen-acidita","fen-fermentazione","fen-fermentazione-lattica","fen-maglia-glutinica","fen-lievitazione","fen-crosta","fen-sale-impasto","fen-enzimi-farina","fen-shelf-life-pane","fen-poolish-biga","fen-lievito-madre","fen-tangzhong-yudane","fen-levain-pate-fermentee","fen-frittura-lievitati","fen-laminazione","fen-gelatinizzazione","fen-retrogradazione","fen-concentrazione","fen-osmosi","fen-autolisi","fen-grassi-impasto","fen-zuccheri-impasto","fen-uova-impasto","fen-latte-impasto","fen-idratazione","fen-farina-forza","fen-temperatura-impasto"],
         "cucina":       ["fen-maillard","fen-denaturazione","fen-coagulazione","fen-emulsione","fen-acidita","fen-osmosi","fen-trasferimento-calore","fen-punto-fumo","fen-cottura-sous-vide","fen-gelificazione","fen-brodo-fondo","fen-frittura"],
-        "pasticceria":  ["fen-emulsione","fen-cristallizzazione","fen-caramellizzazione","fen-maillard","fen-gelatinizzazione","fen-denaturazione","fen-sineresi","fen-gelificazione","fen-temperaggio-cioccolato","fen-ganache","fen-souffle","fen-pasta-frolla","fen-montatura-panna","fen-cristalli-ghiaccio","fen-zuccheri-pac","fen-grassi-stabilizzanti","fen-fermentazione-alcolica","fen-tannini-vino","fen-luppolo","fen-macinatura-caffe","fen-zucchero-cottura"],
+        "pasticceria":  ["fen-emulsione","fen-cristallizzazione","fen-caramellizzazione","fen-maillard","fen-gelatinizzazione","fen-denaturazione","fen-sineresi","fen-gelificazione","fen-temperaggio-cioccolato","fen-ganache","fen-souffle","fen-pasta-frolla","fen-montatura-panna","fen-cristalli-ghiaccio","fen-zuccheri-pac","fen-grassi-stabilizzanti","fen-zucchero-cottura"],
         "gelateria":    ["fen-crioscopia","fen-cristallizzazione-ghiaccio","fen-overrun","fen-concentrazione","fen-emulsione","fen-pac-gelateria","fen-stabilizzanti-gelato","fen-bilanciamento-gelato","fen-overrun-controllo"],
         "vino":         ["fen-acidita","fen-malolattica","fen-ossidazione","fen-fermentazione","fen-tannini","fen-chiarificazione","fen-solforosa","fen-maturazione-legno","fen-estrazione-polifenoli","fen-rifermentazione","fen-acidita-volatile","fen-brett"],
         "birra":        ["fen-fermentazione","fen-carbonatazione","fen-amilolisi","fen-acidita","fen-ossidazione","fen-attivita-enzimatica","fen-mash-enzimi","fen-isomerizzazione-luppolo","fen-dry-hopping","fen-lagering","fen-fermentazione-alta-bassa","fen-efficienza-birra"],
@@ -141,9 +178,7 @@ def disciplina(nome):
 
     # Alias: l'app usa a volte nomi diversi per la stessa disciplina.
     # Senza questi, 'caffe'/'bakery' cadono nel fallback che restituisce TUTTI i 101 fenomeni.
-    ALIAS = {"caffe": "caffetteria", "coffee": "caffetteria",
-             "bakery": "panificazione", "pane": "panificazione"}
-    nome_key = ALIAS.get(nome.lower(), nome.lower())
+    nome_key = _disciplina_canonica(nome)
     priorita_disc = PRIORITA.get(nome_key, [])
 
     # Se la disciplina ha una lista di priorità definita, usa SOLO quei fenomeni
@@ -151,16 +186,16 @@ def disciplina(nome):
     if priorita_disc:
         fenomeni = []
         for fid in priorita_disc:
-            f = db.execute("SELECT id, name, data FROM nodes WHERE id=?", (fid,)).fetchone()
+            f = db.execute("SELECT id, name, domain, data FROM nodes WHERE id=?", (fid,)).fetchone()
             if f:
-                fenomeni.append({"id": f["id"], "nome": f["name"],
+                fenomeni.append({"id": f["id"], "nome": f["name"], "dominio": f["domain"] or "",
                                  "target": _numero_bersaglio(_dati(f["data"]))})
         # Aggiungi gli altri fenomeni della disciplina non in priorità
         for fid in fen_ids:
             if fid not in priorita_disc:
-                f = db.execute("SELECT id, name, data FROM nodes WHERE id=?", (fid,)).fetchone()
+                f = db.execute("SELECT id, name, domain, data FROM nodes WHERE id=?", (fid,)).fetchone()
                 if f:
-                    fenomeni.append({"id": f["id"], "nome": f["name"],
+                    fenomeni.append({"id": f["id"], "nome": f["name"], "dominio": f["domain"] or "",
                                      "target": _numero_bersaglio(_dati(f["data"]))})
     elif not fen_ids:
         # Disciplina non riconosciuta e senza prodotti collegati.
@@ -172,9 +207,9 @@ def disciplina(nome):
     else:
         fenomeni_raw = []
         for fid in fen_ids:
-            f = db.execute("SELECT id, name, data FROM nodes WHERE id=?", (fid,)).fetchone()
+            f = db.execute("SELECT id, name, domain, data FROM nodes WHERE id=?", (fid,)).fetchone()
             if f:
-                fenomeni_raw.append({"id": f["id"], "nome": f["name"],
+                fenomeni_raw.append({"id": f["id"], "nome": f["name"], "dominio": f["domain"] or "",
                                      "target": _numero_bersaglio(_dati(f["data"]))})
         def _sort_key(f):
             try:
@@ -182,6 +217,8 @@ def disciplina(nome):
             except ValueError:
                 return (1, f["nome"])
         fenomeni = sorted(fenomeni_raw, key=_sort_key)
+    # REGOLA DEI PERCORSI: fuori i fenomeni di un altro mestiere (vedi _dominio_ammesso)
+    fenomeni = [f for f in fenomeni if _dominio_ammesso(nome_key, f.get("dominio"))]
     # RAGGRUPPAMENTO ontologico: annida le applicazioni sotto le madri e stacca i casi.
     gerarchia = GERARCHIA.get(nome_key, {})
     casi_ids = set(CASI.get(nome_key, []))
@@ -243,10 +280,7 @@ def lezione(disciplina_nome, step):
         except Exception:
             pro_locked = True  # in dubbio, sfoco (sicuro per i costi)
     db = carica_grafo()
-    if disciplina_nome not in _lezione_cache:
-        resp = disciplina(disciplina_nome).get_json()
-        _lezione_cache[disciplina_nome] = resp.get("fenomeni", [])
-    fenomeni = _lezione_cache[disciplina_nome]
+    fenomeni = _lezioni_percorso(disciplina_nome)
     if not fenomeni:
         return jsonify({"errore": "disciplina non trovata o vuota"})
     idx = max(0, min(step, len(fenomeni) - 1))
@@ -578,20 +612,11 @@ def fenomeni_avanzati():
 # Alias non-versionato "/discipline" rimosso (wave6): nessun chiamante (frontend usa /v1/discipline, vedi static/matter.js). Route canonica: /v1/discipline.
 @bp.route("/v1/discipline")
 def discipline_conteggi():
-    """Le 8 discipline con conteggio fenomeni (per la griglia Home col Bar dominante di Gemini).
-    Formato: {discipline:[{id, nome, n_lezioni, stato?}]}. Bar sempre primo. ?lang=it|en|es"""
+    """Le 8 discipline con conteggio lezioni (per la griglia Home col Bar dominante di Gemini).
+    Formato: {discipline:[{id, nome, n_lezioni, stato?}]}. Bar sempre primo. ?lang=it|en|es
+    n_lezioni = lunghezza del percorso VERO (_lezioni_percorso), lo stesso elenco che la lezione
+    usa per «Lezione N di M». Prima contava i nodi per dominio: 69 in griglia contro 188 servite."""
     lang = (request.args.get("lang") or "it").strip().lower()
-    db = carica_grafo()
-    rows = db.execute(
-        "SELECT domain, COUNT(*) as n FROM nodes WHERE type='Fenomeno' AND domain IS NOT NULL "
-        "GROUP BY domain"
-    ).fetchall()
-    conteggi = {}
-    for r in rows:
-        dom = (r["domain"] if hasattr(r, "keys") else r[0]) or ""
-        n = r["n"] if hasattr(r, "keys") else r[1]
-        if dom:
-            conteggi[dom.lower()] = n
     # le 8 discipline canoniche in ordine (Bar primo = dominante). nome per lingua.
     _NOMI = {
         "bar": {"it": "Bar", "en": "Bar", "es": "Bar"},
@@ -608,9 +633,9 @@ def discipline_conteggi():
         lang = "it"
     out = []
     for d in _ordine:
-        out.append({"id": d, "nome": _NOMI[d][lang], "n_lezioni": conteggi.get(d, 0)})
+        out.append({"id": d, "nome": _NOMI[d][lang], "n_lezioni": len(_lezioni_percorso(d))})
     # Sicurezza alimentare: voce "prossimamente"
     _sic = {"it": "Sicurezza alimentare", "en": "Food safety", "es": "Seguridad alimentaria"}
-    out.append({"id": "sicurezza", "nome": _sic[lang], "n_lezioni": conteggi.get("sicurezza", 0),
+    out.append({"id": "sicurezza", "nome": _sic[lang], "n_lezioni": len(_lezioni_percorso("sicurezza")),
                 "stato": "prossimamente"})
     return jsonify({"discipline": out, "bar_dominante": True})
