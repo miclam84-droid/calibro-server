@@ -226,6 +226,8 @@ function render(d){
         <div class="n">${d.temperatura_acqua!=null ? d.temperatura_acqua+'°C' : '—'}</div>
         <div class="l">${_L({it:'Temperatura dell\'acqua, per arrivare a ', en:'Water temperature, to reach ', es:'Temperatura del agua, para llegar a '})}${d.temp_finale_impasto!=null?d.temp_finale_impasto:'—'}${_L({it:'°C di impasto finale.', en:'°C of final dough.', es:'°C de masa final.'})}</div>
       </div>
+      ${d.temperatura_acqua_nota?`<p class="gloss" style="margin-top:8px">${esc(d.temperatura_acqua_nota)}</p>`:''}
+      ${d.fonte_parametri?`<p class="gloss" style="margin-top:6px">${esc(d.fonte_parametri)}</p>`:''}
       ${preHtml}
       <div class="sechead" style="margin-top:22px"><h2>${_L({it:'Tabella di marcia', en:'Timeline', es:'Hoja de ruta'})}</h2><p>${_L({it:'Dall\'ora di sfornata, a ritroso: quando fare cosa.', en:'From the bake-out time, backwards: when to do what.', es:'Desde la hora de horneado, hacia atrás: cuándo hacer qué.'})}</p></div>
       ${d.avviso_orario?`<p class="nota" role="status"><b>${_L({it:'Attenzione all\'orario.', en:'Mind the time.', es:'Atención al horario.'})}</b> ${esc(d.avviso_orario)}</p>`:''}

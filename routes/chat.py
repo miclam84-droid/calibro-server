@@ -1613,16 +1613,21 @@ def nodo():
 @bp.route("/calcola", methods=["POST"])
 def calcola():
     """Endpoint del motore di calcolo deterministico.
-    Riceve {calcolo: str, parametri: dict}, restituisce il risultato esatto.
-    Nessuna AI — numeri calcolati da formule fisiche/chimiche verificate.
-    Usato sia dal frontend (calcolatori) che potenzialmente da tool-calling di Sonnet."""
+    Riceve {calcolo: str, parametri: dict, lang}, restituisce il risultato.
+    Nessuna AI: il conto lo fa una formula; ogni regola dichiara da dove viene (fonte, modello o stima
+    di mestiere) in regole_uniche.py (CAL18: niente più «formule verificate» come etichetta generica).
+    I testi escono nella lingua chiesta dal motore stesso (tabella fissa, niente AI); la traduzione dal
+    vivo resta solo come riserva per un risultato che non dichiara la sua lingua."""
     body = request.json or {}
     nome = body.get("calcolo", "").strip()
     parametri = body.get("parametri", {})
     lang = (body.get("lang") or request.args.get("lang") or "it").strip().lower()
     if not nome:
         return jsonify({"errore": "campo 'calcolo' obbligatorio"}), 400
-    risultato = Motore.esegui(nome, parametri)
+    if lang not in ("it", "en", "es"):
+        lang = "it"
+    with Motore.con_lingua(lang):
+        risultato = Motore.esegui(nome, parametri)
     # logging strutturato se il calcolo fallisce (osservabilità produzione)
     if isinstance(risultato, dict) and "errore" in risultato:
         try:
@@ -1634,7 +1639,8 @@ def calcola():
     # trilingue: traduco i campi utente-facing (i numeri restano invariati).
     # Chiusura bypass B4: si traduce il modello di frase senza i numeri dell'utente, dalla cache
     # quando c'è, e le traduzioni nuove passano dal limitatore (traduzioni.traduci_dict_dal_vivo).
-    if lang in ("en", "es") and isinstance(risultato, dict) and "errore" not in risultato:
+    if (lang in ("en", "es") and isinstance(risultato, dict) and "errore" not in risultato
+            and risultato.get("lingua") != lang):
         try:
             from traduzioni import traduci_dict_dal_vivo
             risultato = traduci_dict_dal_vivo(risultato, lang, campi=["interpretazione", "leva_azione", "spiegazione"])

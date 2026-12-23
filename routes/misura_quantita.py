@@ -8,9 +8,12 @@
 # Fonti: pesi specifici standard di food-science; cottura = ordine di grandezza da
 # tabelle di resa (USDA cooking yields e pratica professionale) — da affinare.
 # ============================================================
+import re
 import unicodedata
 
 from flask import Blueprint, request, jsonify
+
+import regole_uniche as R
 
 bp_quantita = Blueprint("misura_quantita", __name__)
 
@@ -21,7 +24,11 @@ DENSITA = {
     # liquidi (riferimento)
     "acqua": 1.00, "latte": 1.03, "panna": 1.01, "panna liquida": 1.01,
     "olio": 0.91, "olio di oliva": 0.91, "olio d'oliva": 0.91, "burro fuso": 0.91,
-    "miele": 1.42, "sciroppo d'acero": 1.32, "sciroppo di zucchero": 1.30,
+    # CAL13: lo sciroppo di zucchero dipende dal rapporto. Prima un solo «1,30» senza dire quale.
+    # Ora 1:1 (50 °Bx) e 2:1 (66,7 °Bx) in peso, dalla tabella del saccarosio USDA (regole_uniche).
+    "miele": 1.42, "sciroppo d'acero": 1.32,
+    "sciroppo di zucchero 1:1": round(R.densita_sciroppo(50.0), 2),
+    "sciroppo di zucchero 2:1": round(R.densita_sciroppo(200 / 3), 2),
     "sciroppo di glucosio": 1.43, "melassa": 1.40, "aceto": 1.01, "aceto balsamico": 1.13,
     "vino": 0.99, "succo di limone": 1.03, "succo di lime": 1.03, "salsa di soia": 1.20,
     "yogurt": 1.04, "uovo": 1.03, "albume": 1.04, "tuorlo": 1.03,
@@ -32,7 +39,7 @@ DENSITA = {
     "cacao": 0.52, "riso": 0.85,
 }
 _LIQUIDI_RIFERIMENTO = set(["acqua", "latte", "panna", "panna liquida", "olio", "olio di oliva",
-    "olio d'oliva", "burro fuso", "miele", "sciroppo d'acero", "sciroppo di zucchero",
+    "olio d'oliva", "burro fuso", "miele", "sciroppo d'acero", "sciroppo di zucchero 1:1", "sciroppo di zucchero 2:1",
     "sciroppo di glucosio", "melassa", "aceto", "aceto balsamico", "vino", "succo di limone",
     "succo di lime", "salsa di soia", "yogurt", "uovo", "albume", "tuorlo",
     "distillato", "gin", "vodka", "rum"])
@@ -59,14 +66,36 @@ def _norm(s):
     return s
 
 
-def _cerca(d, nome):
-    n = _norm(nome)
+# CAL13: prima la ricerca prendeva un PEZZO di parola in tutte e due le direzioni: «ginger beer»
+# trovava «gin» (0,94), «latte di cocco» trovava «latte», «sciroppo» trovava il primo sciroppo.
+# Ora: nome uguale, oppure la voce è all'INIZIO del nome come parole intere e il resto è solo una
+# precisazione («olio extravergine» → olio, «rum scuro» → rum), mai «X di Y» o «X e Y», che è un
+# altro prodotto. Se più voci vanno bene vince la più lunga; se nessuna, «non nota» (onesto).
+_LEGAMI_ALTRO_PRODOTTO = {"di", "de", "del", "della", "dello", "dei", "delle", "d", "al", "alla", "allo",
+                          "e", "ed", "con", "beer", "ale", "tonic"}
+
+
+def _parole(s):
+    return [p for p in re.split(r"[^a-z0-9:]+", _norm(s)) if p]
+
+
+def _cerca(d, nome, legami=_LEGAMI_ALTRO_PRODOTTO):
+    """legami: parole che, subito dopo la voce, indicano un altro prodotto (densità). Per le tecniche
+    di cottura nessuna: «arrosto di vitello» è sempre un arrosto."""
+    n = _parole(nome)
+    if not n:
+        return None, None
     for k in d:
-        if _norm(k) == n:
+        if _parole(k) == n:
             return k, d[k]
+    candidati = []
     for k in d:
-        if _norm(k) in n or n in _norm(k):
-            return k, d[k]
+        pk = _parole(k)
+        if len(pk) < len(n) and n[:len(pk)] == pk and n[len(pk)] not in legami:
+            candidati.append((len(pk), k))
+    if candidati:
+        k = max(candidati)[1]
+        return k, d[k]
     return None, None
 
 
@@ -84,8 +113,10 @@ def converti_quantita():
         return jsonify({"valore_in": valore, "unita_in": da, "valore_out": round(valore, 2), "unita_out": a})
     k, dens = _cerca(DENSITA, ingr)
     if dens is None:
-        return jsonify({"errore": "densita' non nota per questo ingrediente",
-                        "ingrediente": ingr, "nota": "aggiungibile alla tabella densita'"}), 404
+        simili = [x for x in DENSITA if _parole(x)[:len(_parole(ingr))] == _parole(ingr)] if _parole(ingr) else []
+        return jsonify({"errore": "densita' non nota per questo ingrediente" +
+                        (": scegli tra " + ", ".join(simili) if simili else ""),
+                        "ingrediente": ingr, "simili": simili, "nota": "aggiungibile alla tabella densita'"}), 404
     # g -> ml : ml = g / densita ; ml -> g : g = ml * densita
     if da == "g" and a == "ml":
         out = valore / dens
@@ -94,11 +125,12 @@ def converti_quantita():
     else:
         return jsonify({"errore": "conversione supportata solo tra g e ml"}), 400
     stato = "riferimento" if k in _LIQUIDI_RIFERIMENTO else "stima"
+    fonte = R.FONTE_SACCAROSIO if k.startswith("sciroppo di zucchero") else "tabella densita' standard"
     return jsonify({
         "ingrediente": k, "densita_g_ml": dens,
         "valore_in": valore, "unita_in": da,
         "valore_out": round(out, 2), "unita_out": a,
-        "provenienza": {"stato": stato, "fonte": "tabella densita' standard", "formula": "ml=g/d ; g=ml*d"},
+        "provenienza": {"stato": stato, "fonte": fonte, "formula": "ml=g/d ; g=ml*d"},
         "nota": _NOTA + (" Densita' arida: varia molto col confezionamento." if stato == "stima" else ""),
     })
 
@@ -111,10 +143,10 @@ def calo_peso():
     except Exception:
         return jsonify({"errore": "crudo non numerico"}), 400
     tecnica = request.args.get("tecnica", "")
-    k, fatt = _cerca(CALO, tecnica)
+    k, fatt = _cerca(CALO, tecnica, legami=set())
     tipo = "calo"
     if fatt is None:
-        k, fatt = _cerca(ASSORBIMENTO, tecnica)
+        k, fatt = _cerca(ASSORBIMENTO, tecnica, legami=set())
         tipo = "assorbimento"
     if fatt is None:
         return jsonify({"errore": "tecnica non nota", "tecnica": tecnica,

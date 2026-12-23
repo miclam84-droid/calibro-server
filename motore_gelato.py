@@ -6,7 +6,11 @@
 #
 # ONESTA' DEI DATI:
 #  - PAC/POD indici relativi (saccarosio=100): valori standard del bilanciamento gelato professionale
-#    (destrosio ~190/70, zucchero invertito/miele ~190/130, sciroppo di glucosio DE~60 ~55/50).
+#    (destrosio ~190/70, zucchero invertito/miele ~190/130).
+#  - CAL14: lo sciroppo di glucosio era etichettato DE 60 con PAC 55 e POD 50: un PAC di 55 non torna con un DE 60. Ora il PAC
+#    viene dal MODELLO colligativo di regole_uniche.pac_glucosio (PAC ≈ 1,90 × DE, che dà 190 anche per il
+#    destrosio, come la tabella), con il DE dichiarato: 40. Il POD dello sciroppo (50) resta una stima
+#    di mestiere NON verificata, ed è scritto nel risultato.
 #    La media pesata di questi indici e' l'uso canonico della tabella -> calcolo FONDATO sul dato gia' presente.
 #  - La mappa temperatura-di-vetrina -> "numero PAC bersaglio" NON e' derivabile dalla tabella presente:
 #    resta una REGOLA PRATICA qualitativa, etichettata come tale. Nessun numero di PAC bersaglio inventato.
@@ -17,11 +21,15 @@ BILANCIAMENTO = {
     "frutta": {"zuccheri": (24, 28), "grassi": (0, 2), "solidi_magri_latte": (0, 3), "solidi_totali": (32, 38)},
     "cioccolato": {"zuccheri": (18, 22), "grassi": (8, 12), "solidi_magri_latte": (8, 10), "solidi_totali": (40, 46)},
 }
+import regole_uniche as R
+
+DE_GLUCOSIO = 40   # DE dichiarato dello sciroppo di glucosio della tabella
 # PAC (potere anticongelante) e POD (potere dolcificante) per zucchero (riferito al saccarosio=100)
 ZUCCHERI = {
     "saccarosio": {"pac": 100, "pod": 100},
     "destrosio": {"pac": 190, "pod": 70},
-    "sciroppo_glucosio": {"pac": 55, "pod": 50},
+    "sciroppo_glucosio": {"pac": R.pac_glucosio(DE_GLUCOSIO), "pod": 50, "de": DE_GLUCOSIO,
+                          "nota": "PAC dal modello colligativo (1,90 × DE, DE 40); POD 50: stima non verificata"},
     "zucchero_invertito": {"pac": 190, "pod": 130},
     "miele": {"pac": 190, "pod": 130},
 }
@@ -74,6 +82,7 @@ def progetta_gelato(tipo="crema", quantita_g=1000, temp_vetrina=-12, mix_zuccher
         return f"{rng[0]}-{rng[1]}% (centro {centro(rng)}%)"
 
     mix_desc = " + ".join(f"{round(p * 100)}% {n}" for n, p in mix_norm.items())
+    note_zuccheri = [ZUCCHERI[n]["nota"] for n in mix_norm if ZUCCHERI[n].get("nota")]
 
     return {
         "obiettivo": f"{quantita_g}g di gelato {tipo} · servizio {temp_vetrina}°C",
@@ -90,7 +99,8 @@ def progetta_gelato(tipo="crema", quantita_g=1000, temp_vetrina=-12, mix_zuccher
             "pod_index": round(pod_index, 1),   # saccarosio=100; <100 = meno dolce a parita' di peso
             "nota": "PAC/POD = media pesata della tabella ZUCCHERI (saccarosio=100). "
                     "PAC>100: il mix abbassa il punto di congelamento piu' del solo saccarosio (gelato piu' spatolabile a freddo). "
-                    "POD<100: a parita' di grammi e' meno dolce del saccarosio.",
+                    "POD<100: a parita' di grammi e' meno dolce del saccarosio."
+                    + ("".join(" Sciroppo di glucosio: " + x + "." for x in note_zuccheri)),
         },
         "stima_su_massa_zuccheri": {
             "massa_zuccheri_g": f"~{massa_zuccheri_g}g (sul centro {zuccheri_centro}% del range {tipo})",

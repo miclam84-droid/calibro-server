@@ -199,9 +199,9 @@ function calo(){
       if(!res.ok){ o.innerHTML='<div class="err">'+esc((res.j&&res.j.errore)||_L({it:'Tecnica non nota.',en:'Technique unknown.',es:'Técnica desconocida.'}))+'</div>'; return; }
       var j=res.j;
       var verso = j.variazione_pct<0 ? _L({it:'perde',en:'loses',es:'pierde'}) : _L({it:'assorbe',en:'absorbs',es:'absorbe'});
-      var segno = j.variazione_pct>0 ? '+' : '';
+      // CAL13: «perde -30%» aveva il segno doppio: il verbo dice già la direzione, il numero va senza segno.
       o.innerHTML='<div class="big">'+esc(j.peso_cotto_g)+'<span class="u"> '+_L({it:'g cotto',en:'g cooked',es:'g cocido'})+'</span><span class="badge sti">'+_L({it:'stima',en:'estimate',es:'estimación'})+'</span></div>'+
-        '<div class="sub">'+_L({it:'da ',en:'from ',es:'de '})+esc(j.peso_crudo_g)+_L({it:' g crudi con «',en:' g raw with «',es:' g crudos con «'})+esc(j.tecnica)+'» ('+verso+' '+segno+esc(j.variazione_pct)+'%). '+esc(j.nota||'')+'</div>';
+        '<div class="sub">'+_L({it:'da ',en:'from ',es:'de '})+esc(j.peso_crudo_g)+_L({it:' g crudi con «',en:' g raw with «',es:' g crudos con «'})+esc(j.tecnica)+'» ('+verso+' '+esc(Math.abs(j.variazione_pct))+'%). '+esc(j.nota||'')+'</div>';
     }).catch(function(){ $('c-go').disabled=false; o.className='out'; o.innerHTML='<div class="err">'+_L({it:'Errore di rete. Riprova.',en:'Network error. Try again.',es:'Error de red. Inténtalo de nuevo.'})+'</div>'; });
 }
 
