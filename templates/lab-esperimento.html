@@ -314,6 +314,9 @@
   function _uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c=='x'?r:(r&0x3|0x8);return v.toString(16);}); }
   function _devId(){ try{ var d=localStorage.getItem('matter_device_id'); if(!d||!/^[0-9a-fA-F-]{36}$/.test(d)){d=_uuid();localStorage.setItem('matter_device_id',d);} return d; }catch(e){ if(!window._vid)window._vid=_uuid(); return window._vid; } }
+  // Identità delle chiamate al Quaderno (salva, misure sensoriali): X-Device-Id sempre, X-Token se
+  // hai fatto l'accesso → da collegato è il Quaderno dell'ACCOUNT (PR quaderno-account).
+  function _idH(extra){ var h={"X-Device-Id":_devId()}; try{ var tk=localStorage.getItem("matter_token"); if(tk) h["X-Token"]=tk; }catch(e){} if(extra) for(var k in extra) h[k]=extra[k]; return h; }
   // CERCHIO OPERATIVO: #salva salva l'esperimento nel Quaderno (archivio unico /v1/quaderno2/salva)
   // e porta al Mirino col fenomeno precompilato. Salva SOLO ciò che l'esperimento ha davvero.
   function bindSalva(p, ob, b, fen){
@@ -331,7 +334,7 @@
         provenienza:{ fonte:"laboratorio Matter", endpoint:"/v1/ingrediente/"+ING+"/protocolli" }
       };
       btn.setAttribute("aria-disabled","true"); btn.textContent=_L({it:"Salvo…",en:"Saving…",es:"Guardando…"});
-      fetch("/v1/quaderno2/salva",{method:"POST",headers:{"Content-Type":"application/json","X-Device-Id":_devId()},body:JSON.stringify(record)})
+      fetch("/v1/quaderno2/salva",{method:"POST",headers:_idH({"Content-Type":"application/json"}),body:JSON.stringify(record)})
         .then(function(r){ return r.json().catch(function(){return {};}).then(function(d){ return {ok:r.ok&&d&&d.ok}; }); })
         .then(function(res){
           if(res.ok){ btn.textContent=_L({it:"Salvato ✓ — vai al banco…",en:"Saved ✓ — going to the bench…",es:"Guardado ✓ — vamos a la mesa…"}); location.href="/banco/profilo?fen="+encodeURIComponent(fenNome); }
@@ -637,7 +640,7 @@
       },
       provenienza:{fonte:"grafo Matter", endpoint:"/v1/laboratorio/confronta"}
     };
-    fetch("/v1/quaderno2/salva",{method:"POST",headers:{"Content-Type":"application/json","X-Device-Id":_devId()},body:JSON.stringify(record)})
+    fetch("/v1/quaderno2/salva",{method:"POST",headers:_idH({"Content-Type":"application/json"}),body:JSON.stringify(record)})
       .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ return r.ok && j && j.ok; }); })
       .then(function(ok){ if(ok){ btn.textContent=_L(_CF_T.salvato); } else { btn.disabled=false; btn.textContent=_L(_CF_T.nonsalv); } })
       .catch(function(){ btn.disabled=false; btn.textContent=_L(_CF_T.nonsalv); });
@@ -728,7 +731,7 @@
   // dal derivato dalla composizione. Backend /v1/misura-sensoriale (dati utente, non grafo).
   function caricaMisure(nome){
     var slot=el("misura-slot"); if(!slot||!nome) return;
-    fetch("/v1/misure-sensoriali/"+encodeURIComponent(nome),{headers:{"X-Device-Id":_devId()}})
+    fetch("/v1/misure-sensoriali/"+encodeURIComponent(nome),{headers:_idH()})
       .then(function(r){ return r.json(); })
       .then(function(d){ renderMisure(nome, d, slot); }, function(){ renderMisure(nome, {misure:{}}, slot); });
   }
@@ -808,7 +811,7 @@
       if(!_lv.ok){ msg.textContent=''; return; }
       val=_lv.valore;
       go.disabled=true; msg.textContent=_L({it:"Salvo…",en:"Saving…",es:"Guardando…"});
-      fetch("/v1/misura-sensoriale",{method:"POST",headers:{"Content-Type":"application/json","X-Device-Id":_devId()},
+      fetch("/v1/misura-sensoriale",{method:"POST",headers:_idH({"Content-Type":"application/json"}),
         body:JSON.stringify({ingrediente:nome,asse:asse,valore:val,campione:el("mis-camp").value,stato:el("mis-stato").value,condizioni:el("mis-cond").value,valutatore:el("mis-valut").value,metodo:el("mis-met").value})})
         .then(function(r){ return r.json(); })
         .then(function(j){ if(j&&j.ok){ caricaMisure(nome); } else { go.disabled=false; msg.textContent=(j&&j.errore)||_L({it:"Non salvata.",en:"Not saved.",es:"No guardada."}); } })

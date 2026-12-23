@@ -9,11 +9,11 @@ Cosa resta garantito:
    (conversazioni.user_id è TEXT, il token dava un intero: «text = integer»).
 2. Iscrizione → email → link → sessione; le misure del banco fatte da anonimo passano sull'account
    e si rileggono col token (anche da un altro dispositivo); un altro utente non le vede.
-3. Quaderno: si salva, si rilegge, si archivia; resta del DISPOSITIVO anche con l'account (le sue
-   pagine mandano solo X-Device-Id: è quello che ora le pagine dichiarano); un altro dispositivo
-   non vede, non apre e non modifica gli appunti altrui.
-4. Cancella account: via le conversazioni e le misure dell'account; il Quaderno del dispositivo
-   resta (come ora dice il testo); i dati di un altro utente intatti.
+3. Quaderno: si salva, si rilegge, si archivia; un altro dispositivo non vede, non apre e non
+   modifica gli appunti altrui. Con l'account (PR quaderno-account) il Quaderno passa sull'account
+   e si ritrova da un altro telefono (prima restava del DISPOSITIVO: proposta P1 di questa PR).
+4. Cancella account: via le conversazioni, le misure e (PR quaderno-account) il Quaderno
+   dell'account; i dati di un altro utente intatti.
 """
 import pytest
 
@@ -162,7 +162,7 @@ def _titoli(c, h):
     return [x["titolo"] for x in c.get("/v1/quaderno2/lista", headers=h).get_json()["record"]]
 
 
-def test_quaderno_salva_rilegge_archivia_e_resta_del_dispositivo(ambiente):
+def test_quaderno_salva_rilegge_archivia_e_passa_sull_account(ambiente):
     c = ambiente["c"]
     rid = _nota(c, _h(dev=DEV_A), "Nota di A")
     assert _titoli(c, _h(dev=DEV_A)) == ["Nota di A"]
@@ -175,25 +175,28 @@ def test_quaderno_salva_rilegge_archivia_e_resta_del_dispositivo(ambiente):
     assert c.post("/v1/quaderno2/%s/aggiorna" % rid, headers=_h(dev=DEV_B), json={"archiviato": True}).status_code == 404
     assert _titoli(c, _h(dev=DEV_A)) == ["Nota di A"]
 
-    # accesso: le pagine del Quaderno mandano solo X-Device-Id → gli appunti restano del dispositivo
-    _iscrivi(ambiente, "a@prova.local", "password-a-123", DEV_A)
-    _nota(c, _h(dev=DEV_A), "Nota scritta da collegato")
-    assert sorted(_titoli(c, _h(dev=DEV_A))) == ["Nota di A", "Nota scritta da collegato"]
-    assert _conta(ambiente, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='user'") == 0
-    # lo stesso account su un altro telefono NON li ritrova (lo dichiarano Quaderno e Account)
+    # accesso (PR quaderno-account): gli appunti del dispositivo passano sull'account; le pagine,
+    # da collegato, mandano il token
+    tok_a = _iscrivi(ambiente, "a@prova.local", "password-a-123", DEV_A)
+    _nota(c, _h(dev=DEV_A, tok=tok_a), "Nota scritta da collegato")
+    assert sorted(_titoli(c, _h(dev=DEV_A, tok=tok_a))) == ["Nota di A", "Nota scritta da collegato"]
+    assert _titoli(c, _h(dev=DEV_A)) == []          # senza token (dopo «Esci») non si vedono
+    assert _conta(ambiente, "SELECT count(*) FROM quaderno_record WHERE chiave_tipo='device'") == 0
+    # lo stesso account su un altro telefono li ritrova
     r = c.post("/v1/auth/login", json={"email": "a@prova.local", "password": "password-a-123"},
                headers={"X-Device-Id": DEV_A2})
-    assert _titoli(c, _h(dev=DEV_A2)) == []
+    tok_a2 = r.get_json()["token"]
+    assert sorted(_titoli(c, _h(dev=DEV_A2, tok=tok_a2))) == ["Nota di A", "Nota scritta da collegato"]
 
     # Esperimenti («L'ho provato → salva nel Quaderno») finisce nello stesso Quaderno
-    r = c.post("/v1/esperimento/completa", headers=_h(dev=DEV_A), json={"fenomeno_id": "fen-acidita", "esito": "riuscito"})
+    r = c.post("/v1/esperimento/completa", headers=_h(dev=DEV_A, tok=tok_a), json={"fenomeno_id": "fen-acidita", "esito": "riuscito"})
     assert r.status_code == 200, r.get_json()
-    assert "Esperimento · Acidità" in _titoli(c, _h(dev=DEV_A))
+    assert "Esperimento · Acidità" in _titoli(c, _h(dev=DEV_A2, tok=tok_a2))
 
-    # archiviare (il «cancella» del Quaderno): sparisce dalla lista
-    r = c.post("/v1/quaderno2/%s/aggiorna" % rid, headers=_h(dev=DEV_A), json={"archiviato": True})
+    # archiviare (il «cancella» del Quaderno): sparisce dalla lista, anche sull'altro telefono
+    r = c.post("/v1/quaderno2/%s/aggiorna" % rid, headers=_h(dev=DEV_A, tok=tok_a), json={"archiviato": True})
     assert r.get_json() == {"ok": True, "aggiornati": 1}
-    assert "Nota di A" not in _titoli(c, _h(dev=DEV_A))
+    assert "Nota di A" not in _titoli(c, _h(dev=DEV_A2, tok=tok_a2))
 
 
 # ── 4. cancella account ──────────────────────────────────────────────────────
@@ -205,24 +208,25 @@ def test_cancella_account_toglie_cio_che_e_sull_account_e_lo_dice(ambiente):
     for tok, dev, segno in ((tok_a, DEV_A, "A"), (tok_b, DEV_B, "B")):
         c.post("/v1/conversazioni/salva", headers=_h(tok=tok), json={"domanda": "D-" + segno, "risposta": "R-" + segno})
         _misure(c, _h(dev=dev, tok=tok), (1.0, 1.1, 1.2))
-        _nota(c, _h(dev=dev), "Nota-" + segno)
+        _nota(c, _h(dev=dev, tok=tok), "Nota-" + segno)
 
     r = c.delete("/v1/auth/cancella-account", json={"password": "password-a-123", "lang": "it"},
                  headers={"Authorization": "Bearer " + tok_a})
     assert r.status_code == 200, r.get_json()
     msg = r.get_json()["messaggio"]
     assert msg == cancellazione_account.testo("ok", "it")
-    assert "il Quaderno (oggi resta sul dispositivo anche con l'account)" in msg
+    assert "il Quaderno dell'account" in msg
 
     assert _conta(ambiente, "SELECT count(*) FROM utenti WHERE email='a@prova.local'") == 0
     assert _conta(ambiente, "SELECT count(*) FROM conversazioni WHERE titolo='D-A'") == 0
     assert _conta(ambiente, "SELECT count(*) FROM misure_banco WHERE chiave_tipo='user' "
                             "AND chiave NOT IN (SELECT id::text FROM utenti)") == 0
-    # il Quaderno di A era sul dispositivo: resta, come il testo ora dice
-    assert _titoli(c, _h(dev=DEV_A)) == ["Nota-A"]
+    # il Quaderno di A era sull'account: cancellato con l'account (PR quaderno-account)
+    assert _titoli(c, _h(dev=DEV_A)) == [] and _titoli(c, _h(dev=DEV_A, tok=tok_a)) == []
+    assert _conta(ambiente, "SELECT count(*) FROM quaderno_record WHERE titolo='Nota-A'") == 0
     # la sessione di A non vale più
     assert c.get("/v1/conversazioni", headers=_h(tok=tok_a)).get_json()["conversazioni"] == []
     # B intatto
     assert [x["titolo"] for x in c.get("/v1/conversazioni", headers=_h(tok=tok_b)).get_json()["conversazioni"]] == ["D-B"]
     assert _profilo(c, _h(dev=DEV_B, tok=tok_b)) == [("Acidità", 3)]
-    assert _titoli(c, _h(dev=DEV_B)) == ["Nota-B"]
+    assert _titoli(c, _h(dev=DEV_B, tok=tok_b)) == ["Nota-B"]

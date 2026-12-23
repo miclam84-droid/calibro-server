@@ -112,6 +112,9 @@
   function _uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c=='x'?r:(r&0x3|0x8);return v.toString(16);}); }
   function devId(){ try{ var d=localStorage.getItem('matter_device_id'); if(!d||!/^[0-9a-fA-F-]{36}$/.test(d)){d=_uuid();localStorage.setItem('matter_device_id',d);} return d; }catch(e){ if(!window._vid)window._vid=_uuid(); return window._vid; } }
+  // Identità delle chiamate al Quaderno (salva, riapri ?ric=): X-Device-Id sempre, X-Token se hai
+  // fatto l'accesso → da collegato è il Quaderno dell'ACCOUNT (PR quaderno-account).
+  function idH(extra){ var h={"X-Device-Id":devId()}; try{ var tk=localStorage.getItem("matter_token"); if(tk) h["X-Token"]=tk; }catch(e){} if(extra) for(var k in extra) h[k]=extra[k]; return h; }
   function lang(){ return window._lang || document.documentElement.getAttribute('lang') || 'it'; }
 
   // Compone una domanda BEN STRUTTURATA per il motore esistente (/chiedi): l'input
@@ -157,7 +160,7 @@
     if(bs) bs.addEventListener("click", salvaQuaderno);
   }
 
-  // Salva l'analisi nel Quaderno unico (stessa identità X-Device-Id, stesso endpoint del Lab).
+  // Salva l'analisi nel Quaderno unico (stessa identità del Quaderno, idH; stesso endpoint del Lab).
   function salvaQuaderno(){
     if(!_ultima) return;
     var bs = el("an-salva"), msg = el("an-salva-msg");
@@ -169,7 +172,7 @@
       stato_output:{ analisi:_ultima.risposta },
       provenienza:{ fonte:"Analizza la tua preparazione", endpoint:"/chiedi" }
     };
-    fetch("/v1/quaderno2/salva",{ method:"POST", headers:{"Content-Type":"application/json","X-Device-Id":devId()}, body:JSON.stringify(record) })
+    fetch("/v1/quaderno2/salva",{ method:"POST", headers:idH({"Content-Type":"application/json"}), body:JSON.stringify(record) })
     .then(function(r){ return r.json().catch(function(){return {};}).then(function(d){ return {ok:r.ok&&d&&d.ok}; }); })
     .then(function(res){
       if(res.ok){ msg.textContent=_L({it:"Salvata nel Quaderno ✓",en:"Saved to the Notebook ✓",es:"Guardada en el Cuaderno ✓"}); }
@@ -202,12 +205,12 @@
   }
 
   // RIAPERTURA DAL QUADERNO (A-1): /analizza?ric=<id> rilegge l'analisi salvata (stessa
-  // identità X-Device-Id, stesso endpoint del Quaderno), ricompila il modulo e mostra il
+  // identità del Quaderno con idH, stesso endpoint), ricompila il modulo e mostra il
   // testo salvato. Nessuna chiamata AI: si rilegge, non si rifà.
   function riapri(rid){
     var msg=el("an-msg");
     msg.textContent=_L({it:"Riapro l'analisi dal Quaderno…",en:"Reopening the analysis from the Notebook…",es:"Reabriendo el análisis del Cuaderno…"});
-    fetch("/v1/quaderno2/"+encodeURIComponent(rid),{ headers:{"Accept":"application/json","X-Device-Id":devId()} })
+    fetch("/v1/quaderno2/"+encodeURIComponent(rid),{ headers:idH({"Accept":"application/json"}) })
     .then(function(r){ return r.json().catch(function(){return {};}); })
     .then(function(j){
       var rec=j && j.record, si=rec && rec.stato_input, so=rec && rec.stato_output;

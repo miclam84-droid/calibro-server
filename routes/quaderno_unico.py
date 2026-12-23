@@ -26,7 +26,72 @@ FUNZIONE_VER = "quaderno-1.0"
 
 
 def _chiave():
-    """(tipo, chiave) con tipo in {'user','device'} o (None,None). Riusa la logica di stato.py."""
+    """(tipo, chiave) con tipo in {'user','device'} o (None,None). Riusa la logica di stato.py.
+    Con un token valido e un X-Device-Id, le voci anonime di quel dispositivo passano prima
+    sull'account (adotta_dispositivo): vedi sotto."""
+    tipo_id, chiave = _chiave_base()
+    if tipo_id == "user":
+        dev = device_id_valido(request.headers.get("X-Device-Id"), uuid=True)
+        tok = request.headers.get("X-Token", "").strip()
+        if not tok and request.is_json:
+            tok = str((request.get_json(silent=True) or {}).get("token") or "").strip()
+        segno = (str(chiave), dev, tok)
+        if dev and segno not in _ADOTTATI:
+            if adotta_dispositivo(chiave, dev) is not None:
+                if len(_ADOTTATI) > 20000:
+                    _ADOTTATI.clear()
+                _ADOTTATI.add(segno)
+    return tipo_id, chiave
+
+
+# QUADERNO SULL'ACCOUNT (PR quaderno-account). All'accesso (login o link di conferma) le voci del
+# dispositivo passano sull'account (routes/stato.merge_device_su_utente). Chi era GIÀ collegato
+# quando le pagine hanno cominciato a mandare il token (prima mandavano solo X-Device-Id) non rifà
+# l'accesso: senza questo passo troverebbe il Quaderno vuoto, con le sue voci rimaste sul
+# dispositivo. Quindi, alla prima richiesta al Quaderno con token valido + X-Device-Id, le voci di
+# quel dispositivo passano sull'account: stesso spostamento dell'accesso (UPDATE, id invariati,
+# idempotente). Una volta per (utente, dispositivo, sessione) e per processo: _ADOTTATI evita di
+# ripetere l'UPDATE a ogni richiesta (dopo «Esci», le voci anonime nuove passano col prossimo accesso).
+_ADOTTATI = set()
+
+
+def adotta_dispositivo(user_id, dev):
+    """Sposta sull'account `user_id` le voci del Quaderno del dispositivo `dev`.
+    Connessione sua, prima istruzione il blocco dell'account (routes/stato.puo_scrivere: se
+    l'account è stato cancellato nel frattempo non si scrive niente). Nessun DDL: se la tabella
+    non esiste ancora non c'è niente da spostare. Restituisce il numero di voci spostate, oppure
+    None se non è stato possibile (account non attivo, errore: le voci restano sul dispositivo,
+    nulla si perde, si riprova alla prossima richiesta)."""
+    try:
+        from routes.stato import puo_scrivere, _tabella_esiste
+    except Exception:  # pragma: no cover
+        from stato import puo_scrivere, _tabella_esiste
+    conn = None; pooled = False
+    try:
+        conn, pooled = _conn()
+        cur = conn.cursor()
+        if not puo_scrivere(cur, "user", str(user_id)):
+            conn.rollback()
+            return None
+        n = 0
+        if _tabella_esiste(cur, "quaderno_record"):
+            cur.execute("""UPDATE quaderno_record SET chiave_tipo='user', chiave=%s
+                           WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), dev))
+            n = max(cur.rowcount or 0, 0)
+        conn.commit(); cur.close()
+        return n
+    except Exception:
+        try:
+            if conn: conn.rollback()
+        except Exception:
+            pass
+        return None
+    finally:
+        if conn: _chiudi(conn, pooled)
+
+
+def _chiave_base():
+    """(tipo, chiave) dalla richiesta, senza spostamenti (logica di stato._chiave_utente)."""
     try:
         from routes.stato import _chiave_utente
     except Exception:

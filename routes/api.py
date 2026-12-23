@@ -4423,8 +4423,10 @@ def _carica_prezzi_utente():
     """Listino prezzi dell'identità corrente: {ingrediente_norm: prezzo_kg}. Una query.
     Nessuna identità (o errore) -> {}: il food cost ripiega su grafo+ISMEA come prima."""
     try:
-        from routes.stato import _chiave_utente
-        tipo_id, chiave = _chiave_utente()
+        # stessa identità del Quaderno (PR quaderno-account): col token il listino è dell'account,
+        # e le voci del dispositivo di chi era già collegato passano sull'account
+        from routes.quaderno_unico import _chiave as _chiave_quaderno
+        tipo_id, chiave = _chiave_quaderno()
     except Exception:
         tipo_id, chiave = (None, None)
     if not tipo_id:

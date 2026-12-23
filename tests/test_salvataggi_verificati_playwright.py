@@ -125,7 +125,7 @@ def test_iscrizione_email_link_collegato_esci_e_accesso(browser, srv):
     try:
         _iscrivi(p, srv, "acc@prova.local", "password-acc-1")
         sub = p.inner_text("#acc-stato-sub")
-        assert "conversazioni di Chiedi" in sub and "Il Quaderno, per ora, resta su questo dispositivo" in sub
+        assert "conversazioni di Chiedi" in sub and "Il tuo Quaderno è sull'account" in sub   # PR quaderno-account
         assert "al sicuro sull'account" not in p.content()
         p.click("#btn-logout")
         p.wait_for_selector("#acc-ospite:not([hidden])")
@@ -177,7 +177,7 @@ def test_quaderno_nuovo_appunto_ricarica_archivia_altro_dispositivo(browser, srv
     ctx2, p2 = _telefono(browser, srv)
     try:
         p.goto(srv["base"] + "/quaderno?lang=it")
-        assert "Per ora è salvato solo su questo dispositivo, anche se hai un account" in p.inner_text("#qd-dove")
+        assert "Se hai fatto l'accesso, il tuo Quaderno è sull'account" in p.inner_text("#qd-dove")   # PR quaderno-account
         p.click("#btn-nuovo")
         p.fill("#f-titolo", "Idea per il sour")
         p.fill("#f-testo", "più lime, meno sciroppo")
@@ -193,7 +193,8 @@ def test_quaderno_nuovo_appunto_ricarica_archivia_altro_dispositivo(browser, srv
         p.click("#btn-archivia")
         p.wait_for_selector("#vista-lista:not([hidden])")
         assert _lista_quaderno(p, srv) == []
-        for lang, frase in (("en", "For now it is saved only on this device"), ("es", "Por ahora se guarda solo en este dispositivo")):
+        for lang, frase in (("en", "If you're signed in, your Notebook is on your account"),
+                            ("es", "Si has iniciado sesión, tu Cuaderno está en la cuenta")):
             p.goto(srv["base"] + "/quaderno?lang=" + lang)
             assert frase in p.inner_text("#qd-dove")
     finally:
@@ -303,13 +304,13 @@ def test_elimina_account_dalla_pagina(browser, srv):
         _misura(p, srv, "1,5")
         p.goto(srv["base"] + "/account?lang=it")
         p.click("#btn-canc-apri")
-        assert "il Quaderno (oggi resta su questo dispositivo anche con l'account)" in p.inner_text("#canc-passo1")
+        assert "il Quaderno dell'account" in p.inner_text("#canc-passo1")   # PR quaderno-account
         p.click("#btn-canc-avanti")
         p.fill("#canc-pw", "password-via-12")
         p.check("#canc-spunta")
         p.click("#btn-canc-conferma")
         p.wait_for_selector("#acc-cancellato:not([hidden])")
-        assert "il Quaderno (oggi resta sul dispositivo anche con l'account)" in p.inner_text("#acc-cancellato-txt")
+        assert "il Quaderno dell'account" in p.inner_text("#acc-cancellato-txt")
         assert _conta(srv, "SELECT count(*) FROM utenti WHERE email='via@prova.local'") == 0
         assert p.evaluate("localStorage.getItem('matter_token')") is None
     finally:

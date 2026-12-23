@@ -3,9 +3,10 @@
 1. Causa: l'attesa dichiarata («fino a N secondi», IT/EN/ES, e ATTESA_MAX_S) è il timeout della
    chiamata AI di POST /v1/diagnosi (routes/api.py). Se uno dei due cambia, il test lo segnala.
    Il limite lato pagina (LIMITE_CLIENT_S) sta sopra il tetto dichiarato.
-2. Quaderno: le sue pagine salvano col solo X-Device-Id, quindi Account e Quaderno devono dire che
-   il Quaderno resta sul dispositivo. Il giorno in cui il Quaderno passa sull'account (proposta P1
-   della PR), questo test fallisce e ricorda di cambiare insieme i testi.
+2. Quaderno: dalla PR quaderno-account (proposta P1 della #834) le sue pagine mandano il token
+   quando hai fatto l'accesso, quindi il Quaderno è dell'account. Account e Quaderno devono dirlo,
+   e non devono più dire che resta sul dispositivo. Se un giorno il token sparisse da _h(), questo
+   test fallisce e ricorda di cambiare insieme i testi.
 """
 import re
 
@@ -37,16 +38,19 @@ def test_attesa_di_causa_uguale_al_timeout_della_chiamata_ai():
     assert f'id="causa-attesa" data-i18n="attesa">{it}</p>' in t
 
 
-def test_quaderno_resta_sul_dispositivo_e_le_pagine_lo_dicono():
+def test_quaderno_sull_account_e_le_pagine_lo_dicono():
     q = leggi("templates/quaderno-nuovo.html")
     h = estrai_funzione(q, "function _h(")
-    assert "X-Device-Id" in h and "X-Token" not in h, (
-        "il Quaderno ora manda il token: aggiornare i testi di Account e Quaderno (proposta P1)")
-    assert "Per ora è salvato solo su questo dispositivo, anche se hai un account" in q
+    assert "X-Device-Id" in h and "X-Token" in h and "localStorage.getItem('matter_token')" in h, (
+        "il Quaderno non manda più il token: rimettere i testi di Account e Quaderno sul dispositivo")
+    assert "Se hai fatto l'accesso, il tuo Quaderno è sull'account" in q
+    assert "Per ora è salvato solo su questo dispositivo, anche se hai un account" not in q
     a = leggi("templates/account-nuovo.html")
-    assert "Il Quaderno, per ora, resta su questo dispositivo" in a
-    assert "al sicuro sull'account" not in a
-    assert "sono al sicuro sull" not in a
+    assert "Il tuo Quaderno è sull'account" in a
+    assert "Il Quaderno, per ora, resta su questo dispositivo" not in a
+    assert "resta su questo dispositivo anche con l'account" not in a
+    assert "al sicuro sull'account" not in a          # promessa vaga di prima della #834
+    assert "Cancelliamo: email e password, il Quaderno dell'account" in a
     b = leggi("templates/banco-profilo.html")
     assert "entra nel Quaderno" not in b   # le misure del banco non compaiono nel Quaderno
 

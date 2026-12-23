@@ -103,6 +103,20 @@ function _plStep2(){
     + _plInterruttore()
     + '<button class="pl-progetta" onclick="_plGenera()">Progetta il menu →</button>';
 }
+// Identità del Quaderno per il food cost col TUO listino (PR quaderno-account): il motore usa
+// «prezzo tuo > grafo > ISMEA», ma la pagina non mandava nessuna identità, quindi il listino non
+// entrava mai. Ora: X-Device-Id (solo se è già un UUID salvato: niente id nuovi qui) e X-Token se
+// hai fatto l'accesso (il listino è sull'account). Mai il token come device_id.
+function _plIdentita(h){
+  h = h || {};
+  try{
+    var d = localStorage.getItem('matter_device_id');
+    if(d && /^[0-9a-fA-F-]{36}$/.test(d)) h['X-Device-Id'] = d;
+    var tk = localStorage.getItem('matter_token');
+    if(tk) h['X-Token'] = tk;
+  }catch(e){}
+  return h;
+}
 window._plGenera=function(){
   // i campi esistono solo al passo 2: da «↻ Rigenera» (passo 3) restano budget ed esclusioni di prima
   // (prima venivano azzerati: il menu rigenerato perdeva l'esclusione degli allergeni)
@@ -117,7 +131,7 @@ window._plGenera=function(){
   if(_pl.escludi.length) body.escludi_ingredienti=_pl.escludi;
   body.modalita_rigorosa=!!_pl.rigorosa;
   if(Object.keys(_pl.lock).length) body.lock=_pl.lock;
-  fetch('/v1/planner/genera',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  fetch('/v1/planner/genera',{method:'POST',headers:_plIdentita({'Content-Type':'application/json'}),body:JSON.stringify(body)})
     .then(function(r){return r.json();})
     .then(function(j){ _pl.risposta=j; _plReRender(); })
     .catch(function(){ _pl.risposta={errore:true}; _plReRender(); });

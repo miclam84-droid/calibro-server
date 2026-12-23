@@ -158,8 +158,17 @@ def segna_studiato(fenomeno_id):
     finally:
         _release_conn(conn)
 
+def _tabella_esiste(cur, nome):
+    """True se la tabella `nome` esiste nello schema corrente (sola lettura del catalogo)."""
+    cur.execute("SELECT to_regclass(%s) IS NOT NULL", (nome,))
+    r = cur.fetchone()
+    return bool(r and r[0])
+
+
 def merge_device_su_utente(device_id, user_id):
     """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince.
+    Sposta sull'account anche lo storico del banco (misure_banco) e il Quaderno (quaderno_record),
+    nella stessa transazione: o tutto o niente.
 
     Usa una connessione SUA: va chiamata DOPO il commit della transazione che ha attivato
     l'account o creato la sessione (verifica email, login), altrimenti il primo controllo
@@ -189,9 +198,23 @@ def merge_device_su_utente(device_id, user_id):
                           grezzo=EXCLUDED.grezzo, quando=EXCLUDED.quando
             WHERE stato_fenomeni.quando < EXCLUDED.quando
         """, (str(user_id), device_id))
-        # merge anche lo STORICO del banco (append, nessun conflitto: sposto le righe device su user)
-        cur.execute("""UPDATE misure_banco SET chiave_tipo='user', chiave=%s
-                       WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
+        # merge anche lo STORICO del banco (append, nessun conflitto: sposto le righe device su user).
+        # Le tabelle che nascono al primo uso (misure_banco, quaderno_record) si toccano solo se
+        # esistono: su un database dove nessuno le ha ancora usate non c'è niente da spostare, e
+        # un UPDATE su una tabella assente annullerebbe tutta l'unione.
+        if _tabella_esiste(cur, "misure_banco"):
+            cur.execute("""UPDATE misure_banco SET chiave_tipo='user', chiave=%s
+                           WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
+        # QUADERNO SULL'ACCOUNT (PR quaderno-account): le voci scritte da anonimo su questo
+        # dispositivo (appunti, ricette, prezzi del listino, misure sensoriali, esperimenti…)
+        # passano sull'account. Stesso spostamento delle misure: nessuna copia, nessun conflitto
+        # (id primario invariato), idempotente (una seconda unione non trova più righe device).
+        # Le pagine del Quaderno, da collegato, leggono e scrivono col token: le voci spostate si
+        # ritrovano da ogni dispositivo dell'account; dopo «Esci» il dispositivo torna a vedere
+        # solo le sue voci anonime (nessuna, subito dopo l'unione).
+        if _tabella_esiste(cur, "quaderno_record"):
+            cur.execute("""UPDATE quaderno_record SET chiave_tipo='user', chiave=%s
+                           WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
         # rimuovo le righe del device (ora fuse nell'account)
         cur.execute("DELETE FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s", (device_id,))
         conn.commit()

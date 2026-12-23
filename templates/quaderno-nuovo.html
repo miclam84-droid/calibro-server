@@ -109,9 +109,9 @@
     <h1 style="margin-top:4px" id="h-titolo" data-i18n="qd_nome">Quaderno</h1>
     <p class="lede" id="h-regola" data-i18n-html="lede"><b>Un solo archivio.</b> Ogni cosa che salvi — un appunto, una misura, una ricetta — resta qui, riapribile e tua.</p>
     <div class="srcline"><span class="dot"></span><span id="src" data-i18n="src">Archivio unico, sempre aggiornato.</span></div>
-    <!-- C9 (verifica da utente 23/12): le pagine del Quaderno salvano col solo X-Device-Id, quindi
-         l'archivio è del dispositivo anche con l'account. Va detto, non promesso il contrario. -->
-    <p class="lede" id="qd-dove" data-i18n-html="dove" style="font-size:13.5px;margin-top:12px"><b>Dove sta il Quaderno.</b> Per ora è salvato solo su questo dispositivo, anche se hai un account: su un altro telefono non lo ritrovi e, se cancelli i dati del browser, non lo ritrovi più.</p>
+    <!-- C9 (23/12) + PR quaderno-account: da collegato le pagine del Quaderno mandano il token,
+         quindi il Quaderno è dell'account; senza account resta del dispositivo. Detto com'è. -->
+    <p class="lede" id="qd-dove" data-i18n-html="dove" style="font-size:13.5px;margin-top:12px"><b>Dove sta il Quaderno.</b> Se hai fatto l'accesso, il tuo Quaderno è sull'account: lo ritrovi su ogni telefono con cui accedi. Senza account resta solo su questo dispositivo; quando accedi, le voci di questo dispositivo passano sull'account. Dopo «Esci» questo telefono non lo mostra più.</p>
   </header>
 
   <!-- VISTA: LISTA -->
@@ -193,7 +193,7 @@
 window.I18N_TITLE = {it:"Quaderno — Matter Bench", en:"Quaderno — Matter Bench", es:"Quaderno — Matter Bench"};
 window.I18N_DICT = {
   qd_nome:      {it:"Quaderno", en:"Notebook", es:"Cuaderno"},
-  dove:         {it:"<b>Dove sta il Quaderno.</b> Per ora è salvato solo su questo dispositivo, anche se hai un account: su un altro telefono non lo ritrovi e, se cancelli i dati del browser, non lo ritrovi più.", en:"<b>Where your Notebook lives.</b> For now it is saved only on this device, even if you have an account: you won't find it on another phone, and if you clear the browser data you won't find it again.", es:"<b>Dónde está tu Cuaderno.</b> Por ahora se guarda solo en este dispositivo, aunque tengas una cuenta: no lo encontrarás en otro teléfono y, si borras los datos del navegador, ya no lo encontrarás."},
+  dove:         {it:"<b>Dove sta il Quaderno.</b> Se hai fatto l'accesso, il tuo Quaderno è sull'account: lo ritrovi su ogni telefono con cui accedi. Senza account resta solo su questo dispositivo; quando accedi, le voci di questo dispositivo passano sull'account. Dopo «Esci» questo telefono non lo mostra più.", en:"<b>Where your Notebook lives.</b> If you're signed in, your Notebook is on your account: you'll find it on every phone you sign in with. Without an account it stays only on this device; when you sign in, this device's entries move to your account. After «Sign out» this phone no longer shows it.", es:"<b>Dónde está tu Cuaderno.</b> Si has iniciado sesión, tu Cuaderno está en la cuenta: lo encuentras en cada teléfono con el que inicies sesión. Sin cuenta se queda solo en este dispositivo; al iniciar sesión, las entradas de este dispositivo pasan a la cuenta. Después de «Salir» este teléfono ya no lo muestra."},
   eyebrow:      {it:"La tua memoria del mestiere", en:"Your memory of the craft", es:"Tu memoria del oficio"},
   lede:         {it:"<b>Un solo archivio.</b> Ogni cosa che salvi — un appunto, una misura, una ricetta — resta qui, riapribile e tua.", en:"<b>One single archive.</b> Everything you save — a note, a measurement, a recipe — stays here, reopenable and yours.", es:"<b>Un solo archivo.</b> Todo lo que guardas — una nota, una medida, una receta — se queda aquí, reabrible y tuyo."},
   src:          {it:"Archivio unico, sempre aggiornato.", en:"A single archive, always up to date.", es:"Un archivo único, siempre actualizado."},
@@ -226,7 +226,9 @@ window.I18N_DICT = {
 <script src="/static/i18n-nuovo.js?v=2"></script>
 <script src="/static/numero.js?v=1"></script>
 <script>
-// ─── identità: solo X-Device-Id. Il backend decide user vs device. ───
+// ─── identità: X-Device-Id sempre, X-Token se hai fatto l'accesso. Il backend decide: con un
+// token valido il Quaderno è quello dell'ACCOUNT (da qualunque dispositivo), senza token quello del
+// dispositivo (PR quaderno-account). Tutte le chiamate della pagina passano da _h(). ───
 function _uuid(){
   try{ if(crypto&&crypto.randomUUID) return crypto.randomUUID(); }catch(e){}
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c==='x'?r:(r&0x3|0x8);return v.toString(16);});
@@ -242,6 +244,7 @@ function _dev(){
 }
 function _h(extra){
   var h = {'Accept':'application/json','X-Device-Id':_dev()};
+  try{ var tk = localStorage.getItem('matter_token'); if(tk) h['X-Token'] = tk; }catch(e){}
   if(extra) for(var k in extra) h[k]=extra[k];
   return h;
 }

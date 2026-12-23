@@ -141,13 +141,16 @@
   <section class="section" aria-labelledby="acc-h">
     <span class="eyebrow" id="acc-h" data-i18n="acc_eyebrow">Il tuo account</span>
     <h1 class="acc-titolo" style="font-family:var(--display);font-weight:800;font-size:24px;margin:8px 0 0;color:var(--ink)" data-i18n="acc_titolo">Crea un account o accedi</h1>
-    <p style="font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0" data-i18n="acc_intro">Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito le conversazioni di Chiedi e le misure della Memoria del banco restano tue anche su altri dispositivi. Il Quaderno, per ora, resta su questo dispositivo anche con l'account.</p>
+    <p style="font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0" data-i18n="acc_intro">Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito il tuo Quaderno, le conversazioni di Chiedi e le misure della Memoria del banco sono sull'account e li ritrovi su ogni dispositivo con cui accedi. Quando accedi, il Quaderno e le misure salvati su questo telefono passano sull'account.</p>
 
     <!-- ============ STATO: LOGGATO ============ -->
     <div class="acc-stato" id="acc-stato" hidden aria-live="polite">
       <span class="acc-chip" id="acc-piano-chip"><span id="acc-piano-txt" data-i18n="acc_piano_free">Piano Free</span></span>
       <h2 data-i18n="acc_sei_dentro">Sei collegato</h2>
       <p id="acc-stato-sub"></p>
+      <!-- Quaderno sull'account (PR quaderno-account): conferma dello spostamento delle voci di
+           questo dispositivo, controllata leggendo il Quaderno prima e dopo l'accesso. -->
+      <p id="acc-quaderno-esito" class="acc-msg" hidden role="status" aria-live="polite"></p>
 
       <!-- Pro: riga sobria e onesta, SENZA checkout (non ancora disponibile) -->
       <div class="acc-pro-info" id="acc-pro-info" data-i18n-html="acc_pro_in_arrivo">
@@ -166,8 +169,8 @@
 
         <div class="acc-canc-box" id="canc-passo1" hidden>
           <h3 data-i18n="acc_cancella_titolo">Vuoi cancellare l'account?</h3>
-          <p data-i18n="acc_cancella_cosa">Cancelliamo: email e password, misure della Memoria del banco, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.</p>
-          <p data-i18n="acc_cancella_non">Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe), il Quaderno (oggi resta su questo dispositivo anche con l'account) e gli altri dati salvati su un dispositivo senza account. Per questi scrivi a privacy@matterlab.app.</p>
+          <p data-i18n="acc_cancella_cosa">Cancelliamo: email e password, il Quaderno dell'account, misure della Memoria del banco, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.</p>
+          <p data-i18n="acc_cancella_non">Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe) e i dati salvati senza account su un dispositivo dove non hai mai fatto l'accesso. Per questi scrivi a privacy@matterlab.app.</p>
           <div class="acc-canc-azioni">
             <button type="button" class="btn btn--ghost" id="btn-canc-annulla1" data-i18n="acc_cancella_annulla">Annulla</button>
             <button type="button" class="btn acc-canc-avanti" id="btn-canc-avanti" data-i18n="acc_cancella_avanti">Continua</button>
@@ -287,7 +290,7 @@ window.I18N_DICT = {
   tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
   acc_eyebrow: {it:"Il tuo account", en:"Your account", es:"Tu cuenta"},
   acc_titolo: {it:"Crea un account o accedi", en:"Create an account or sign in", es:"Crea una cuenta o inicia sesión"},
-  acc_intro: {it:"Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito le conversazioni di Chiedi e le misure della Memoria del banco restano tue anche su altri dispositivi. Il Quaderno, per ora, resta su questo dispositivo anche con l'account.", en:"Without an account, what you save stays only on this device: change phone and you won't find it. With a free account, your Ask conversations and your Bench memory measurements stay yours on other devices too. The Notebook, for now, stays on this device even with an account.", es:"Sin cuenta, lo que guardas se queda solo en este dispositivo: si cambias de teléfono no lo encontrarás. Con una cuenta gratuita, las conversaciones de Pregunta y las medidas de la Memoria de la mesa siguen siendo tuyas también en otros dispositivos. El Cuaderno, por ahora, se queda en este dispositivo incluso con la cuenta."},
+  acc_intro: {it:"Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito il tuo Quaderno, le conversazioni di Chiedi e le misure della Memoria del banco sono sull'account e li ritrovi su ogni dispositivo con cui accedi. Quando accedi, il Quaderno e le misure salvati su questo telefono passano sull'account.", en:"Without an account, what you save stays only on this device: change phone and you won't find it. With a free account your Notebook, your Ask conversations and your Bench memory measurements are on your account and you'll find them on every device you sign in with. When you sign in, the Notebook and measurements saved on this phone move to your account.", es:"Sin cuenta, lo que guardas se queda solo en este dispositivo: si cambias de teléfono no lo encontrarás. Con una cuenta gratuita tu Cuaderno, las conversaciones de Pregunta y las medidas de la Memoria de la mesa están en la cuenta y las encuentras en cada dispositivo con el que inicies sesión. Al iniciar sesión, el Cuaderno y las medidas guardados en este teléfono pasan a la cuenta."},
   acc_tabs_aria: {it:"Accedi, iscriviti o recupera password", en:"Sign in, sign up or recover password", es:"Inicia sesión, regístrate o recupera la contraseña"},
   acc_tab_accedi: {it:"Accedi", en:"Sign in", es:"Entrar"},
   acc_tab_iscriviti: {it:"Iscriviti", en:"Sign up", es:"Registrarse"},
@@ -308,8 +311,8 @@ window.I18N_DICT = {
   // elimina account — testi della spec SPEC-CANCELLAZIONE-ACCOUNT §5 (PR #790); l'esito è il testo del server
   acc_cancella_btn: {it:"Elimina account", en:"Delete account", es:"Eliminar cuenta"},
   acc_cancella_titolo: {it:"Vuoi cancellare l'account?", en:"Do you want to delete your account?", es:"¿Quieres eliminar tu cuenta?"},
-  acc_cancella_cosa: {it:"Cancelliamo: email e password, misure della Memoria del banco, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.", en:"We will delete: email and password, Bench memory measurements, menus (links and QR codes stop working), saved conversations and support requests. Usage statistics remain without your name. This cannot be undone.", es:"Eliminaremos: email y contraseña, medidas de la Memoria de la mesa, menús (los enlaces y QR dejan de funcionar), conversaciones guardadas y solicitudes de soporte. Las estadísticas de uso se mantienen sin tu nombre. No se puede deshacer."},
-  acc_cancella_non: {it:"Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe), il Quaderno (oggi resta su questo dispositivo anche con l'account) e gli altri dati salvati su un dispositivo senza account. Per questi scrivi a privacy@matterlab.app.", en:"We will not delete: your paid subscription (cancel it separately on Stripe), the Notebook (today it stays on this device even with an account) and other data saved on a device without an account. For these, write to privacy@matterlab.app.", es:"No eliminaremos: la suscripción de pago (hay que cancelarla aparte en Stripe), el Cuaderno (hoy se queda en este dispositivo incluso con la cuenta) ni los demás datos guardados en un dispositivo sin cuenta. Para esto escribe a privacy@matterlab.app."},
+  acc_cancella_cosa: {it:"Cancelliamo: email e password, il Quaderno dell'account, misure della Memoria del banco, menu (i link e i QR smettono di funzionare), conversazioni salvate e richieste di supporto. Le statistiche d'uso restano senza il tuo nome. Non si può annullare.", en:"We will delete: email and password, the account's Notebook, Bench memory measurements, menus (links and QR codes stop working), saved conversations and support requests. Usage statistics remain without your name. This cannot be undone.", es:"Eliminaremos: email y contraseña, el Cuaderno de la cuenta, medidas de la Memoria de la mesa, menús (los enlaces y QR dejan de funcionar), conversaciones guardadas y solicitudes de soporte. Las estadísticas de uso se mantienen sin tu nombre. No se puede deshacer."},
+  acc_cancella_non: {it:"Non cancelliamo: l'abbonamento a pagamento (va disdetto a parte su Stripe) e i dati salvati senza account su un dispositivo dove non hai mai fatto l'accesso. Per questi scrivi a privacy@matterlab.app.", en:"We will not delete: your paid subscription (cancel it separately on Stripe) and data saved without an account on a device where you never signed in. For these, write to privacy@matterlab.app.", es:"No eliminaremos: la suscripción de pago (hay que cancelarla aparte en Stripe) ni los datos guardados sin cuenta en un dispositivo donde nunca iniciaste sesión. Para esto escribe a privacy@matterlab.app."},
   acc_cancella_avanti: {it:"Continua", en:"Continue", es:"Continuar"},
   acc_cancella_annulla: {it:"Annulla", en:"Cancel", es:"Cancelar"},
   acc_cancella_pw: {it:"Scrivi la tua password per confermare", en:"Enter your password to confirm", es:"Escribe tu contraseña para confirmar"},
@@ -401,11 +404,57 @@ window.I18N_DICT = {
   });
   if($("vai-reset")) $("vai-reset").addEventListener("click", function(){ vaiTab("reset"); });
 
-  // Cosa sta davvero sull'account (verifica da utente C9, 23/12): conversazioni di Chiedi e
-  // misure della Memoria del banco sì; il Quaderno no (le sue pagine salvano col solo X-Device-Id).
-  var DOVE_SALVA = {it:"Sull'account sono salvate le conversazioni di Chiedi e le misure della Memoria del banco. Il Quaderno, per ora, resta su questo dispositivo.",
-                    en:"Your account keeps your Ask conversations and your Bench memory measurements. The Notebook, for now, stays on this device.",
-                    es:"En la cuenta se guardan las conversaciones de Pregunta y las medidas de la Memoria de la mesa. El Cuaderno, por ahora, se queda en este dispositivo."};
+  // Cosa sta davvero sull'account (verifica da utente C9, 23/12; PR quaderno-account): il Quaderno
+  // (le sue pagine, da collegato, mandano il token), le conversazioni di Chiedi e le misure della
+  // Memoria del banco.
+  var DOVE_SALVA = {it:"Il tuo Quaderno è sull'account, insieme alle conversazioni di Chiedi e alle misure della Memoria del banco: li ritrovi su ogni dispositivo con cui accedi. Dopo «Esci» questo telefono non li mostra più.",
+                    en:"Your Notebook is on your account, together with your Ask conversations and your Bench memory measurements: you'll find them on every device you sign in with. After «Sign out» this phone no longer shows them.",
+                    es:"Tu Cuaderno está en la cuenta, junto con las conversaciones de Pregunta y las medidas de la Memoria de la mesa: los encuentras en cada dispositivo con el que inicies sesión. Después de «Salir» este teléfono ya no los muestra."};
+
+  // ── Quaderno: conferma dello spostamento all'accesso ──
+  // All'accesso (login o link di conferma) il server sposta sull'account le voci del Quaderno
+  // scritte da anonimo su questo dispositivo (routes/stato.merge_device_su_utente). Qui la pagina
+  // legge gli id di quelle voci PRIMA (solo X-Device-Id) e, dopo l'accesso, controlla col token
+  // che ci siano tutte: se sì lo dice; se no dice che sono rimaste sul dispositivo (niente perso).
+  var QD_LETTURA = null;   // Promise degli id letti prima dell'accesso (null = non ancora letti)
+  var QD_PRIMA = null;     // id delle voci del dispositivo prima dell'accesso
+  var QD_ESITO = null;     // {n, ok} dopo l'accesso
+  function idQuaderno(conToken){
+    var h = {"Accept":"application/json", "X-Device-Id": devId()};
+    if(conToken){ var t = getTok(); if(t) h["X-Token"] = t; }
+    return fetch("/v1/quaderno2/lista", {headers:h})
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){ return (j && Array.isArray(j.record)) ? j.record.map(function(x){ return x.id; }) : null; })
+      .catch(function(){ return null; });
+  }
+  function prontoQuaderno(){
+    if(!QD_LETTURA) QD_LETTURA = idQuaderno(false).then(function(ids){ QD_PRIMA = ids; return ids; });
+    return QD_LETTURA;
+  }
+  function confermaQuaderno(){
+    var prima = QD_PRIMA; QD_PRIMA = null; QD_LETTURA = null;
+    if(!prima || !prima.length){ QD_ESITO = null; render(); return; }
+    idQuaderno(true).then(function(dopo){
+      var ok = !!dopo && prima.every(function(id){ return dopo.indexOf(id) >= 0; });
+      QD_ESITO = {n: prima.length, ok: ok};
+      render();
+    });
+  }
+  function testoEsitoQuaderno(e){
+    if(!e) return "";
+    if(!e.ok) return LL({
+      it:"Non sono riuscito a confermare lo spostamento sull'account delle voci del Quaderno di questo telefono: quelle non spostate restano salvate qui, senza account (non si perdono). Esci e accedi di nuovo per riprovare.",
+      en:"I couldn't confirm that this phone's Notebook entries moved to your account: any entries not moved stay saved here, without an account (nothing is lost). Sign out and sign in again to retry.",
+      es:"No he podido confirmar que las entradas del Cuaderno de este teléfono pasaran a la cuenta: las que no pasaron siguen guardadas aquí, sin cuenta (no se pierden). Sal e inicia sesión de nuevo para reintentarlo."});
+    if(e.n === 1) return LL({
+      it:"La voce del Quaderno salvata su questo telefono ora è sul tuo account.",
+      en:"The Notebook entry saved on this phone is now on your account.",
+      es:"La entrada del Cuaderno guardada en este teléfono ahora está en tu cuenta."});
+    return LL({
+      it:"Le " + e.n + " voci del Quaderno salvate su questo telefono ora sono sul tuo account.",
+      en:"The " + e.n + " Notebook entries saved on this phone are now on your account.",
+      es:"Las " + e.n + " entradas del Cuaderno guardadas en este teléfono ahora están en tu cuenta."});
+  }
   // ── render stato loggato / ospite ──
   var accountCancellato = false;   // dopo una cancellazione riuscita resta visibile solo l'esito
   function render(){
@@ -440,6 +489,14 @@ window.I18N_DICT = {
       if(email){ var span=sub.querySelector(".acc-email"); if(span) span.textContent = email; }
     }
 
+    var qe = $("acc-quaderno-esito");
+    if(qe){
+      var tq = testoEsitoQuaderno(QD_ESITO);
+      qe.hidden = !tq;
+      qe.className = "acc-msg" + (QD_ESITO && !QD_ESITO.ok ? " err" : " ok");
+      qe.textContent = tq;
+    }
+
     // riga "Pro in arrivo" visibile solo se NON Pro (chi è già Pro non ha nulla da attendere)
     var proInfo = $("acc-pro-info");
     if(proInfo) proInfo.style.display = isPro() ? "none" : "";
@@ -458,17 +515,18 @@ window.I18N_DICT = {
     var btn = form.querySelector("button[type=submit]");
     if(!email || !pw){ mostraMsg(msg, LL({it:"Inserisci email e password.", en:"Enter email and password.", es:"Introduce correo y contraseña."}), "err"); return; }
     btn.disabled=true; var orig=btn.textContent; btn.textContent=LL({it:"Accesso…", en:"Signing in…", es:"Entrando…"}); pulisciMsg(msg);
-    fetch("/v1/auth/login", {
+    prontoQuaderno().then(function(){ return fetch("/v1/auth/login", {
       method:"POST",
       headers:{ "Content-Type":"application/json", "X-Device-Id": devId() },
       body: JSON.stringify({ email:email, password:pw, lang:(window._lang||"it") })
-    }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {status:r.status, ok:r.ok, j:j}; }); })
+    }); }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {status:r.status, ok:r.ok, j:j}; }); })
     .then(function(res){
       btn.disabled=false; btn.textContent=orig;
       var j=res.j||{};
       if(res.ok && j.token){
         setSessione(j.token, j.piano||"", email);
         render();
+        confermaQuaderno();
       } else if(res.status===429){
         mostraMsg(msg, j.errore || LL({it:"Troppi tentativi. Attendi un minuto.", en:"Too many attempts. Wait a minute.", es:"Demasiados intentos. Espera un minuto."}), "err");
       } else {
@@ -579,6 +637,7 @@ window.I18N_DICT = {
   if($("btn-logout")) $("btn-logout").addEventListener("click", function(){
     cancChiudi();
     pulisciSessione();
+    QD_ESITO = null; QD_PRIMA = null; QD_LETTURA = null;
     render();
     vaiTab("accedi");
   });
@@ -685,16 +744,17 @@ window.I18N_DICT = {
     // conferma email: il token viene dall'email di registrazione
     var vtok = q.get("verifica");
     if(vtok){
-      fetch("/v1/auth/verifica-email", {
+      prontoQuaderno().then(function(){ return fetch("/v1/auth/verifica-email", {
         method:"POST",
         headers:{ "Content-Type":"application/json", "X-Device-Id": devId() },
         body: JSON.stringify({ token:vtok, lang:(window._lang||"it") })
-      }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {ok:r.ok, j:j}; }); })
+      }); }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {ok:r.ok, j:j}; }); })
       .then(function(res){
         var j=res.j||{};
         if(res.ok && j.token){
           setSessione(j.token, j.piano||"free", null);
           render();
+          confermaQuaderno();
         } else {
           render();
           var m = msgDi(tabs.accedi.form);
