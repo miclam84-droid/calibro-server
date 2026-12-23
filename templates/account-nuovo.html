@@ -151,15 +151,16 @@
   <section class="section" aria-labelledby="acc-h">
     <span class="eyebrow" id="acc-h" data-i18n="acc_eyebrow">Il tuo account</span>
     <h1 class="acc-titolo" style="font-family:var(--display);font-weight:800;font-size:24px;margin:8px 0 0;color:var(--ink)" data-i18n="acc_titolo">Crea un account o accedi</h1>
-    <p style="font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0" data-i18n="acc_intro">Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito il tuo Quaderno, le conversazioni di Chiedi e le misure della Memoria del banco sono sull'account e li ritrovi su ogni dispositivo con cui accedi. Quando accedi, le misure salvate su questo telefono passano sull'account; per le voci del Quaderno scritte qui senza accesso ti chiediamo prima se sono tue.</p>
+    <p style="font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0" data-i18n="acc_intro">Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito il tuo Quaderno, le conversazioni di Chiedi e le misure della Memoria del banco sono sull'account e li ritrovi su ogni dispositivo con cui accedi. Quando accedi, quello che hai salvato qui senza accesso (voci del Quaderno, misure della Memoria del banco) non passa da solo sull'account: ti chiediamo prima se è tuo.</p>
 
     <!-- ============ STATO: LOGGATO ============ -->
     <div class="acc-stato" id="acc-stato" hidden aria-live="polite">
       <span class="acc-chip" id="acc-piano-chip"><span id="acc-piano-txt" data-i18n="acc_piano_free">Piano Free</span></span>
       <h2 data-i18n="acc_sei_dentro">Sei collegato</h2>
       <p id="acc-stato-sub"></p>
-      <!-- Voci del Quaderno scritte SENZA accesso su questo telefono: passano sull'account solo
-           con il sì (revisore 23/12, PR #835 giro 2). Riquadro di static/quaderno-sposta.js. -->
+      <!-- Dati scritti SENZA accesso su questo telefono (Quaderno, Memoria del banco, stato dei
+           fenomeni): passano sull'account solo con il sì (revisore 23/12, PR #835 giro 2; PR
+           misure-consenso). Riquadro di static/quaderno-sposta.js. -->
       <div id="acc-quaderno-sposta" hidden></div>
 
       <!-- Pro: riga sobria e onesta, SENZA checkout (non ancora disponibile) -->
@@ -300,7 +301,7 @@ window.I18N_DICT = {
   tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
   acc_eyebrow: {it:"Il tuo account", en:"Your account", es:"Tu cuenta"},
   acc_titolo: {it:"Crea un account o accedi", en:"Create an account or sign in", es:"Crea una cuenta o inicia sesión"},
-  acc_intro: {it:"Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito il tuo Quaderno, le conversazioni di Chiedi e le misure della Memoria del banco sono sull'account e li ritrovi su ogni dispositivo con cui accedi. Quando accedi, le misure salvate su questo telefono passano sull'account; per le voci del Quaderno scritte qui senza accesso ti chiediamo prima se sono tue.", en:"Without an account, what you save stays only on this device: change phone and you won't find it. With a free account your Notebook, your Ask conversations and your Bench memory measurements are on your account and you'll find them on every device you sign in with. When you sign in, the measurements saved on this phone move to your account; for Notebook entries written here without signing in, we first ask whether they are yours.", es:"Sin cuenta, lo que guardas se queda solo en este dispositivo: si cambias de teléfono no lo encontrarás. Con una cuenta gratuita tu Cuaderno, las conversaciones de Pregunta y las medidas de la Memoria de la mesa están en la cuenta y las encuentras en cada dispositivo con el que inicies sesión. Al iniciar sesión, las medidas guardadas en este teléfono pasan a la cuenta; para las entradas del Cuaderno escritas aquí sin iniciar sesión, primero te preguntamos si son tuyas."},
+  acc_intro: {it:"Senza account, quello che salvi resta solo su questo dispositivo: cambiando telefono non lo ritrovi. Con un account gratuito il tuo Quaderno, le conversazioni di Chiedi e le misure della Memoria del banco sono sull'account e li ritrovi su ogni dispositivo con cui accedi. Quando accedi, quello che hai salvato qui senza accesso (voci del Quaderno, misure della Memoria del banco) non passa da solo sull'account: ti chiediamo prima se è tuo.", en:"Without an account, what you save stays only on this device: change phone and you won't find it. With a free account your Notebook, your Ask conversations and your Bench memory measurements are on your account and you'll find them on every device you sign in with. When you sign in, what you saved here without signing in (Notebook entries, Bench memory measurements) does not move to your account by itself: we first ask whether it is yours.", es:"Sin cuenta, lo que guardas se queda solo en este dispositivo: si cambias de teléfono no lo encontrarás. Con una cuenta gratuita tu Cuaderno, las conversaciones de Pregunta y las medidas de la Memoria de la mesa están en la cuenta y las encuentras en cada dispositivo con el que inicies sesión. Al iniciar sesión, lo que guardaste aquí sin iniciar sesión (entradas del Cuaderno, medidas de la Memoria de la mesa) no pasa solo a la cuenta: primero te preguntamos si es tuyo."},
   acc_tabs_aria: {it:"Accedi, iscriviti o recupera password", en:"Sign in, sign up or recover password", es:"Inicia sesión, regístrate o recupera la contraseña"},
   acc_tab_accedi: {it:"Accedi", en:"Sign in", es:"Entrar"},
   acc_tab_iscriviti: {it:"Iscriviti", en:"Sign up", es:"Registrarse"},
@@ -336,7 +337,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
-<script src="/static/quaderno-sposta.js?v=1"></script>
+<script src="/static/quaderno-sposta.js?v=2"></script>
 
 <script>
 (function(){
@@ -422,8 +423,8 @@ window.I18N_DICT = {
                     en:"Your Notebook is on your account, together with your Ask conversations and your Bench memory measurements: you'll find them on every device you sign in with. After «Sign out» this phone no longer shows them.",
                     es:"Tu Cuaderno está en la cuenta, junto con las conversaciones de Pregunta y las medidas de la Memoria de la mesa: los encuentras en cada dispositivo con el que inicies sesión. Después de «Salir» este teléfono ya no los muestra."};
 
-  // ── Quaderno: le voci scritte senza accesso su questo telefono passano sull'account SOLO con
-  // il sì (static/quaderno-sposta.js). Qui il riquadro resta sempre disponibile (anche dopo un «no»).
+  // ── Quaderno e Memoria del banco: i dati scritti senza accesso su questo telefono passano
+  // sull'account SOLO con il sì (static/quaderno-sposta.js). Qui il riquadro resta sempre disponibile (anche dopo un «no»).
   function montaSposta(){
     var box = $("acc-quaderno-sposta");
     if(box && window.MatterQuadernoSposta) window.MatterQuadernoSposta.monta(box, {sempre:true});
