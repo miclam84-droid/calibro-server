@@ -99,7 +99,7 @@ def _tax_per_qid(qid):
         return {}
 
 
-@bp_tax.route("/admin/ingerisci-tassonomia-wikidata")
+@bp_tax.route("/admin/ingerisci-tassonomia-wikidata", methods=["GET", "POST"])
 def ingerisci_tassonomia_wikidata():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup, transazione).
     &offset / &limite per lavorare a blocchi (evita i timeout). Fonte Wikidata CC0."""

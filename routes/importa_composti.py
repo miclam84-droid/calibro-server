@@ -137,7 +137,7 @@ def _trova_ingrediente_esistente(cur, nome):
     return r[0] if r else None
 
 
-@bp_importa_composti.route("/admin/importa-composti")
+@bp_importa_composti.route("/admin/importa-composti", methods=["GET", "POST"])
 def importa_composti():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

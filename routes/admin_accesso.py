@@ -3,7 +3,8 @@
 #
 #   GET  /admin/accesso   modulo con un solo campo (la chiave admin), metodo POST
 #   POST /admin/accesso   chiave giusta -> cookie di sessione firmato (8 ore) e ritorno alla pagina
-#                         chiesta; chiave sbagliata -> 401; troppi tentativi -> 429
+#                         chiesta; chiave sbagliata -> 401; troppi tentativi -> 429 (limite globale
+#                         in Postgres, 5 ogni 15 minuti per IP); database giù -> 503 (fail-closed)
 #   GET  /admin/uscita    bottone "Esci"
 #   POST /admin/uscita    cancella i cookie di sessione
 #
@@ -94,11 +95,20 @@ def admin_accesso_pagina():
 def admin_accesso_invio():
     from utils import ip_client, _chiave_ip
     prossima = AA.prossima_sicura(request.form.get("prossima"))
-    if not AA.entro_limite_accesso("admin-accesso:" + _chiave_ip(ip_client())):
-        print("[admin-accesso] troppi tentativi, bloccato per 15 minuti", flush=True)
+    # limite GLOBALE in Postgres, contato PRIMA di guardare la chiave; fail-closed se il DB non risponde
+    ammesso, attesa = AA.conta_tentativo_accesso(_chiave_ip(ip_client()))
+    if attesa is None:
+        r = _pagina("Accesso non disponibile",
+                    "<h1>Accesso non disponibile</h1><p>Il controllo dei tentativi non risponde "
+                    "(database). Per sicurezza l'accesso col modulo è chiuso: riprova fra poco.</p>", 503)
+        r.headers["Retry-After"] = "60"
+        return r
+    if not ammesso:
+        print("[admin-accesso] troppi tentativi, bloccato fino a fine finestra", flush=True)
+        minuti = max(1, (attesa + 59) // 60)
         r = _pagina("Troppi tentativi",
-                    "<h1>Troppi tentativi</h1><p>Riprova fra 15 minuti.</p>", 429)
-        r.headers["Retry-After"] = str(AA.FINESTRA_TENTATIVI)
+                    f"<h1>Troppi tentativi</h1><p>Riprova fra {minuti} minuti.</p>", 429)
+        r.headers["Retry-After"] = str(attesa)
         return r
     if not AA.segreto_giusto(request.form.get("chiave", "")):
         print("[admin-accesso] chiave sbagliata", flush=True)

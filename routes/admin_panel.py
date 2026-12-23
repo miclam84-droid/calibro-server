@@ -31,7 +31,7 @@ def admin_context():
     return jsonify(oss.metriche())
 
 
-@bp.route("/admin/logs")
+@bp.route("/admin/logs", methods=["GET", "POST"])
 def admin_logs():
     """Log recenti. ?level=ERROR|WARN|INFO  ?hours=24  ?limit=100"""
     if not _admin_ok(request):
@@ -42,7 +42,7 @@ def admin_logs():
     return jsonify(oss.logs_recenti(level=level, ore=ore, limite=limite))
 
 
-@bp.route("/admin/logs/summary")
+@bp.route("/admin/logs/summary", methods=["GET", "POST"])
 def admin_logs_summary():
     """Conteggio log per endpoint negli ultimi N giorni. ?days=7"""
     if not _admin_ok(request):

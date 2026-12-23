@@ -50,7 +50,7 @@ def test_path_relativo_niente_host_assoluto():
     html = _client().get("/admin/gusti-search-runner").data.decode()
     # path relativo: eredita l'host della pagina -> vale su staging e prod
     assert "http://" not in html.replace("http://www.w3.org", "")  # eventuali namespace esclusi
-    assert "fetch(url" in html or "await fetch(url" in html
+    assert "adminFetch(url" in html   # C7: POST col token CSRF
 
 
 def test_non_loop_infinito_su_errore():

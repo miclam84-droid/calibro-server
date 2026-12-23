@@ -2364,7 +2364,7 @@ def tts():
         return jsonify({"errore": str(e)}), 500
 
 
-@bp.route("/admin/crea-colonna-profilo")
+@bp.route("/admin/crea-colonna-profilo", methods=["GET", "POST"])
 def admin_crea_colonna_profilo():
     """Crea la colonna profilo_sensoriale UNA VOLTA (non ad ogni richiesta).
     Uso: /admin/crea-colonna-profilo"""

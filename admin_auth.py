@@ -10,6 +10,11 @@
 # in app.py come primo before_request) con un messaggio che indica la pagina di accesso.
 # Un segreto nell'URL finisce nei log di Railway, nella cronologia del browser e nel Referer.
 #
+# GET con la sessione: passano SOLO le rotte in sola lettura elencate in admin_get_sola_lettura.py.
+# Ogni altra operazione admin (scrive, cancella, lancia thread/processi, chiama AI o servizi esterni)
+# con il cookie va fatta in POST con il token CSRF; la GET riceve 405 con un bottone di conferma
+# (spiega_serve_post). SameSite=Strict resta, ma non è la protezione: lo è POST + token.
+#
 # CSRF: con la sessione (cookie) le richieste che cambiano dati (POST/PUT/PATCH/DELETE)
 # devono portare anche il token CSRF (header X-CSRF-Token o campo csrf_token del modulo),
 # uguale a quello scritto nella sessione firmata. Il token sta anche in un secondo cookie
@@ -23,8 +28,6 @@ import hashlib
 import hmac
 import os
 import secrets
-import threading
-import time
 
 NOME_COOKIE = "matter_admin"
 NOME_COOKIE_CSRF = "matter_admin_csrf"
@@ -47,11 +50,10 @@ MSG_SEGRETO_IN_URL = (
     "chiave nell'header X-Admin-Secret."
 )
 
-# ── limite tentativi su /admin/accesso (stesso schema di utils._check_rate_limit_ai) ──
-LIMITE_TENTATIVI = 5                # tentativi per IP (rete /64 per IPv6) e per processo...
-FINESTRA_TENTATIVI = 15 * 60        # ...in 15 minuti
-_tentativi = {}
-_tentativi_lock = threading.Lock()
+# ── limite tentativi su /admin/accesso: GLOBALE e persistente, in Postgres ──
+LIMITE_TENTATIVI = 5                # tentativi per IP (rete /64 per IPv6), su tutti i processi...
+FINESTRA_TENTATIVI = 15 * 60        # ...in una finestra di 15 minuti dal primo tentativo
+_TABELLA_TENTATIVI_PRONTA = False
 
 
 def _segreto():
@@ -117,10 +119,27 @@ def header_ok(req):
     return segreto_giusto(req.headers.get(HEADER_SEGRETO, ""))
 
 
+def get_sola_lettura(req):
+    """True se l'endpoint di questa richiesta è una rotta admin in sola lettura (vedi
+    admin_get_sola_lettura.py): solo queste si aprono in GET con la sessione."""
+    from admin_get_sola_lettura import GET_SOLA_LETTURA
+    return (req.endpoint or "") in GET_SOLA_LETTURA
+
+
+def _segna_serve_post():
+    try:
+        from flask import g
+        g.admin_serve_post = True
+    except Exception:
+        pass
+
+
 def admin_ok(req=None):
     """IL controllo admin. True se la richiesta porta:
-    - l'header X-Admin-Secret giusto, oppure
-    - (senza header) una sessione admin valida, e per i metodi che cambiano dati anche il token CSRF.
+    - l'header X-Admin-Secret giusto (qualunque metodo, come prima), oppure
+    - (senza header) una sessione admin valida, e inoltre:
+        GET/HEAD/OPTIONS -> solo se la rotta è in sola lettura (admin_get_sola_lettura.py);
+        POST/PUT/PATCH/DELETE -> solo con il token CSRF giusto.
     Un header presente ma sbagliato nega SEMPRE, anche con una sessione valida.
     Non legge MAI request.args."""
     if req is None:
@@ -131,7 +150,10 @@ def admin_ok(req=None):
     if sessione is None:
         return False
     if (req.method or "GET").upper() in METODI_SICURI:
-        return True
+        if get_sola_lettura(req):
+            return True
+        _segna_serve_post()      # operazione con effetti chiesta in GET col cookie: serve POST
+        return False
     return csrf_ok(req, sessione)
 
 
@@ -209,18 +231,97 @@ def rifiuta_segreto_in_url():
     return r
 
 
-def entro_limite_accesso(chiave_ip):
-    """True se l'IP ha ancora tentativi di accesso (5 in 15 minuti, per processo).
-    Stesso schema del limitatore AI: finestra scorrevole in memoria, protetta da lock."""
-    ora = time.time()
-    with _tentativi_lock:
-        lista = [t for t in _tentativi.get(chiave_ip, []) if ora - t < FINESTRA_TENTATIVI]
-        if len(lista) >= LIMITE_TENTATIVI:
-            _tentativi[chiave_ip] = lista
-            return False
-        lista.append(ora)
-        _tentativi[chiave_ip] = lista
-        return True
+def spiega_serve_post(resp):
+    """after_request: se il controllo ha negato SOLO perché un'operazione con effetti è stata chiesta
+    in GET con la sessione, il 401/403 della rotta diventa un 405 chiaro (Allow: POST). Per il
+    browser c'è un bottone che rimanda la stessa richiesta in POST con il token CSRF (un clic di
+    conferma); per script e fetch un JSON. L'indirizzo non contiene segreti (?s= è già rifiutato)."""
+    from flask import g, request, jsonify, make_response
+    if not getattr(g, "admin_serve_post", False) or resp.status_code not in (401, 403):
+        return resp
+    msg = ("Questa operazione admin cambia dati (o lancia lavori/costi): con la sessione del browser "
+           "si fa in POST con il token CSRF, non aprendo l'indirizzo. Usa il bottone di conferma, "
+           "oppure l'header X-Admin-Secret da script.")
+    if _vuole_html(request):
+        from html import escape
+        sessione = leggi_sessione(request) or {}
+        azione = request.full_path if request.query_string else request.path
+        corpo = (
+            "<!doctype html><html lang='it'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<meta name='robots' content='noindex'><title>Conferma operazione</title></head>"
+            "<body style='font-family:system-ui,sans-serif;max-width:560px;margin:48px auto;padding:0 16px'>"
+            "<h1 style='font-size:22px'>Conferma operazione admin</h1>"
+            f"<p>{escape(msg)}</p><p><code>{escape(azione)}</code></p>"
+            f"<form method='post' action='{escape(azione)}'>"
+            f"<input type='hidden' name='{CAMPO_CSRF}' value='{escape(sessione.get('csrf', ''))}'>"
+            "<button type='submit' style='min-height:48px;width:100%;font-size:16px'>Esegui (POST)</button>"
+            "</form></body></html>"
+        )
+        nuova = make_response(corpo, 405)
+        nuova.headers["Content-Type"] = "text/html; charset=utf-8"
+        nuova.headers["X-Frame-Options"] = "DENY"
+    else:
+        nuova = make_response(jsonify({"errore": "serve_post", "messaggio": msg}), 405)
+    nuova.headers["Allow"] = "POST"
+    nuova.headers["Cache-Control"] = "no-store"
+    for h, v in resp.headers.items():     # tiene le intestazioni di sicurezza già messe dall'app
+        if h.startswith(("X-", "Strict-", "Referrer-", "Permissions-")) and h not in nuova.headers:
+            nuova.headers[h] = v
+    return nuova
+
+
+_SQL_TABELLA_TENTATIVI = """
+    CREATE TABLE IF NOT EXISTS admin_accesso_tentativi (
+        chiave     TEXT PRIMARY KEY,                    -- HMAC-SHA256 dell'IP, mai l'IP in chiaro
+        inizio     TIMESTAMPTZ NOT NULL DEFAULT NOW(),  -- inizio della finestra corrente
+        tentativi  INTEGER NOT NULL DEFAULT 0
+    )"""
+# UPSERT atomico: un'unica istruzione, riga bloccata da ON CONFLICT. Se la finestra è scaduta
+# riparte da 1, altrimenti +1. Restituisce il conteggio e i secondi alla fine della finestra.
+_SQL_CONTA_TENTATIVO = """
+    INSERT INTO admin_accesso_tentativi AS t (chiave, inizio, tentativi)
+    VALUES (%s, NOW(), 1)
+    ON CONFLICT (chiave) DO UPDATE SET
+        tentativi = CASE WHEN t.inizio <= NOW() - make_interval(secs => %s) THEN 1
+                         ELSE t.tentativi + 1 END,
+        inizio    = CASE WHEN t.inizio <= NOW() - make_interval(secs => %s) THEN NOW()
+                         ELSE t.inizio END
+    RETURNING t.tentativi,
+              GREATEST(1, CEIL(EXTRACT(EPOCH FROM (t.inizio + make_interval(secs => %s) - NOW()))))::int"""
+_SQL_PULISCI_TENTATIVI = "DELETE FROM admin_accesso_tentativi WHERE inizio < NOW() - INTERVAL '1 day'"
+
+
+def chiave_tentativi(chiave_ip):
+    """Hash con chiave (HMAC-SHA256, chiave derivata da ADMIN_SECRET) dell'IP: in tabella non c'è
+    l'IP in chiaro, e senza la chiave non si risale all'IP provando tutti gli indirizzi."""
+    k = hmac.new(_segreto().encode("utf-8"), b"matter-admin-tentativi-v1", hashlib.sha256).digest()
+    return hmac.new(k, str(chiave_ip).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def conta_tentativo_accesso(chiave_ip):
+    """Registra un tentativo di accesso e dice se è ammesso.
+    Ritorna (ammesso, secondi_di_attesa). FAIL-CLOSED: se il database non risponde (o non è
+    configurato) ritorna (False, None) e l'accesso col modulo è negato; l'header resta usabile."""
+    global _TABELLA_TENTATIVI_PRONTA
+    try:
+        from db import connessione
+        with connessione() as conn:
+            cur = conn.cursor()
+            if not _TABELLA_TENTATIVI_PRONTA:
+                cur.execute(_SQL_TABELLA_TENTATIVI)
+            f = int(FINESTRA_TENTATIVI)
+            cur.execute(_SQL_CONTA_TENTATIVO, (chiave_tentativi(chiave_ip), f, f, f))
+            tentativi, attesa = cur.fetchone()
+            cur.execute(_SQL_PULISCI_TENTATIVI)
+            conn.commit()
+        _TABELLA_TENTATIVI_PRONTA = True
+        return int(tentativi) <= LIMITE_TENTATIVI, int(attesa)
+    except Exception as e:
+        # niente testo dell'eccezione nel log (può contenere dettagli della connessione)
+        print(f"[admin-accesso] limite tentativi non verificabile ({type(e).__name__}): accesso negato",
+              flush=True)
+        return False, None
 
 
 def imposta_cookie_sessione(resp, valore, csrf):

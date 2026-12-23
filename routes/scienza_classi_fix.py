@@ -64,7 +64,7 @@ def _pianifica(nodi_db, fix):
     return da_scrivere, campione, non_trovati
 
 
-@bp_classi_fix.route("/admin/scienza-classi-fix")
+@bp_classi_fix.route("/admin/scienza-classi-fix", methods=["GET", "POST"])
 def scienza_classi_fix():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (backup, transazione).
     Corregge la categoria delle schede-scienza chiaramente mis-classificate."""

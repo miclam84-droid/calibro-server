@@ -102,7 +102,7 @@ def _pianifica(nodi_db, nomi_en):
     return da_scrivere, campione, non_trovati
 
 
-@bp_nomi_en_curati.route("/admin/nomi-en-curati")
+@bp_nomi_en_curati.route("/admin/nomi-en-curati", methods=["GET", "POST"])
 def nomi_en_curati():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup,
     transazione). Assegna data.nomi.en curato ai cibi senza nome EN, sbloccando

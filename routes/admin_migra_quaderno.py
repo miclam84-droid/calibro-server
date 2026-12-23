@@ -123,7 +123,7 @@ def _gia_presenti(cur, ids):
     return int(row[0]) if row else 0
 
 
-@bp_migra_q.route("/admin/migra-quaderno", methods=["GET"])
+@bp_migra_q.route("/admin/migra-quaderno", methods=["GET", "POST"])
 def migra_quaderno():
     """Dry-run di default. auth admin (header X-Admin-Secret o sessione admin)  [&esegui=1 per scrivere davvero].
 

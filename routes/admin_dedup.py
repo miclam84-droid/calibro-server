@@ -113,7 +113,7 @@ def _parse(v):
         return {}
 
 
-@bp_dedup.route("/admin/dedup-nodi")
+@bp_dedup.route("/admin/dedup-nodi", methods=["GET", "POST"])
 def dedup_nodi():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

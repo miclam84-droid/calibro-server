@@ -212,7 +212,7 @@ _MATCH = {
 }
 
 
-@bp_umami.route("/admin/deriva-umami")
+@bp_umami.route("/admin/deriva-umami", methods=["GET", "POST"])
 def deriva_umami():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). Con &esegui=1 scrive (fill-only, backup+transazione).
     &offset / &limite per blocchi. &supera_manuale=1 per sovrascrivere anche umami

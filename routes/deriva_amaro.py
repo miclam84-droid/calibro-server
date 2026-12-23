@@ -114,7 +114,7 @@ def _indice_amaro(n):
     return _interp(n, _AMARO)
 
 
-@bp_amaro.route("/admin/deriva-amaro")
+@bp_amaro.route("/admin/deriva-amaro", methods=["GET", "POST"])
 def deriva_amaro():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup, transazione).
     &limite=N / &offset=N per lavorare a blocchi. Legge i composti_aromatici del nodo e

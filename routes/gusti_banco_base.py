@@ -147,7 +147,7 @@ def _pianifica(nodi_db, profili):
     return da_scrivere, campione, non_trovati
 
 
-@bp_gusti_base.route("/admin/deriva-gusti-base")
+@bp_gusti_base.route("/admin/deriva-gusti-base", methods=["GET", "POST"])
 def deriva_gusti_base():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup,
     transazione). Profili gusto a regola di mestiere per bar/birra/base che USDA

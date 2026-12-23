@@ -61,7 +61,7 @@ _RIF = [
 _SOVRASCRIVIBILI = (None, "", "stimato", "derivato")
 
 
-@bp_amaro_riferimenti.route("/admin/amaro-riferimenti")
+@bp_amaro_riferimenti.route("/admin/amaro-riferimenti", methods=["GET", "POST"])
 def amaro_riferimenti():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

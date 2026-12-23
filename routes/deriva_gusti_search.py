@@ -346,7 +346,7 @@ def _sweep_nodi(righe, key, soglia, limite, cur, esegui):
     return cont, proposte_alta, proposte_bassa, errori
 
 
-@bp_gusti_search.route("/admin/deriva-gusti-search")
+@bp_gusti_search.route("/admin/deriva-gusti-search", methods=["GET", "POST"])
 def deriva_gusti_search():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup+transazione).
     &limite=N limita le ricerche USDA per chiamata (default 30, tienilo <=20 per non

@@ -74,7 +74,9 @@
   </footer>
 </div>
 
+<script src="/static/admin-sessione.js"></script>
 <script>
+// C7: anteprima e scrittura in POST col token CSRF (adminFetch); niente chiave in pagina.
 const BASE = '/admin/ingerisci-tassonomia-wikidata';
 const BATCH = 25;
 let OFFSET = 0, totScritti = 0, bloccoCorrente = null;
@@ -100,7 +102,7 @@ function render(camp){
 
 async function chiama(esegui){
   const u = `${BASE}?offset=${OFFSET}&limite=${BATCH}${esegui?'&esegui=1':''}`;
-  const r = await fetch(u, {headers:{'Accept':'application/json'}});
+  const r = await adminFetch(u, {method:'POST', headers:{'Accept':'application/json'}});
   if(!r.ok){ const d=await r.json().catch(()=>({})); throw new Error(d.errore||('HTTP '+r.status)); }
   return r.json();
 }

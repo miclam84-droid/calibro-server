@@ -283,7 +283,7 @@ def _deriva(nut):
     }
 
 
-@bp_gusti.route("/admin/deriva-gusti-usda")
+@bp_gusti.route("/admin/deriva-gusti-usda", methods=["GET", "POST"])
 def deriva_gusti_usda():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). Con &esegui=1 scrive (fill-only, backup+transazione).
     &limite=N per limitare gli ingredienti (default: tutti i match)."""

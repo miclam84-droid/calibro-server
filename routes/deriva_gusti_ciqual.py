@@ -657,7 +657,7 @@ def _nutri_da_scrivere(nutri, nutrienti_vecchio, nutr_meta_vecchio):
     return True
 
 
-@bp_gusti_ciqual.route("/admin/deriva-gusti-ciqual")
+@bp_gusti_ciqual.route("/admin/deriva-gusti-ciqual", methods=["GET", "POST"])
 def deriva_gusti_ciqual():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). Con &esegui=1 scrive (fill-only, backup+transazione).
     &offset / &limite per lavorare a blocchi. Dati locali CIQUAL: niente rete."""
@@ -968,7 +968,7 @@ def audit_nomi_ambigui_ciqual():
         return jsonify({"errore": str(e)[:200]}), 500
 
 
-@bp_gusti_ciqual.route("/admin/disambigua-nodo")
+@bp_gusti_ciqual.route("/admin/disambigua-nodo", methods=["GET", "POST"])
 def disambigua_nodo():
     """Disambigua UN nodo omonimo: rinomina + toglie una fonte-specie prestata.
     DRY-RUN di default. Parametri:

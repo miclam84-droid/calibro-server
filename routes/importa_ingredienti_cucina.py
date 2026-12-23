@@ -32,7 +32,7 @@ def _slug(s):
     return re.sub(r"-+", "-", s).strip("-")
 
 
-@bp_importa_ingredienti_cucina.route("/admin/importa-ingredienti-cucina")
+@bp_importa_ingredienti_cucina.route("/admin/importa-ingredienti-cucina", methods=["GET", "POST"])
 def importa_ingredienti_cucina():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

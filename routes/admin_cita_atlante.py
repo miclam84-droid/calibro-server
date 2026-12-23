@@ -96,7 +96,7 @@ def _fonti_per(slug, nome, categoria):
     return out[:4]
 
 
-@bp_cita_atlante.route("/admin/cita-atlante")
+@bp_cita_atlante.route("/admin/cita-atlante", methods=["GET", "POST"])
 def cita_atlante():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

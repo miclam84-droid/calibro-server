@@ -56,7 +56,7 @@ def _pianifica(nodi_db, override):
     return da_scrivere, campione, non_trovati
 
 
-@bp_nomi_en_override.route("/admin/nomi-en-override")
+@bp_nomi_en_override.route("/admin/nomi-en-override", methods=["GET", "POST"])
 def nomi_en_override():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (overwrite, backup).
     Corregge il nome EN scomodo di 6 nodi hand-checked. Dopo: rilanciare

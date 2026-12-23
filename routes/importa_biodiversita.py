@@ -49,7 +49,7 @@ def _norm_tutela(t):
     return ""  # "da verificare" o ignoto -> niente tutela (resta varieta' non conteggiata)
 
 
-@bp_importa_biodiversita.route("/admin/importa-biodiversita")
+@bp_importa_biodiversita.route("/admin/importa-biodiversita", methods=["GET", "POST"])
 def importa_biodiversita():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

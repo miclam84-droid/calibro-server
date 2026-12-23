@@ -57,7 +57,7 @@ def _pianifica(nodi_db, ids):
     return da_scrivere, campione, non_trovati
 
 
-@bp_gusti_pulisci.route("/admin/gusti-pulisci")
+@bp_gusti_pulisci.route("/admin/gusti-pulisci", methods=["GET", "POST"])
 def gusti_pulisci():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive. Riporta a vuoto
     dolce/salato/grasso sui nodi con match USDA sbagliato (meglio vuoto che

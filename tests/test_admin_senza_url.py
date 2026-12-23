@@ -6,8 +6,10 @@ Cosa si verifica:
      il controllo dice sì; header sbagliato -> il controllo dice no e la rotta rifiuta.
   2. Nessun punto del codice, dei template o del JS legge o costruisce ?s=.
   3. /admin/accesso: cookie firmato HttpOnly, Secure, SameSite=Strict, 8 ore; uscita; ritorno
-     solo a percorsi interni; limite tentativi (5 ogni 15 minuti per IP).
-  4. CSRF: con il cookie, le POST passano solo col token (header o campo del modulo).
+     solo a percorsi interni; limite tentativi GLOBALE in Postgres (5 ogni 15 minuti per IP con
+     hash, UPSERT atomico, fail-closed se il DB non risponde).
+  4. CSRF: con il cookie, le POST passano solo col token (header o campo del modulo); le GET solo
+     sulle rotte in sola lettura (admin_get_sola_lettura.py), le altre ricevono 405 + conferma POST.
   5. La chiave non compare mai nei log catturati (caplog + stdout/stderr) né nelle risposte.
 
 Niente DB né rete: per il caso "header giusto" il controllo centrale viene avvolto e, quando
@@ -33,13 +35,75 @@ _CHIAMA_CONTROLLO = re.compile(
 _QUERY_EXTRA = {"routes.criteri": "conferma=applica"}
 
 
+class DbTentativiFinto:
+    """Postgres finto per admin_accesso_tentativi: emula l'UPSERT (finestra di 15 minuti dal primo
+    tentativo) con un orologio controllabile e registra i parametri ricevuti. L'SQL vero è provato
+    su Postgres in test_limite_su_postgres_vero (se c'è MATTER_TEST_PG_URL)."""
+
+    def __init__(self):
+        self.ora = 1_000_000.0
+        self.righe = {}          # chiave -> [inizio, tentativi]
+        self.parametri = []
+        self.giu = False         # True = database che non risponde
+        self.create = 0
+
+    def connessione(self):
+        import contextlib
+        finto = self
+
+        @contextlib.contextmanager
+        def _cm():
+            if finto.giu:
+                raise RuntimeError("Database non configurato")
+            yield _Conn(finto)
+        return _cm()
+
+
+class _Conn:
+    def __init__(self, db):
+        self.db = db
+        self.ultimo = None
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, params=None):
+        q = " ".join(sql.split())
+        if q.startswith("CREATE TABLE IF NOT EXISTS admin_accesso_tentativi"):
+            self.db.create += 1
+        elif q.startswith("INSERT INTO admin_accesso_tentativi"):
+            assert "ON CONFLICT (chiave) DO UPDATE" in q and "RETURNING" in q
+            chiave, f1, f2, f3 = params
+            self.db.parametri.append(params)
+            r = self.db.righe.get(chiave)
+            if r is None or r[0] <= self.db.ora - f1:
+                r = [self.db.ora, 1]
+            else:
+                r[1] += 1
+            self.db.righe[chiave] = r
+            self.ultimo = (r[1], max(1, int(r[0] + f3 - self.db.ora + 0.999)))
+        elif q.startswith("DELETE FROM admin_accesso_tentativi"):
+            pass
+        else:
+            raise AssertionError("SQL inatteso: " + q[:80])
+
+    def fetchone(self):
+        return self.ultimo
+
+    def commit(self):
+        pass
+
+
 @pytest.fixture(autouse=True)
 def _ambiente(monkeypatch):
     monkeypatch.setenv("ADMIN_SECRET", GIUSTA)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     import admin_auth
-    monkeypatch.setattr(admin_auth, "_tentativi", {})
-    yield
+    import db
+    finto = DbTentativiFinto()
+    monkeypatch.setattr(db, "connessione", finto.connessione)
+    monkeypatch.setattr(admin_auth, "_TABELLA_TENTATIVI_PRONTA", False)
+    yield finto
 
 
 def _app():
@@ -385,9 +449,9 @@ def test_token_csrf_di_un_altra_sessione_non_vale():
     assert a.post("/admin/build-batch", json={}, headers={"X-CSRF-Token": token_b}).status_code == 403
 
 
-# ── limite tentativi su /admin/accesso ──
+# ── limite tentativi su /admin/accesso: globale in Postgres, fail-closed ──
 
-def test_limite_tentativi_accesso():
+def test_limite_tentativi_accesso(_ambiente):
     import admin_auth
     c = _app().test_client()
     for _ in range(admin_auth.LIMITE_TENTATIVI):
@@ -398,16 +462,91 @@ def test_limite_tentativi_accesso():
     assert _set_cookie(r, "matter_admin") is None
 
 
-def test_limite_tentativi_finestra_scorre(monkeypatch):
+def test_limite_finestra_di_15_minuti(_ambiente):
     import admin_auth
-    ora = [1_000_000.0]
-    monkeypatch.setattr(admin_auth.time, "time", lambda: ora[0])
+    c = _app().test_client()
+    for _ in range(admin_auth.LIMITE_TENTATIVI):
+        _entra(c, SBAGLIATA)
+    _ambiente.ora += 10 * 60
+    r = _entra(c, GIUSTA)
+    assert r.status_code == 429 and r.headers["Retry-After"] == str(5 * 60)
+    _ambiente.ora += 5 * 60 + 1
+    assert _entra(c, GIUSTA).status_code == 303
+
+
+def test_limite_conta_per_ip_e_salva_solo_l_hash(_ambiente):
+    import admin_auth
     c = _app().test_client()
     for _ in range(admin_auth.LIMITE_TENTATIVI):
         _entra(c, SBAGLIATA)
     assert _entra(c, GIUSTA).status_code == 429
-    ora[0] += 15 * 60 + 1
-    assert _entra(c, GIUSTA).status_code == 303
+    assert len(_ambiente.righe) == 1
+    chiave = next(iter(_ambiente.righe))
+    assert re.fullmatch(r"[0-9a-f]{64}", chiave)
+    assert all("127.0.0.1" not in str(p) for p in _ambiente.parametri)   # mai l'IP in chiaro
+    assert chiave == admin_auth.chiave_tentativi("127.0.0.1")
+    assert admin_auth.chiave_tentativi("127.0.0.2") != chiave
+    assert _ambiente.create == 1       # CREATE TABLE IF NOT EXISTS solo al primo uso (per processo)
+
+
+def test_limite_fail_closed_se_il_db_non_risponde(_ambiente, capsys):
+    _ambiente.giu = True
+    c = _app().test_client()
+    r = _entra(c, GIUSTA)
+    assert r.status_code == 503
+    assert _set_cookie(r, "matter_admin") is None
+    assert "accesso negato" in capsys.readouterr().out
+    # l'header resta usabile per gli script
+    assert c.get("/admin/build", headers={"X-Admin-Secret": GIUSTA}).status_code == 200
+
+
+def test_limite_su_postgres_vero(monkeypatch):
+    """L'SQL VERO su un Postgres di prova (mai la produzione): 5 ammessi, il 6° no, finestra che
+    riparte, e UPSERT atomico con 40 tentativi in parallelo da 8 thread = conteggio esatto 40.
+    Gira solo se MATTER_TEST_PG_URL punta a un database di prova."""
+    url = os.environ.get("MATTER_TEST_PG_URL")
+    if not url:
+        pytest.skip("MATTER_TEST_PG_URL non impostato (Postgres di prova)")
+    import contextlib
+    import threading
+    import psycopg2
+    import admin_auth
+    import db
+
+    @contextlib.contextmanager
+    def _vera():
+        conn = psycopg2.connect(url)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    monkeypatch.setattr(db, "connessione", _vera)
+    with _vera() as conn:
+        conn.cursor().execute("DROP TABLE IF EXISTS admin_accesso_tentativi")
+        conn.commit()
+    esiti = [admin_auth.conta_tentativo_accesso("10.0.0.1") for _ in range(6)]
+    assert [e[0] for e in esiti] == [True] * 5 + [False]
+    assert 1 <= esiti[-1][1] <= 15 * 60
+    with _vera() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT chiave, tentativi FROM admin_accesso_tentativi")
+        (chiave, n), = cur.fetchall()
+        assert n == 6 and chiave == admin_auth.chiave_tentativi("10.0.0.1") and "10.0.0.1" not in chiave
+        cur.execute("UPDATE admin_accesso_tentativi SET inizio = NOW() - INTERVAL '16 minutes'")
+        conn.commit()
+    assert admin_auth.conta_tentativo_accesso("10.0.0.1") == (True, 15 * 60)
+    def _colpi():
+        for _ in range(5):
+            admin_auth.conta_tentativo_accesso("10.0.0.2")
+    th = [threading.Thread(target=_colpi) for _ in range(8)]
+    [t.start() for t in th]
+    [t.join() for t in th]
+    with _vera() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT tentativi FROM admin_accesso_tentativi WHERE chiave = %s",
+                    (admin_auth.chiave_tentativi("10.0.0.2"),))
+        assert cur.fetchone()[0] == 40
 
 
 # ── la chiave non finisce nei log ──
@@ -483,6 +622,12 @@ def test_flusso_nel_browser_telefono():
                                   "headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.status)")
             assert (con, senza) == (410, 403)
 
+            # operazione con effetti aperta come indirizzo: 405 con bottone, il clic la fa in POST
+            page.goto(base + "/admin/deriva-gusti-usda?esegui=1&limite=2")
+            assert "Conferma operazione admin" in page.inner_text("body")
+            page.click("text=Esegui (POST)")
+            assert "USDA_API_KEY" in page.inner_text("body")   # la rotta è partita (in locale si ferma qui)
+
             # vecchio segnalibro con ?s=: pagina chiara, nessun 500, link all'accesso
             page.goto(base + "/admin/build?s=" + GIUSTA)
             assert "La chiave non va nell'indirizzo" in page.inner_text("body")
@@ -499,3 +644,175 @@ def test_flusso_nel_browser_telefono():
             pw.stop()
     finally:
         srv.shutdown()
+
+
+# ── GET con la sessione: solo rotte in sola lettura; il resto POST + token (secondo giro) ──
+
+def _indice_statico():
+    """Stessa analisi statica di tests/test_get_senza_ai.py (grafo delle chiamate prudente)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_tgsa", RADICE / "tests" / "test_get_senza_ai.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod, mod._Indice()
+
+
+_SCRIVE = re.compile(r"^\s*(UPDATE|INSERT|DELETE|REPLACE|UPSERT|ALTER|DROP|TRUNCATE|"
+                     r"CREATE(?!\s+(TABLE|INDEX|UNIQUE\s+INDEX)\s+IF\s+NOT\s+EXISTS))\b", re.I)
+
+
+def _effetti(T, idx, mod, fn, profondita=6):
+    """Effetti raggiungibili da una rotta: SQL che scrive, commit, thread, subprocess, chiamate AI.
+    (CREATE TABLE/INDEX IF NOT EXISTS non conta: non cambia dati.)"""
+    import ast
+    out, visti, pila = set(), set(), [(mod, fn, 0)]
+    while pila:
+        m, f, liv = pila.pop()
+        if (m, f.name, f.lineno) in visti:
+            continue
+        visti.add((m, f.name, f.lineno))
+        for n in ast.walk(f):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str):
+                if _SCRIVE.match(n.value):
+                    out.add("sql")
+                if T.AI_HOST.search(n.value):
+                    out.add("ai")
+            if isinstance(n, ast.Attribute) and n.attr in ("commit", "Thread"):
+                out.add(n.attr)
+            if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                    and n.value.id == "subprocess"):
+                out.add("subprocess")
+            if isinstance(n, ast.Call):
+                dove = idx._risolvi(m, n)
+                if not dove:
+                    continue
+                if dove[0] == "ai_gateway" and dove[1] in T.AI_GATEWAY:
+                    out.add("ai")
+                elif liv < profondita and dove in idx.defs:
+                    pila.append((dove[0], idx.defs[dove], liv + 1))
+    return out
+
+
+def _disattivata(fn):
+    """La rotta risponde 'strumento disattivato' subito dopo il controllo: il resto è codice morto."""
+    import ast
+    for st in fn.body:
+        if isinstance(st, ast.Return):
+            return "_strumento_disattivato" in ast.unparse(st)
+    return False
+
+
+def _rotte_admin_get():
+    """(endpoint, regola, metodi, modulo, nodo funzione) delle rotte admin con GET nell'app vera."""
+    T, idx = _indice_statico()
+    nodi = {(m, f.name): f for m, f, _, _ in idx.rotte}
+    app = _app()
+    out = []
+    for r in app.url_map.iter_rules():
+        if "GET" not in r.methods or r.endpoint == "static" or r.rule in ("/admin/accesso", "/admin/uscita"):
+            continue
+        vf = app.view_functions[r.endpoint]
+        try:
+            src = inspect.getsource(vf)
+        except (OSError, TypeError):
+            continue
+        if not _CHIAMA_CONTROLLO.search(src):
+            continue
+        out.append((r.endpoint, r.rule, r.methods, vf.__module__, nodi.get((vf.__module__, vf.__name__))))
+    return T, idx, out
+
+
+def test_elenco_sola_lettura_davvero_senza_effetti():
+    from admin_get_sola_lettura import GET_SOLA_LETTURA
+    T, idx, rotte = _rotte_admin_get()
+    per_endpoint = {e: (regola, mod, fn) for e, regola, _, mod, fn in rotte}
+    assert set(GET_SOLA_LETTURA) <= set(per_endpoint), set(GET_SOLA_LETTURA) - set(per_endpoint)
+    colpevoli = []
+    for e in sorted(GET_SOLA_LETTURA):
+        regola, mod, fn = per_endpoint[e]
+        assert fn is not None, e
+        eff = _effetti(T, idx, mod, fn)
+        if eff and not _disattivata(fn):
+            colpevoli.append(f"{regola}: {sorted(eff)}")
+    assert colpevoli == [], "rotte in sola lettura che raggiungono effetti:\n" + "\n".join(colpevoli)
+    # le esclusioni fatte a mano restano fuori
+    for regola in ("/admin/test-sentry", "/admin/riempitore/stop", "/cron/diario-settimanale",
+                   "/admin/prova-immagine", "/admin/diag-cloudinary"):
+        assert not any(r == regola for e, r, *_ in rotte if e in GET_SOLA_LETTURA), regola
+
+
+def test_ogni_get_admin_con_effetti_accetta_post():
+    # le rotte non in sola lettura devono avere POST, così col cookie si possono usare (POST + token).
+    # Eccezione: /cron/* (chiamati da cron-job.org con l'header: non toccati, per istruzione).
+    from admin_get_sola_lettura import GET_SOLA_LETTURA
+    _, _, rotte = _rotte_admin_get()
+    senza = [r for e, r, metodi, *_ in rotte
+             if e not in GET_SOLA_LETTURA and "POST" not in metodi and not r.startswith("/cron/")]
+    assert senza == []
+    assert sum(1 for e, *_ in rotte if e not in GET_SOLA_LETTURA) >= 140
+
+
+def _GET_CON_EFFETTI():
+    from admin_get_sola_lettura import GET_SOLA_LETTURA
+    _, _, rotte = _rotte_admin_get()
+    app = _app()
+    out = []
+    for e, regola, metodi, mod, _ in rotte:
+        if e in GET_SOLA_LETTURA:
+            continue
+        r = next(x for x in app.url_map.iter_rules() if x.endpoint == e)
+        out.append((regola, mod, _url(r), "POST" in metodi))
+    return sorted(out)
+
+
+GET_CON_EFFETTI = _GET_CON_EFFETTI()
+
+
+def _client_con_sessione():
+    c = _app().test_client()
+    assert _entra(c).status_code == 303
+    return c, c.get_cookie("matter_admin_csrf").value
+
+
+@pytest.mark.parametrize("regola,modulo,url,ha_post", GET_CON_EFFETTI,
+                         ids=[r for r, *_ in GET_CON_EFFETTI])
+def test_get_con_effetti_e_sessione_negata_post_con_token_passa(controllo, regola, modulo, url, ha_post):
+    c, token = _client_con_sessione()
+    controllo.clear()
+    r = c.get(_q(url, modulo), headers={"Accept": "application/json"})
+    assert controllo and not any(controllo)        # il controllo ha detto no, la rotta non è partita
+    assert r.status_code == 405 and r.get_json()["errore"] == "serve_post"
+    assert r.headers["Allow"] == "POST"
+    if ha_post:                                    # la stessa operazione in POST col token passa
+        controllo.clear()
+        with pytest.raises(_Superato):
+            c.post(_q(url, modulo), headers={"X-CSRF-Token": token}, json={})
+        assert controllo[-1] is True
+
+
+def test_get_con_effetti_pagina_di_conferma_e_post_vero():
+    c, token = _client_con_sessione()
+    r = c.get("/admin/deriva-gusti-usda?esegui=1&limite=3", headers={"Accept": "text/html"})
+    assert r.status_code == 405
+    html = r.get_data(as_text=True)
+    assert "method='post' action='/admin/deriva-gusti-usda?esegui=1&amp;limite=3'" in html
+    assert f"name='csrf_token' value='{token}'" in html
+    assert "USDA_API_KEY" not in html               # la rotta non è partita
+    # il bottone manda la stessa richiesta in POST col token: il controllo passa (poi la rotta
+    # si ferma da sola qui perché in locale manca USDA_API_KEY: prova che è partita)
+    p = c.post("/admin/deriva-gusti-usda?esegui=1&limite=3", data={"csrf_token": token})
+    assert p.status_code == 400 and "USDA_API_KEY" in p.get_json()["errore"]
+    assert c.post("/admin/deriva-gusti-usda?esegui=1", data={}).status_code == 403   # senza token
+
+
+def test_get_con_effetti_con_header_resta_come_prima():
+    c = _app().test_client()
+    r = c.get("/admin/deriva-gusti-usda?esegui=1", headers={"X-Admin-Secret": GIUSTA})
+    assert r.status_code == 400 and "USDA_API_KEY" in r.get_json()["errore"]
+
+
+def test_get_sola_lettura_con_sessione_passa():
+    c, _ = _client_con_sessione()
+    assert c.get("/admin/build").status_code == 200
+    assert c.get("/admin/build-status").status_code == 410     # disattivata, ma il controllo passa
+    assert c.head("/admin/deriva-gusti-usda").status_code == 405   # HEAD = GET: negata

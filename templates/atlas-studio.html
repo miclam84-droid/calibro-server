@@ -123,7 +123,7 @@ var _COLONNE=['da_fare','ai_pronta','in_revisione','validata','pubblicata'];
 var _COL_LAB={da_fare:'Da fare',ai_pronta:'AI pronta',in_revisione:'In revisione',validata:'Validata',pubblicata:'Pubblicata'};
 function entra(){
   var err=document.getElementById('gate-err');
-  fetch('/admin/coverage-score').then(function(r){
+  adminFetch('/admin/coverage-score',{method:'POST'}).then(function(r){   // ricalcola e salva: POST
     if(r.status===401||r.status===403){ adminAccesso(); return null; }
     return r.json();
   }).then(function(j){ if(!j) return; document.getElementById('gate').style.display='none'; document.getElementById('studio').style.display='block'; renderDash(j); carica(); }).catch(function(){ err.style.display='block'; err.textContent='Errore di rete.'; });
@@ -134,7 +134,7 @@ function renderDash(d){
     + '<div class="as-distrib">'+['0-25','26-50','51-75','76-100'].map(function(k){ return '<div class="as-dist-seg"><div class="as-dist-n">'+(dist[k]||0)+'</div><div class="as-dist-l">'+k+'</div></div>'; }).join('')+'</div></div>';
 }
 function carica(){
-  fetch('/admin/coverage-score').then(function(r){return r.json();}).then(renderDash).catch(function(){});
+  adminFetch('/admin/coverage-score',{method:'POST'}).then(function(r){return r.json();}).then(renderDash).catch(function(){});
   fetch('/admin/atlas-studio/coda').then(function(r){return r.json();}).then(function(d){
     var schede=(d.coda_completa||d.quasi_pronte||[]);
     window._asSchede=schede; window._asReg=[];

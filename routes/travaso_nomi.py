@@ -63,7 +63,7 @@ def _pianifica_travaso(nodi, nomi_en):
     return da_scrivere, candidati, trovati, senza
 
 
-@bp_travaso_nomi.route("/admin/travaso-nomi-en")
+@bp_travaso_nomi.route("/admin/travaso-nomi-en", methods=["GET", "POST"])
 def travaso_nomi_en():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive (fill-only, backup, transazione).
     &limite=N / &offset=N per lavorare a blocchi. Travasa data.nomi.en dai nomi gia'

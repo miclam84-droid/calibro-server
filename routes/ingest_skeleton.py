@@ -229,7 +229,7 @@ def _risolvi_famiglia_qid(nome_scientifico):
     return None, None
 
 
-@bp_ingest_skeleton.route("/admin/ingest-wikidata-skeleton")
+@bp_ingest_skeleton.route("/admin/ingest-wikidata-skeleton", methods=["GET", "POST"])
 def ingest_wikidata_skeleton():
     """Crea nodi ingrediente-scheletro dalle specie di una famiglia Wikidata (CC0).
 

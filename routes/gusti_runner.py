@@ -92,6 +92,7 @@ _PAGINA = r"""<!doctype html>
   <div id="log"></div>
   <p class="avviso">Pausa ~4s tra un lotto e l'altro per rispettare il limite USDA (1000 ricerche/ora). Lotti da 12 ricerche. Se un lotto fallisce, il runner si ferma e mostra l'errore — niente loop infinito.</p>
 
+<script src="/static/admin-sessione.js"></script>
 <script>
 (function () {
   "use strict";
@@ -140,7 +141,7 @@ _PAGINA = r"""<!doctype html>
 
   async function unLotto(offset) {
     var url = "/admin/deriva-gusti-search?limite=" + LIMITE + "&offset=" + offset + "&esegui=1";
-    var resp = await fetch(url, { headers: { "Accept": "application/json" } });
+    var resp = await adminFetch(url, { method: "POST", headers: { "Accept": "application/json" } });
     var testo = await resp.text();
     var dati;
     try { dati = JSON.parse(testo); }
@@ -256,7 +257,7 @@ _PAGINA = r"""<!doctype html>
     cLog.innerHTML = "";
     try {
       var url = "/admin/cita-atlante" + (scrivi ? "?esegui=1" : "");
-      var resp = await fetch(url, { headers: { "Accept": "application/json" } });
+      var resp = await adminFetch(url, { method: "POST", headers: { "Accept": "application/json" } });
       var d = await resp.json();
       if (!resp.ok || d.errore) throw new Error(d.errore || ("HTTP " + resp.status));
       var scritte = (d.scritte !== undefined) ? d.scritte : d.da_scrivere;

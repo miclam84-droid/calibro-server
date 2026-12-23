@@ -36,7 +36,7 @@ _IDS = [
 ]
 
 
-@bp_gusti_mirato.route("/admin/deriva-gusti-mirato")
+@bp_gusti_mirato.route("/admin/deriva-gusti-mirato", methods=["GET", "POST"])
 def deriva_gusti_mirato():
     """DRY-RUN di default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive. &soglia=N per il
     cancello (default 0.6). Rilancia il motore del search SOLO sui 29 cibi veri

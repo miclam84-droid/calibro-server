@@ -87,7 +87,9 @@
   </footer>
 </div>
 
+<script src="/static/admin-sessione.js"></script>
 <script>
+// C7: anteprima e scrittura in POST col token CSRF (adminFetch); niente chiave in pagina.
 const BATCH = 8;
 const FONTI = {
   usda:   {base:'/admin/deriva-gusti-usda',   assi:['dolce','salato','grasso'],
@@ -133,7 +135,7 @@ async function scorri(esegui, onProg){
   while(total===null || offset<total){
     const u=`${BASE}?offset=${offset}&limite=${BATCH}${esegui?'&esegui=1':''}`;
     try{
-      const r=await fetch(u,{headers:{'Accept':'application/json'}});
+      const r=await adminFetch(u,{method:'POST',headers:{'Accept':'application/json'}});
       const d=await r.json();
       if(!r.ok||d.errore){ errori++; }
       else{

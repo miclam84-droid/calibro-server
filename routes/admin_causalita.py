@@ -1084,7 +1084,7 @@ def applica_causalita(dd, spec, esegui):
     return dd, {"dettagli": dettagli, "modificato": cambiato}
 
 
-@bp_causalita.route("/admin/causalita-specifica", methods=["GET"])
+@bp_causalita.route("/admin/causalita-specifica", methods=["GET", "POST"])
 def causalita_specifica():
     """Scrive/reverte la causalità sui protocolli dell'allowlist.
     DRY-RUN di default; scrive con &esegui=1. Auth: header X-Admin-Secret o sessione admin."""
