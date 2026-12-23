@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>{{ ingrediente }} — Laboratorio — Matter Bench</title>
-<meta name="description" content="Il banco di lavoro di {{ ingrediente }}: profilo sensoriale ancorato ai composti, aromi, cosa gli somiglia, con cosa si abbina e cosa farci — la scienza del mestiere, con la fonte di ogni dato.">
+<title>{{ nome_vista or ingrediente }} — Laboratorio — Matter Bench</title>
+<meta name="description" content="Il banco di lavoro di {{ nome_vista or ingrediente }}: profilo sensoriale ancorato ai composti, aromi, cosa gli somiglia, con cosa si abbina e cosa farci — la scienza del mestiere, con la fonte di ogni dato.">
 <meta name="robots" content="index,follow">
-<meta property="og:title" content="{{ ingrediente }} — Laboratorio — Matter Bench">
-<meta property="og:description" content="Profilo sensoriale, aromi e abbinamenti di {{ ingrediente }}, ancorati ai composti reali.">
+<meta property="og:title" content="{{ nome_vista or ingrediente }} — Laboratorio — Matter Bench">
+<meta property="og:description" content="Profilo sensoriale, aromi e abbinamenti di {{ nome_vista or ingrediente }}, ancorati ai composti reali.">
 <meta property="og:type" content="website">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
@@ -247,6 +247,9 @@
     }catch(e){}
   };
   var ING = {{ ingrediente|tojson }};
+  // nome da mostrare: di solito uguale a ING; diverso quando il Lab lavora con l'id del nodo
+  // (nomi con «/», collaudo 22-12)
+  var NOME_VISTA = {{ (nome_vista or ingrediente)|tojson }};
   var FIX = window.__FIX__ || null;   // gancio per test offline con dati reali
   var FOTO = (window.__FOTO__!==undefined)?window.__FOTO__:null;  // {url,credito,fonte} o null
   var DETT = {};                      // id -> protocollo dettaglio
@@ -332,10 +335,10 @@
       if(e) e.preventDefault();
       if(btn.getAttribute("aria-disabled")==="true") return;
       var f0=(fen&&fen[0])||null;
-      var fenNome=(f0&&f0.nome)||p.nome||ING;
+      var fenNome=(f0&&f0.nome)||p.nome||NOME_VISTA;
       var record={
         porta:"laboratorio", funzione:"esperimento_lab", tipo:"esperimento",
-        titolo: cap(ING)+" — "+(p.nome||"esperimento"),
+        titolo: cap(NOME_VISTA)+" — "+(p.nome||"esperimento"),
         stato_input:{ ingrediente:ING, esperimento:p.nome||null, obiettivo:ob||null },
         stato_output:{ bersaglio:b||null, fenomeni:(fen||[]).map(function(x){return x&&x.nome;}).filter(Boolean) },
         provenienza:{ fonte:"laboratorio Matter", endpoint:"/v1/ingrediente/"+ING+"/protocolli" }
@@ -711,11 +714,11 @@
     // ingrediente non reale (refuso o non presente in Matter): stato onesto, non un guscio finto
     var reale = ingr && !ingr.errore && (ingr.nome || ingr.categoria || (ingr.varieta&&ingr.varieta.length));
     if(!reale && (!esps || !esps.length)){
-      h+='<header class="lab-hero"><h1 class="lab-h1">'+esc(ING)+'</h1></header>';
-      h+='<div class="lcard" style="margin-top:24px"><div class="vuoto">'+_L({it:"Non ho <b>",en:"I don't have <b>",es:"No tengo <b>"})+esc(ING)+_L({it:'</b> nel laboratorio. Controlla il nome (anche un accento) o <a href="/nuovo">prova un altro ingrediente</a>. Se è un ingrediente vero che manca, scrivimelo in <a href="/chiedi-nuovo">chat</a>.',en:'</b> in the lab. Check the name (even an accent) or <a href="/nuovo">try another ingredient</a>. If it\'s a real ingredient that\'s missing, tell me in <a href="/chiedi-nuovo">chat</a>.',es:'</b> en el laboratorio. Revisa el nombre (incluso un acento) o <a href="/nuovo">prueba otro ingrediente</a>. Si es un ingrediente real que falta, dímelo en <a href="/chiedi-nuovo">chat</a>.'})+'</div></div>';
+      h+='<header class="lab-hero"><h1 class="lab-h1">'+esc(NOME_VISTA)+'</h1></header>';
+      h+='<div class="lcard" style="margin-top:24px"><div class="vuoto">'+_L({it:"Non ho <b>",en:"I don't have <b>",es:"No tengo <b>"})+esc(NOME_VISTA)+_L({it:'</b> nel laboratorio. Controlla il nome (anche un accento) o <a href="/nuovo">prova un altro ingrediente</a>. Se è un ingrediente vero che manca, scrivimelo in <a href="/chiedi-nuovo">chat</a>.',en:'</b> in the lab. Check the name (even an accent) or <a href="/nuovo">try another ingredient</a>. If it\'s a real ingredient that\'s missing, tell me in <a href="/chiedi-nuovo">chat</a>.',es:'</b> en el laboratorio. Revisa el nombre (incluso un acento) o <a href="/nuovo">prueba otro ingrediente</a>. Si es un ingrediente real que falta, dímelo en <a href="/chiedi-nuovo">chat</a>.'})+'</div></div>';
       el("vista-lista").innerHTML=h; return;
     }
-    var nome=(ingr&&ingr.nome)||ING, cat=(ingr&&ingr.categoria)||"";
+    var nome=(ingr&&ingr.nome)||NOME_VISTA, cat=(ingr&&ingr.categoria)||"";
     var vLinea="";
     if(ingr&&ingr.varieta&&ingr.varieta.length){
       var v0=null; for(var i=0;i<ingr.varieta.length;i++){ if((ingr.varieta[i].caratteristica||"").length){v0=ingr.varieta[i];break;} }
@@ -1172,7 +1175,7 @@
   }
 
   // ---------- AVVIO ----------
-  getJSON("/v1/foto-ingrediente-nuovo/"+encodeURIComponent(ING)).then(function(f){ if(f&&f.url) FOTO=f; }, function(){}).then(function(){
+  getJSON("/v1/foto-ingrediente-nuovo/"+encodeURIComponent(NOME_VISTA)).then(function(f){ if(f&&f.url) FOTO=f; }, function(){}).then(function(){
   getJSON("/v1/ingrediente/"+encodeURIComponent(ING)).then(function(ingr){
     getJSON("/v1/composti/"+encodeURIComponent(ING)).then(function(comp){ COMPOSTI=comp; }, function(){}).then(function(){
     getJSON("/v1/profilo-gusto/"+encodeURIComponent(ING)+"?lang="+(window._lang||"it")).then(function(gusto){

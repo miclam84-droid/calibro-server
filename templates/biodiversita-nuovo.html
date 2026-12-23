@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Atlante della biodiversità — Matter Bench</title>
 <meta name="description" content="La biodiversità gastronomica per territorio: Italia regione per regione, Mondo per macro-area. Apri un territorio, scopri le varietà a rischio. Una mappa che si rivela man mano.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
      Automatico per ora (nessun toggle manuale). Prima del CSS, niente sfarfallio. */
@@ -133,6 +131,40 @@ window.I18N_DICT = {
   var esc = function(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); };
   var cap = function(s){ s=String(s||''); return s? s.charAt(0).toUpperCase()+s.slice(1): s; };
   var $ = function(id){ return document.getElementById(id); };
+
+  // ---------- etichette: normalizzate SOLO in presentazione (i dati restano come sono) ----------
+  // Collaudo 22-12: nei dati la tutela è scritta «dop»/«DOP», «igp»/«IGP»…, e ci sono categorie
+  // doppie (frutto/frutta, ortaggio/verdura, pomodoro_varieta). I nomi delle varietà NON si toccano.
+  var TUTELE = {dop:"DOP", igp:"IGP", stg:"STG", igt:"IGT", doc:"DOC", docg:"DOCG", pat:"PAT",
+    presidio:"Presidio Slow Food", "presidio slow food":"Presidio Slow Food", tradizionale:"Tradizionale"};
+  var CATEGORIE = {frutto:"frutta", verdura:"ortaggio", "pomodoro varieta":"pomodoro", "pomodoro varietà":"pomodoro"};
+  function etichettaTutela(t){
+    var k = String(t==null?'':t).trim().replace(/\s+/g,' ');
+    if(!k) return '';
+    var v = TUTELE[k.toLowerCase()];
+    if(v) return v;
+    return k.length<=4 ? k.toUpperCase() : cap(k);
+  }
+  function etichettaCategoria(c){
+    var k = String(c==null?'':c).trim().replace(/_/g,' ').replace(/\s+/g,' ').toLowerCase();
+    if(!k) return '';
+    return cap(CATEGORIE[k] || k);
+  }
+  // Razze animali (suina, bovina, ovina, caprina… e le api): non hanno una scheda di laboratorio
+  // pertinente (il Lab è un banco sensoriale per ingredienti): niente «Apri la scheda».
+  function eRazzaAnimale(c){
+    var k = String(c==null?'':c).trim().toLowerCase();
+    return /^razz[ae]\b/.test(k) || /\(ape\)/.test(k);
+  }
+  // Link alla scheda: per nome (com'era), ma per i nomi con «/» si usa l'id del nodo: un «/»
+  // nel percorso, anche codificato (%2F), spezzava la rotta e finiva in 404 (71 voci del Mondo).
+  function linkScheda(vv){
+    var nome = String(vv.nome||'');
+    var chiave = (nome.indexOf('/')>=0 && vv.id) ? vv.id : nome;
+    return '/lab/' + encodeURIComponent(chiave);
+  }
+  window._atlante = {etichettaTutela:etichettaTutela, etichettaCategoria:etichettaCategoria,
+                     eRazzaAnimale:eRazzaAnimale, linkScheda:linkScheda};
 
   // ---------- configurazione dei due livelli ----------
   var ORDINE_ITA = ["Trentino-Alto Adige","Valle d'Aosta","Piemonte","Lombardia","Veneto","Friuli-Venezia Giulia",
@@ -267,12 +299,14 @@ window.I18N_DICT = {
     var meta = [];
     if(cfg.campoNome==="area" && vv.paese) meta.push(esc(vv.paese));
     if(vv.territorio) meta.push(esc(vv.territorio));
-    if(cfg.conTutele && vv.tutela) meta.push(esc(String(vv.tutela).toUpperCase()));
-    if(vv.categoria) meta.push(esc(vv.categoria));
+    if(cfg.conTutele && etichettaTutela(vv.tutela)) meta.push(esc(etichettaTutela(vv.tutela)));
+    if(etichettaCategoria(vv.categoria)) meta.push(esc(etichettaCategoria(vv.categoria)));
     var det = document.createElement('div');
     det.className='var-det'; det.setAttribute('data-id', vv.id);
-    det.innerHTML = '<div class="vt">'+esc(cap(vv.nome))+'</div>'+ (meta.length?'<div class="vm">'+meta.join(' · ')+'</div>':'') +
-      '<a class="btn btn--ghost" style="margin-top:10px" href="/ingrediente/'+encodeURIComponent(vv.nome)+'">'+_L({it:"Apri la scheda →", en:"Open the card →", es:"Abre la ficha →"})+'</a>';
+    var azione = eRazzaAnimale(vv.categoria)
+      ? '<p class="gloss" style="margin-top:8px">'+_L({it:"Razza animale: qui non c’è una scheda di laboratorio.", en:"Animal breed: there's no lab card for it here.", es:"Raza animal: aquí no hay una ficha de laboratorio."})+'</p>'
+      : '<a class="btn btn--ghost" style="margin-top:10px" href="'+esc(linkScheda(vv))+'">'+_L({it:"Apri la scheda →", en:"Open the card →", es:"Abre la ficha →"})+'</a>';
+    det.innerHTML = '<div class="vt">'+esc(cap(vv.nome))+'</div>'+ (meta.length?'<div class="vm">'+meta.join(' · ')+'</div>':'') + azione;
     body.appendChild(det);
   }
 

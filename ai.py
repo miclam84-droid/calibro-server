@@ -226,9 +226,20 @@ def _pulisci_markdown(testo):
 from config import DATABASE_URL
 
 
-def _scheda_tradotta(node_id, data_dict, lang, conn):
+def _scheda_ha_traduzione(data_dict, lang):
+    """True se il nodo ha già la scheda nella lingua richiesta (data['scheda'][lang] non vuoto).
+    Per l'italiano è sempre True. Sola lettura: non chiama l'AI e non tocca il database."""
+    if lang == "it":
+        return True
+    scheda = (data_dict or {}).get("scheda", "")
+    return isinstance(scheda, dict) and bool(str(scheda.get(lang) or "").strip())
+
+
+def _scheda_tradotta(node_id, data_dict, lang, conn, sola_lettura=False):
     """Traduzione lazy della scheda: se non esiste per la lingua richiesta,
-    la genera con Haiku e la salva nel nodo. Una volta sola per nodo+lingua."""
+    la genera con Haiku e la salva nel nodo. Una volta sola per nodo+lingua.
+    sola_lettura=True (pagine aperte con GET): usa SOLO la traduzione già presente nel nodo,
+    altrimenti restituisce il testo italiano. Nessuna chiamata AI, nessuna scrittura nel grafo."""
     if lang == "it":
         return _scheda_lang(data_dict, "it")
     
@@ -245,6 +256,10 @@ def _scheda_tradotta(node_id, data_dict, lang, conn):
     
     if not scheda_it:
         return ""
+    
+    if sola_lettura:
+        # GET: niente AI e niente UPDATE nodes. Il chiamante segnala «traduzione non disponibile».
+        return _scheda_lang(data_dict, "it")
     
     # Genera traduzione con Haiku
     if lang == "en":
@@ -1218,15 +1233,26 @@ _NOME_TRAD = {
 }
 
 
-def _traduci_nome(nome, lang, conn=None):
+def _traduci_nome(nome, lang, conn=None, sola_lettura=False, data_dict=None):
     """Traduce il nome di un fenomeno o disciplina nella lingua richiesta.
-    Se non trovato nel dizionario statico, usa Haiku e salva nel DB."""
+    Se non trovato nel dizionario statico, usa Haiku e lo tiene nella memoria del processo
+    (non scrive nel database).
+    sola_lettura=True (pagine aperte con GET): solo traduzioni già presenti (dizionario statico,
+    poi data['nomi'][lang] del nodo se passato in data_dict); altrimenti il nome italiano.
+    Nessuna chiamata AI."""
     if not nome or lang == "it":
         return nome
     # Cerca nel dizionario statico
     tradotto = _NOME_TRAD.get(lang, {}).get(nome)
     if tradotto:
         return tradotto
+    if sola_lettura:
+        nomi = (data_dict or {}).get("nomi") if isinstance(data_dict, dict) else None
+        if isinstance(nomi, dict):
+            v = nomi.get(lang)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+        return nome
     # Traduzione lazy via Haiku
     if lang == "en":
         prompt = f"Translate this Italian F&B technical term to English (2-5 words max): {nome}"

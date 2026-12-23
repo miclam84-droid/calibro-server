@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chiedi a Matter</title>
 <meta name="description" content="Chiedi a Matter — risponde sulla scienza del mestiere, ancorato ai dati di Matter. Un aiuto, non un oracolo.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
      Automatico per ora (nessun toggle manuale). Prima del CSS, niente sfarfallio. */
@@ -973,8 +971,8 @@ window.I18N_DICT = {
   // genera/recupera il device id all'avvio
   devId();
 
-  // AVVIO SEMINATO: se arrivi da un esperimento (/chiedi-nuovo?q=...), Matter parte
-  // già con quella domanda — stesso percorso dell'invio manuale, nessun endpoint nuovo.
+  // AVVIO SEMINATO: se arrivi da un esperimento (/chiedi-nuovo?q=...), il campo è già
+  // scritto con quella domanda; l'invio resta all'utente (pulsante «Chiedi»).
   try{
     var _params=(new URLSearchParams(location.search||""));
     // CHIP STRUMENTO: se arrivi da un esperimento con uno strumento associato
@@ -991,6 +989,8 @@ window.I18N_DICT = {
     }
     // FASE 1: testo portato da home o calcolatori via sessionStorage (non nell'indirizzo).
     // invia=false (da un calcolatore) → resta nel campo, modificabile, finché l'utente non preme Chiedi.
+    // invia=true SOLO dalla home: l'utente ha scritto la domanda e ha premuto il pulsante «Chiedi»
+    // della home (azione esplicita, stessa parola del pulsante qui). Nessun link imposta invia=true.
     var _ponte = window.MatterPonte ? MatterPonte.prendi() : null;
     if(_ponte){
       input.value=_ponte.t.slice(0,1200);
@@ -1000,12 +1000,14 @@ window.I18N_DICT = {
         else { form.dispatchEvent(new Event("submit",{cancelable:true,bubbles:true})); }
       } else { try{ input.focus(); input.setSelectionRange(0,0); }catch(_e){} setTimeout(function(){ try{ input.scrollTop=0; }catch(_e){} }, 80); }
     }
+    // ?q= nell'indirizzo (link «Chiedi a Matter …» da Lab, Impara, Componi): la domanda va
+    // SOLO nel campo, con il fuoco. Non parte da sola e non consuma una domanda: parte
+    // quando l'utente preme «Chiedi» (regola PR 3, revisore 13/12). Un link non è un'azione esplicita.
     var _seme=_ponte?null:_params.get("q");
     if(_seme && _seme.trim()){
       input.value=_seme.trim().slice(0,600);
       try{ autosize(); }catch(_e){}
-      if(form.requestSubmit){ form.requestSubmit(); }
-      else { form.dispatchEvent(new Event("submit",{cancelable:true,bubbles:true})); }
+      try{ input.focus(); var _fine=input.value.length; input.setSelectionRange(_fine,_fine); }catch(_e){}
     }
   }catch(_e){}
   function getTok(){ try{ return localStorage.getItem("matter_token")||""; }catch(e){ return ""; } }

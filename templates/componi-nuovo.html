@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Componi — Matter Bench</title>
 <meta name="description" content="Il profilo vivo di una ricetta: la media dei profili dei singoli ingredienti, con la provenienza di ogni gusto. Una stima derivata, non una misura al banco.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
      Automatico per ora (nessun toggle manuale). Prima del CSS, niente sfarfallio. */
@@ -289,7 +287,8 @@
 
   <!-- HANDOFF CHAT (Costituzione #7) — dopo la composizione → vai in chat coi
        passaggi/dosi. Riusa l'AVVIO SEMINATO di chat-nuovo.html: un <a> verso
-       /chiedi-nuovo?q=<domanda> che fa partire la chat da sola. Nessun backend
+       /chiedi-nuovo?q=<domanda> che scrive la domanda nel campo della chat (parte
+       solo quando l'utente preme «Chiedi», regola PR 3). Nessun backend
        nuovo. Visibile SOLO con ≥1 ingrediente; la domanda si ricostruisce a
        ogni modifica della composizione. -->
   <section class="chat-handoff" id="chat-handoff" hidden style="margin-top:22px">
@@ -340,6 +339,7 @@
 </div>
 
 <script src="/static/corridoio.js?v=2"></script>
+<script src="/static/chiedi-ponte.js?v=1"></script>
 
 <!-- i18n (it · en · es) — dizionario di pagina + motore condiviso (prima dell'IIFE: serve _L) -->
 <script>
@@ -464,22 +464,58 @@ window.I18N_DICT = {
   }
 
   // ---- HANDOFF VERSO LA CHAT (Costituzione #7) ----
-  // Costruisce la domanda dagli ingredienti composti e la passa all'AVVIO
-  // SEMINATO di chat-nuovo.html via /chiedi-nuovo?q=... (encodeURIComponent).
-  // Visibile SOLO con ≥1 ingrediente; si ricostruisce a ogni modifica.
+  // Costruisce la domanda dagli ingredienti composti, CON le quantità scritte e la nota,
+  // e la porta in chat col ponte (static/chiedi-ponte.js, sessionStorage) con invia=false:
+  // la domanda compare nel campo, modificabile, e parte SOLO quando l'utente preme «Chiedi»
+  // (regola PR 3, revisore 13/12; C-3 del collaudo 22/12). Niente ?q= nell'indirizzo.
+  // La domanda si costruisce al clic, così include l'ultima quantità scritta.
+  function _qtaTesto(n){
+    var s = String(Math.round(n * 100) / 100);
+    return (window._lang === "en") ? s : s.replace(".", ",");
+  }
+  function domandaHandoff(){
+    var voci = [], conQta = false;
+    componenti.forEach(function(c){
+      var nome = String(c.nome || "").trim();
+      if (!nome) return;
+      if (qtaValida(c)){ conQta = true; voci.push(nome + " " + _qtaTesto(c.quantita) + " g/ml"); }
+      else voci.push(nome);
+    });
+    if (!voci.length) return "";
+    var elenco = voci.join(", ");
+    var q = _L({
+      it:"Dammi i passaggi e le dosi per una preparazione con: " + elenco + ".",
+      en:"Give me the steps and doses for a preparation with: " + elenco + ".",
+      es:"Dame los pasos y las dosis para una preparación con: " + elenco + "."
+    });
+    if (conQta) q += " " + _L({
+      it:"Le quantità indicate sono quelle che ho già deciso: completa le altre.",
+      en:"The amounts given are the ones I've already decided: fill in the others.",
+      es:"Las cantidades indicadas son las que ya he decidido: completa las demás."
+    });
+    var nota = (typeof inpNota !== "undefined" && inpNota) ? String(inpNota.value || "").trim() : "";
+    if (nota) q += " " + _L({it:"Nota: ", en:"Note: ", es:"Nota: "}) + nota;
+    q += " " + _L({
+      it:"Spiega anche il perché, passo per passo.",
+      en:"Also explain why, step by step.",
+      es:"Explica también el porqué, paso a paso."
+    });
+    return q;
+  }
   function renderHandoff(){
     if (!handoffBox || !handoffLink) return;
-    var nomi = componenti.map(function(c){ return String(c.nome || "").trim(); })
-                         .filter(function(n){ return !!n; });
-    if (!nomi.length){ handoffBox.hidden = true; return; }
-    var elenco = nomi.join(", ");
-    var domanda = _L({
-      it:"Dammi i passaggi e le dosi per una preparazione con: " + elenco + ". Spiega anche il perché, passo per passo.",
-      en:"Give me the steps and doses for a preparation with: " + elenco + ". Also explain why, step by step.",
-      es:"Dame los pasos y las dosis para una preparación con: " + elenco + ". Explica también el porqué, paso a paso."
+    var ci = componenti.some(function(c){ return !!String(c.nome || "").trim(); });
+    handoffLink.href = "/chiedi-nuovo";   // mai la domanda nell'indirizzo: niente invio automatico
+    handoffBox.hidden = !ci;
+  }
+  if (handoffLink){
+    handoffLink.addEventListener("click", function(e){
+      var domanda = domandaHandoff();
+      if (!domanda) return;                 // nessun ingrediente: apre la chat vuota
+      e.preventDefault();
+      if (window.MatterPonte) MatterPonte.vai(domanda, false);
+      else location.href = "/chiedi-nuovo";
     });
-    handoffLink.href = "/chiedi-nuovo?q=" + encodeURIComponent(domanda);
-    handoffBox.hidden = false;
   }
 
   // ---- RENDER LISTA COMPONENTI ----
@@ -1209,11 +1245,13 @@ window.I18N_DICT = {
   }
   function confermaSalvato(id, titolo){
     var h = '<div class="esito-t">✓ '+_L({it:"Salvato nel Quaderno", en:"Saved to the Quaderno", es:"Guardado en el Quaderno"})+'</div>';
-    h += '<p class="esito-d">“' + esc(titolo) + '” '+_L({it:"è nel tuo Quaderno", en:"is in your Quaderno", es:"está en tu Quaderno"})
-       + (id ? ' <span class="esito-id">' + esc(id) + '</span>' : '') + '.</p>';
+    // C-4: il codice interno del record (qr-…) non si mostra all'utente; resta solo nei link.
+    h += '<p class="esito-d">“' + esc(titolo) + '” '+_L({it:"è nel tuo Quaderno", en:"is in your Quaderno", es:"está en tu Quaderno"}) + '.</p>';
     h += '<div class="esito-az">';
     h += '<a class="btn btn--ghost" href="/quaderno">'+_L({it:"Apri il Quaderno", en:"Open the Quaderno", es:"Abre el Quaderno"})+'</a>';
-    h += '<a class="btn btn--ghost" href="/menu-nuovo">'+_L({it:"Porta nel Menu", en:"Take to the Menu", es:"Llevar al Menu"})+'</a>';  // R4b: /menu-nuovo ora esiste → link legittimo
+    // C-5: «Porta nel Menu» passa la ricetta appena salvata (?ric=<id>): /menu-nuovo la aggiunge
+    // alla carta in costruzione con lo stesso percorso di «+ nel menu». Senza id, solo il link.
+    h += '<a class="btn btn--ghost" id="porta-menu" href="/menu-nuovo' + (id ? '?ric=' + encodeURIComponent(id) : '') + '">'+_L({it:"Porta nel Menu", en:"Take to the Menu", es:"Llevar al Menu"})+'</a>';
     h += '</div>';
     salvaEsito.hidden = false;
     salvaEsito.className = "salva-esito esito-ok";
