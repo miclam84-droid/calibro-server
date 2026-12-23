@@ -162,3 +162,27 @@ def test_modulo_senza_db_ne_rete_ne_ai():
     sorgente = _leggi("categorie_cucina.py")
     for vietato in ("import requests", "urllib", "psycopg2", "from db", "ai_gateway", "anthropic", "openai"):
         assert vietato not in sorgente, vietato
+
+
+# ── Verifica dei prefissi (revisore 23-12) ──────────────────────────────────────
+# Nomi trovati nei seed e negli export su disco dove la regola sulla prima parola
+# dava un reparto sbagliato, e composti dove la parola-chiave NON è la prima.
+@pytest.mark.parametrize("nome,etichetta,atteso", [
+    ("honey_fungus", "vegetable", "ortaggi"),          # seed Ahn: fungo, non miele
+    ("tea_tree_oil", "plant derivative", ALTRO),       # seed Ahn: melaleuca, non tè
+    ("fave di cacao", None, "caffe_te"),               # composti_amari_ingredienti.csv
+    ("semi di finocchio", None, ALTRO),                # senza etichetta: non «Frutta secca e semi»
+    ("Semi di coriandolo schiacciati", None, ALTRO),
+    ("semi di cumino", "spezia", "erbe_spezie"),
+    ("semi di girasole", None, "frutta_secca_semi"),   # la regola «semi di» resta per i semi veri
+    ("tempeh", "fermentato", "condimenti"),            # «te» è una parola intera, non un prefisso
+    ("lievito di birra", "cereali", "cereali"),
+    ("burro di cacao", "grasso", "grassi_oli"),
+    ("aceto di vino", None, "condimenti"),
+    ("aceto di miele", None, "condimenti"),
+    ("liquore al caffè", None, "bevande_alcoliche"),
+    ("honeydew melon", "fruit", "frutta"),
+    ("ginepro", None, "erbe_spezie"),
+])
+def test_prefissi_circoscritti(nome, etichetta, atteso):
+    assert categoria_cucina((nome, {"categoria": etichetta})) == atteso, nome

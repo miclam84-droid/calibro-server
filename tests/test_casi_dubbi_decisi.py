@@ -175,3 +175,10 @@ def test_varianti_del_nome_non_sono_toccate():
     assert categoria_cucina(("Peperoncino di Senise", {"categoria": "ortaggio"})) == "ortaggi"
     assert categoria_cucina(("Miele di acacia", {"categoria": "miele"})) == "zuccheri"
     assert not cc.e_nascosto_dalle_categorie(("Prunus spinosa (prugnolo)", {}))
+    # artemisia, hinoki e cypress: nascosto solo il nome esatto, non le specie o i derivati
+    for nome in ("artemisia dracunculus", "Assenzio (Artemisia absinthium)", "artemisia_vulgaris",
+                 "hinoki oil", "hinoki_leaf_oil", "cypress oil", "cipresso"):
+        assert not cc.e_nascosto_dalle_categorie((nome, {})), nome
+    assert categoria_cucina(("artemisia dracunculus", {"categoria": "herb"})) == "erbe_spezie"
+    for nome in ("artemisia", "Artemisia", " ARTEMISIA ", "hinoki", "Cypress"):
+        assert cc.e_nascosto_dalle_categorie((nome, {})), nome

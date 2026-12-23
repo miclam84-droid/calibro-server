@@ -65,3 +65,12 @@ def test_la_riga_lab_cat_usa_solo_la_categoria_pulita():
     assert scheda, "riga lab-cat della scheda non trovata"
     assert all("ingr.categoria_cucina" in r for r in scheda), scheda
     assert not re.search(r"lab-cat\">'\+esc\(cat\)", t)
+
+
+def test_la_categoria_grezza_resta_per_chi_la_usa():
+    """La riga lab-cat usa la categoria pulita, ma il campo grezzo serve ancora:
+    la scheda decide se l'ingrediente esiste anche da ingr.categoria, e la vecchia /app
+    lo mostra nella testata. Se qualcuno lo togliesse dall'API, questi si romperebbero."""
+    lab = leggi("templates/lab-esperimento.html")
+    assert re.search(r"var reale = ingr && !ingr\.errore && \(ingr\.nome \|\| ingr\.categoria", lab)
+    assert "(d.categoria?' · '+e(d.categoria):'')" in leggi("static/matter.js")

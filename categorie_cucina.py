@@ -232,6 +232,10 @@ ECCEZIONI_NOME = {
     "pestith": "ortaggi",                             # conserva di rapa e verza
     "peperoncino": "erbe_spezie",                     # in cucina è una spezia
     "zenzero": "erbe_spezie",                         # in cucina è una spezia
+    # Verifica dei prefissi (revisore 23-12): nomi dove la regola sulla prima parola sbagliava.
+    "honey fungus": "ortaggi",        # Ahn «vegetable»: è un fungo (chiodino), non miele
+    "tea tree oil": ALTRO,            # Ahn «plant derivative»: olio di melaleuca, non è tè
+    "fave di cacao": "caffe_te",      # semi del cacao, non un legume (come «cacao»)
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -298,6 +302,10 @@ REGOLE_NOME = [
 ]
 # «semi di …» / «seme di …»: due parole, regola a parte
 _SEMI = ({"semi", "seme"}, "frutta_secca_semi", _DEBOLI | {"cereali"})
+# …ma non i semi usati come spezia: per questi decide l'etichetta (spezia resta spezia;
+# senza etichetta -> «altro», non «Frutta secca e semi»).
+_SEMI_SPEZIA = {"finocchio", "coriandolo", "cumino", "anice", "carvi", "aneto", "sedano",
+                "senape", "fieno", "nigella", "cardamomo"}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -371,6 +379,8 @@ def _da_regole_nome(nome_n, da_tabella):
         return None
     p0 = parole[0]
     if p0 in _SEMI[0] and len(parole) >= 3 and parole[1] in ("di", "de", "of"):
+        if parole[2] in _SEMI_SPEZIA:
+            return None
         if da_tabella in _SEMI[2]:
             return _SEMI[1]
     for insieme, slug, solo_se_da in REGOLE_NOME:
