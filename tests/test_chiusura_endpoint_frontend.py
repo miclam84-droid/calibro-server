@@ -110,6 +110,10 @@ def _causa_nuovo(risposta):
     function pulisciStato(){}
     function mostraRisultati(){ _mostrati++; }
     function devId(){ return 'dev-1'; }
+    // attesa dichiarata (C9, 23/12): qui conta l'esito, non i secondi a schermo
+    var ATTESA_MAX_S = 40, LIMITE_CLIENT_S = 60;
+    function avviaAttesa(){}
+    function fermaAttesa(){}
     var form = document.getElementById('form');
     var inpSintomo = document.getElementById('sintomo');
     var selDisc = document.getElementById('disc');
