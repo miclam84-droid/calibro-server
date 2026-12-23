@@ -25,8 +25,8 @@ TABELLA = [
     ("passito di pantelleria", {12}, set()),
     ("marsala", {12}, set()),
     ("vermouth rosso", {12}, set()),
-    ("aperol", {12}, set()),
-    ("campari", {12}, set()),
+    ("aperol", set(), set()),     # #831 (revisore 23/12): niente Solfiti certi dal solo nome di marca: prodotto composto da verificare
+    ("campari", set(), set()),    # idem
     ("spritz", {12}, set()),
     ("negroni", {12}, set()),
     ("bellini", {12}, set()),

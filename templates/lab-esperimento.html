@@ -833,8 +833,8 @@
       if(v0) vLinea=esc(v0.caratteristica);
     }
     h+='<header class="lab-hero">';
-    // «Laboratorio» in testa (pagina unica, 22/12): come la chiamano Rete, Foto e Componi.
-    h+='<p class="lab-cat">'+_L({it:"Laboratorio",en:"Lab",es:"Laboratorio"})+(cat?' · '+esc(cat):'')+'</p>';
+    // «Laboratorio» in testa (pagina unica, 22/12) + categoria di cucina pulita (categorie_cucina.py), mai l'etichetta grezza
+    h+='<p class="lab-cat">'+_L({it:"Laboratorio",en:"Lab",es:"Laboratorio"})+((ingr&&ingr.categoria_cucina)?' · '+esc(_L(ingr.categoria_cucina)):'')+'</p>';
     h+='<h1 class="lab-h1">'+esc(nome)+'</h1>';
     if(vLinea) h+='<p class="lab-binom">'+vLinea+'</p>';
     h+='</header>';

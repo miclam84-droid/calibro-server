@@ -169,8 +169,10 @@ def test_elenco_scienza_legge_q_dall_indirizzo():
 
 # ── /famiglie ───────────────────────────────────────────────────────────────────
 
-def test_famiglie_non_indicizzata_e_senza_link():
-    assert '<meta name="robots" content="noindex">' in leggi("templates/famiglie.html")
+def test_famiglie_senza_link_dalle_altre_pagine():
+    # PR famiglie-cucina (22-12): la pagina ora ha contenuto vero (categorie di cucina),
+    # quindi niente più noindex; l'ingresso dalla home lo decide Michele: nessun link.
+    assert 'name="robots"' not in leggi("templates/famiglie.html")
     for cartella in ("templates", "static"):
         for nome in os.listdir(os.path.join(RADICE, cartella)):
             if nome.endswith((".html", ".js")) and nome != "famiglie.html":
