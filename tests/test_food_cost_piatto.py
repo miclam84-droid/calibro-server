@@ -367,3 +367,82 @@ def test_testi_della_pagina_nelle_tre_lingue(file):
     # data-i18n usati nella pagina: tutti nel dizionario
     for k in set(re.findall(r'data-i18n(?:-html|-ph|-aria)?="(\w+)"', html)):
         assert k in chiavi, k
+
+
+# ── 7. riserva del revisore 25/12: il 10% IVA non è un'aliquota universale ─────
+# «Il 10% IVA non deve essere interpretato come aliquota universale: deve essere sempre
+# modificabile e dichiarata in relazione alla tipologia di operazione.»
+
+IVA_TESTI = {  # lingua → pezzi che devono esserci accanto all'IVA (pagina e risultato)
+    "it": ("tipica della somministrazione", "DPR 633/1972", "dipende dal tipo di operazione", "consulente"),
+    "en": ("typical", "DPR 633/1972", "depends on the kind of transaction", "accountant"),
+    "es": ("típico del servicio de comidas y bebidas", "DPR 633/1972", "depende de la operación", "asesor"),
+}
+
+
+def _blocco_iva_fonte(html):
+    i = html.index("  iva_fonte:{")
+    return html[i:html.index("},\n", i)]
+
+
+@pytest.mark.parametrize("lang", ["it", "en", "es"])
+def test_pagina_dichiara_10_tipico_non_universale(lang):
+    html = leggi("templates/banco-food-cost.html")
+    blocco = _blocco_iva_fonte(html)
+    testo = re.search(r'\b%s:"([^"]+)"' % lang, blocco).group(1)
+    for pezzo in IVA_TESTI[lang] + ("10%", "n. 121" if lang != "en" else "no. 121"):
+        assert pezzo in testo, (lang, pezzo)
+    # nessuna aliquota diversa elencata senza fonte: l'unico numero percentuale è il 10%
+    assert re.findall(r"\d+\s?%", testo) == ["10%"]
+    if lang == "it":   # il testo IT è anche quello scritto nell'HTML (prima del cambio lingua)
+        assert 'data-i18n="iva_fonte">' + testo + "</p>" in html
+
+
+@pytest.mark.parametrize("lang", ["it", "en", "es"])
+def test_risultato_dichiara_10_tipico_non_universale(client, lang):
+    r = client.post("/calcola", json={"calcolo": "food_cost_piatto", "lang": lang, "parametri": {
+        "ingredienti": [{"nome": "x", "quantita": 1000, "prezzo": 3}],
+        "porzioni": 1, "prezzo_vendita": 12.2, "iva_inclusa": True, "iva_perc": 22}})
+    d = r.get_json()
+    assert r.status_code == 200
+    for pezzo in IVA_TESTI[lang]:
+        assert pezzo in d["fonte"], (lang, pezzo)
+    # l'aliquota usata è quella scritta dall'utente (22), il 10% resta solo «proposto»
+    assert d["iva_perc"] == 22 and d["prezzo_netto"] == 10.0
+    assert ("22%" in d["fonte"]) and ("10%" in d["fonte"])
+
+
+def test_regole_pubbliche_dichiarano_iva_non_universale(client):
+    d = client.get("/v1/regole-calcolo").get_json()
+    assert "non universale" in d["food_cost"]["it"] and "consulente" in d["food_cost"]["it"]
+    assert "not universal" in d["food_cost"]["en"] and "accountant" in d["food_cost"]["en"]
+    assert "no universal" in d["food_cost"]["es"] and "asesor" in d["food_cost"]["es"]
+
+
+@pytest.mark.parametrize("iva,netto,fc", [
+    (10, 10.0, 30.0),       # 11 ÷ 1,10
+    (22, 9.02, 33.3),       # 11 ÷ 1,22 = 9,016…
+    (4, 10.58, 28.4),       # 11 ÷ 1,04 = 10,576…
+    (0, 11.0, 27.3),        # aliquota zero: il prezzo resta quello
+])
+def test_aliquota_scelta_cambia_il_risultato(iva, netto, fc):
+    r = _fc([{"nome": "x", "quantita": 1000, "prezzo": 3}], prezzo_vendita=11, iva_inclusa=True, iva_perc=iva)
+    assert r["iva_perc"] == iva and r["prezzo_netto"] == netto and r["food_cost_perc"] == fc
+    assert r["margine_lordo"] == round(netto - 3, 2)
+
+
+def test_aliquota_modificabile_nella_pagina_e_nel_salvataggio():
+    html = leggi("templates/banco-food-cost.html")
+    campo = re.search(r'<input id="iva_perc"[^>]*>', html).group(0)
+    assert "readonly" not in campo and "disabled" not in campo and 'value="10"' in campo
+    # il valore scritto va al calcolo, nel Quaderno e torna quando si riapre
+    assert "iva_perc: (pv.valore!=null && ivaSi) ? iva.valore : null" in html
+    assert "iva_perc: ultimo.parametri.iva_perc}" in html
+    assert "if(si.iva_perc!=null) $('iva_perc').value = fmtIn(si.iva_perc);" in html
+
+
+def test_menu_non_impone_aliquota():
+    # il Menu calcola solo il costo (nessun prezzo netto, nessuna IVA): l'aliquota si sceglie nel
+    # calcolatore, dove il link del Menu porta righe e prezzo ma non un'aliquota fissa
+    js = leggi("static/menu-nuovo.js")
+    assert not re.search(r"\biva\b|iva_perc|\bvat\b", js, re.I)

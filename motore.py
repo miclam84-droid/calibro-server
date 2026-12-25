@@ -186,9 +186,11 @@ TESTI = {
     "fc_parziale_leva": {"it": "Completa prezzi e quantità che mancano: solo allora il food cost è quello vero.",
                          "en": "Fill in the missing prices and amounts: only then is the food cost the real one.",
                          "es": "Completa los precios y cantidades que faltan: solo entonces el food cost es el real."},
-    "fc_fonte_iva": {"it": "IVA {i}% scorporata dal prezzo di vendita. Aliquota proposta: {f}; cambiala se il tuo caso è diverso.",
-                     "en": "VAT {i}% taken out of the selling price. Suggested Italian rate: {f}; change it if your case differs.",
-                     "es": "IVA {i}% descontado del precio de venta. Tipo italiano propuesto: {f}; cámbialo si tu caso es distinto."},
+    # revisore 25/12: il 10% non è un'aliquota universale — dichiarata come tipica della
+    # somministrazione, dipende dall'operazione, da verificare col consulente, sempre modificabile.
+    "fc_fonte_iva": {"it": "IVA {i}% scorporata dal prezzo di vendita. Aliquota proposta {p}% ({f}): è quella tipica della somministrazione, non universale; l'aliquota dipende dal tipo di operazione. Verificala con il tuo consulente e cambiala se il tuo caso è diverso.",
+                     "en": "VAT {i}% taken out of the selling price. Suggested Italian rate {p}% ({f}): the typical one for serving food and drink, not universal; the rate depends on the kind of transaction. Check it with your accountant and change it if your case differs.",
+                     "es": "IVA {i}% descontado del precio de venta. Tipo italiano propuesto {p}% ({f}): el típico del servicio de comidas y bebidas, no universal; el tipo depende de la operación. Verifícalo con tu asesor y cámbialo si tu caso es distinto."},
     "fc_spieg": {"it": "Costo materie prime del piatto: €{c}.", "en": "Raw material cost of the dish: €{c}.",
                  "es": "Costo de materias primas del plato: €{c}."},
     "fc_basso": {"it": "Food cost {p}%: sotto il {s1}%.", "en": "Food cost {p}%: below {s1}%.",
@@ -773,7 +775,8 @@ def food_cost_piatto(ingredienti: list, prezzo_vendita=None, porzioni=None, iva_
             netto = pv / (1 + iva / 100.0)
             out["iva_inclusa"] = True; out["iva_perc"] = iva
             out["prezzo_netto"] = _arr(netto, 2)
-            out["fonte"] = _t("fc_fonte_iva", i=f"{iva:g}", f=R.FONTE_IVA_SOMMINISTRAZIONE)
+            out["fonte"] = _t("fc_fonte_iva", i=f"{iva:g}", p=f"{R.IVA_SOMMINISTRAZIONE_PERC:g}",
+                              f=R.FONTE_IVA_SOMMINISTRAZIONE)
         elif iva_incl is False:
             out["iva_inclusa"] = False
             out["prezzo_netto"] = _arr(netto, 2)
