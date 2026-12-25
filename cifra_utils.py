@@ -179,85 +179,171 @@ def classifica_tcs(aw=None, aw_fonte="assente", ph=None, ph_fonte="assente",
     }
 
 
+# ── Contenimento sicurezza (decisione del revisore 19/12 notte) ──────────────
+# Matter NON valuta la sicurezza ne' la durata di conservazione di un prodotto: non c'e'
+# una base documentale per farlo. I campi del contratto con Cifra restano presenti ma
+# senza valori rassicuranti: shelf_life_giorni e metodo_conservazione = null,
+# flag_rischio = "non_valutabile" (prima null voleva dire "nessun avviso"), valutabile = false.
+SICUREZZA_FLAG_NON_VALUTABILE = "non_valutabile"
+# Contratto matter-cifra/v0, parte A (bozza 25/12, Δ2/Δ6): motivo e avvertenza come Testo3
+# {it, en, es}, come shelf_life_motivo della #838; il disclaimer non parla piu' di «valori».
+CONTRATTO_VERSIONE = "matter-cifra/v0"
+SICUREZZA_MOTIVO = {
+    "it": "Matter non calcola la sicurezza né la durata di conservazione: "
+          "non esiste una base documentale per stimarle da pH, Aw o temperatura.",
+    "en": "Matter does not assess safety or shelf life: there is no documented basis "
+          "for estimating them from pH, water activity or temperature.",
+    "es": "Matter no evalúa la seguridad ni la vida útil: no existe una base documental "
+          "para estimarlas a partir del pH, la actividad de agua o la temperatura.",
+}
+SICUREZZA_AVVERTENZA = {
+    "it": "Durata e modalità di conservazione le stabilisce il titolare (OSA) con il proprio "
+          "piano HACCP, prove o dati del produttore. Nessun valore qui è una garanzia di sicurezza.",
+    "en": "Shelf life and storage are set by the food business operator with their own HACCP "
+          "plan, tests or manufacturer data. No value here is a guarantee of safety.",
+    "es": "La vida útil y la conservación las establece el operador (OEA) con su propio plan "
+          "APPCC, pruebas o datos del fabricante. Ningún valor aquí es una garantía de seguridad.",
+}
+SICUREZZA_DISCLAIMER = (
+    "Matter non calcola valori di sicurezza né durate: pH, Aw e temperatura riportati sono "
+    "solo quelli ricevuti. Durata e conservazione le decide il titolare (OSA) con il proprio "
+    "piano HACCP."
+)
+
+# ── Ingressi delle rotte di sicurezza (Δ4): testo, NaN, infinito, bool, liste -> 400 ──
+# Limiti SOLO per definizione (nessuna fonte necessaria): Aw tra 0 e 1, Brix e una
+# percentuale (0-100), idratazione non negativa, temperatura non sotto lo zero assoluto
+# (-273,15 °C). Il pH non ha un limite qui: fuori da 0-14 e insolito ma non impossibile.
+_CAMPI_NUMERICI_SICUREZZA = ("ph", "brix", "aw", "idratazione",
+                             "temperatura_conservazione_c", "temperatura")
+_NOMI_CAMPI_SICUREZZA = {
+    "ph": {"it": "pH", "en": "pH", "es": "pH"},
+    "brix": {"it": "Brix", "en": "Brix", "es": "Brix"},
+    "aw": {"it": "Aw", "en": "Water activity", "es": "Actividad de agua"},
+    "idratazione": {"it": "Idratazione", "en": "Hydration", "es": "Hidratación"},
+    "temperatura_conservazione_c": {"it": "Temperatura", "en": "Temperature", "es": "Temperatura"},
+    "temperatura": {"it": "Temperatura", "en": "Temperature", "es": "Temperatura"},
+    "nome": {"it": "Nome", "en": "Name", "es": "Nombre"},
+    "disciplina": {"it": "Disciplina", "en": "Discipline", "es": "Disciplina"},
+    "articoli": {"it": "articoli", "en": "articoli", "es": "articoli"},
+    "nomi": {"it": "nomi", "en": "nomi", "es": "nomi"},
+}
+_TESTI_INGRESSI = {
+    "non_numero": {"it": "«{campo}» non è un numero.", "en": "«{campo}» is not a number.",
+                   "es": "«{campo}» no es un número."},
+    "non_finito": {"it": "«{campo}» deve essere un numero finito (niente NaN o infinito).",
+                   "en": "«{campo}» must be a finite number (no NaN or infinity).",
+                   "es": "«{campo}» debe ser un número finito (nada de NaN ni infinito)."},
+    "aw": {"it": "«{campo}» per definizione sta tra 0 e 1.",
+           "en": "«{campo}» is between 0 and 1 by definition.",
+           "es": "«{campo}» por definición está entre 0 y 1."},
+    "percentuale": {"it": "«{campo}» è una percentuale: per definizione sta tra 0 e 100.",
+                    "en": "«{campo}» is a percentage: by definition it is between 0 and 100.",
+                    "es": "«{campo}» es un porcentaje: por definición está entre 0 y 100."},
+    "non_negativo": {"it": "«{campo}» non può essere negativo.", "en": "«{campo}» can't be negative.",
+                     "es": "«{campo}» no puede ser negativo."},
+    "zero_assoluto": {"it": "«{campo}» sotto lo zero assoluto (-273,15 °C) non è possibile.",
+                      "en": "«{campo}» below absolute zero (-273.15 °C) is not possible.",
+                      "es": "«{campo}» por debajo del cero absoluto (-273,15 °C) no es posible."},
+    "non_testo": {"it": "«{campo}» deve essere un testo.", "en": "«{campo}» must be text.",
+                  "es": "«{campo}» debe ser un texto."},
+    "corpo": {"it": "Il corpo della richiesta deve essere un oggetto JSON.",
+              "en": "The request body must be a JSON object.",
+              "es": "El cuerpo de la solicitud debe ser un objeto JSON."},
+    "lista": {"it": "«{campo}» deve essere una lista.", "en": "«{campo}» must be a list.",
+              "es": "«{campo}» debe ser una lista."},
+    "articolo": {"it": "Ogni articolo deve essere un oggetto o un nome.",
+                 "en": "Each item must be an object or a name.",
+                 "es": "Cada artículo debe ser un objeto o un nombre."},
+}
+
+
+def testo_ingresso(chiave, lang="it", campo=None):
+    t = _TESTI_INGRESSI[chiave]
+    lang = lang if lang in ("it", "en", "es") else "it"
+    nome = _NOMI_CAMPI_SICUREZZA.get(campo, {}).get(lang, campo) if campo else ""
+    return t[lang].format(campo=nome)
+
+
+def normalizza_ingressi_sicurezza(d, lang="it"):
+    """Da un dict di ingressi a (valori, errore). valori: i campi numerici come float o None
+    (assente, null o "" = None; testo numerico «4,5» accettato). errore: None oppure il
+    messaggio per l'utente (-> 400 ingresso_non_valido). Non tocca gli altri campi."""
+    import math
+    out = {}
+    for k in _CAMPI_NUMERICI_SICUREZZA:
+        v = d.get(k)
+        if v is None or (isinstance(v, str) and not v.strip()):
+            out[k] = None
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+            return None, testo_ingresso("non_numero", lang, k)
+        if isinstance(v, str):
+            try:
+                x = float(v.strip().replace(",", "."))
+            except ValueError:
+                return None, testo_ingresso("non_numero", lang, k)
+        else:
+            x = float(v)
+        if not math.isfinite(x):
+            return None, testo_ingresso("non_finito", lang, k)
+        if k == "aw" and not (0.0 <= x <= 1.0):
+            return None, testo_ingresso("aw", lang, k)
+        if k == "brix" and not (0.0 <= x <= 100.0):
+            return None, testo_ingresso("percentuale", lang, k)
+        if k == "idratazione" and x < 0:
+            return None, testo_ingresso("non_negativo", lang, k)
+        if k in ("temperatura", "temperatura_conservazione_c") and x < -273.15:
+            return None, testo_ingresso("zero_assoluto", lang, k)
+        out[k] = x
+    for k in ("nome", "disciplina"):
+        v = d.get(k)
+        if v is not None and not isinstance(v, str):
+            return None, testo_ingresso("non_testo", lang, k)
+    return out, None
+
+
 def _calcola_profilo_sicurezza(ph=None, brix=None, aw=None, idratazione=None,
-                               temperatura=4.0, nome=None, disciplina=None,
+                               temperatura=None, nome=None, disciplina=None,
                                aw_fonte="assente", ph_fonte="assente",
                                trattamento="ignoto", confezionato="ignoto", categoria="ignoto"):
-    """Helper condiviso per il calcolo del profilo sicurezza alimentare.
-    Usato sia dall'endpoint con ricetta salvata che dall'endpoint stateless Cifra.
-    Tutti i parametri sono opzionali — i valori mancanti restano None.
+    """Helper condiviso per il profilo sicurezza (endpoint Cifra e quaderno).
+    CONTENIMENTO: non restituisce piu' durata, rischio o metodi di conservazione.
+    Riporta solo i dati ricevuti (pH, Aw, temperatura) e il confronto della
+    temperatura con la fascia 4-60 °C. Un valore mancante resta None: la
+    temperatura assente NON diventa 4 °C e lo 0 °C resta 0.
+    brix e idratazione restano accettati (firma invariata) ma non producono piu' un'Aw.
     """
-    # ── Stima Aw ────────────────────────────────────────────
-    aw_stimata = aw  # se Cifra la manda direttamente, usiamo quella
-    if aw_stimata is None:
-        if brix is not None:
-            aw_stimata = round(1.0 - float(brix) * 0.0023, 3)
-        elif idratazione is not None:
-            aw_stimata = round(0.95 + float(idratazione) * 0.0004, 3)
-            aw_stimata = min(aw_stimata, 0.99)
+    # ── Aw: SOLO quella inviata dal chiamante (25/12). La stima da Brix (1 - 0,0023·Brix)
+    # o da idratazione (0,95 + 0,0004·idr) non aveva una fonte citata e Cifra la mostra
+    # in classe «ok» (verde) anche su profili non valutabili: tolta, resta None. ──
+    aw_stimata = aw
 
-    t_cons = float(temperatura) if temperatura else 4.0
-    ph_val = float(ph) if ph else None
-    zona_pericolo = (t_cons > 4.0 and t_cons < 60.0)
+    t_cons = float(temperatura) if temperatura is not None else None
+    ph_val = float(ph) if ph is not None else None   # pH 0 resta 0 (G3)
+    zona_pericolo = (4.0 < t_cons < 60.0) if t_cons is not None else None
 
-    # ── Score Hurdle Technology ──────────────────────────────
-    score = 0
-    if aw_stimata is not None:
-        if aw_stimata < 0.60: score += 4
-        elif aw_stimata < 0.85: score += 3
-        elif aw_stimata < 0.93: score += 2
-        elif aw_stimata < 0.97: score += 1
-    if ph_val is not None:
-        if ph_val < 3.5: score += 4
-        elif ph_val < 4.0: score += 3
-        elif ph_val < 4.6: score += 2
-        elif ph_val < 5.5: score += 1
-    if t_cons <= 4: score += 2
-    elif t_cons <= 8: score += 1
-
-    giorni_map = [1, 2, 4, 7, 14, 30, 90, 180]
-    shelf_life = giorni_map[min(score, 7)]
-
-    # ── Flag rischio ─────────────────────────────────────────
-    metodo_conservazione = []
+    note = "Non valutabile: Matter non stima la durata di conservazione."
     if zona_pericolo:
-        flag_rischio = "conservare fuori dalla zona di pericolo (4°C–60°C)"
-        metodo_conservazione = ["refrigerazione"]
-    elif t_cons <= 4:
-        flag_rischio = "conservare sotto 4°C — shelf life limitata" if shelf_life <= 3 else None
-        metodo_conservazione = ["refrigerazione"]
-    else:
-        flag_rischio = "verificare temperatura di conservazione"
-        metodo_conservazione = ["refrigerazione"]
-
-    if aw_stimata and aw_stimata < 0.85:
-        metodo_conservazione.append("conservazione a temperatura ambiente")
-    if ph_val and ph_val < 4.6:
-        metodo_conservazione.append("acidificazione")
-
-    note = (f"shelf life orientativa {shelf_life} giorni a {t_cons}°C"
-            + (f" · pH {ph_val}" if ph_val else "")
-            + (f" · Aw {aw_stimata}" if aw_stimata else ""))
+        note += " La temperatura indicata è nella fascia 4-60 °C."
 
     profilo = {
+        "valutabile": False,
+        "motivo": SICUREZZA_MOTIVO,
+        "avvertenza": SICUREZZA_AVVERTENZA,
         "aw_stimata": aw_stimata,
         "ph_stimato": ph_val,
         "temperatura_conservazione_max_c": t_cons,
-        "shelf_life_giorni": shelf_life,
+        "shelf_life_giorni": None,
         "zona_pericolo": zona_pericolo,
-        "flag_rischio": flag_rischio,
-        "metodo_conservazione": metodo_conservazione,
+        "flag_rischio": SICUREZZA_FLAG_NON_VALUTABILE,
+        "metodo_conservazione": None,
         "note_sicurezza": note,
-        "disclaimer": (
-            "Valori orientativi basati su modelli scientifici. "
-            "Non sostituiscono test microbiologici né la consulenza "
-            "di un professionista HACCP abilitato."
-        )
+        "disclaimer": SICUREZZA_DISCLAIMER,
     }
 
     # ── Campi additivi TCS (zona_pericolo modello definitivo) — SOLO dietro flag. ──
-    # Flag OFF (default) => profilo IDENTICO a prima: Cifra non vede nulla di nuovo.
-    # Non tocca zona_pericolo/shelf_life/flag_rischio: aggiunge solo 5 chiavi nuove.
+    # Flag OFF (default) => nessuna chiave TCS. Non tocca i campi sopra: aggiunge solo 5 chiavi.
     if os.environ.get("MATTER_TCS_CLASSIFICAZIONE", "off").lower() in ("on", "1", "true"):
         profilo.update(classifica_tcs(
             aw=aw, aw_fonte=aw_fonte, ph=ph, ph_fonte=ph_fonte,
