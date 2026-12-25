@@ -68,6 +68,8 @@ def _numero(v):
 def verdi_impliciti_per_cifra(p, aw_inviata=None, ph_inviato=None):
     """Ritorna l'elenco dei motivi per cui il parser di Cifra potrebbe mostrare verde/«ok»."""
     motivi = []
+    if p.get("contratto") != "matter-cifra/v0":
+        motivi.append("contratto assente o diverso da matter-cifra/v0")
     if p.get("valutabile") is not False:
         motivi.append("valutabile non e' esattamente false")
     if p.get("flag_rischio") != "non_valutabile":
@@ -164,3 +166,142 @@ def test_cifra_ricette_solo_elenco(monkeypatch):
     _db_finto(monkeypatch, [(7, "Marmellata", "pasticceria", "2026-12-25")])
     d = _app(cifra.bp).get("/v1/cifra/ricette").get_json()
     assert d == [{"id": 7, "nome": "Marmellata", "disciplina": "pasticceria", "ts": "2026-12-25"}]
+
+
+# ══ Contratto matter-cifra/v0, parte A, aggiunte Δ1-Δ6 (bozza 25/12) ══════════════════════
+
+V0 = "matter-cifra/v0"
+VIETATE = re.compile(r"conform|a norma|certificat|sostitu|complian|certified|replace|sustitu",
+                     re.IGNORECASE)
+
+
+def _client(monkeypatch):
+    monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)
+    return _app(cifra.bp)
+
+
+AUTH = {"Authorization": "Bearer " + CHIAVE}
+
+
+def _testo3(t):
+    assert isinstance(t, dict) and set(t) == {"it", "en", "es"}
+    assert all(isinstance(v, str) and len(v) > 20 for v in t.values())
+
+
+def test_delta1_versione_su_risposte_valide(monkeypatch):
+    c = _client(monkeypatch)
+    for r in (c.post("/v1/sicurezza", json={"ph": 4.2}, headers=AUTH),
+              c.get("/v1/sicurezza?ph=4.2", headers=AUTH),
+              c.post("/v1/sicurezza/batch", json={"nomi": ["Panna"]}, headers=AUTH)):
+        assert r.status_code == 200
+        assert r.headers["X-Matter-Contratto"] == V0 and r.get_json()["contratto"] == V0
+    assert r.get_json()["profili"]["Panna"]["contratto"] == V0
+    _db_finto(monkeypatch, [(9, "Crema", "pasticceria", 6.5, 20, None, 4, None, None, None)])
+    r = _app(cifra.bp).get("/v1/ricetta/9/sicurezza")
+    assert r.headers["X-Matter-Contratto"] == V0 and r.get_json()["contratto"] == V0
+
+
+def test_delta1_delta5_errori_con_versione_e_codice(monkeypatch):
+    c = _client(monkeypatch)
+    r = c.post("/v1/sicurezza", json={})                      # niente chiave
+    assert r.status_code == 401
+    j = r.get_json()
+    assert r.headers["X-Matter-Contratto"] == V0 and j["contratto"] == V0
+    assert j["codice"] == "autenticazione_richiesta" and j["rif"] is None and j["errore"]
+    r = c.post("/v1/sicurezza/batch", json={}, headers={"Authorization": "Bearer sbagliata"})
+    assert r.status_code == 401 and r.get_json()["codice"] == "autenticazione_richiesta"
+    monkeypatch.setattr(cifra, "_auth_cifra", lambda: None)
+    r = _app(cifra.bp).get("/v1/ricetta/9/sicurezza")
+    assert r.status_code == 401 and r.get_json()["codice"] == "autenticazione_richiesta"
+    _db_finto(monkeypatch, [])
+    r = _app(cifra.bp).get("/v1/ricetta/9/sicurezza")
+    assert r.status_code == 404 and r.get_json()["codice"] == "non_trovato"
+    assert r.headers["X-Matter-Contratto"] == V0
+    monkeypatch.setattr(cifra, "DATABASE_URL", "")
+    r = _app(cifra.bp).get("/v1/ricetta/9/sicurezza")
+    assert r.status_code == 503 and r.get_json()["codice"] == "servizio_non_disponibile"
+
+
+def test_delta5_errore_interno_senza_testo_tecnico(monkeypatch):
+    def _rotto():
+        raise RuntimeError('relation "esperimenti" does not exist; utente@esempio.it')
+    _db_finto(monkeypatch, [])
+    monkeypatch.setattr(cifra, "_get_conn", _rotto)
+    r = _app(cifra.bp).get("/v1/ricetta/9/sicurezza", headers={"Accept-Language": "en-GB"})
+    assert r.status_code == 500 and r.headers["X-Matter-Contratto"] == V0
+    j = r.get_json()
+    assert j["codice"] == "errore_interno" and re.fullmatch(r"[0-9A-F]{8}", j["rif"])
+    assert j["rif"] in j["errore"] and "internal problem" in j["errore"]
+    assert "esperimenti" not in r.get_data(as_text=True) and "@" not in r.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("body", [
+    {"ph": "abc"}, {"aw": "molto"}, {"temperatura": "freddo"}, {"brix": True}, {"ph": [4]},
+    {"aw": {"v": 0.9}}, {"aw": 1.5}, {"aw": -0.1}, {"brix": 120}, {"idratazione": -5},
+    {"temperatura": -300}, {"temperatura_conservazione_c": "x"}, {"nome": 5},
+], ids=lambda b: "-".join("%s=%r" % kv for kv in b.items()))
+def test_delta4_ingressi_non_validi_400(monkeypatch, body):
+    r = _client(monkeypatch).post("/v1/sicurezza", json=body, headers=AUTH)
+    assert r.status_code == 400, r.get_data(as_text=True)
+    j = r.get_json()
+    assert j["codice"] == "ingresso_non_valido" and j["contratto"] == V0 and j["errore"]
+    assert "Traceback" not in j["errore"] and "float" not in j["errore"]
+
+
+@pytest.mark.parametrize("testo", ['{"ph": NaN}', '{"aw": Infinity}', '{"temperatura": -Infinity}'])
+def test_delta4_nan_infinito_400(monkeypatch, testo):
+    r = _client(monkeypatch).post("/v1/sicurezza", data=testo, headers=dict(AUTH, **{"Content-Type": "application/json"}))
+    assert r.status_code == 400 and r.get_json()["codice"] == "ingresso_non_valido"
+    assert "finito" in r.get_json()["errore"]
+
+
+def test_delta4_get_testo_non_diventa_none_in_silenzio(monkeypatch):
+    c = _client(monkeypatch)
+    r = c.get("/v1/sicurezza?ph=abc", headers=AUTH)
+    assert r.status_code == 400 and r.get_json()["codice"] == "ingresso_non_valido"
+    r = c.get("/v1/sicurezza?ph=nan&lang=en", headers=AUTH)
+    assert r.status_code == 400 and "finite" in r.get_json()["errore"]
+
+
+def test_delta4_corpo_e_batch_non_validi(monkeypatch):
+    c = _client(monkeypatch)
+    for path, kw in (("/v1/sicurezza", {"json": [1, 2]}),
+                     ("/v1/sicurezza", {"data": "{non json", "content_type": "application/json"}),
+                     ("/v1/sicurezza/batch", {"json": {"articoli": "Panna"}}),
+                     ("/v1/sicurezza/batch", {"json": {"nomi": "Panna"}}),
+                     ("/v1/sicurezza/batch", {"json": {"articoli": [7]}}),
+                     ("/v1/sicurezza/batch", {"json": {"articoli": [{"nome": "Panna", "aw": "x"}]}}),
+                     ("/v1/sicurezza/batch", {"json": {"articoli": [{"nome": "A", "ph": 4}, {"nome": "B", "ph": float("nan")}]}})):
+        if "json" in kw and isinstance(kw["json"], dict):
+            import json as _j
+            kw = {"data": _j.dumps(kw["json"]), "content_type": "application/json"}
+        r = c.post(path, headers=AUTH, **kw)
+        assert r.status_code == 400, (path, kw, r.get_data(as_text=True))
+        assert r.get_json()["codice"] == "ingresso_non_valido"
+
+
+def test_delta4_valori_validi_e_vuoti_restano_200(monkeypatch):
+    c = _client(monkeypatch)
+    d = c.post("/v1/sicurezza", json={"ph": "4,5", "aw": "0.84", "temperatura": "", "brix": None},
+               headers=AUTH).get_json()
+    assert d["ph_stimato"] == 4.5 and d["aw_stimata"] == 0.84
+    assert d["temperatura_conservazione_max_c"] is None
+    r = c.post("/v1/sicurezza", headers=AUTH)                     # nessun corpo: profilo di soli null
+    assert r.status_code == 200 and r.get_json()["valutabile"] is False
+    d = c.post("/v1/sicurezza", json={"ph": 0, "temperatura": 0}, headers=AUTH).get_json()
+    assert d["ph_stimato"] == 0.0 and d["temperatura_conservazione_max_c"] == 0.0   # 0 resta 0
+
+
+def test_delta2_motivo_avvertenza_testo3_e_delta6_disclaimer(monkeypatch):
+    c = _client(monkeypatch)
+    profili = [c.post("/v1/sicurezza", json={"brix": 60}, headers=AUTH).get_json()]
+    profili += list(c.post("/v1/sicurezza/batch", json={"nomi": ["Panna"]}, headers=AUTH)
+                    .get_json()["profili"].values())
+    _db_finto(monkeypatch, [(9, "Crema", "pasticceria", 6.5, 20, None, 4, None, None, None)])
+    profili.append(_app(cifra.bp).get("/v1/ricetta/9/sicurezza").get_json())
+    for p in profili:
+        _testo3(p["motivo"])
+        _testo3(p["avvertenza"])
+        assert isinstance(p["disclaimer"], str) and "orientativ" not in p["disclaimer"].lower()
+        for s in _stringhe(p):                                   # V3: parole vietate
+            assert not VIETATE.search(s), s
