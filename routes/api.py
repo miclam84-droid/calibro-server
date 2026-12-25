@@ -4650,6 +4650,55 @@ def _food_cost_da_ingredienti(ingr_raw, porzioni, prezzi_cache, prezzi_utente=No
             "copertura": round(cop, 2), "da_tuoi": da_tuoi, "fonte_piatto": fonte_piatto,
             "righe": righe, "costo_righe_con_prezzo": round(costo_totale / porz, 2) if validi else None}
 
+def _food_cost_planner(fc):
+    """Campi food cost di un piatto del Planner, dal risultato di _food_cost_da_ingredienti.
+    Giro 23/12 (difetto A): circa 14 piatti su 90 mostravano solo «n.d.». Ora, come nel calcolatore
+    (#842), il piatto senza costo dice PERCHÉ: food_cost_motivo in
+      'prezzo_mancante' | 'dose_mancante' | 'dose_e_prezzo_mancanti' | 'troppo_pochi_dati' | 'senza_ingredienti'
+    con i nomi delle righe senza prezzo / senza dose e, se qualche riga ha prezzo e dose, il totale
+    PARZIALE delle sole righe con prezzo (dichiarato come tale: non è il costo del piatto).
+    Un costo calcolato con righe senza dose ora è anche lui «parziale» (prima lo era solo per i
+    prezzi mancanti: le dosi mancanti sparivano dal conto senza asterisco)."""
+    righe = fc.get("righe") or []
+    senza_prezzo = [r["nome"] for r in righe if r.get("mancante") == "prezzo"]
+    senza_dose = [r["nome"] for r in righe if r.get("mancante") == "quantita"]
+    out = {}
+    if fc.get("costo_porzione") is not None:
+        out["food_cost_teorico"] = fc["costo_porzione"]
+        out["food_cost_fonte"] = fc["fonte_piatto"]  # 'tuo' | 'misto' | 'riferimento'
+        if senza_prezzo or senza_dose:
+            out["food_cost_parziale"] = True
+            out["food_cost_mancanti"] = len(senza_prezzo) + len(senza_dose)
+            out["food_cost_senza_prezzo"] = senza_prezzo[:8]
+            out["food_cost_senza_dose"] = senza_dose[:8]
+        return out
+    out["food_cost_teorico"] = None
+    # Quale mancanza BLOCCA il calcolo (soglia di _food_cost_da_ingredienti: almeno 2 righe con
+    # prezzo e dose, e almeno metà delle righe con prezzo). Le righe senza dose non entrano nella
+    # copertura: pesano solo quando le righe valide sono meno di 2. Così «sale q.b.» non fa dire
+    # «dose mancante» a un piatto fermo per il prezzo dei carciofi.
+    dose_blocca = bool(senza_dose) and (fc.get("validi") or 0) < 2
+    if not righe:
+        motivo, nota = "senza_ingredienti", "ingredienti senza nome: nessun calcolo possibile"
+    elif senza_prezzo and dose_blocca:
+        motivo, nota = "dose_e_prezzo_mancanti", "mancano dosi e prezzi di alcuni ingredienti"
+    elif senza_prezzo:
+        motivo, nota = "prezzo_mancante", "manca il prezzo di alcuni ingredienti"
+    elif dose_blocca:
+        motivo, nota = "dose_mancante", "manca la dose di alcuni ingredienti"
+    else:
+        motivo, nota = "troppo_pochi_dati", "troppo pochi ingredienti con prezzo e dose per una stima"
+    out["food_cost_motivo"] = motivo
+    out["food_cost_nota"] = nota
+    out["food_cost_senza_prezzo"] = senza_prezzo[:8]
+    out["food_cost_senza_dose"] = senza_dose[:8]
+    out["food_cost_righe"] = len(righe)
+    out["food_cost_righe_con_costo"] = fc.get("validi") or 0
+    if fc.get("validi") and (fc.get("costo_righe_con_prezzo") or 0) > 0:
+        out["food_cost_totale_parziale"] = fc.get("costo_righe_con_prezzo")
+    return out
+
+
 @bp.route("/v1/menu/food-cost", methods=["POST"])
 def menu_food_cost():
     """Food cost delle voci di un menu, riusando il motore a 3 stati del Planner
@@ -4763,13 +4812,25 @@ def planner_genera():
                 return []
         _c = _pg.connect(DATABASE_URL); _cur = _c.cursor()
         # per ogni portata: piatti disponibili, con ESCLUSIONI (filtro netto) e STAGIONE (flag per preferenza)
-        piatti_per_portata = {}
-        for portata in set(slot):
-            _cur.execute("""SELECT id, nome, ingredienti, porzioni FROM ricette WHERE portata = %s
+        # PORTATA (giro 23/12, difetto A): la colonna ricette.portata ha errori di dato (Zuppa Inglese
+        # e Baklava tra i primi, salse tra i contorni). Si legge com'è e si passa da una regola
+        # esplicita (portate_planner.py): dolci -> dolce, salse/fondi/basi -> "base", che non è una
+        # portata del menu. Il database non si tocca: gli ID stanno nell'elenco per un lotto futuro.
+        from portate_planner import portata_effettiva as _portata_eff
+        _slot_set = set(slot)
+        piatti_per_portata = {p: [] for p in _slot_set}
+        portate_spostate = []   # [{"nome", "da", "a", "motivo"}]
+        for portata in _slot_set:
+            _cur.execute("""SELECT id, nome, ingredienti, porzioni, disciplina FROM ricette WHERE portata = %s
                             AND (ingredienti IS NOT NULL AND ingredienti::text NOT IN ('[]','null',''))
                             ORDER BY random() LIMIT 200""", (portata,))
-            lista = []
             for r in _cur.fetchall():
+                _eff, _motivo_p = _portata_eff(r[1], portata, r[4] if len(r) > 4 else None)
+                if _motivo_p:
+                    portate_spostate.append({"nome": r[1], "da": portata, "a": _eff, "motivo": _motivo_p})
+                if _eff not in _slot_set:
+                    continue   # una base (o un dolce senza la portata «dolce» scelta) non entra nel menu
+                lista = piatti_per_portata[_eff]
                 nomi = _nomi_ingredienti(r[2])
                 # esclusioni: allergeni col motore dell'app (tre stati), il resto per testo
                 _verifica = None
@@ -4795,7 +4856,6 @@ def planner_genera():
                             pass
                 lista.append({"id": r[0], "nome": r[1], "fuori_stagione": fuori,
                               "_ingr": r[2], "_porz": r[3], "_verifica": _verifica})
-            piatti_per_portata[portata] = lista
         # piatti fissi (lock): con un'esclusione attiva passano lo stesso controllo; se non lo
         # superano il fisso viene ignorato e lo slot si sceglie come gli altri. Un fisso non
         # verificato resta (segnato), tranne in modalità rigorosa.
@@ -4856,16 +4916,7 @@ def planner_genera():
                         sp["allergeni_verifica"] = scelto["_verifica"]
                     # food cost REALE del piatto (grammature × prezzi, in-memory)
                     fc = _food_cost_da_ingredienti(scelto.get("_ingr"), scelto.get("_porz"), prezzi_cache, prezzi_utente)
-                    if fc["costo_porzione"] is not None:
-                        sp["food_cost_teorico"] = fc["costo_porzione"]
-                        sp["food_cost_fonte"] = fc["fonte_piatto"]  # 'tuo' | 'misto' | 'riferimento'
-                        if fc["mancanti"]:
-                            sp["food_cost_parziale"] = True
-                            sp["food_cost_mancanti"] = fc["mancanti"]
-                    else:
-                        sp["food_cost_teorico"] = None
-                        sp["food_cost_nota"] = ("prezzi ingredienti insufficienti per una stima"
-                                                if fc["validi"] else "prezzi ingredienti non disponibili")
+                    sp.update(_food_cost_planner(fc))
                     slot_piatti.append(sp)
             calendario.append({"giorno_index": g, "data_target": data_g, "is_locked": str(g) in lock,
                                "slot_piatti": slot_piatti})
@@ -4886,6 +4937,11 @@ def planner_genera():
         piatti_senza = len(tutti_piatti) - piatti_con_costo
         piatti_parziali = sum(1 for sp in tutti_piatti if sp.get("food_cost_parziale"))
         piatti_prezzo_tuo = sum(1 for sp in tutti_piatti if sp.get("food_cost_fonte") in ("tuo", "misto"))
+        # perché manca il food cost (giro 23/12): conteggio per motivo, come nel calcolatore (#842)
+        senza_per_motivo = {}
+        for sp in tutti_piatti:
+            if sp.get("food_cost_teorico") is None and sp.get("food_cost_motivo"):
+                senza_per_motivo[sp["food_cost_motivo"]] = senza_per_motivo.get(sp["food_cost_motivo"], 0) + 1
         fc_totale = round(sum(costi), 2) if costi else 0.0
         fc_medio_giorno = round(fc_totale / max(giorni, 1), 2) if costi else None
         # fonte dichiarata, onesta: cambia se l'utente ha un listino proprio
@@ -4916,7 +4972,14 @@ def planner_genera():
                                            ("fuori anche loro: modalità rigorosa" if rigorosa else
                                             "restano, segnati «non verificato»")),
                                 "avvertenza": _esc_avvertenza},
-                            "piatti_esclusi_per_testo": esclusi_conta["testo"]},
+                            "piatti_esclusi_per_testo": esclusi_conta["testo"],
+                            "portate_corrette": {
+                                "spostati": len(portate_spostate),
+                                "fuori_dal_menu": sum(1 for x in portate_spostate if x["a"] not in _slot_set),
+                                "regola": ("dolci (pasticceria/gelateria o nome di un dolce) -> dolce; salse, "
+                                           "fondi, brodi e basi di pasticceria -> basi, fuori dal menu; "
+                                           "il database non viene modificato"),
+                                "esempi": portate_spostate[:12]}},
             "calendario": calendario,
             "analisi": {"n_piatti_totali": len(tutti_piatti),
                         "piatti_unici": len(set(sp.get("ricetta_id") for sp in tutti_piatti)),
@@ -4926,6 +4989,7 @@ def planner_genera():
                         "food_cost_piatti_senza_prezzo": piatti_senza,
                         "food_cost_piatti_parziali": piatti_parziali,
                         "food_cost_piatti_prezzo_tuo": piatti_prezzo_tuo,
+                        "food_cost_senza_per_motivo": senza_per_motivo,
                         "food_cost_fonte": fonte_txt}
         })
     except Exception as e:
