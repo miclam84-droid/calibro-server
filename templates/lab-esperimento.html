@@ -535,6 +535,9 @@
     gusto:  {it:"Profilo di gusto (0–10)",en:"Taste profile (0–10)",es:"Perfil de sabor (0–10)"},
     asse:   {it:"Gusto",en:"Taste",es:"Sabor"},
     noprof: {it:"Nessuno dei due ha ancora un profilo di gusto nei dati di Matter.",en:"Neither has a taste profile in Matter's data yet.",es:"Ninguno de los dos tiene aún un perfil de sabor en los datos de Matter."},
+    car:    {it:"Aroma caldo e fresco: la fascia del carattere ricavato dai composti (vedi «Che aromi ha»), non un numero; dove c'è il carattere la stima senza fonte non si usa.",
+             en:"Warm and fresh aroma: the band of the character derived from compounds (see «Its aromas»), not a number; where the character exists the unsourced estimate isn't used.",
+             es:"Aroma cálido y fresco: la franja del carácter derivado de los compuestos (ver «Qué aromas tiene»), no un número; donde hay carácter no se usa la estimación sin fuente."},
     stima:  {it:"In corsivo le stime (fascia, non numero): da verificare al banco. I numeri vengono dalla composizione.",en:"Estimates in italics (a band, not a number): to check at the bench. Numbers come from composition.",es:"En cursiva las estimaciones (franja, no número): por verificar en la mesa. Los números vienen de la composición."},
     aromi:  {it:"Molecole d'aroma",en:"Aroma molecules",es:"Moléculas de aroma"},
     comune: {it:"in comune",en:"shared",es:"en común"},
@@ -560,13 +563,31 @@
     var t = est ? _L(v>=7?_FASCIA.alto:(v>3?_FASCIA.medio:_FASCIA.basso)) : String(pr[k]);
     return {t:t, est:est, v:v};
   }
+  // LOTTO 13 (giro 23/12, decisione #44): se l'ingrediente ha il carattere ricavato dai composti
+  // (gusto.aroma.carattere), aroma caldo/fresco vengono da LÌ, come nel profilo qui sopra che già
+  // nasconde quegli assi. Prima il confronto leggeva proprieta.aroma_caldo = 2, una stima senza
+  // fonte, e scriveva «basso» accanto a «caldo e fresco insieme». Fascia del carattere, mai la stima.
+  var _CF_CAR = {aroma_caldo:"caldo", aroma_fresco:"fresco"};
+  var _CF_ORD = {basso:2, medio:5, alto:8};
+  function _cfCarattere(g){
+    var c = g && g.aroma && g.aroma.carattere;
+    return (c && (c.caldo || c.fresco)) ? c : null;
+  }
+  function _cfValoreAroma(car, k){
+    var f = car[_CF_CAR[k]];
+    if(!f || !_FASCIA[f]) return {t:"—", est:false, v:null};
+    return {t:_L(_FASCIA[f]), est:false, v:null, car:true, ord:_CF_ORD[f]};
+  }
+  function _cfOrd(x){ return x.v!=null ? x.v : (x.car ? x.ord : -99); }
   function _cfAssi(ga, gb){
     var pa=(ga&&ga.proprieta)||{}, pb=(gb&&gb.proprieta)||{}, ma=(ga&&ga.proprieta_meta)||{}, mb=(gb&&gb.proprieta_meta)||{};
+    var ca=_cfCarattere(ga), cb=_cfCarattere(gb);
     var righe=[];
     Object.keys(ASSE_LABEL).forEach(function(k){
-      var a=_cfValore(pa,ma,k), b=_cfValore(pb,mb,k);
-      if(a.v==null && b.v==null) return;
-      righe.push({asse:k, a:a, b:b, m:Math.max(a.v==null?-99:a.v, b.v==null?-99:b.v)});
+      var a=(ca && _CF_CAR[k]) ? _cfValoreAroma(ca,k) : _cfValore(pa,ma,k);
+      var b=(cb && _CF_CAR[k]) ? _cfValoreAroma(cb,k) : _cfValore(pb,mb,k);
+      if(a.v==null && b.v==null && !a.car && !b.car) return;
+      righe.push({asse:k, a:a, b:b, m:Math.max(_cfOrd(a), _cfOrd(b))});
     });
     righe.sort(function(x,y){ return y.m-x.m; });
     return righe;
@@ -628,10 +649,11 @@
     else {
       h+='<table class="cf-tab"><thead><tr><th>'+_L(_CF_T.asse)+'</th><th>'+esc(a)+'</th><th>'+esc(nb)+'</th></tr></thead><tbody>';
       righe.forEach(function(r){
-        h+='<tr><td>'+esc(_L(ASSE_LABEL[r.asse]))+'</td><td'+(r.a.est?' class="est"':'')+'>'+esc(r.a.t)+'</td><td'+(r.b.est?' class="est"':'')+'>'+esc(r.b.t)+'</td></tr>';
+        h+='<tr><td>'+esc(_L(ASSE_LABEL[r.asse]))+'</td><td'+(r.a.est?' class="est"':(r.a.car?' class="car"':''))+'>'+esc(r.a.t)+'</td><td'+(r.b.est?' class="est"':(r.b.car?' class="car"':''))+'>'+esc(r.b.t)+'</td></tr>';
       });
       h+='</tbody></table>';
       if(righe.some(function(r){ return r.a.est||r.b.est; })) h+='<p class="cf-nota">'+_L(_CF_T.stima)+'</p>';
+      if(righe.some(function(r){ return r.a.car||r.b.car; })) h+='<p class="cf-nota">'+_L(_CF_T.car)+'</p>';
     }
     // 2) molecole d'aroma
     h+='<div class="cf-h">'+_L(_CF_T.aromi)+'</div>';
@@ -667,7 +689,8 @@
       stato_input:{a:a, b:b},
       stato_output:{
         a:a, b:b,
-        profilo_sensoriale:righe.map(function(r){ return {asse:r.asse, a:r.a.v, b:r.b.v, a_stima:r.a.est, b_stima:r.b.est}; }),
+        profilo_sensoriale:righe.map(function(r){ var o={asse:r.asse, a:r.a.v, b:r.b.v, a_stima:r.a.est, b_stima:r.b.est};
+          if(r.a.car) o.a_carattere=r.a.t; if(r.b.car) o.b_carattere=r.b.t; return o; }),
         composti: c ? {condivisi:c.condivisi||0, condivisi_caratterizzanti:(c.condivisi_caratterizzanti||[]).slice(0,8),
                        solo_a:c.solo_a||0, solo_b:c.solo_b||0} : null
       },
@@ -868,11 +891,10 @@
       el("vista-lista").innerHTML=h; return;
     }
     var nome=(ingr&&ingr.nome)||NOME_VISTA, cat=(ingr&&ingr.categoria)||"";
+    // LOTTO 13 (giro 23/12): il sottotitolo NON si prende più dalla prima varietà con una
+    // «caratteristica» (sotto «Pomodoro» compariva la descrizione del Piennolo). Le varietà hanno
+    // la loro sezione; la caratteristica dell'ingrediente stesso sta in «Che cos'è».
     var vLinea="";
-    if(ingr&&ingr.varieta&&ingr.varieta.length){
-      var v0=null; for(var i=0;i<ingr.varieta.length;i++){ if((ingr.varieta[i].caratteristica||"").length){v0=ingr.varieta[i];break;} }
-      if(v0) vLinea=esc(v0.caratteristica);
-    }
     h+='<header class="lab-hero">';
     // «Laboratorio» in testa (pagina unica, 22/12) + categoria di cucina pulita (categorie_cucina.py), mai l'etichetta grezza
     h+='<p class="lab-cat">'+_L({it:"Laboratorio",en:"Lab",es:"Laboratorio"})+((ingr&&ingr.categoria_cucina)?' · '+esc(_L(ingr.categoria_cucina)):'')+'</p>';
