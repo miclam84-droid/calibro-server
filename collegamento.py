@@ -64,7 +64,14 @@ LIMITE_RICHIESTE_MINUTO = 120          # per collegamento; il batch conta 1
 LIMITE_ARTICOLI_MINUTO = 600           # per collegamento; /v1/sicurezza 1, il batch N
 LIMITE_BATCH_MINUTO = 10               # limite proprio del batch
 MAX_ARTICOLI_BATCH = 200               # oltre: 400 prima di qualunque lavoro
-LIMITE_401_IP = 30                     # rifiuti 401 ogni 15 minuti per IP (HMAC)
+LIMITE_401_IP = 30                     # rifiuti 401 ogni 15 minuti per IP (HMAC): SOLO token
+                                       # assenti, malformati o sconosciuti (tentativi alla cieca)
+# Rifiuti 401 di un token RICONOSCIUTO (lo sha256 esiste nel database, ma il token è scaduto,
+# revocato, sostituito, o il collegamento è revocato o l'account non è attivo): si contano per
+# COLLEGAMENTO, non per IP (revisore 25/12 su #864: tutte le attività Cifra arrivano dagli stessi
+# IP dei server di Cifra, e un'attività col token scaduto non deve bloccare le altre).
+# PROVVISORIO, SENZA FONTE: stesso ordine di grandezza del limite per IP, da misurare in esercizio.
+LIMITE_401_COLLEGAMENTO = 30           # rifiuti 401 ogni 15 minuti per collegamento
 # Avvia e scambia (rotte in M2), tre livelli (revisore 25/12 su #857), ogni 15 minuti.
 # PROVVISORI, SENZA FONTE: scelti solo per l'ordine di grandezza (attività < IP < globale),
 # da misurare in esercizio. Un collegamento normale usa 2 chiamate (avvia + scambia).
@@ -569,15 +576,31 @@ def consuma_limite_avvio_attivita(cur, cifra_conto_id, cifra_attivita_id):
     return True, None, None
 
 
-def conta_rifiuto_401(cur, ip_h):
-    """Ammette un rifiuto 401 per questo IP (HMAC) e lo conta, in UN'UNICA istruzione atomica:
-    il limite LIMITE_401_IP lo applica l'UPSERT di consuma() (revisore 25/12 sera: prima il limite
-    era 10**9 e la garanzia stava solo nel controllo preventivo, superabile da richieste
-    simultanee che leggono entrambe 29). Restituisce (ammesso, secondi_di_attesa):
-    se NON ammesso il contatore non cambia e il chiamante risponde 429 troppi_rifiuti, non 401.
-    Così nella finestra i 401 per IP sono al massimo LIMITE_401_IP anche sotto concorrenza."""
+def chiave_401_collegamento(collegamento_id):
+    """Contatore dei 401 di un collegamento. Sta sotto «coll:<id>:», così la cancellazione
+    dell'account (cancellazione_account.py, «coll:%d:%%») lo toglie con gli altri contatori."""
+    return "coll:%d:rif401" % int(collegamento_id)
+
+
+def conta_rifiuto_401(cur, ip_h, collegamento_id=None):
+    """Ammette un rifiuto 401 e lo conta, in UN'UNICA istruzione atomica: il limite lo applica
+    l'UPSERT di consuma() (revisore 25/12 sera: prima il limite era 10**9 e la garanzia stava solo
+    nel controllo preventivo, superabile da richieste simultanee che leggono entrambe 29).
+    Quale contatore (revisore 25/12 su #864):
+      - collegamento_id None (token assente, malformato o sconosciuto: tentativo alla cieca)
+        → per IP (HMAC), LIMITE_401_IP;
+      - collegamento_id dato (token riconosciuto: il suo sha256 esiste nel database, ma il token
+        è scaduto, revocato, sostituito, o il collegamento è revocato o l'account non è attivo)
+        → per collegamento, LIMITE_401_COLLEGAMENTO. Il contatore per IP NON cambia.
+    Restituisce (ammesso, secondi_di_attesa): se NON ammesso il contatore non cambia e il
+    chiamante risponde 429 troppi_rifiuti, non 401. Così nella finestra i 401 sono al massimo
+    il limite del loro contatore anche sotto concorrenza."""
+    if collegamento_id is None:
+        chiave, limite = "rif401:" + ip_h, LIMITE_401_IP
+    else:
+        chiave, limite = chiave_401_collegamento(collegamento_id), LIMITE_401_COLLEGAMENTO
     cur.execute("SAVEPOINT conta401")
-    ammesso, attesa = consuma(cur, "rif401:" + ip_h, 1, LIMITE_401_IP, FINESTRA_IP_SECONDI)
+    ammesso, attesa = consuma(cur, chiave, 1, limite, FINESTRA_IP_SECONDI)
     cur.execute("RELEASE SAVEPOINT conta401")
     return ammesso, attesa
 
@@ -820,7 +843,9 @@ def _autorizza(ambito, articoli, token, ponte, t0):
                 stato = _STATO[codice]
                 if stato == 401 and conta_401:
                     # la GARANZIA del limite: l'UPSERT atomico. Oltre il limite → 429, non 401.
-                    ammesso, att = conta_rifiuto_401(cur, ip_h)
+                    # coll_id c'è solo se il token è riconosciuto: allora conta il collegamento,
+                    # non l'IP (token sconosciuto o assente: coll_id None → per IP).
+                    ammesso, att = conta_rifiuto_401(cur, ip_h, coll_id)
                     if not ammesso:
                         codice, attesa, categoria = "troppi_rifiuti", att, "non_autorizzato"
                         stato = _STATO[codice]
