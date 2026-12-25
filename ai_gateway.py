@@ -71,6 +71,13 @@ def _log(provider, model, route, latency_ms, tokens_in=0, tokens_out=0, error=No
     _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd, error)
 
 
+def _ripulisci_err(error):
+    """Testo d'errore per ai_usage_log.error: stessa ripulitura di errori_interni (revisore
+    25/12, riserva su #839: le tabelle di log non ricevono email, token, chiavi o DETAIL)."""
+    from errori_interni import ripulisci
+    return ripulisci(str(error), 100_000)[:200]   # ripulito, poi i primi 200 come prima
+
+
 def _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd, error):
     # Attribuzione per-utente: rimandata alla v2 (serve passare user_id in modo
     # thread-safe, allineato al modello condiviso con Cifra/Galileo). Per ora
@@ -104,7 +111,7 @@ def _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd,
                     (provider, model, route, tokens_in, tokens_out, cost_usd, latency_ms, error)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
             """, (provider, model, route, tokens_in, tokens_out,
-                  cost_usd, int(latency_ms or 0), (str(error)[:200] if error else None)))
+                  cost_usd, int(latency_ms or 0), (_ripulisci_err(error) if error else None)))
             conn.commit(); cur.close()
         finally:
             _release_conn(conn)

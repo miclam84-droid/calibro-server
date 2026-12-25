@@ -12,7 +12,7 @@ Nessuna riga e' stata cancellata: il codice e' qui, intatto, solo fuori dal perc
 """
 from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, traceback, time, hmac
-from db import carica_grafo, _dati, _get_conn, _release_conn
+from db import carica_grafo, _dati, _get_conn, _release_conn, scrivi_worker_log  # worker_log ripulito (revisore 25/12)
 from auth import _admin_autenticato, _init_account_tables
 from contenuto import (_scheda_lang, _numero_bersaglio, _pulisci_traduzione, _corregge_it)
 from notifiche import _invia_email_resend
@@ -3008,15 +3008,13 @@ def admin_genera_da_serbatoio():
                     _log.append(f"{nome}: EXC {_testo_errore(_e2)}")
                     conn.rollback()
             # salvo il log in una tabella per poterlo leggere
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"creati={creati} | " + " || ".join(_log[:15]),))
+            scrivi_worker_log(cur, f"creati={creati} | " + " || ".join(_log[:15]))
             conn.commit()
             cur.close(); conn.close()
         except Exception as _e:
             try:
                 c2 = psycopg2.connect(os.environ["DATABASE_URL"]); cu2 = c2.cursor()
-                cu2.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-                cu2.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"WORKER CRASH: {str(_e)[:200]}",))
+                scrivi_worker_log(cu2, f"WORKER CRASH: {_testo_errore(_e)}")
                 c2.commit(); cu2.close(); c2.close()
             except Exception:
                 pass
@@ -3067,8 +3065,7 @@ def admin_rigenera_incomplete():
                     conn.commit(); fixate += 1
                 except Exception:
                     conn.rollback()
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"rigenera-incomplete: {fixate}/{len(incomplete)} fixate",))
+            scrivi_worker_log(cur, f"rigenera-incomplete: {fixate}/{len(incomplete)} fixate")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -3141,9 +3138,8 @@ def admin_genera_foto_ai():
                 except Exception as _e:
                     _errori.append(_testo_errore(_e))
                     continue
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
             _err_txt = (' | ERR: ' + _errori[0]) if _errori else ''
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"genera-foto-ai: {generate}/{len(righe)} generate{_err_txt}",))
+            scrivi_worker_log(cur, f"genera-foto-ai: {generate}/{len(righe)} generate{_err_txt}")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -3183,9 +3179,8 @@ def admin_completa_punto_critico():
                         conn.commit(); fatti += 1
                 except Exception as _e:
                     _errori.append(_testo_errore(_e)); conn.rollback()
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
             _et = (' ERR: '+_errori[0]) if _errori else (' (chiedi_mistral ha reso vuoto/corto)' if fatti==0 else '')
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"completa-punto-critico: {fatti}/{len(righe)}{_et}",))
+            scrivi_worker_log(cur, f"completa-punto-critico: {fatti}/{len(righe)}{_et}")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -3226,9 +3221,8 @@ def admin_completa_ricette_vuote():
                         errori.append(f"{nome}: builder vuoto")
                 except Exception as _e:
                     conn.rollback(); errori.append(_testo_errore(_e))
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
             _et = (' | ERR: ' + errori[0]) if errori else ''
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"completa-ricette: {fatti}/{len(righe)}{_et}",))
+            scrivi_worker_log(cur, f"completa-ricette: {fatti}/{len(righe)}{_et}")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass

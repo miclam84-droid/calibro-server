@@ -309,9 +309,10 @@ def test_registrazione_email_gia_usata_messaggio_voluto_resta(monkeypatch):
 _SERVITI = sorted([p for p in (RADICE / "routes").glob("*.py")] +
                   [RADICE / n for n in ("motore.py", "adattatori.py", "builder.py", "knowledge_bus.py",
                                         "orchestratore.py", "foto.py", "collaudo_esteso.py", "app.py")])
-# righe che restano lato server (log, registro su DB del server) o che leggono il testo SOLO per
-# decidere un ramo (es. "unique" in str(e).lower())
-_OK_RIGA = re.compile(r"print\(|_log\(|\blog\.|logger|logging|click\.echo|oss\.log_write|INSERT INTO worker_log|"
+# righe che restano lato server (log del server) o che leggono il testo SOLO per decidere un
+# ramo (es. "unique" in str(e).lower()). worker_log NON è più tra le eccezioni (revisore 25/12):
+# le sue scritture sono controllate qui e nei test della sezione 6.
+_OK_RIGA = re.compile(r"print\(|_log\(|\blog\.|logger|logging|click\.echo|oss\.log_write|"
                       r"\.lower\(\)|\bin str\(|raise |^\s*#|_registra_esito")
 
 
@@ -343,3 +344,103 @@ def test_nessuna_riga_servita_restituisce_eccezione_o_traceback():
                 continue
             trovate.append(f"{p.name}:{i + 1}: {r.strip()[:140]}")
     assert trovate == [], "\n".join(trovate)
+
+
+# ── 6. riserva del revisore 25/12: «Rimane da affrontare la mancata bonifica di worker_log» ──
+
+class _CurFinto:
+    def __init__(self):
+        self.eseguiti = []
+
+    def execute(self, sql, params=None):
+        self.eseguiti.append((sql, params))
+
+
+def test_scrivi_worker_log_ripulisce_come_errori_interni():
+    import db
+    cur = _CurFinto()
+    sporco = ("WORKER CRASH: duplicate key value violates unique constraint \"utenti_email_key\"\n"
+              "DETAIL:  Key (email)=(mario.rossi@example.com) already exists. "
+              "postgres://admin:segretissima@db.interno:5432/matter "
+              "Authorization: Bearer abcDEF123456789xyz token=tk_live_123 sk-ant-api03-XXXXXXXXXXXXXXXX")
+    db.scrivi_worker_log(cur, sporco)
+    assert len(cur.eseguiti) == 2
+    assert "CREATE TABLE IF NOT EXISTS worker_log" in cur.eseguiti[0][0]   # la tabella c'è sempre
+    sql, params = cur.eseguiti[1]
+    assert sql == "INSERT INTO worker_log (testo) VALUES (%s)"
+    testo = params[0]
+    for vietato in ("mario.rossi@example.com", "segretissima", "abcDEF123456789xyz", "tk_live_123", "sk-ant-api03"):
+        assert vietato not in testo, vietato
+    assert "Key (email)=([valore])" in testo and "[credenziali]@" in testo and "WORKER CRASH" in testo
+    # stessa funzione di errori_interni, non una copia
+    from errori_interni import ripulisci
+    assert testo == ripulisci(sporco, 100_000)
+
+
+def test_scrivi_worker_log_testo_pulito_resta_uguale_e_non_committa():
+    import db
+    cur = _CurFinto()   # niente commit: se l'helper committasse, AttributeError
+    db.scrivi_worker_log(cur, "completa-ricette: 3/10 | ERR: Codice di riferimento: 7F3A09C2")
+    assert cur.eseguiti[1][1] == ("completa-ricette: 3/10 | ERR: Codice di riferimento: 7F3A09C2",)
+    db.scrivi_worker_log(cur, None)
+    assert cur.eseguiti[3][1] == ("",)
+
+
+def test_tutte_le_scritture_in_worker_log_passano_dall_helper():
+    trovate = []
+    for p in sorted(RADICE.rglob("*.py")):
+        rel = p.relative_to(RADICE).as_posix()
+        if rel.startswith(("tests/", ".git/", "node_modules/")) or rel == "db.py":
+            continue
+        for i, r in enumerate(p.read_text(encoding="utf-8", errors="replace").split("\n")):
+            if re.search(r"INSERT\s+INTO\s+worker_log", r, re.I):
+                trovate.append(f"{rel}:{i + 1}: {r.strip()[:120]}")
+    assert trovate == [], "\n".join(trovate)
+    n = sum((RADICE / f).read_text(encoding="utf-8").count("scrivi_worker_log(")
+            for f in ("routes/admin.py", "routes/admin_migrazioni.py"))
+    assert n >= 19   # i 19 punti che prima scrivevano a mano
+
+
+def test_worker_log_niente_testo_grezzo_di_eccezione():
+    """Nei rami d'errore dei worker: messaggio generico col codice (testo_errore), il dettaglio
+    nel log del server. Prima: «WORKER CRASH: {str(_e)[:200]}», «rifai-wikimedia ERRORE:
+    {str(e)[:80]}», e nel passo-passo della foto di prova str(e) + traceback."""
+    rx = re.compile(r"(?:str|repr)\((?:e|_e|e2|_e2)\)|format_exc\(")
+    for f in ("routes/admin.py", "routes/admin_migrazioni.py"):
+        righe = (RADICE / f).read_text(encoding="utf-8").split("\n")
+        for i, r in enumerate(righe):
+            if "scrivi_worker_log(" in r:
+                assert not rx.search(r), f"{f}:{i + 1}: {r.strip()}"
+    adm = (RADICE / "routes" / "admin.py").read_text(encoding="utf-8")
+    assert '_log("ERRORE: " + _testo_errore(e))' in adm
+    assert 'scrivi_worker_log(c2, f"rifai-wikimedia ERRORE: {_testo_errore(e)}")' in adm
+    mig = (RADICE / "routes" / "admin_migrazioni.py").read_text(encoding="utf-8")
+    assert 'scrivi_worker_log(cu2, f"WORKER CRASH: {_testo_errore(_e)}")' in mig
+
+
+def test_ai_usage_log_errore_ripulito(monkeypatch):
+    """Altra tabella di log scritta con il testo dell'eccezione: ai_usage_log.error (errori dei
+    fornitori AI). Stessa ripulitura, poi i primi 200 caratteri come prima."""
+    import ai_gateway as GW
+    import config
+    import db
+    cur = _CurFinto()
+
+    class _Conn:
+        def cursor(self):
+            return cur
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(config, "DATABASE_URL", "postgres://finto", raising=False)
+    monkeypatch.setattr(db, "_get_conn", lambda: _Conn())
+    monkeypatch.setattr(db, "_release_conn", lambda c: None)
+    err = Exception("401 invalid x-api-key sk-ant-api03-ABCDEFGHIJKLMNOP for mario@example.com")
+    GW._log_db("anthropic", "m", "chat", 10, 0, 0, 0.0, str(err))
+    params = [p for s, p in cur.eseguiti if "INSERT INTO ai_usage_log" in s][0]
+    salvato = params[-1]
+    assert "sk-ant-api03" not in salvato and "mario@example.com" not in salvato and "401" in salvato
+    assert len(salvato) <= 200
+    GW._log_db("anthropic", "m", "chat", 10, 0, 0, 0.0, None)
+    assert [p for s, p in cur.eseguiti if "INSERT INTO ai_usage_log" in s][1][-1] is None

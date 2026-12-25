@@ -15,7 +15,7 @@ import os, json, traceback, time, hmac
 import html as _html
 from flask import Blueprint, request, jsonify, render_template, Response
 
-from db import carica_grafo, _dati, _get_conn, _release_conn
+from db import carica_grafo, _dati, _get_conn, _release_conn, scrivi_worker_log  # worker_log ripulito (revisore 25/12)
 from config import DATABASE_URL
 from auth import _admin_autenticato, _init_account_tables
 from contenuto import (_scheda_lang, _numero_bersaglio, _pulisci_traduzione, _corregge_it)
@@ -7003,8 +7003,7 @@ def admin_verifica_foto_worker():
                         conn.commit(); scartate += 1
                 except Exception:
                     continue
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"verifica-foto: {tenute} tenute, {scartate} scartate su {len(righe)}",))
+            scrivi_worker_log(cur, f"verifica-foto: {tenute} tenute, {scartate} scartate su {len(righe)}")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -7086,8 +7085,7 @@ def admin_test_img_bg():
         conn = None
         try:
             conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"test-img [{modello}] {piatto}: {esito}",))
+            scrivi_worker_log(cur, f"test-img [{modello}] {piatto}: {esito}")
             conn.commit(); cur.close(); conn.close()
         except: pass
         finally:
@@ -7112,8 +7110,7 @@ def admin_test_foto_una():
         conn = None
         try:
             conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", ("test-foto-step: "+txt,))
+            scrivi_worker_log(cur, "test-foto-step: "+txt)
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -7145,8 +7142,9 @@ def admin_test_foto_una():
             up = cloudinary.uploader.upload(img_bytes, folder="ricette_ai", public_id="test-carbonara", overwrite=True)
             _log("4-UPLOAD OK: "+str(up.get("secure_url","?"))[:90])
         except Exception as e:
-            import traceback
-            _log("ERRORE: "+str(e)[:100]+" | "+traceback.format_exc()[-150:])
+            # revisore 25/12: nel worker_log il messaggio generico col codice; il dettaglio
+            # (tipo, messaggio, traceback ripuliti) va nel log del server con lo stesso codice
+            _log("ERRORE: " + _testo_errore(e))
     threading.Thread(target=_run, daemon=True).start()
     return jsonify({"avviato": True, "nota": "controlla worker-log per gli step"})
 
@@ -7403,8 +7401,7 @@ def admin_worker_continuo():
                     except Exception:
                         conn.rollback()
                     time.sleep(1)
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"worker-continuo: {totale_fatti} ricette completate in questo avvio",))
+            scrivi_worker_log(cur, f"worker-continuo: {totale_fatti} ricette completate in questo avvio")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -7436,7 +7433,7 @@ def admin_traduci_continuo():
             colonne = [r[0] for r in cur.fetchall()]
             col_trad = "traduzioni" if "traduzioni" in colonne else None
             if not col_trad:
-                cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", ("traduci-continuo: nessuna colonna traduzioni",))
+                scrivi_worker_log(cur, "traduci-continuo: nessuna colonna traduzioni")
                 conn.commit(); cur.close(); conn.close(); return
             fatti = 0
             for _batch in range(40):
@@ -7456,7 +7453,7 @@ def admin_traduci_continuo():
                     except Exception:
                         conn.rollback()
                     time.sleep(1)
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"traduci-continuo [{lang}]: {fatti} tradotte",))
+            scrivi_worker_log(cur, f"traduci-continuo [{lang}]: {fatti} tradotte")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -7590,8 +7587,7 @@ def admin_foto_definitiva():
                         if cloud_url:
                             cur.execute("UPDATE ricette SET immagine=%s WHERE id=%s", (cloud_url, rid))
                             conn.commit(); fatte_ai += 1
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"foto-definitiva: {fatte_pexels} pexels + {fatte_ai} AI",))
+            scrivi_worker_log(cur, f"foto-definitiva: {fatte_pexels} pexels + {fatte_ai} AI")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -7776,9 +7772,8 @@ def admin_verifica_foto_esistenti():
                             cu=_upload(base64.b64decode(b64),rid)
                             if cu: cur.execute("UPDATE ricette SET immagine=%s WHERE id=%s",(cu,rid)); conn.commit()
                     sostituite+=1
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
             _et=(" | vision_err: "+_vision_err[0]) if _vision_err else ((" | "+_errv[0]) if _errv else "")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)",(f"verifica-foto-esistenti: {ok} ok, {sostituite} rifatte su {_nrighe} righe{_et}",))
+            scrivi_worker_log(cur, f"verifica-foto-esistenti: {ok} ok, {sostituite} rifatte su {_nrighe} righe{_et}")
             conn.commit(); cur.close(); conn.close()
         except Exception: pass
         finally:
@@ -7868,8 +7863,7 @@ def admin_foto_pexels_diretta():
                 if url:
                     cur.execute("UPDATE ricette SET immagine=%s WHERE id=%s", (url, rid))
                     conn.commit(); fatte += 1
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"foto-pexels-diretta: {fatte} foto ({pex} pexels, {pix} pixabay)",))
+            scrivi_worker_log(cur, f"foto-pexels-diretta: {fatte} foto ({pex} pexels, {pix} pixabay)")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -8053,7 +8047,7 @@ def admin_categorizza_ai():
                     cur.execute("UPDATE ricette SET portata=%s WHERE id=%s", (p, rid))
                     conn.commit(); fatti += 1
                 time.sleep(5)  # pausa anti rate-limit
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"categorizza-ai: {fatti}"+(" | "+_err[0] if _err else ""),))
+            scrivi_worker_log(cur, f"categorizza-ai: {fatti}"+(" | "+_err[0] if _err else ""))
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
@@ -8151,13 +8145,12 @@ def admin_rifai_wikimedia():
                     conn.commit(); fatte += 1
                 else:
                     nessuna += 1
-            cur.execute("CREATE TABLE IF NOT EXISTS worker_log (id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)")
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"rifai-wikimedia: {fatte} rifatte, {nessuna} senza foto pexels, su {len(righe)}",))
+            scrivi_worker_log(cur, f"rifai-wikimedia: {fatte} rifatte, {nessuna} senza foto pexels, su {len(righe)}")
             conn.commit(); cur.close(); conn.close()
         except Exception as e:
             try:
                 conn2 = psycopg2.connect(os.environ["DATABASE_URL"]); c2 = conn2.cursor()
-                c2.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"rifai-wikimedia ERRORE: {str(e)[:80]}",))
+                scrivi_worker_log(c2, f"rifai-wikimedia ERRORE: {_testo_errore(e)}")
                 conn2.commit(); c2.close(); conn2.close()
             except Exception:
                 pass
@@ -8753,7 +8746,7 @@ def admin_mappa_proprieta_ai():
                     cur.execute("UPDATE nodes SET data=%s WHERE id=%s", (json.dumps(dd, ensure_ascii=False), nid))
                     conn.commit(); fatti += 1
                 time.sleep(4)
-            cur.execute("INSERT INTO worker_log (testo) VALUES (%s)", (f"mappa-proprieta-ai: {fatti}",))
+            scrivi_worker_log(cur, f"mappa-proprieta-ai: {fatti}")
             conn.commit(); cur.close(); conn.close()
         except Exception:
             pass
