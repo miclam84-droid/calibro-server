@@ -347,8 +347,9 @@ def ricette_per_cifra():
 @bp.route("/v1/sicurezza", methods=["POST", "GET"], strict_slashes=False)
 def sicurezza_stateless():
     """SEC15 — Endpoint stateless per Cifra.
-    Calcola il profilo di sicurezza da parametri in input,
-    senza che la ricetta esista su Matter.
+    Restituisce il profilo di sicurezza da parametri in input, senza che la ricetta esista su Matter.
+    CONTENIMENTO 19/12: valutabile=false, nessuna durata (shelf_life_giorni=null),
+    flag_rischio="non_valutabile", metodo_conservazione=null. Vedi cifra_utils.
     Auth: Authorization: Bearer {MATTER_SERVICE_KEY} (no X-User-Email richiesta).
     Tollerante: accetta slash finale e GET (parametri via query string) oltre a POST.
     """
@@ -372,9 +373,10 @@ def sicurezza_stateless():
     aw         = body.get("aw")
     idratazione = body.get("idratazione")
     # Cifra manda "temperatura"; l'API interna usa "temperatura_conservazione_c". Accetta entrambi.
+    # Contenimento 19/12: temperatura assente resta None (prima diventava 4 °C).
     temperatura = body.get("temperatura_conservazione_c")
     if temperatura is None:
-        temperatura = body.get("temperatura", 4.0)
+        temperatura = body.get("temperatura")
     ingredienti = body.get("ingredienti", [])  # lista [{nome, quantita_g}] — per ora loggata, non usata nel calcolo
 
     profilo = _calcola_profilo_sicurezza(
@@ -395,8 +397,8 @@ def sicurezza_batch():
     Body (due forme accettate):
       {"disciplina": "bakery", "nomi": ["Panna fresca", "Lievito madre", "Cornetto"]}
       {"disciplina": "bakery", "articoli": [{"nome": "Panna fresca", "ph": 6.5, "aw": 0.98, "temperatura": 4}, ...]}
-    La forma "articoli" permette di passare i parametri fisici per articolo (profilo più preciso);
-    con i soli nomi il profilo è orientativo e generico (stesso comportamento di /v1/sicurezza con {nome, disciplina}).
+    CONTENIMENTO 19/12: nessuna durata ne' rischio per nessun articolo (valutabile=false),
+    con o senza parametri fisici; vedi cifra_utils._calcola_profilo_sicurezza.
     Risposta: {"profili": {"Panna fresca": {<schema sicurezza>}, ...}, "totale": N}
     """
     auth = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
@@ -421,7 +423,7 @@ def sicurezza_batch():
             continue
         temp = art.get("temperatura_conservazione_c")
         if temp is None:
-            temp = art.get("temperatura", 4.0)
+            temp = art.get("temperatura")
         disc = art.get("disciplina", disciplina)
         p = _calcola_profilo_sicurezza(
             ph=art.get("ph"), brix=art.get("brix"), aw=art.get("aw"),
@@ -439,8 +441,7 @@ def ricetta_sicurezza(exp_id):
     """SEC14 — Profilo di sicurezza alimentare di un esperimento.
     Accetta sia token utente Matter che email+service key Cifra.
     Formato concordato con Cifra (tutti i campi nullable).
-    I valori sono stime orientative basate su modelli scientifici —
-    non sostituiscono test microbiologici né certificazioni professionali."""
+    CONTENIMENTO 19/12: valutabile=false, shelf_life_giorni=null, flag_rischio="non_valutabile"."""
     user_id = _auth_cifra()
     if not user_id:
         return jsonify({"errore":"autenticazione richiesta"}), 401
@@ -465,7 +466,7 @@ def ricetta_sicurezza(exp_id):
 
         profilo = _calcola_profilo_sicurezza(
             ph=ph, brix=brix, aw=None, idratazione=idratazione,
-            temperatura=float(temp) if temp else 4.0,
+            temperatura=float(temp) if temp is not None else None,  # 0 °C resta 0
             nome=nome, disciplina=disc
         )
         profilo["id"] = rid

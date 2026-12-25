@@ -3897,7 +3897,9 @@ def admin_sicurezza_tcs_test():
     import os as _os
     CAMPI_STORICI = {"aw_stimata", "ph_stimato", "temperatura_conservazione_max_c",
                      "shelf_life_giorni", "zona_pericolo", "flag_rischio",
-                     "metodo_conservazione", "note_sicurezza", "disclaimer"}
+                     "metodo_conservazione", "note_sicurezza", "disclaimer",
+                     # contenimento 19/12: esito esplicito di non valutabilita'
+                     "valutabile", "motivo", "avvertenza"}
     CAMPI_NUOVI = {"esito_parametri_aw_ph", "classificazione_tcs", "regola_applicata",
                    "fattori", "note_microbiologiche"}
     prove = [dict(ph=4.2, brix=60, nome="gelo di limone"),

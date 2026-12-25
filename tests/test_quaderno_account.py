@@ -159,7 +159,7 @@ def test_all_accesso_niente_si_sposta_da_solo_poi_col_si_tutto_insieme(amb):
     assert {v["titolo"] for v in d["voci"]} >= {"Anonima 1", "Anonima 2", "Prezzo: burro"}
     # «Sì, sono mie»: stesse righe (stessi id), ora dell'account
     r = _si(c, DEV_A, tok)
-    assert r.status_code == 200 and r.get_json() == {"ok": True, "spostate": 5, "restanti": 0}
+    assert r.status_code == 200 and r.get_json() == {"ok": True, "spostate": 5, "spostate_misure": 0, "spostati_stati": 0, "restanti": 0}
     ids_dopo = sorted(x["id"] for x in c.get("/v1/quaderno2/lista", headers=_h(DEV_A, tok)).get_json()["record"])
     assert ids_dopo == ids_prima
     assert _titoli(c, _h(DEV_A)) == []
@@ -197,9 +197,9 @@ def test_sposta_e_idempotente_e_chiede_di_nuovo_per_voci_nuove(amb):
     tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
     _nota(c, _h(DEV_A), "Prima")
     d1 = _dispositivo(c, DEV_A, tok)
-    assert _si(c, DEV_A, tok, d1["ids"]).get_json() == {"ok": True, "spostate": 1, "restanti": 0}
+    assert _si(c, DEV_A, tok, d1["ids"]).get_json() == {"ok": True, "spostate": 1, "spostate_misure": 0, "spostati_stati": 0, "restanti": 0}
     # ripetuto (doppio clic, rete che riprova): niente doppioni, niente errore
-    assert _si(c, DEV_A, tok, d1["ids"]).get_json() == {"ok": True, "spostate": 0, "restanti": 0}
+    assert _si(c, DEV_A, tok, d1["ids"]).get_json() == {"ok": True, "spostate": 0, "spostate_misure": 0, "spostati_stati": 0, "restanti": 0}
     assert _conta(amb, "SELECT count(*) FROM quaderno_record") == 1
     # una voce nuova scritta da anonimo: nuova domanda, nuova firma (un «no» di prima non vale)
     _nota(c, _h(DEV_A), "Dopo l'uscita, da anonimo")
@@ -218,7 +218,7 @@ def test_voce_creata_tra_anteprima_e_si_resta_sul_telefono(amb):
     assert anteprima["n"] == 1
     nuova = _nota(c, _h(DEV_A), "Nata dopo l'anteprima")        # un'altra scheda, un altro utente…
     r = _si(c, DEV_A, tok, anteprima["ids"])
-    assert r.get_json() == {"ok": True, "spostate": 1, "restanti": 1}
+    assert r.get_json() == {"ok": True, "spostate": 1, "spostate_misure": 0, "spostati_stati": 0, "restanti": 1}
     assert _titoli(c, _h(DEV_A, tok)) == ["Vista nell'anteprima"]
     assert _titoli(c, _h(DEV_A)) == ["Nata dopo l'anteprima"]
     d = _dispositivo(c, DEV_A, tok)
@@ -274,16 +274,20 @@ def test_sposta_protetto(amb):
     assert _esito(r) == {"ok": True, "spostate": 1}
 
 
-def test_unione_al_login_non_tocca_il_quaderno_anche_senza_misure_banco(amb):
-    """Su un database dove misure_banco non esiste ancora (nasce al primo uso), l'unione al login
-    prima falliva tutta (UPDATE su tabella assente). Ora riesce e non tocca il Quaderno."""
+def test_anteprima_e_si_anche_senza_le_tabelle_del_banco(amb):
+    """misure_banco e stato_fenomeni nascono al primo uso: su un database dove non esistono
+    l'anteprima e il sì funzionano lo stesso (solo Quaderno). E al login non c'è più nessuna
+    unione automatica (PR misure-consenso)."""
     c = amb["c"]
-    assert _conta(amb, "SELECT count(*) FROM information_schema.tables WHERE table_name='misure_banco'") == 0
+    for t in ("misure_banco", "stato_fenomeni"):
+        assert _conta(amb, "SELECT count(*) FROM information_schema.tables WHERE table_name=%s", (t,)) == 0
+    assert not hasattr(stato, "merge_device_su_utente")
     _nota(c, _h(DEV_A), "Unica")
     tok = _iscrivi(amb, "a@prova.local", "password-a-123", DEV_A)
-    uid = _conta(amb, "SELECT id FROM utenti WHERE email='a@prova.local'")
-    assert stato.merge_device_su_utente(DEV_A, uid) == "fatto"
     assert _titoli(c, _h(DEV_A, tok)) == [] and _titoli(c, _h(DEV_A)) == ["Unica"]
+    d = _dispositivo(c, DEV_A, tok)
+    assert d["n"] == 1 and d["totale"] == 1 and d["ids_banco"] == [] and d["misure"]["n"] == 0
+    assert _esito(_si(c, DEV_A, tok)) == {"ok": True, "spostate": 1}
 
 
 def test_sposta_fallito_non_perde_niente(amb, monkeypatch):
