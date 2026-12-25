@@ -181,6 +181,10 @@ def prepara(db, domanda, variante, estrai):
         pass
     if not contesto:
         contesto = cerca_contesto(db, domanda)
+    if not contesto:
+        # Nessun fenomeno: stesso contesto vuoto della chat (routes.chat._contesto_vuoto, PR #844).
+        # Replicato qui finché la #844 non è in master; il test lo tiene uguale alla chat.
+        contesto = {"fenomeni": [], "errori": [], "prodotti_fisici": []}
     prompt = istruzioni_variante(costruisci_prompt(domanda, contesto, lang="it"), variante)
     gnd = []
     try:
