@@ -22,6 +22,7 @@
 #     GET  /v1/account/collegamenti                elenco e registro del titolare
 #     POST /v1/account/collegamenti/scollega       «Scollega» (404 se non è suo)
 #     POST /v1/account/collegamenti/revoca-tutti   «Revoca tutti i collegamenti esterni» (D0-6)
+#     POST /v1/account/avviso-reset/visto          avviso dopo il reset visto (riserve di M2)
 #     GET  /account/collegamenti, GET /account/sicurezza   le due pagine
 # Limiti di avvia e scambia, tre livelli (revisore 25/12): IP largo prima di tutto; per attività
 # Cifra e globale di emergenza solo dopo il segreto client (collegamento.py, valori provvisori).
@@ -463,7 +464,10 @@ def avvia():
             conn.commit()
     except Exception as e:
         return _servizio_giu(e)
-    return _ok({"richiesta_id": rid, "pagina": "/collega?richiesta=" + rid,
+    # Riserva 1 del revisore su M2: l'id va nel FRAMMENTO (#), che il browser non manda mai al
+    # server: non passa dai log dell'edge di Railway né da quelli di Matter. La pagina accetta
+    # ancora ?richiesta= (e lo toglie dalla barra), ma Matter non lo propone più.
+    return _ok({"richiesta_id": rid, "pagina": "/collega#richiesta=" + rid,
                 "scade_tra_secondi": DURATA_RICHIESTA_MINUTI * 60}, 201)
 
 
@@ -779,10 +783,18 @@ def conferma():
 
 # ═══════════════════ con la sessione Matter: Collegamenti e Sicurezza ═══════════════════
 
+# Riserva 3 del revisore su M2: quantità restituita SEMPRE limitata, qualunque sia la crescita
+# del registro (che si pulisce a mano: `flask pulisci-registro-collegamento`, app.py).
+MAX_COLLEGAMENTI_ELENCO = 50
+MAX_ACCESSI_PER_COLLEGAMENTO = 20
+
+
 @bp_collegamento.route("/v1/account/collegamenti", methods=["GET"])
 def elenco_collegamenti():
-    """I collegamenti dell'account della sessione (mai di altri), con le ultime righe del
-    registro: data, categoria, endpoint, esito, codice. Niente impronte né IP."""
+    """I collegamenti dell'account della sessione (mai di altri), al massimo
+    MAX_COLLEGAMENTI_ELENCO, ciascuno con le sue ultime MAX_ACCESSI_PER_COLLEGAMENTO righe del
+    registro (le più recenti): data, categoria, endpoint, esito, codice. Niente impronte né IP.
+    In più «avviso_reset»: la data del reset della password se l'avviso è ancora da vedere."""
     uid, _s = _sessione()
     if not uid:
         return _errore("autenticazione_richiesta")
@@ -795,7 +807,7 @@ def elenco_collegamenti():
                 "SELECT c.id, c.etichetta_attivita, c.etichetta_conto, c.ambiti, c.stato, c.creato_il, "
                 "c.revocato_il, c.revocato_da, (SELECT max(t.ultimo_uso_il) FROM collegamento_token t "
                 "WHERE t.collegamento_id = c.id) FROM collegamento c WHERE c.user_id = %s "
-                "ORDER BY (c.stato = 'attivo') DESC, c.id DESC LIMIT 50", (uid,))
+                "ORDER BY (c.stato = 'attivo') DESC, c.id DESC LIMIT %s", (uid, MAX_COLLEGAMENTI_ELENCO))
             righe = cur.fetchall()
             ids = [r[0] for r in righe]
             accessi = {}
@@ -803,11 +815,13 @@ def elenco_collegamenti():
                 cur.execute(
                     "SELECT collegamento_id, ts, categoria, endpoint, esito, codice FROM ("
                     "SELECT a.*, row_number() OVER (PARTITION BY collegamento_id ORDER BY id DESC) AS n "
-                    "FROM collegamento_accessi a WHERE collegamento_id = ANY(%s)) x WHERE n <= 20 "
-                    "ORDER BY collegamento_id, ts DESC", (ids,))
+                    "FROM collegamento_accessi a WHERE collegamento_id = ANY(%s)) x WHERE n <= %s "
+                    "ORDER BY collegamento_id, ts DESC, id DESC", (ids, MAX_ACCESSI_PER_COLLEGAMENTO))
                 for cid, ts, cat, ep, esito, codice in cur.fetchall():
                     accessi.setdefault(cid, []).append({"ts": ts.isoformat(), "categoria": cat,
                                                         "endpoint": ep, "esito": esito, "codice": codice})
+            cur.execute("SELECT creato_il FROM collegamento_avviso_reset WHERE user_id = %s", (uid,))
+            avviso = cur.fetchone()
     except Exception as e:
         return _servizio_giu(e)
 
@@ -816,7 +830,9 @@ def elenco_collegamenti():
     return _ok({"collegamenti": [
         {"id": r[0], "attivita": r[1], "conto": r[2], "ambiti": list(r[3]), "stato": r[4],
          "creato_il": iso(r[5]), "revocato_il": iso(r[6]), "revocato_da": r[7], "ultimo_uso_il": iso(r[8]),
-         "accessi": accessi.get(r[0], [])} for r in righe]})
+         "accessi": accessi.get(r[0], [])} for r in righe],
+        "limiti": {"collegamenti": MAX_COLLEGAMENTI_ELENCO, "accessi_per_collegamento": MAX_ACCESSI_PER_COLLEGAMENTO},
+        "avviso_reset": {"dal": iso(avviso[0])} if avviso else None})
 
 
 def _azione_titolare(funzione):
@@ -860,8 +876,9 @@ def _scollega(cur, ctx, uid, d):
 
 def _revoca_tutti(cur, ctx, uid, d):
     """D0-6: tutti i collegamenti e i token dell'account, in una transazione; lucchetti su tutti
-    i collegamenti dell'account in ordine di id (addendum 6)."""
+    i collegamenti dell'account in ordine di id (addendum 6). Toglie anche l'avviso del reset."""
     righe = C.blocca_collegamenti_account(cur, uid)
+    cur.execute("DELETE FROM collegamento_avviso_reset WHERE user_id = %s", (uid,))
     revocati = revoca(cur, [r[0] for r in righe], "titolare", "revoca_totale")
     for cid in revocati:
         ctx.registra(cur, "azione_titolare", "sessione", 200, "revoca_totale", coll_id=cid)
@@ -878,3 +895,15 @@ def scollega():
 @bp_collegamento.route("/v1/account/collegamenti/revoca-tutti", methods=["POST"])
 def revoca_tutti():
     return _azione_titolare(_revoca_tutti)
+
+
+def _avviso_visto(cur, ctx, uid, d):
+    cur.execute("DELETE FROM collegamento_avviso_reset WHERE user_id = %s", (uid,))
+    return {"ok": True, "tolto": cur.rowcount == 1}
+
+
+@bp_collegamento.route("/v1/account/avviso-reset/visto", methods=["POST"])
+def avviso_reset_visto():
+    """Riserva 2 su M2: il titolare ha aperto Account → Sicurezza dopo il reset (la pagina lo
+    chiama al caricamento): l'avviso non si mostra più, su nessun dispositivo. Solo il proprio."""
+    return _azione_titolare(_avviso_visto)

@@ -90,8 +90,13 @@ window.I18N_DICT = {
   var ERR = {it:"Non è stato possibile completare l'operazione. Riprova tra poco.", en:"The operation could not be completed. Try again shortly.", es:"No se ha podido completar la operación. Inténtalo en breve."};
   var ACCEDI = {it:"Accedi da Account per gestire la sicurezza.", en:"Sign in from Account to manage security.", es:"Inicia sesión desde Cuenta para gestionar la seguridad."};
   var attivi = null;
-  // l'avviso «dopo un reset» della pagina Account (Q3) si spegne quando si arriva qui
+  // l'avviso «dopo un reset» della pagina Account (Q3) si spegne quando si arriva qui: nel browser
+  // e sul server (riserva 2 su M2), così non ricompare su un altro dispositivo
   try{ localStorage.removeItem("matter_avviso_reset"); }catch(e){}
+  if(tok()){
+    fetch("/v1/account/avviso-reset/visto", {method:"POST",
+      headers:{"Authorization":"Bearer " + tok(), "Content-Type":"application/json"}, body:"{}"}).catch(function(){});
+  }
 
   function render(){
     if(attivi === null) return;

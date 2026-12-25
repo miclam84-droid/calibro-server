@@ -9,7 +9,7 @@
 # misurare in esercizio (D0 v2 §7).
 #
 # Cosa c'è (solo M1):
-#  - lo schema (5 tabelle) come migrazione idempotente, eseguita SOLO a mano col comando
+#  - lo schema (6 tabelle: la sesta, collegamento_avviso_reset, dalle riserve di M2) come migrazione idempotente, eseguita SOLO a mano col comando
 #    `flask migra-collegamento` (app.py), come `flask init-db`. Il codice in esercizio non crea
 #    tabelle: se mancano, il decoratore risponde 503 (fail-closed);
 #  - il token «mtc1_» (256 bit), in database solo lo sha256;
@@ -174,9 +174,17 @@ SCHEMA = (
         conteggio INTEGER NOT NULL CHECK (conteggio >= 0),
         PRIMARY KEY (chiave, finestra)
     )""",
+    # Riserva 2 del revisore su M2 (25/12): l'avviso dopo il reset della password sta anche sul
+    # SERVER, così compare al prossimo accesso da qualunque dispositivo (prima solo localStorage
+    # del browser del reset). Una riga per account con collegamenti attivi al momento del reset;
+    # si toglie quando il titolare apre Account → Sicurezza o revoca tutto. Nessun dato oltre l'id.
+    """CREATE TABLE IF NOT EXISTS collegamento_avviso_reset (
+        user_id   INTEGER PRIMARY KEY,
+        creato_il TIMESTAMPTZ NOT NULL DEFAULT now()
+    )""",
 )
 TABELLE = ("collegamento", "collegamento_token", "collegamento_richiesta",
-           "collegamento_accessi", "collegamento_limiti")
+           "collegamento_accessi", "collegamento_limiti", "collegamento_avviso_reset")
 
 
 def assicura_schema(cur):
@@ -191,7 +199,7 @@ def assicura_schema(cur):
 # ── Verifica della struttura effettiva (revisore 25/12 sera) ─────────────────────────────
 # CREATE TABLE IF NOT EXISTS non corregge una tabella che esiste già con una struttura diversa:
 # la salterebbe in silenzio. Il comando `flask migra-collegamento` quindi, DOPO assicura_schema,
-# legge dal catalogo la struttura vera delle 5 tabelle e la confronta con questa; a ogni
+# legge dal catalogo la struttura vera delle 6 tabelle e la confronta con questa; a ogni
 # differenza annulla tutto e si ferma con un messaggio (non corregge nulla da sé).
 # Si confrontano: colonne (nome, tipo esatto, NOT NULL), chiavi primarie, UNIQUE, chiavi esterne
 # (colonne, tabella di arrivo, ON DELETE, DEFERRABLE), indici unici parziali (colonne e
@@ -256,6 +264,12 @@ STRUTTURA_ATTESA = {
         "unici_parziali": set(),
         "check": 2,
     },
+    "collegamento_avviso_reset": {
+        "colonne": (("user_id", _I, True), ("creato_il", _TS, True)),
+        "chiavi": {("p", ("user_id",))},
+        "unici_parziali": set(),
+        "check": 0,
+    },
 }
 
 _SQL_NS = "(SELECT oid FROM pg_namespace WHERE nspname = current_schema())"
@@ -290,7 +304,7 @@ def _condizione(testo):
 
 
 def leggi_struttura(cur):
-    """Struttura vera delle 5 tabelle, letta dal catalogo, nella forma di STRUTTURA_ATTESA."""
+    """Struttura vera delle 6 tabelle, letta dal catalogo, nella forma di STRUTTURA_ATTESA."""
     tab = list(TABELLE)
     vera = {}
     cur.execute(_SQL_COLONNE, (tab,))
@@ -603,10 +617,40 @@ def registra_accesso(cur, categoria, meccanismo, esito, codice=None, motivo=None
     return cur.fetchone()[0]
 
 
-def pulisci_registro(cur):
-    """Conservazione (provvisoria): righe più vecchie di CONSERVAZIONE_REGISTRO_GIORNI."""
-    cur.execute("DELETE FROM collegamento_accessi WHERE ts < now() - make_interval(days => %s)",
-                (CONSERVAZIONE_REGISTRO_GIORNI,))
+_SQL_VECCHIE = "FROM collegamento_accessi WHERE ts < now() - make_interval(days => %s)"
+
+
+def pulisci_registro(cur, prova=False):
+    """Conservazione (provvisoria): righe più vecchie di CONSERVAZIONE_REGISTRO_GIORNI.
+    Eseguita SOLO a mano col comando `flask pulisci-registro-collegamento` (app.py), mai
+    pianificata in automatico. Restituisce il numero di righe (da cancellare, con `prova`)."""
+    if prova:
+        cur.execute("SELECT count(*) " + _SQL_VECCHIE, (CONSERVAZIONE_REGISTRO_GIORNI,))
+        return cur.fetchone()[0]
+    cur.execute("DELETE " + _SQL_VECCHIE, (CONSERVAZIONE_REGISTRO_GIORNI,))
+    return cur.rowcount
+
+
+# ── Avviso dopo il reset della password (riserva 2 del revisore su M2) ───────────────────
+
+def segna_avviso_reset(cur, email):
+    """Dentro la transazione del reset: se l'account ha collegamenti attivi, una riga in
+    collegamento_avviso_reset (o la data rinnovata). SAVEPOINT: se le tabelle del collegamento
+    non ci sono (migrazione non eseguita) il reset va avanti uguale. Restituisce True se segnato."""
+    cur.execute("SAVEPOINT avviso_reset")
+    try:
+        cur.execute(
+            "INSERT INTO collegamento_avviso_reset (user_id) SELECT u.id FROM utenti u "
+            "WHERE lower(u.email) = lower(%s) AND EXISTS (SELECT 1 FROM collegamento c "
+            "WHERE c.user_id = u.id AND c.stato = 'attivo') "
+            "ON CONFLICT (user_id) DO UPDATE SET creato_il = now()", (email,))
+        segnato = cur.rowcount == 1
+        cur.execute("RELEASE SAVEPOINT avviso_reset")
+        return segnato
+    except Exception as e:
+        cur.execute("ROLLBACK TO SAVEPOINT avviso_reset")
+        print("[collegamento] avviso reset non segnato: %s" % type(e).__name__)
+        return False
 
 
 def _schema_endpoint():

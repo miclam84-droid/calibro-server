@@ -665,7 +665,7 @@ def init_db():
 @app.cli.command("migra-collegamento")
 @click.option("--prova", is_flag=True, help="Esegue tutto in una transazione e la annulla.")
 def migra_collegamento(prova):
-    """D0 M1: crea (idempotente) le 5 tabelle del collegamento Matter–Cifra.
+    """D0 M1: crea (idempotente) le 6 tabelle del collegamento Matter–Cifra (la sesta dalle riserve di M2).
     SOLO a mano e SOLO con autorizzazione esplicita: dalla Console Railway
     `flask migra-collegamento --prova`, poi `flask migra-collegamento`. Non parte all'avvio."""
     import collegamento as _coll
@@ -697,6 +697,36 @@ def migra_collegamento(prova):
         conn.commit()
     click.echo("OK: tabelle del collegamento presenti e con la struttura attesa (%s). Già c'erano: %s"
                % (", ".join(_coll.TABELLE), ", ".join(prima) or "nessuna"))
+
+@app.cli.command("pulisci-registro-collegamento")
+@click.option("--prova", is_flag=True, help="Conta soltanto: non cancella niente.")
+def pulisci_registro_collegamento(prova):
+    """Riserva 3 del revisore su M2: conservazione del registro accessi del collegamento.
+    Cancella le righe di collegamento_accessi più vecchie di CONSERVAZIONE_REGISTRO_GIORNI (180,
+    provvisorio) e i contatori dei limiti scaduti (più vecchi di un'ora). SOLO a mano, dalla
+    Console Railway: `flask pulisci-registro-collegamento --prova`, poi senza --prova. NON è
+    pianificato: nessun cron lo lancia."""
+    import collegamento as _coll
+    import config as _cfg
+    if not _cfg.DATABASE_URL:
+        click.echo("DATABASE_URL non impostato — nessuna modifica")
+        return
+    from db import connessione
+    with connessione() as conn:
+        cur = conn.cursor()
+        n = _coll.pulisci_registro(cur, prova=prova)
+        if prova:
+            cur.execute("SELECT count(*) FROM collegamento_limiti WHERE finestra < now() - INTERVAL '1 hour'")
+            m = cur.fetchone()[0]
+            conn.rollback()
+            click.echo("PROVA: da cancellare %d righe del registro (più vecchie di %d giorni) e %d contatori "
+                       "scaduti. Nessuna modifica." % (n, _coll.CONSERVAZIONE_REGISTRO_GIORNI, m))
+            return
+        _coll.pulisci_limiti(cur)
+        m = cur.rowcount
+        conn.commit()
+    click.echo("OK: cancellate %d righe del registro (più vecchie di %d giorni) e %d contatori scaduti."
+               % (n, _coll.CONSERVAZIONE_REGISTRO_GIORNI, m))
 
 @app.cli.command("import-usda")
 def import_usda():

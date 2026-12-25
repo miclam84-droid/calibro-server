@@ -190,7 +190,7 @@ def test_flusso_completo_consenso_registrato_token_una_volta(amb, chiamate):
     r, v = _avvia()
     assert r.status_code == 201 and r.headers["Cache-Control"] == "no-store"
     rid = r.get_json()["richiesta_id"]
-    assert r.get_json()["pagina"] == "/collega?richiesta=" + rid
+    assert r.get_json()["pagina"] == "/collega#richiesta=" + rid          # frammento: mai al server (riserve M2)
     assert _uno(amb, "SELECT count(*) FROM collegamento_richiesta WHERE id_sha256 = %s", (C.sha256_hex(rid),)) == 1
     assert _uno(amb, "SELECT count(*) FROM collegamento_richiesta WHERE id_sha256 = %s", (rid,)) == 0  # mai in chiaro
     d = _dettagli(rid)
