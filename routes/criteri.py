@@ -531,9 +531,12 @@ def _tradizione(cur, ing_id, limit=6):
 
 
 def _contrasto(cur, ing_id, limit=6):
-    """Criterio: contrasto documentato (archi abbinamento_contrasto, bidirezionali).
-    Relazione curata nel grafo, NON l'euristica fisico-chimica (quella richiede dati
-    grassi/ph/amaro oggi non popolati — vedi mappa dati)."""
+    """Criterio: contrasto (archi abbinamento_contrasto, bidirezionali).
+    NON l'euristica fisico-chimica (quella richiede dati grassi/ph/amaro oggi non popolati).
+    ONESTA' DEI DATI (verifica 25/12): gli archi vengono in parte da una stima AI
+    (build_ingredient_graph, fonte stima_AI) e in parte da elenchi scritti a mano
+    (/admin/amplia-contrasto). Questa query non legge l'origine dell'arco, quindi il testo
+    e' lo stesso per tutti e non dice mai "documentato" ne' "curato"."""
     out = []
     try:
         cur.execute(
@@ -554,9 +557,9 @@ def _contrasto(cur, ing_id, limit=6):
             out.append({
                 "ingrediente": name,
                 "criterio": "contrasto",
-                "evidenza": {"tipo": "documentato"},
+                "evidenza": {"tipo": "qualitativo"},
                 "robustezza": None,
-                "perche": "contrasto documentato nel grafo (relazione curata, non euristica)",
+                "perche": "contrasto qualitativo, da verificare al banco (origine non distinta: elenco scritto a mano o stima AI)",
             })
     except Exception:
         pass

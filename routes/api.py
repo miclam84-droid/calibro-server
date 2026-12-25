@@ -3435,12 +3435,15 @@ def _parse_qta(q, unita=""):
     m = re.search(r"(\d+[.,]?\d*)", s)
     if not m: return None
     val = float(m.group(1).replace(",", "."))
-    u = (unita or "").lower() + " " + s
+    # PR food-cost-piatto: spazio davanti, sennò l'unità «g» passata a parte non era riconosciuta
+    # (" g" non sta in "g 3") e sotto i 10 g la dose spariva: basilico 3 g, sale 2 g → «senza dose».
+    u = " " + (unita or "").lower() + " " + s
     # pezzi: uovo ~55g, tuorlo ~18g (gestiti a monte col nome)
     if "pz" in u or "pezz" in u or " n" in u:
         return ("pz", int(val))  # segnalo che è in pezzi
     if "kg" in u or "litr" in u or " l" in u: return val
     if "mg" in u: return val / 1_000_000
+    if " cl" in u: return val / 100
     if "ml" in u or " g" in u or "gr" in u or "grammi" in u: return val / 1000
     return val / 1000 if val >= 10 else None
 
@@ -4490,6 +4493,7 @@ def _food_cost_da_ingredienti(ingr_raw, porzioni, prezzi_cache, prezzi_utente=No
     except Exception:
         ingredienti = []
     costo_totale = 0.0; validi = 0; mancanti = 0; da_tuoi = 0
+    righe = []   # PR food-cost-piatto: il dettaglio per riga, per dichiarare cosa manca (non cambia i conti)
     for i in ingredienti:
         if not isinstance(i, dict): continue
         nome_i = i.get("nome", "")
@@ -4502,11 +4506,19 @@ def _food_cost_da_ingredienti(ingr_raw, porzioni, prezzi_cache, prezzi_utente=No
                 if k in nl or nl in k: pu = v; break
             kg = kg[1] * pu if pu else None
         prezzo, fonte = _prezzo_kg_src(nome_i, prezzi_cache, prezzi_utente)
+        riga = {"nome": nome_i, "quantita": qta if qta != "" else None, "unita": unita or None,
+                "prezzo_kg": prezzo, "fonte": fonte, "costo": None, "mancante": None}
         if isinstance(kg, (int, float)) and prezzo is not None:
             costo_totale += kg * prezzo; validi += 1
+            riga["costo"] = round(kg * prezzo, 3)
             if fonte == "tuo": da_tuoi += 1
         elif prezzo is None and nome_i:
             mancanti += 1
+            riga["mancante"] = "prezzo"
+        else:
+            riga["mancante"] = "quantita"
+        if nome_i:
+            righe.append(riga)
     try:
         porz = int(re.search(r"\d+", str(porzioni)).group()) if porzioni else 4
     except Exception:
@@ -4529,49 +4541,69 @@ def _food_cost_da_ingredienti(ingr_raw, porzioni, prezzi_cache, prezzi_utente=No
     else:
         fonte_piatto = "riferimento"
     return {"costo_porzione": cp, "validi": validi, "mancanti": mancanti,
-            "copertura": round(cop, 2), "da_tuoi": da_tuoi, "fonte_piatto": fonte_piatto}
+            "copertura": round(cop, 2), "da_tuoi": da_tuoi, "fonte_piatto": fonte_piatto,
+            "righe": righe, "costo_righe_con_prezzo": round(costo_totale / porz, 2) if validi else None}
 
 @bp.route("/v1/menu/food-cost", methods=["POST"])
 def menu_food_cost():
     """Food cost delle voci di un menu, riusando il motore a 3 stati del Planner
     (prezzo TUO > grafo > ISMEA) con la soglia di onestà (>=50% copertura, >=2 validi).
     Ogni voce porta i suoi ingredienti con grammature; dove mancano quantità o prezzi,
-    si DICHIARA, non si approssima (precisazione revisore sul food cost)."""
+    si DICHIARA, non si approssima (precisazione revisore sul food cost).
+    PR food-cost-piatto: se una voce non ha dosi negli ingredienti ma le ha SCRITTE nella
+    descrizione («spaghetti 100 g, pomodoro 150 g»), si leggono da lì (food_cost_testo, senza AI).
+    Ogni voce porta le sue righe (prezzo mancante / quantità mancante per riga) e, se il costo non
+    passa la soglia, il totale PARZIALE delle sole righe con prezzo, dichiarato come tale."""
     from flask import request, jsonify
+    from food_cost_testo import grammature_da_testo, ha_grammature
     body = request.get_json(silent=True) or {}
     voci = body.get("voci", []) or []
+    if not isinstance(voci, list):
+        voci = []
     prezzi_cache = _carica_prezzi_cache()
     prezzi_utente = _carica_prezzi_utente()
     out = []; totale = 0.0; n_cost = 0; usa_tuoi = False
-    for v in voci:
+    for v in voci[:200]:
+        if not isinstance(v, dict):
+            continue
         nome = (v.get("nome") or "").strip() or "—"
         ingr = v.get("ingredienti") or []
         norm = []
-        for i in ingr:
+        for i in ingr if isinstance(ingr, list) else []:
             if isinstance(i, str):
                 norm.append({"nome": i})
             elif isinstance(i, dict):
                 norm.append(i)
+        da_descrizione = False
+        desc = v.get("descrizione")
+        if not ha_grammature(norm) and isinstance(desc, str) and desc.strip():
+            lette = grammature_da_testo(desc)
+            if ha_grammature(lette):
+                norm = lette; da_descrizione = True
         fc = _food_cost_da_ingredienti(norm, 1, prezzi_cache, prezzi_utente)
         cp = fc.get("costo_porzione")
+        righe = fc.get("righe") or []
+        n_ok = sum(1 for r in righe if r.get("costo") is not None)
         if cp is not None:
             totale += cp; n_cost += 1
             if fc.get("fonte_piatto") in ("tuo", "misto"):
                 usa_tuoi = True
             stato = "calcolato"
         else:
-            senza_q = True
-            for i in norm:
-                if isinstance(i, dict) and (i.get("quantita") or i.get("quantità")):
-                    senza_q = False; break
-            stato = "senza_grammature" if (senza_q or not norm) else "prezzi_insufficienti"
-        out.append({"nome": nome, "costo": cp, "stato": stato,
-                    "fonte": fc.get("fonte_piatto"), "copertura": fc.get("copertura"),
-                    "validi": fc.get("validi"), "mancanti": fc.get("mancanti")})
+            stato = "senza_grammature" if not ha_grammature(norm) else "prezzi_insufficienti"
+        voce = {"nome": nome, "costo": cp, "stato": stato,
+                "fonte": fc.get("fonte_piatto"), "copertura": fc.get("copertura"),
+                "validi": fc.get("validi"), "mancanti": fc.get("mancanti"),
+                "righe": righe, "righe_con_costo": n_ok, "righe_totali": len(righe),
+                "parziale": n_ok < len(righe),
+                "grammature_da_descrizione": da_descrizione}
+        if cp is None and n_ok:
+            voce["costo_parziale"] = fc.get("costo_righe_con_prezzo")
+        out.append(voce)
     return jsonify({
         "voci": out,
         "totale_calcolato": round(totale, 2) if n_cost else None,
-        "n_calcolate": n_cost, "n_voci": len(voci),
+        "n_calcolate": n_cost, "n_voci": len(out),
         "fonte": ("prezzi tuoi dove disponibili, poi grafo/ISMEA" if usa_tuoi
                   else "prezzi di riferimento (grafo/ISMEA orientativi)"),
         "nota": "Food cost reale dove ci sono grammature e prezzi; dove mancano, è dichiarato, mai approssimato."

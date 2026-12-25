@@ -186,7 +186,9 @@
     if(!nome || !pass){ msg.textContent=_L({it:"Scrivi almeno cosa stai preparando e i passaggi.",en:"Write at least what you're making and the steps.",es:"Escribe al menos qué preparas y los pasos."}); return; }
     msg.textContent=""; go.disabled=true;
     el("an-out").innerHTML='<div class="an-card"><h2>'+_L({it:"Analizzo…",en:"Analysing…",es:"Analizando…"})+'</h2><div class="sk" style="width:90%"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:85%"></div></div>';
-    fetch("/chiedi",{ method:"POST", headers:{"Content-Type":"application/json","X-Device-Id":devId()},
+    // PR chiedi-token: anche la domanda manda il token (idH), così chi è Pro ha il modello Pro
+    // e la quota gratuita è quella dell'account, come sulla pagina Chiedi.
+    fetch("/chiedi",{ method:"POST", headers:idH({"Content-Type":"application/json"}),
       body:JSON.stringify({ domanda: componiDomanda(nome,ingr,pass), lang: lang() }) })
     .then(function(r){ return r.json().catch(function(){return {};}).then(function(d){ return {status:r.status, d:d||{}}; }); })
     .then(function(res){

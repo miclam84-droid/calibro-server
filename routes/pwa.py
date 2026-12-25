@@ -97,6 +97,17 @@ def banco_calcolatori():
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
 
+@bp.route("/banco/food-cost")
+def banco_food_cost():
+    """PR food-cost-piatto — Food cost di un piatto per tutti (anche un utente nuovo, senza ricette):
+    righe ingrediente (quantità, prezzo €/kg €/l €/pezzo, scarto %), porzioni, prezzo di vendita con
+    IVA dichiarata. Conto su POST /calcola (motore.food_cost_piatto, nessuna AI); prezzi proposti dal
+    tuo listino (/v1/listino) se c'è; salvataggio nel Quaderno (/v1/quaderno2/salva)."""
+    from flask import make_response
+    resp = make_response(render_template("banco-food-cost.html"))
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
 @bp.route("/banco/profilo")
 def banco_profilo_page():
     """MEMORIA DEL BANCO — il Profilo Tecnico dell'utente: registra una misura (Mirino, 1 tap)
