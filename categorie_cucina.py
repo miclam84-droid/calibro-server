@@ -13,7 +13,8 @@
 # Come decide categoria_cucina(nodo), in quest'ordine:
 #   1. ECCEZIONI_NOME — nome esatto del nodo -> categoria (errori evidenti e vuoti
 #      su ingredienti base: honey, coffee, pecorino, zucchero…).
-#   2. REGOLE_NOME — prima parola del nome (caffè…, miele…, cacao…, semi di…).
+#   2. REGOLE_NOME — prima parola del nome (caffè…, miele…, cacao…, semi di…,
+#      uovo/albume/tuorlo…, acciuga/alici… — lotto 13).
 #      Alcune regole correggono solo certe categorie (es. «semi di» sposta in
 #      «Frutta secca e semi» solo se l'etichetta diceva cereali o niente: i semi di
 #      finocchio restano spezie).
@@ -268,6 +269,11 @@ NON_ALIMENTI = {
     "castoreum", "musk",
 }
 
+# LOTTO 13 (giro 23/12): ATTREZZI salvati come nodo Prodotto. Non sono ingredienti: niente
+# categoria di cucina e la pagina Famiglie non li mostra (prima finivano in «Altro»).
+# Nome esatto, normalizzato; si allunga voce per voce.
+ATTREZZI = {"aeropress"}
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. REGOLE SULLA PRIMA PAROLA DEL NOME
@@ -299,7 +305,16 @@ REGOLE_NOME = [
       "cappasanta", "polpo", "polipo", "moscardino", "moscardini", "seppia", "seppie",
       "calamaro", "calamari", "totano", "totani", "fasolari", "cannolicchi"},
      "molluschi_crostacei", _DEBOLI | {"pesce"}),
+    # LOTTO 13 (giro 23/12): «Uova» aveva 2 voci. Le uova vere portano etichette fuori tabella
+    # («prodotti avicoli», «prodotti animali», «alimenti»), «animal product» (Ahn) o nessuna:
+    # le decide il nome, solo quando l'etichetta non dice già un reparto. «uova di pesce» resta
+    # pesce (l'etichetta vince) e le uova di pesce senza etichetta sono escluse qui sotto.
+    ({"uovo", "uova", "egg", "eggs", "albume", "albumi", "tuorlo", "tuorli"}, "uova", _DEBOLI),
+    ({"acciuga", "acciughe", "alice", "alici"}, "pesce", _DEBOLI),
 ]
+# «uova di …» che non sono uova da cucina di volatili: per queste decide l'etichetta.
+_UOVA_DI_PESCE = {"pesce", "lompo", "salmone", "trota", "riccio", "ricci", "aringa", "storione",
+                  "muggine", "tonno", "merluzzo", "seppia", "granchio", "luccio"}
 # «semi di …» / «seme di …»: due parole, regola a parte
 _SEMI = ({"semi", "seme"}, "frutta_secca_semi", _DEBOLI | {"cereali"})
 # …ma non i semi usati come spezia: per questi decide l'etichetta (spezia resta spezia;
@@ -361,9 +376,11 @@ def etichetta_conosciuta(etichetta):
 
 
 def e_non_alimento(nodo):
-    """True per le voci della rete aromatica che non sono alimenti (feces, tobacco…)."""
+    """True per le voci della rete aromatica che non sono alimenti (feces, tobacco…)
+    e per gli attrezzi salvati come Prodotto (ATTREZZI: AeroPress)."""
     nome, _ = _scomponi(nodo)
-    return _norm(nome) in NON_ALIMENTI
+    n = _norm(nome)
+    return n in NON_ALIMENTI or n in ATTREZZI
 
 
 def e_nascosto_dalle_categorie(nodo):
@@ -374,10 +391,14 @@ def e_nascosto_dalle_categorie(nodo):
 
 
 def _da_regole_nome(nome_n, da_tabella):
-    parole = nome_n.split(" ")
+    # punteggiatura attaccata alle parole tolta: «Egg, white, raw» -> «egg» (nomi USDA)
+    parole = [w.strip(",;:.!?()/") for w in nome_n.split(" ")]
     if not parole or not parole[0]:
         return None
     p0 = parole[0]
+    if p0 in ("uova", "uovo") and len(parole) >= 3 and parole[1] in ("di", "de") \
+            and parole[2] in _UOVA_DI_PESCE:
+        return None
     if p0 in _SEMI[0] and len(parole) >= 3 and parole[1] in ("di", "de", "of"):
         if parole[2] in _SEMI_SPEZIA:
             return None
@@ -396,7 +417,7 @@ def categoria_cucina(nodo):
     Deterministica, nessun DB."""
     nome, data = _scomponi(nodo)
     nome_n = _norm(nome)
-    if nome_n in NON_ALIMENTI or nome_n in NASCOSTI_DALLE_CATEGORIE:
+    if nome_n in NON_ALIMENTI or nome_n in ATTREZZI or nome_n in NASCOSTI_DALLE_CATEGORIE:
         return ALTRO
     if nome_n in ECCEZIONI_NOME:
         return ECCEZIONI_NOME[nome_n]
