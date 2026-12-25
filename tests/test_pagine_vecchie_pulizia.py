@@ -63,7 +63,8 @@ def test_404_col_design_dell_app(client):
     assert 'class="m-wm"' in html and 'class="b">Bench<' in html
     assert '<footer class="mt-footer-legale"' in html
     assert "Georgia" not in html
-    assert "Non invento una pagina che non esiste" in html
+    assert "Cerca un ingrediente o torna alla home." in html   # testo neutro (rifiniture 22/12)
+    assert "Non invento" not in html
     assert 'href="/nuovo"' in html and 'href="/scienza"' in html
     assert "/lab/" in html               # cerca un ingrediente
 
