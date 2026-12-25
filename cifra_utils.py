@@ -206,18 +206,15 @@ def _calcola_profilo_sicurezza(ph=None, brix=None, aw=None, idratazione=None,
                                trattamento="ignoto", confezionato="ignoto", categoria="ignoto"):
     """Helper condiviso per il profilo sicurezza (endpoint Cifra e quaderno).
     CONTENIMENTO: non restituisce piu' durata, rischio o metodi di conservazione.
-    Riporta solo i dati ricevuti (pH, Aw o la sua stima, temperatura) e il confronto
-    della temperatura con la fascia 4-60 °C. Un valore mancante resta None: la
+    Riporta solo i dati ricevuti (pH, Aw, temperatura) e il confronto della
+    temperatura con la fascia 4-60 °C. Un valore mancante resta None: la
     temperatura assente NON diventa 4 °C e lo 0 °C resta 0.
+    brix e idratazione restano accettati (firma invariata) ma non producono piu' un'Aw.
     """
-    # ── Aw: quella inviata, o la stima di prima (vedi limiti nella PR) ──
+    # ── Aw: SOLO quella inviata dal chiamante (25/12). La stima da Brix (1 - 0,0023·Brix)
+    # o da idratazione (0,95 + 0,0004·idr) non aveva una fonte citata e Cifra la mostra
+    # in classe «ok» (verde) anche su profili non valutabili: tolta, resta None. ──
     aw_stimata = aw
-    if aw_stimata is None:
-        if brix is not None:
-            aw_stimata = round(1.0 - float(brix) * 0.0023, 3)
-        elif idratazione is not None:
-            aw_stimata = round(0.95 + float(idratazione) * 0.0004, 3)
-            aw_stimata = min(aw_stimata, 0.99)
 
     t_cons = float(temperatura) if temperatura is not None else None
     ph_val = float(ph) if ph else None
