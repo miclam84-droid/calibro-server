@@ -13,6 +13,7 @@
 # percentuale gonfiata: le percentuali sono sempre sul totale reale degli
 # ingredienti. Zero scritture — solo SELECT name, data FROM nodes.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 
 from flask import Blueprint, jsonify, render_template
@@ -229,7 +230,7 @@ def copertura_stato_json():
             righe = cur.fetchall()
             cur.close()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     return jsonify(aggrega_copertura(righe))
 
 
@@ -266,7 +267,7 @@ def fenomeni_stato():
             righe = cur.fetchall()
             cur.close()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     fen = []
     n_fonte = n_causalita = n_nulla = 0
     for nid, nome, tipo, data in righe:
@@ -327,7 +328,7 @@ def nucleo_stato():
             totale_ing = cur.fetchone()[0]
             cur.close()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
     core = len(righe)
     con_nutrienti = con_assi_base = solidi = 0

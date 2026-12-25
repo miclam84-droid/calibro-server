@@ -2,6 +2,7 @@
 Tipi: fenomeno, degustazione, abbinamento, diagnosi. Adattato allo schema reale:
 i fenomeni hanno id TESTUALI (fen-*) nella tabella nodes, non interi.
 Non tocca quiz_cache (il vecchio sistema delle lezioni resta com'è)."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from utils import device_id_valido
@@ -122,7 +123,7 @@ def lista_quiz():
     except Exception as e:
         conn.rollback(); _release_conn(conn)
         # Onestà dei dati: errore DB/server -> 500, non 200 con lista vuota.
-        return jsonify({"quiz": [], "errore": str(e)}), 500
+        return jsonify({"quiz": [], "errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/quiz/rispondi", methods=["POST"])
@@ -175,7 +176,7 @@ def rispondi_quiz():
     except Exception as e:
         conn.rollback(); _release_conn(conn)
         # Onestà dei dati: errore DB/server -> 500.
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/quiz/progressi", methods=["GET"])
@@ -207,4 +208,4 @@ def progressi_quiz():
     except Exception as e:
         conn.rollback(); _release_conn(conn)
         # Onestà dei dati: errore DB/server -> 500, non 200 con progressi vuoti.
-        return jsonify({"progressi": {}, "errore": str(e)}), 500
+        return jsonify({"progressi": {}, "errore": _testo_errore(e)}), 500

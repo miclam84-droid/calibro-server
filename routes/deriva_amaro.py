@@ -21,6 +21,7 @@
 #  proprieta["amaro"] + proprieta_meta["amaro"]={stato:derivato, fonte:marcatori molecolari,
 #  formula, stima:true}. Dove il nodo non ha composti amari noti -> NON scrive (amaro resta "—").
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import csv
 import json
@@ -252,4 +253,4 @@ def deriva_amaro():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500

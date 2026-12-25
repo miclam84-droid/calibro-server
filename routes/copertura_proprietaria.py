@@ -13,6 +13,7 @@
 #       &dominio=bar|cucina   (filtro opzionale)
 #       &min_composti=3       (solo nodi con almeno N composti; default 1)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from routes.admin import _admin_ok
@@ -85,6 +86,6 @@ def copertura_proprietaria():
         import traceback
         try: conn.rollback()
         except Exception: pass
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:400]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)

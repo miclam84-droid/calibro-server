@@ -14,6 +14,7 @@
 # Uso:  /admin/importa-biodiversita            (anteprima)
 #       /admin/importa-biodiversita?esegui=1   (scrive)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, re, unicodedata
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
@@ -57,7 +58,7 @@ def importa_biodiversita():
     try:
         voci = json.load(open(_PATH, encoding="utf-8"))
     except Exception as e:
-        return jsonify({"errore": "seed non leggibile: " + str(e)[:150]}), 500
+        return jsonify({"errore": "seed non leggibile: " + _testo_errore(e)}), 500
     if not isinstance(voci, list):
         return jsonify({"errore": "il seed deve essere una lista di voci"}), 400
 
@@ -148,7 +149,7 @@ def importa_biodiversita():
         except Exception:
             pass
         import traceback
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:500]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         cur.close()
         _release_conn(conn)

@@ -1,6 +1,7 @@
 # ============================================================
 # routes/chat.py — chat AI, nodo, calcolatori.
 # Dipende da: db, ai, contenuto, utils, motore.
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from routes.stato import segna_studiato
 from flask import Blueprint, request, jsonify, Response, stream_with_context
 from db import carica_grafo, _dati, _get_conn, _release_conn
@@ -1161,7 +1162,7 @@ def chiedi_stream():
                                    "nome": f"{_slug(titolo)}.{ext}", "etichetta": titolo, "formato": ext})
                         ris_tool = {"ok": True, "file": f"{titolo}.{ext}", "scaricabile": True}
                     except Exception as _e:
-                        ris_tool = {"ok": False, "errore": str(_e)[:140]}
+                        ris_tool = {"ok": False, "errore": _testo_errore(_e)}
                     messages2 = messages + [
                         {"role": "assistant", "content": [{"type": "tool_use",
                             "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
@@ -1329,10 +1330,10 @@ def chiedi_stream():
                 try:
                     yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
                                "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
-                               "esito_server": "errore", "errore": str(e)[:300]})
+                               "esito_server": "errore", "errore": _testo_errore(e)})
                 except Exception:
                     pass
-            yield sse({"tipo": "error", "messaggio": str(e)[:120]})
+            yield sse({"tipo": "error", "messaggio": _testo_errore(e)})
 
     # ── STEP 2 · PORTA A — orchestratore unificato, dietro FEATURE FLAG (OFF di default).
     # Flag off => gira SOLO genera() qui sopra (percorso attuale, byte-identico). Rollback = env off,
@@ -1370,7 +1371,7 @@ def chiedi_stream():
             except Exception as _e:
                 if not _committed:
                     yield from genera(); return      # pre-commit: ancora sicuro ripiegare
-                yield sse({"tipo": "error", "messaggio": str(_e)[:120]})  # post-commit: solo error
+                yield sse({"tipo": "error", "messaggio": _testo_errore(_e)})  # post-commit: solo error
             return
         if _primo in ("calcolo", "file", "navigazione"):
             # operativi dentro il banco: per ora serviti dal percorso attuale (pre-commit fallback).
@@ -1397,7 +1398,7 @@ def chiedi_stream():
             _pd = os.environ.get("MATTER_ORCHESTRATORE_PAGINA_DEVICE", "").strip()
             if _pd and device_id == _pd:
                 _errw = (_rw or {}).get("errore") or "nessun risultato"
-                yield sse({"tipo": "token", "delta": "[diag ad_web] " + str(_errw)[:400]})
+                yield sse({"tipo": "token", "delta": "[diag ad_web] " + _testo_errore(_errw)})
                 yield sse({"tipo": "done"}); return
             yield from genera(); return                # web muto/errore: nulla di committato -> ripiego
         # RIMBORSO QUOTA: la risposta viene dal web, non dal banco -> non consuma una delle 3

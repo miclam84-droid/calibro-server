@@ -28,6 +28,7 @@
 # (Sonnet streaming, route_chat, web, Haiku). Gli adattatori ritornano tokens=0
 # per NON doppiare il conteggio; i diritti d'uso (messaggi) li gestisce quota.py.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json as _json
 
@@ -205,7 +206,7 @@ def flusso_scienza(ctx):
                            "nome": f"{_slug(titolo)}.{ext}", "etichetta": titolo, "formato": ext}
                     ris_tool = {"ok": True, "file": f"{titolo}.{ext}", "scaricabile": True}
                 except Exception as _e:
-                    ris_tool = {"ok": False, "errore": str(_e)[:140]}
+                    ris_tool = {"ok": False, "errore": _testo_errore(_e)}
                 messages2 = messages + [
                     {"role": "assistant", "content": [{"type": "tool_use",
                         "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
@@ -358,7 +359,7 @@ def flusso_scienza(ctx):
         # L'utente ha chiuso la connessione: chiusura pulita, nessun errore propagato.
         return
     except Exception as e:
-        yield {"tipo": "error", "messaggio": str(e)[:120]}
+        yield {"tipo": "error", "messaggio": _testo_errore(e)}
 
 
 def ad_scienza(ctx, accumulato=None):
@@ -423,7 +424,7 @@ def ad_generale(ctx, accumulato=None):
             return {"testo": "", "tokens": 0, "errore": "risposta_vuota"}
         return {"testo": out, "tokens": 0}
     except Exception as e:
-        return {"testo": "", "tokens": 0, "errore": str(e)[:140]}
+        return {"testo": "", "tokens": 0, "errore": _testo_errore(e)}
 
 
 # ── WEB — avvolge _ricerca_web_openai (OpenAI Responses + web_search_preview) ──
@@ -434,7 +435,7 @@ def ad_web(ctx, accumulato=None):
         from routes.admin import _ricerca_web_openai as web_fn
     testo, err = web_fn(domanda, "gpt-4o-mini")
     if err:
-        return {"testo": testo or "", "tokens": 0, "errore": str(err)[:140]}
+        return {"testo": testo or "", "tokens": 0, "errore": _testo_errore(err, contesto="ad_web")}
     return {"testo": testo or "", "tokens": 0}
 
 
@@ -468,7 +469,7 @@ def ad_file(ctx, accumulato=None):
                 "widget": {"tipo": "download", "id": fid, "nome": f"{_slug(titolo)}.{ext}",
                            "etichetta": titolo, "formato": ext}}
     except Exception as e:
-        return {"testo": "", "tokens": 0, "errore": str(e)[:140]}
+        return {"testo": "", "tokens": 0, "errore": _testo_errore(e)}
 
 
 # ── PULL SCIENZA (contesto) — grafo + Quaderno per la porta FAB ───────────────
@@ -487,7 +488,7 @@ def pull_scienza(ctx):
                 "grounding": asm["grounding"], "ha_contesto": bool(asm["contesto"]),
                 "stato_grounding": asm.get("stato_grounding", "assente")}
     except Exception as e:
-        return {"errore": str(e)[:140]}
+        return {"errore": _testo_errore(e)}
 
 
 # ── Registro degli adattatori (iniettabile nell'orchestratore) ────────────────

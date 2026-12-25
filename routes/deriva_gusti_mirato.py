@@ -13,6 +13,7 @@
 # d'arancio, bottarga) sono ESCLUSI di proposito: gusto base non ne hanno o
 # USDA non li copre. DRY-RUN di default; scrive con &esegui=1.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -132,7 +133,7 @@ def deriva_gusti_mirato():
                 conn.rollback()
             except Exception:
                 pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             try:

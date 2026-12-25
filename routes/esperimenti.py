@@ -8,6 +8,7 @@
 
 Collaudo 22-12: prima «Salvato nel Quaderno ✓» scriveva solo in esperimenti_completati, che il
 Quaderno non legge (legge quaderno_record via /v1/quaderno2/lista): il Quaderno restava vuoto."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 import re
 
@@ -91,7 +92,7 @@ def get_elenco():
         try: conn.rollback()
         except Exception: pass
         # Onestà dei dati: errore DB -> 500 (la pagina non mostra un numero inventato).
-        return jsonify({"esperimenti": [], "errore": str(e)[:100]}), 500
+        return jsonify({"esperimenti": [], "errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -117,7 +118,7 @@ def get_esperimento(fenomeno_id):
         try: conn.rollback()
         except Exception: pass
         # Onestà dei dati: errore DB/server -> 500 (il "nessun esperimento" valido resta 200 sopra).
-        return jsonify({"esperimento": None, "errore": str(e)[:100]}), 500
+        return jsonify({"esperimento": None, "errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -194,7 +195,7 @@ def completa_esperimento():
         try: conn.rollback()
         except Exception: pass
         # Onestà dei dati: errore DB/server -> 500. Niente finto "ok" su scrittura fallita.
-        return jsonify({"errore": str(e)[:100]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)
 
@@ -225,6 +226,6 @@ def miei_esperimenti():
         try: conn.rollback()
         except Exception: pass
         # Onestà dei dati: errore DB/server -> 500, non 200 con lista vuota.
-        return jsonify({"esperimenti": [], "errore": str(e)[:100]}), 500
+        return jsonify({"esperimenti": [], "errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)

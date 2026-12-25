@@ -3,6 +3,7 @@
 # Route spostate da app.py senza modifiche di comportamento
 # (@app.route -> @bp.route). Dipende solo da flask + db.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, render_template, jsonify, request, redirect
 import os as _os, time as _time
 # versione build per cache-busting dei moduli lazy (Railway espone il commit, fallback a timestamp d'avvio)
@@ -303,7 +304,7 @@ def health():
         nodi = r["n"] if r else 0
         return jsonify({"status": "ok", "nodi": nodi, "ts": time.time()})
     except Exception as e:
-        return jsonify({"status": "error", "detail": str(e)}), 500
+        return jsonify({"status": "error", "detail": _testo_errore(e)}), 500
 
 @bp.route("/health/check")
 def health_check():
@@ -326,7 +327,7 @@ def health_check():
         if lat > 2000:
             problemi.append(f"DB lento ({lat}ms)")
     except Exception as e:
-        stato["componenti"]["db"] = {"ok": False, "errore": str(e)[:100]}
+        stato["componenti"]["db"] = {"ok": False, "errore": _testo_errore(e)}
         problemi.append("DB non raggiungibile")
     # 2) provider AI configurati (presenza chiavi, non chiamate — per non spendere)
     for prov, env in [("anthropic", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY"),

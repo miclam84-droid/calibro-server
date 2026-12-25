@@ -4,6 +4,7 @@ Il "cervello" (proposte dal Flavor Network) è già in routes/api.py (/v1/menu/p
 Qui: salvare un menu creato dall'utente, recuperarlo, generarne il QR.
 V2 (analisi equilibrio del menu-insieme) arriverà come endpoint separato.
 """
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, io, uuid, time, hmac, hashlib, logging, threading
 from flask import Blueprint, request, jsonify, send_file
 
@@ -191,7 +192,7 @@ def menu_filosofia():
             "macro_ingredienti_target": data.get("macro_ingredienti_target", []),
         })
     except Exception as e:
-        return jsonify({"errore": "generazione filosofia fallita", "dettaglio": str(e)[:120]}), 200
+        return jsonify({"errore": "generazione filosofia fallita", "dettaglio": _testo_errore(e)}), 200
 
 
 def _righe_da_verificare(voci, lingua="it"):
@@ -574,7 +575,7 @@ def menu_crea():
         if _colonna_mancante(e):
             _log.error("menu_crea: colonna proprietario mancante (G1 non applicato)")
             return _risposta_503()
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release(c)
 
@@ -664,7 +665,7 @@ def menu_salva(mid):
         c.rollback()
         if _colonna_mancante(e):
             return _risposta_503()
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release(c)
 
@@ -1178,7 +1179,7 @@ def menu_upload_logo():
             return jsonify({"url": url, "public_id": public_id})
         return jsonify({"errore": "upload fallito (Cloudinary non configurato o errore)"}), 500
     except Exception as e:
-        return jsonify({"errore": f"upload: {e}"}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 # ── RENDER MENU DA BODY (per menu in localStorage senza id server-side) ──

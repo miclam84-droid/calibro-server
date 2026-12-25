@@ -281,25 +281,22 @@ def _oss_teardown(exc):
 def _handle_uncaught(e):
     """Handler globale: qualsiasi eccezione non gestita non restituisce più
     uno stack trace crudo, ma una risposta pulita. JSON per le API, testo per il resto.
-    L'eccezione è già loggata da teardown_request."""
+    L'eccezione si registra qui (errori_interni.registra: log del server ripulito + Sentry)."""
     from werkzeug.exceptions import HTTPException
     # lascio passare i 4xx voluti (404, 403, 400...) senza trasformarli
     if isinstance(e, HTTPException) and e.code and e.code < 500:
         return e
-    # registro l'eccezione su Sentry PRIMA di restituire la risposta pulita.
-    # (l'handler cattura tutto, quindi senza questo Sentry non vedrebbe l'errore)
-    try:
-        import sentry_sdk
-        sentry_sdk.capture_exception(e)
-    except Exception:
-        pass
+    # PR errori-generici: il dettaglio (ripulito) va nel log del server e su Sentry con un codice
+    # di riferimento; al client solo il messaggio generico nella sua lingua, con lo stesso codice.
+    import errori_interni as _ei
+    msg, rif = _ei.errore_con_rif(e)
     try:
         p = request.path or ""
     except Exception:
         p = ""
     if p.startswith("/v1/") or p in ("/chiedi", "/calcola", "/nodo") or p.startswith("/api/"):
-        return jsonify({"errore": "Si è verificato un problema temporaneo. Riprova tra poco."}), 500
-    return "Si è verificato un problema temporaneo. Riprova tra poco.", 500
+        return jsonify({"errore": msg, "rif": rif}), 500
+    return msg, 500
 
 
 _PAGINA_404 = """<!doctype html><html lang="it"><head><meta charset="utf-8">
