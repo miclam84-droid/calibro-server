@@ -661,6 +661,32 @@ def init_db():
     else:
         click.echo("DATABASE_URL non impostato — skip")
 
+@app.cli.command("migra-collegamento")
+@click.option("--prova", is_flag=True, help="Esegue tutto in una transazione e la annulla.")
+def migra_collegamento(prova):
+    """D0 M1: crea (idempotente) le 5 tabelle del collegamento Matter–Cifra.
+    SOLO a mano e SOLO con autorizzazione esplicita: dalla Console Railway
+    `flask migra-collegamento --prova`, poi `flask migra-collegamento`. Non parte all'avvio."""
+    import collegamento as _coll
+    import config as _cfg
+    if not _cfg.DATABASE_URL:
+        click.echo("DATABASE_URL non impostato — nessuna modifica")
+        return
+    from db import connessione
+    with connessione() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = current_schema() AND table_name = ANY(%s)", (list(_coll.TABELLE),))
+        prima = sorted(r[0] for r in cur.fetchall())
+        _coll.assicura_schema(cur)
+        if prova:
+            conn.rollback()
+            click.echo("PROVA: annullato. Tabelle già presenti: %s" % (", ".join(prima) or "nessuna"))
+            return
+        conn.commit()
+    click.echo("OK: tabelle del collegamento presenti (%s). Già c'erano: %s"
+               % (", ".join(_coll.TABELLE), ", ".join(prima) or "nessuna"))
+
 @app.cli.command("import-usda")
 def import_usda():
     """DS4 — Importa parametri fisici da USDA FoodData Central.
