@@ -7,6 +7,9 @@
 # questo loader, se il nodo non esiste, LO CREA (type 'Prodotto', id bio-<slug>). Cosi'
 # la mappa puo' passare da ~38 voci a centinaia senza dipendere da nodi preesistenti.
 #
+# Ricerca del nodo esistente per CHIAVE dell'Atlante (atlante_doppioni.py, lotto 13e): nome
+# senza sigle DOP/IGP né punteggiatura; tra due doppioni vince quello che ha già la regione.
+#
 # Merge non distruttivo: sui nodi esistenti fa data = data || {campi biodiversita},
 # quindi NON perde i campi gia' presenti (composti, specie, gusto...).
 #
@@ -19,6 +22,7 @@ import os, json, re, unicodedata
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from routes.admin import _admin_ok
+import atlante_doppioni as _ad
 
 bp_importa_biodiversita = Blueprint("importa_biodiversita", __name__)
 
@@ -65,6 +69,11 @@ def importa_biodiversita():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        # SEED GEMELLA (lotto 13e): indice dei nodi per CHIAVE dell'Atlante (nome senza sigle di
+        # tutela né punteggiatura). Prima la ricerca era sul nome esatto e «Fico Bianco del Cilento»
+        # creava bio-* accanto a «Fico bianco del Cilento DOP».
+        cur.execute("SELECT id, name, (data ? 'regione') FROM nodes WHERE type IN ('Ingrediente','Prodotto')")
+        indice = _ad.indice_nodi(cur.fetchall())
         creati = 0
         arricchiti = 0
         saltati = 0
@@ -97,20 +106,19 @@ def importa_biodiversita():
                 payload["paese"] = paese
             pj = json.dumps(payload, ensure_ascii=False)
 
-            # nodo esistente con lo stesso nome? (arricchisci, non duplicare)
-            cur.execute(
-                "SELECT id FROM nodes WHERE type IN ('Ingrediente','Prodotto') "
-                "AND lower(name)=lower(%s) ORDER BY (id LIKE 'ahn_%%') DESC LIMIT 1",
-                (nome,),
-            )
-            r = cur.fetchone()
+            # nodo esistente con la stessa chiave? (arricchisci, non duplicare). Se due nodi hanno la
+            # stessa chiave (un doppione ing-/bio-), si arricchisce quello già nell'Atlante: al
+            # doppione a cui il lotto 13e ha tolto la regione non la si rimette.
+            r = _ad.scegli_nodo(indice, nome)
             if r:
-                nid = r[0]
+                nid = r
                 azione = "arricchito (" + nid + ")"
                 if esegui:
                     cur.execute("UPDATE nodes SET data = COALESCE(data,'{}'::jsonb) || %s::jsonb WHERE id=%s",
                                 (pj, nid))
                     arricchiti += 1
+                if regione:
+                    _ad.segna_regione(indice, nid, nome)
             else:
                 nid = "bio-" + _slug(nome)
                 azione = "creato (nuovo)"
@@ -122,6 +130,8 @@ def importa_biodiversita():
                         (nid, nome, "cucina", pj),
                     )
                     creati += 1
+                if regione:
+                    _ad.segna_regione(indice, nid, nome)
 
             chiave = regione or area   # raggruppa per territorio (regione IT o area mondo)
             per_regione[chiave] = per_regione.get(chiave, 0) + 1
