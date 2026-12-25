@@ -159,70 +159,13 @@ def segna_studiato(fenomeno_id):
     finally:
         _release_conn(conn)
 
-def _tabella_esiste(cur, nome):
-    """True se la tabella `nome` esiste nello schema corrente (sola lettura del catalogo)."""
-    cur.execute("SELECT to_regclass(%s) IS NOT NULL", (nome,))
-    r = cur.fetchone()
-    return bool(r and r[0])
-
-
-def merge_device_su_utente(device_id, user_id):
-    """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince.
-    Sposta sull'account anche lo storico del banco (misure_banco), nella stessa transazione.
-    Il Quaderno no: passa sull'account solo con il sì dell'utente (routes/quaderno_unico.py).
-
-    Usa una connessione SUA: va chiamata DOPO il commit della transazione che ha attivato
-    l'account o creato la sessione (verifica email, login), altrimenti il primo controllo
-    (puo_scrivere: account attivo ADESSO, dati committati) non vede l'attivazione.
-    Restituisce l'esito (revisore 19/12 notte), senza mai sollevare eccezioni:
-      None                 niente da fare (manca il device o l'utente)
-      "fatto"              dati del device spostati sull'account (commit fatto)
-      "account_non_attivo" account non attivo o non più esistente: nulla scritto
-      "errore"             errore del database: tutto annullato, i dati restano sul device"""
-    # #810: il token di sessione non è mai un device_id; qui serve un UUID valido.
-    if not device_id_valido(device_id, uuid=True) or not user_id:
-        return None
-    conn = _get_conn()
-    try:
-        cur = conn.cursor()
-        if not puo_scrivere(cur, "user", user_id):
-            conn.rollback()
-            return "account_non_attivo"
-        _init_tabella(cur)
-        # per ogni fenomeno del device, sposta su user se non esiste o se è più recente
-        cur.execute("""
-            INSERT INTO stato_fenomeni (chiave_tipo, chiave, fenomeno, stato, valore, unita, grezzo, in_finestra, quando)
-            SELECT 'user', %s, fenomeno, stato, valore, unita, grezzo, in_finestra, quando
-            FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s
-            ON CONFLICT (chiave_tipo, chiave, fenomeno)
-            DO UPDATE SET stato=EXCLUDED.stato, valore=EXCLUDED.valore, unita=EXCLUDED.unita,
-                          grezzo=EXCLUDED.grezzo, quando=EXCLUDED.quando
-            WHERE stato_fenomeni.quando < EXCLUDED.quando
-        """, (str(user_id), device_id))
-        # merge anche lo STORICO del banco (append, nessun conflitto: sposto le righe device su user).
-        # Le tabelle che nascono al primo uso (misure_banco, quaderno_record) si toccano solo se
-        # esistono: su un database dove nessuno le ha ancora usate non c'è niente da spostare, e
-        # un UPDATE su una tabella assente annullerebbe tutta l'unione.
-        if _tabella_esiste(cur, "misure_banco"):
-            cur.execute("""UPDATE misure_banco SET chiave_tipo='user', chiave=%s
-                           WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
-        # Il QUADERNO qui NON si sposta (revisore 23/12, PR #835 giro 2): su un telefono condiviso
-        # le voci anonime possono essere di un'altra persona. Passano sull'account solo con un sì
-        # esplicito: POST /v1/quaderno2/dispositivo/sposta (routes/quaderno_unico.py).
-        # NB: misure_banco e stato_fenomeni (sopra) si spostano ancora in automatico, come prima di
-        # questa PR: stesso problema, segnalato al revisore, da decidere a parte.
-        # rimuovo le righe del device (ora fuse nell'account)
-        cur.execute("DELETE FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s", (device_id,))
-        conn.commit()
-        return "fatto"
-    except Exception:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        return "errore"
-    finally:
-        _release_conn(conn)
+# Nessuna unione automatica dispositivo → account (PR misure-consenso, revisore 23/12).
+# Prima, al login e alla conferma dell'email, merge_device_su_utente spostava sull'account di chi
+# accedeva lo stato dei fenomeni (stato_fenomeni) e lo storico della Memoria del banco
+# (misure_banco) scritti da anonimo su quel telefono: su un telefono condiviso finivano
+# nell'account di un'altra persona. Ora restano sul telefono finché l'utente non dice sì alla
+# stessa domanda del Quaderno: GET /v1/quaderno2/dispositivo + POST /v1/quaderno2/dispositivo/sposta
+# (routes/quaderno_unico.py), con gli id esatti dell'anteprima.
 
 
 # ============================================================

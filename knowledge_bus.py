@@ -124,7 +124,10 @@ def knowledge_bus(nome_ingrediente, dd_nodo=None, layers=None):
         out["knowledge_layers"]["cultural"] = cult
     # LAYER PRODUCTS (allergeni dal grafo + OpenFoodFacts se richiesto)
     if "products" in layers:
-        prod = {"allergeni": (dd.get("operativo",{}) or {}).get("allergeni",[])}
+        # lista vuota per dato mancante != «senza allergeni»: lo stato lo dice (campi additivi, 23/12)
+        from semaforo_haccp import stato_allergeni
+        _all, _all_stato, _all_motivo = stato_allergeni(dd.get("operativo"))
+        prod = {"allergeni": _all, "allergeni_stato": _all_stato, "allergeni_motivo": _all_motivo}
         if "products_live" in layers:  # chiamata OFF solo se richiesta (e' lenta)
             prod["openfoodfacts"] = layer_products_off(nome_ingrediente).get("dati", {})
         out["knowledge_layers"]["products"] = prod

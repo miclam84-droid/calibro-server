@@ -1412,18 +1412,21 @@ def cifra_ingrediente(nodo_id):
         r = rows[0]
         nome = _c(r,"name",1); data = _c(r,"data",2)
         dd = data if isinstance(data, dict) else (_j.loads(data) if data else {})
-        op = dd.get("operativo", {})
+        op = dd.get("operativo") or {}
         yld = op.get("yield", 100)
         molt = round(100 / yld, 3) if yld else 1.0
-        sl = op.get("shelf_life_giorni", 999)
-        if sl <= 2: semaforo = "rosso"
-        elif sl <= 7: semaforo = "giallo"
-        else: semaforo = "verde"
+        # Un dato mancante non diventa mai «sicuro»: niente piu' 999 giorni -> verde (23/12).
+        from semaforo_haccp import valuta_shelf_life, stato_allergeni
+        sl, semaforo, sl_motivo = valuta_shelf_life(op)
+        allergeni, all_stato, all_motivo = stato_allergeni(op)
         return jsonify({
             "nome": nome, "yield_perc": yld, "scarto_perc": op.get("scarto_perc", 100-yld),
-            "moltiplicatore_costo_reale": molt, "allergeni": op.get("allergeni", []),
+            "moltiplicatore_costo_reale": molt, "allergeni": allergeni,
             "shelf_life_giorni": sl, "conservazione": op.get("conservazione", ""),
             "semaforo_haccp": semaforo, "stagione": op.get("stagione", ""),
+            # campi nuovi, additivi: null quando il dato c'e'
+            "shelf_life_motivo": sl_motivo,
+            "allergeni_stato": all_stato, "allergeni_motivo": all_motivo,
         })
     except Exception as e:
         return jsonify({"errore": _testo_errore(e)}), 500

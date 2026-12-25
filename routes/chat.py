@@ -497,6 +497,12 @@ def _rimborsa_trial(row_id):
             pass
 
 
+def _contesto_vuoto():
+    """Contesto vuoto ma valido quando il grafo non trova fenomeni (cerca_contesto -> None).
+    Uno solo per /chiedi e /chiedi/stream: costruisci_prompt lo regge (for su lista vuota)."""
+    return {"fenomeni": [], "errori": [], "prodotti_fisici": []}
+
+
 @bp.route("/chiedi", methods=["POST"])
 def chiedi():
     # IN4: rate limiting per IP. IP solo dal proxy fidato (utils.ip_client), mai il primo
@@ -703,7 +709,7 @@ def chiedi():
         suggeriti = fenomeni_suggeriti(db)
         log_evento("fallback", domanda, esito="nessun_nodo_ai_generale")
         # contesto vuoto ma valido: costruisci_prompt lo regge (for su lista vuota)
-        contesto = {"fenomeni": [], "errori": [], "prodotti_fisici": []}
+        contesto = _contesto_vuoto()
         fallback_suggeriti = [{"id": f["id"], "nome": f["nome"], "dominio": f["dominio"],
                                "target": f["target"]} for f in suggeriti]
 
@@ -1035,6 +1041,8 @@ def chiedi_stream():
                 pass
             if not contesto:
                 contesto = cerca_contesto(db, domanda)
+            if not contesto:   # nessun fenomeno: stesso contesto vuoto di /chiedi
+                contesto = _contesto_vuoto()
             prompt = costruisci_prompt(domanda, contesto, lang=lang)
             try:
                 from grounding_bar_bakery import grounding_per_richiesta

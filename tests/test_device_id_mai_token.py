@@ -111,14 +111,6 @@ def test_stato_token_rifiutato_uuid_accettato(monkeypatch):
         assert stato._chiave_utente() == (None, None)
 
 
-def test_stato_merge_ignora_token(monkeypatch):
-    import routes.stato as stato
-    chiamate = []
-    monkeypatch.setattr(stato, "_get_conn", lambda: chiamate.append(1) or (_ for _ in ()).throw(AssertionError))
-    stato.merge_device_su_utente(TOKEN, 5)       # nessuna connessione aperta
-    assert chiamate == []
-
-
 def test_limitatori_trattano_il_token_come_assente(monkeypatch):
     monkeypatch.setattr(utils, "ip_client", lambda: "9.9.9.9")
     with _ctx(headers={"X-Device-Id": TOKEN}):
@@ -235,9 +227,6 @@ def test_api_esperimento_utente_token_rifiutato_uuid_accettato(monkeypatch):
 _LETTURA = re.compile(r"""headers\.get\(\s*["']X-Device-Id["']"""
                       r"""|\.get\(\s*["'](device_id|account_id|device|dev)["']""")
 _ECCEZIONI = {
-    # merge al login: il valore va a stato.merge_device_su_utente, che lo controlla
-    # (device_id_valido uuid=True). auth_routes.py non si tocca: lo modifica la PR #790.
-    ("routes/auth_routes.py", 'request.headers.get("X-Device-Id","").strip()'),
     # menu: _uuid_dispositivo applica l'helper (uuid=True) prima del controllo canonico
     ("routes/menu_builder.py", 'request.headers.get("X-Device-Id")'),
     # salva esperimento: guarda solo SE un device è stato mandato (per il 400), non lo usa
