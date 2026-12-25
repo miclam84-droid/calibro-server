@@ -343,12 +343,86 @@ def test_avvia_rifiuti_senza_scrivere_richieste(amb):
     assert _avvia(etichetta_referente=None)[0].status_code == 201
 
 
-def test_avvia_e_scambia_limite_per_ip(amb):
+def _limite(nuova, chiave):
+    return _sql(nuova, "SELECT coalesce(sum(conteggio), 0) FROM collegamento_limiti WHERE chiave = %s",
+                (chiave,))[0][0]
+
+
+def test_limiti_avvio_ordine_di_grandezza():
+    """Tre livelli (revisore 25/12): attività < IP < globale, finestra di 15 minuti."""
+    assert C.LIMITE_AVVIO_ATTIVITA < C.LIMITE_AVVIO_IP < C.LIMITE_AVVIO_GLOBALE
+    assert C.FINESTRA_IP_SECONDI == 900
+
+
+def test_attivita_oltre_il_limite_non_blocca_un_altra_dietro_lo_stesso_ip(amb):
     ip = {"X-Real-IP": "10.250.0.1"}
-    codici = [_avvia(headers=ip)[0].status_code for _ in range(11)]
-    assert codici[:10] == [201] * 10 and codici[10] == 429
+    codici = [_avvia(attivita="att-A", headers=ip)[0] for _ in range(C.LIMITE_AVVIO_ATTIVITA + 1)]
+    assert [r.status_code for r in codici[:-1]] == [201] * C.LIMITE_AVVIO_ATTIVITA
+    assert codici[-1].status_code == 429 and codici[-1].get_json()["codice"] == "troppe_richieste_attivita"
+    assert int(codici[-1].headers["Retry-After"]) >= 1
+    r, v = _avvia(attivita="att-B", headers=ip)                      # stessa IP, altra attività
+    assert r.status_code == 201
+    # stesso id attività sotto un altro conto Cifra: è un'altra attività
+    assert _avvia(attivita="att-A", conto="conto-2", headers=ip)[0].status_code == 201
+    # scambia conta sull'attività della richiesta: att-A è esaurita, att-B no
+    rid_a = codici[0].get_json()["richiesta_id"]
+    assert _conferma(rid_a, _dettagli(rid_a).get_json()).status_code == 200
+    s = _cl().post("/v1/collegamento/scambia", json={"richiesta_id": rid_a, "code_verifier": _verifier(),
+                                                     "segreto_client": SEG}, headers=ip)
+    assert s.status_code == 429 and s.get_json()["codice"] == "troppe_richieste_attivita"
+    assert _uno(amb, "SELECT usata_il FROM collegamento_richiesta WHERE id_sha256 = %s",
+                (C.sha256_hex(rid_a),)) is None                      # il 429 non brucia la richiesta
+    rid_b = r.get_json()["richiesta_id"]
+    assert _conferma(rid_b, _dettagli(rid_b).get_json()).status_code == 200
+    s = _cl().post("/v1/collegamento/scambia", json={"richiesta_id": rid_b, "code_verifier": v,
+                                                     "segreto_client": SEG}, headers=ip)
+    assert s.status_code == 200, s.get_json()
+    assert ("non_autorizzato", None, "troppe_richieste_attivita", 429, "rifiutato") in _accessi(amb)
+
+
+def test_attivita_contata_solo_dopo_il_segreto_client(amb):
+    ip = {"X-Real-IP": "10.250.0.2"}
+    for _ in range(C.LIMITE_AVVIO_ATTIVITA + 5):
+        assert _avvia(attivita="att-A", segreto="sbagliato", headers=ip)[0].status_code == 401
+    assert _limite(amb, C.chiave_avvio_attivita("conto-1", "att-A")) == 0
+    assert _limite(amb, C.CHIAVE_AVVIO_GLOBALE) == 0
+    assert _avvia(attivita="att-A", headers=ip)[0].status_code == 201  # l'attività ha ancora tutto
+    assert _limite(amb, C.chiave_avvio_attivita("conto-1", "att-A")) == 1
+
+
+def test_ip_oltre_il_limite_largo_bloccato_anche_senza_segreto(amb):
+    ip = {"X-Real-IP": "10.250.0.3"}
+    for _ in range(C.LIMITE_AVVIO_IP):
+        assert _avvia(segreto="sbagliato", headers=ip)[0].status_code == 401
+    r = _avvia(headers=ip)[0]                                        # anche col segreto giusto
+    assert r.status_code == 429 and r.get_json()["codice"] == "troppe_richieste"
+    assert int(r.headers["Retry-After"]) >= 1
     r = _cl().post("/v1/collegamento/scambia", json={}, headers=ip)
-    assert r.status_code == 429 and int(r.headers["Retry-After"]) >= 1
+    assert r.status_code == 429 and r.get_json()["codice"] == "troppe_richieste"
+    assert _uno(amb, "SELECT count(*) FROM collegamento_richiesta") == 0
+    assert _avvia(headers={"X-Real-IP": "10.250.0.4"})[0].status_code == 201   # altra IP: passa
+
+
+def test_limite_globale_di_emergenza(amb, monkeypatch):
+    monkeypatch.setattr(C, "LIMITE_AVVIO_GLOBALE", 12)              # valore piccolo solo nel test
+    esiti = [_avvia(attivita="g-%d" % i)[0] for i in range(12)]     # attività e IP tutte diverse
+    assert [r.status_code for r in esiti] == [201] * 12
+    r = _avvia(attivita="g-nuova")[0]
+    assert r.status_code == 429 and r.get_json()["codice"] == "troppe_richieste_globale"
+    assert int(r.headers["Retry-After"]) >= 1
+    # il globale rifiutato non consuma il contatore dell'attività (tutti o nessuno)
+    assert _limite(amb, C.chiave_avvio_attivita("conto-1", "g-nuova")) == 0
+
+
+def test_attivita_oltre_il_limite_non_consuma_il_globale(amb, monkeypatch):
+    monkeypatch.setattr(C, "LIMITE_AVVIO_GLOBALE", C.LIMITE_AVVIO_ATTIVITA + 1)
+    ip = {"X-Real-IP": "10.250.0.5"}
+    for _ in range(C.LIMITE_AVVIO_ATTIVITA):
+        assert _avvia(attivita="att-A", headers=ip)[0].status_code == 201
+    for _ in range(20):                                             # att-A insiste oltre il limite
+        assert _avvia(attivita="att-A", headers=ip)[0].get_json()["codice"] == "troppe_richieste_attivita"
+    assert _limite(amb, C.CHIAVE_AVVIO_GLOBALE) == C.LIMITE_AVVIO_ATTIVITA
+    assert _avvia(attivita="att-B", headers=ip)[0].status_code == 201  # c'è ancora posto per le altre
 
 
 # ═══════════════════ 6. segreto client (addendum 4) ═══════════════════

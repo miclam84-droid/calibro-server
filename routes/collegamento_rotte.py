@@ -23,6 +23,8 @@
 #     POST /v1/account/collegamenti/scollega       «Scollega» (404 se non è suo)
 #     POST /v1/account/collegamenti/revoca-tutti   «Revoca tutti i collegamenti esterni» (D0-6)
 #     GET  /account/collegamenti, GET /account/sicurezza   le due pagine
+# Limiti di avvia e scambia, tre livelli (revisore 25/12): IP largo prima di tutto; per attività
+# Cifra e globale di emergenza solo dopo il segreto client (collegamento.py, valori provvisori).
 # Niente decoratore sulle rotte di lettura esistenti e niente filtro WSGI: sono M3.
 # Ogni errore ha un testo generico (mai str(e)); nei log solo il tipo dell'eccezione.
 # ============================================================
@@ -64,7 +66,11 @@ _STATI.update({
     "ambito_non_concedibile": 400, "segreto_non_valido": 401, "verifica_non_valida": 401,
     "origine_non_ammessa": 403, "csrf_non_valido": 403, "non_trovato": 404,
     "gia_rinnovato": 409, "consenso_cambiato": 409,
+    # avvia e scambia (revisore 25/12 su #857): «troppe_richieste» = limite IP (prima del segreto);
+    # questi due solo dopo il segreto client, quindi detti solo a Cifra autenticata
+    "troppe_richieste_attivita": 429, "troppe_richieste_globale": 429,
 })
+_CODICE_LIVELLO = {"attivita": "troppe_richieste_attivita", "globale": "troppe_richieste_globale"}
 _TESTI = {
     "it": {400: "Richiesta non valida o scaduta.", 401: "Autenticazione non valida.",
            403: "Operazione non consentita.", 404: "Non trovato.",
@@ -434,6 +440,11 @@ def avvia():
                 return rifiuta("ambito_non_concedibile")
             if any(a not in C.AMBITI[C.VERSIONE_AMBITI_CORRENTE] for a in ambiti):
                 return rifiuta("ambito_sconosciuto")
+            # limiti per attività e globale: solo ora, con Cifra autenticata e l'attività valida
+            ammesso, attesa, livello = C.consuma_limite_avvio_attivita(
+                cur, campi["cifra_conto_id"], campi["cifra_attivita_id"])
+            if not ammesso:
+                return rifiuta(_CODICE_LIVELLO[livello], attesa)
             rid = secrets.token_urlsafe(32)
             cur.execute(
                 "INSERT INTO collegamento_richiesta (id_sha256, sfida, metodo_sfida, cifra_conto_id, "
@@ -486,6 +497,13 @@ def scambia():
             if not (isinstance(rid, str) and _RE_RICHIESTA.fullmatch(rid)):
                 return rifiuta("richiesta_non_valida")
             ric = _leggi_richiesta(cur, C.sha256_hex(rid), blocca=True)
+            if ric:
+                # limiti per attività (quella della richiesta) e globale, dopo il segreto client
+                # e prima di guardare il verifier: un 429 non brucia la richiesta
+                ammesso, attesa, livello = C.consuma_limite_avvio_attivita(
+                    cur, ric["cifra_conto_id"], ric["cifra_attivita_id"])
+                if not ammesso:
+                    return rifiuta(_CODICE_LIVELLO[livello], attesa)
             if (not ric or ric["usata_il"] is not None or ric["confermata_il"] is None
                     or ric["scade_il"] <= ric["adesso"] or ric["collegamento_id"] is None):
                 return rifiuta("richiesta_non_valida")
