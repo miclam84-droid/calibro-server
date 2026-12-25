@@ -180,6 +180,169 @@ def assicura_schema(cur):
         cur.execute(istruzione)
 
 
+# ── Verifica della struttura effettiva (revisore 25/12 sera) ─────────────────────────────
+# CREATE TABLE IF NOT EXISTS non corregge una tabella che esiste già con una struttura diversa:
+# la salterebbe in silenzio. Il comando `flask migra-collegamento` quindi, DOPO assicura_schema,
+# legge dal catalogo la struttura vera delle 5 tabelle e la confronta con questa; a ogni
+# differenza annulla tutto e si ferma con un messaggio (non corregge nulla da sé).
+# Si confrontano: colonne (nome, tipo esatto, NOT NULL), chiavi primarie, UNIQUE, chiavi esterne
+# (colonne, tabella di arrivo, ON DELETE, DEFERRABLE), indici unici parziali (colonne e
+# condizione) e il NUMERO dei CHECK per tabella. Il testo dei CHECK non si confronta (dipende
+# da come Postgres lo riscrive): i CHECK sono provati dai test sullo schema appena creato.
+# Il test test_struttura_attesa_coincide_con_lo_schema garantisce che questa descrizione e
+# SCHEMA dicano la stessa cosa.
+_I, _T, _TS, _TA = "integer", "text", "timestamp with time zone", "text[]"
+STRUTTURA_ATTESA = {
+    "collegamento": {
+        "colonne": (("id", _I, True), ("user_id", _I, True), ("cifra_conto_id", _T, True),
+                    ("cifra_attivita_id", _T, True), ("etichetta_attivita", _T, True),
+                    ("etichetta_conto", _T, True), ("ambiti", _TA, True), ("versione_ambiti", _T, True),
+                    ("versione_testo", _T, True), ("lingua", _T, True), ("impronta_testo", _T, True),
+                    ("stato", _T, True), ("creato_il", _TS, True), ("revocato_il", _TS, False),
+                    ("revocato_da", _T, False), ("motivo", _T, False)),
+        "chiavi": {("p", ("id",))},
+        "unici_parziali": {("collegamento_attivita_attiva", ("cifra_conto_id", "cifra_attivita_id"),
+                            "stato='attivo'")},
+        "check": 13,
+    },
+    "collegamento_token": {
+        "colonne": (("id", _I, True), ("collegamento_id", _I, True), ("token_sha256", _T, True),
+                    ("emesso_il", _TS, True), ("scade_il", _TS, True), ("revocato_il", _TS, False),
+                    ("sostituito_da", _I, False), ("grazia_fino_al", _TS, False),
+                    ("ultimo_uso_il", _TS, False)),
+        "chiavi": {("p", ("id",)), ("u", ("token_sha256",)),
+                   ("f", ("collegamento_id",), "collegamento", ("id",), "c", False, False),
+                   ("f", ("sostituito_da",), "collegamento_token", ("id",), "a", True, True)},
+        "unici_parziali": {("collegamento_token_testa", ("collegamento_id",),
+                            "revocato_ilisnullandsostituito_daisnull")},
+        "check": 3,
+    },
+    "collegamento_richiesta": {
+        "colonne": (("id_sha256", _T, True), ("sfida", _T, True), ("metodo_sfida", _T, True),
+                    ("cifra_conto_id", _T, True), ("cifra_attivita_id", _T, True),
+                    ("etichetta_attivita", _T, True), ("etichetta_conto", _T, True),
+                    ("etichetta_referente", _T, False), ("ambiti", _TA, True),
+                    ("versione_ambiti", _T, True), ("versione_testo", _T, False), ("lingua", _T, False),
+                    ("impronta_testo", _T, False), ("creata_il", _TS, True), ("scade_il", _TS, True),
+                    ("confermata_da", _I, False), ("confermata_il", _TS, False),
+                    ("usata_il", _TS, False), ("collegamento_id", _I, False)),
+        "chiavi": {("p", ("id_sha256",)),
+                   ("f", ("collegamento_id",), "collegamento", ("id",), "n", False, False)},
+        "unici_parziali": set(),
+        "check": 14,
+    },
+    "collegamento_accessi": {
+        "colonne": (("id", "bigint", True), ("ts", _TS, True), ("categoria", _T, True),
+                    ("collegamento_id", _I, False), ("impronta", _T, False), ("meccanismo", _T, True),
+                    ("ambito", _T, False), ("endpoint", _T, False), ("risorsa_id", _T, False),
+                    ("esito", _T, True), ("codice", _I, False), ("motivo", _T, False),
+                    ("durata_ms", _I, False), ("ip_hmac", _T, False)),
+        "chiavi": {("p", ("id",)),
+                   ("f", ("collegamento_id",), "collegamento", ("id",), "n", False, False)},
+        "unici_parziali": set(),
+        "check": 11,
+    },
+    "collegamento_limiti": {
+        "colonne": (("chiave", _T, True), ("finestra", _TS, True), ("conteggio", _I, True)),
+        "chiavi": {("p", ("chiave", "finestra"))},
+        "unici_parziali": set(),
+        "check": 2,
+    },
+}
+
+_SQL_NS = "(SELECT oid FROM pg_namespace WHERE nspname = current_schema())"
+_SQL_COLONNE = (
+    "SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull "
+    "FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid "
+    "WHERE c.relnamespace = " + _SQL_NS + " AND c.relkind = 'r' AND c.relname = ANY(%s) "
+    "AND a.attnum > 0 AND NOT a.attisdropped ORDER BY c.relname, a.attnum")
+_SQL_CHIAVI = (
+    "SELECT c.relname, k.contype, "
+    "ARRAY(SELECT a.attname FROM unnest(k.conkey) WITH ORDINALITY u(n, i) JOIN pg_attribute a "
+    "      ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY u.i), "
+    "f.relname, "
+    "ARRAY(SELECT a.attname FROM unnest(k.confkey) WITH ORDINALITY u(n, i) JOIN pg_attribute a "
+    "      ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.i), "
+    "k.confdeltype, k.condeferrable, k.condeferred "
+    "FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid LEFT JOIN pg_class f ON f.oid = k.confrelid "
+    "WHERE k.contype IN ('p', 'u', 'f', 'c') AND c.relnamespace = " + _SQL_NS + " AND c.relname = ANY(%s)")
+_SQL_UNICI_PARZIALI = (
+    "SELECT c.relname, i.relname, "
+    "ARRAY(SELECT a.attname FROM unnest(x.indkey::int2[]) WITH ORDINALITY u(n, o) JOIN pg_attribute a "
+    "      ON a.attrelid = x.indrelid AND a.attnum = u.n ORDER BY u.o), "
+    "pg_get_expr(x.indpred, x.indrelid) "
+    "FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class c ON c.oid = x.indrelid "
+    "WHERE x.indisunique AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = x.indexrelid) "
+    "AND c.relnamespace = " + _SQL_NS + " AND c.relname = ANY(%s)")
+
+
+def _condizione(testo):
+    """Condizione di un indice parziale senza spazi, parentesi e «::text» (forma stabile)."""
+    return re.sub(r"[\s()]|::text", "", (testo or "").lower())
+
+
+def leggi_struttura(cur):
+    """Struttura vera delle 5 tabelle, letta dal catalogo, nella forma di STRUTTURA_ATTESA."""
+    tab = list(TABELLE)
+    vera = {}
+    cur.execute(_SQL_COLONNE, (tab,))
+    for t, col, tipo, nn in cur.fetchall():
+        vera.setdefault(t, {"colonne": [], "chiavi": set(), "unici_parziali": set(), "check": 0})
+        vera[t]["colonne"].append((col, tipo, bool(nn)))
+    cur.execute(_SQL_CHIAVI, (tab,))
+    for t, tipo, cols, arrivo, cols_arrivo, del_tipo, differibile, differito in cur.fetchall():
+        if t not in vera:
+            continue
+        if tipo == "c":
+            vera[t]["check"] += 1
+        elif tipo == "f":
+            vera[t]["chiavi"].add(("f", tuple(cols), arrivo, tuple(cols_arrivo), del_tipo,
+                                   bool(differibile), bool(differito)))
+        else:
+            vera[t]["chiavi"].add((tipo, tuple(cols)))
+    cur.execute(_SQL_UNICI_PARZIALI, (tab,))
+    for t, nome, cols, cond in cur.fetchall():
+        if t in vera:
+            vera[t]["unici_parziali"].add((nome, tuple(cols), _condizione(cond)))
+    for t in vera:
+        vera[t]["colonne"] = tuple(vera[t]["colonne"])
+    return vera
+
+
+def verifica_schema(cur):
+    """Elenco delle differenze tra la struttura vera e STRUTTURA_ATTESA ([] = tutto conforme)."""
+    vera = leggi_struttura(cur)
+    diff = []
+    for t, attesa in STRUTTURA_ATTESA.items():
+        if t not in vera:
+            diff.append("%s: tabella mancante" % t)
+            continue
+        v = vera[t]
+        col_v = {c: (tipo, nn) for c, tipo, nn in v["colonne"]}
+        col_a = {c: (tipo, nn) for c, tipo, nn in attesa["colonne"]}
+        for c in col_a:
+            if c not in col_v:
+                diff.append("%s.%s: colonna mancante" % (t, c))
+            elif col_v[c][0] != col_a[c][0]:
+                diff.append("%s.%s: tipo %s, atteso %s" % (t, c, col_v[c][0], col_a[c][0]))
+            elif col_v[c][1] != col_a[c][1]:
+                diff.append("%s.%s: NOT NULL %s, atteso %s" % (t, c, col_v[c][1], col_a[c][1]))
+        for c in col_v:
+            if c not in col_a:
+                diff.append("%s.%s: colonna in più, non prevista" % (t, c))
+        for k in sorted(attesa["chiavi"] - v["chiavi"], key=repr):
+            diff.append("%s: vincolo chiave mancante o diverso %s" % (t, k))
+        for k in sorted(v["chiavi"] - attesa["chiavi"], key=repr):
+            diff.append("%s: vincolo chiave non previsto %s" % (t, k))
+        for k in sorted(attesa["unici_parziali"] - v["unici_parziali"], key=repr):
+            diff.append("%s: indice unico mancante o diverso %s" % (t, k))
+        for k in sorted(v["unici_parziali"] - attesa["unici_parziali"], key=repr):
+            diff.append("%s: indice unico non previsto %s" % (t, k))
+        if v["check"] != attesa["check"]:
+            diff.append("%s: %d vincoli CHECK, attesi %d" % (t, v["check"], attesa["check"]))
+    return diff
+
+
 # ── Token (D0 v2 §2.5) ───────────────────────────────────────────────────────────────────
 
 def sha256_hex(testo):
@@ -367,6 +530,19 @@ def consuma_limite_avvio(cur, ip_h):
     return consuma(cur, "avvio:" + ip_h, 1, LIMITE_AVVIO_IP, FINESTRA_IP_SECONDI)
 
 
+def conta_rifiuto_401(cur, ip_h):
+    """Ammette un rifiuto 401 per questo IP (HMAC) e lo conta, in UN'UNICA istruzione atomica:
+    il limite LIMITE_401_IP lo applica l'UPSERT di consuma() (revisore 25/12 sera: prima il limite
+    era 10**9 e la garanzia stava solo nel controllo preventivo, superabile da richieste
+    simultanee che leggono entrambe 29). Restituisce (ammesso, secondi_di_attesa):
+    se NON ammesso il contatore non cambia e il chiamante risponde 429 troppi_rifiuti, non 401.
+    Così nella finestra i 401 per IP sono al massimo LIMITE_401_IP anche sotto concorrenza."""
+    cur.execute("SAVEPOINT conta401")
+    ammesso, attesa = consuma(cur, "rif401:" + ip_h, 1, LIMITE_401_IP, FINESTRA_IP_SECONDI)
+    cur.execute("RELEASE SAVEPOINT conta401")
+    return ammesso, attesa
+
+
 # ── Registro accessi (D0 v2 §2.10) ───────────────────────────────────────────────────────
 # MAI email, token, corpi, query string o valori delle intestazioni: solo codici fissi,
 # lo schema dell'endpoint (es. /v1/ricetta/<int:exp_id>), l'id della risorsa e l'HMAC dell'IP.
@@ -415,8 +591,14 @@ _STATO = {
     "autenticazione_richiesta": 401, "token_sconosciuto": 401, "token_scaduto": 401,
     "token_revocato": 401, "token_sostituito": 401, "collegamento_revocato": 401,
     "account_non_attivo": 401, "fuori_ambito": 403, "consenso_da_rinnovare": 403,
-    "troppi_articoli": 400, "troppe_richieste": 429, "troppi_rifiuti": 429,
-    "servizio_non_disponibile": 503,
+    "troppi_articoli": 400, "articoli_non_validi": 400, "troppe_richieste": 429,
+    "troppi_rifiuti": 429, "servizio_non_disponibile": 503,
+}
+# Testi propri di un codice (prevalgono su quelli per stato HTTP).
+_TESTI_CODICE = {
+    "articoli_non_validi": {"it": "Numero di articoli non valido.",
+                            "en": "Invalid number of items.",
+                            "es": "Número de artículos no válido."},
 }
 _TESTI = {
     "it": {401: "Collegamento a Matter non valido: ricollega Matter.",
@@ -441,7 +623,11 @@ def _rifiuto(codice, attesa=None):
     from flask import jsonify, request
     lingua = (request.headers.get("Accept-Language") or "")[:2].lower()
     stato = _STATO[codice]
-    r = jsonify({"errore": _TESTI.get(lingua, _TESTI["it"])[stato], "codice": codice})
+    if codice in _TESTI_CODICE:
+        testo = _TESTI_CODICE[codice].get(lingua, _TESTI_CODICE[codice]["it"])
+    else:
+        testo = _TESTI.get(lingua, _TESTI["it"])[stato]
+    r = jsonify({"errore": testo, "codice": codice})
     r.status_code = stato
     r.headers["Cache-Control"] = "no-store"
     if attesa:
@@ -485,10 +671,21 @@ def richiede_collegamento(ambito, articoli=None):
     """Decoratore UNICO per il perimetro Cifra. NON ancora applicato alle rotte (M3).
     `ambito` deve essere concedibile nella versione corrente (altrimenti errore all'import).
     `articoli`: funzione(request) → numero di articoli; se c'è, la rotta è un batch (limite
-    proprio, oltre MAX_ARTICOLI_BATCH 400, peso N sugli articoli).
+    proprio, oltre MAX_ARTICOLI_BATCH 400, peso N sugli articoli). Deve dare un int ≥ 1: zero,
+    negativi, testo, decimali o bool = 400 articoli_non_validi, prima di ogni lavoro.
     Ordine: limite dei rifiuti per IP → token dall'intestazione → database (nessuna cache) →
     matrice di validità → account attivo → ambito e versione → peso → limiti → registro → rotta.
-    Ogni rifiuto avviene PRIMA della rotta. Database giù o ADMIN_SECRET assente: 503."""
+    Ogni rifiuto avviene PRIMA della rotta. Database giù o ADMIN_SECRET assente: 503.
+
+    REVOCA CONCORRENTE (revisore 25/12 sera), comportamento voluto e documentato: il decoratore
+    verifica il token e fa COMMIT (registro e ultimo uso) PRIMA di eseguire la rotta, e non tiene
+    lucchetti mentre la rotta lavora. Quindi:
+      - una revoca (o scadenza, o sostituzione) vale per OGNI richiesta che arriva al decoratore
+        dopo il commit della revoca: risposta 401, rotta mai eseguita;
+      - una richiesta GIÀ autorizzata, la cui rotta è in corso quando la revoca viene scritta,
+        NON viene interrotta: termina e consegna la sua risposta (al massimo la durata di una
+        lettura). La revoca non aspetta quella richiesta (nessun lucchetto in comune).
+    Non si promette che la revoca interrompa le letture già in corso."""
     if ambito in AMBITI_RISERVATI:
         raise ValueError("ambito riservato, non concedibile in D0: %s" % ambito)
     if ambito not in AMBITI[VERSIONE_AMBITI_CORRENTE]:
@@ -528,9 +725,11 @@ def _esegui(vista, ambito, articoli, args, kwargs):
             def rifiuta(codice, categoria="non_autorizzato", coll_id=None, attesa=None, conta_401=True):
                 stato = _STATO[codice]
                 if stato == 401 and conta_401:
-                    cur.execute("SAVEPOINT conta401")
-                    consuma(cur, "rif401:" + ip_h, 1, 10 ** 9, FINESTRA_IP_SECONDI)
-                    cur.execute("RELEASE SAVEPOINT conta401")
+                    # la GARANZIA del limite: l'UPSERT atomico. Oltre il limite → 429, non 401.
+                    ammesso, att = conta_rifiuto_401(cur, ip_h)
+                    if not ammesso:
+                        codice, attesa, categoria = "troppi_rifiuti", att, "non_autorizzato"
+                        stato = _STATO[codice]
                 registra_accesso(cur, categoria, "token" if token else "nessuno", "rifiutato",
                                  codice=stato, motivo=codice, collegamento_id=coll_id,
                                  impronta_token=imp, ambito=ambito, endpoint=endpoint,
@@ -538,7 +737,9 @@ def _esegui(vista, ambito, articoli, args, kwargs):
                 conn.commit()
                 return _rifiuto(codice, attesa)
 
-            # 1) troppi 401 da questo IP: 429 prima di guardare il token
+            # 1) troppi 401 da questo IP: 429 prima di guardare il token. SOLO un'ottimizzazione
+            #    (evita la lettura del token): sotto concorrenza più richieste possono leggere 29;
+            #    il limite lo garantisce conta_rifiuto_401() dentro rifiuta().
             if conteggio(cur, "rif401:" + ip_h, FINESTRA_IP_SECONDI) >= LIMITE_401_IP:
                 cur.execute(_SQL_ATTESA, {"f": FINESTRA_IP_SECONDI})
                 return rifiuta("troppi_rifiuti", attesa=cur.fetchone()[0], conta_401=False)
@@ -567,7 +768,10 @@ def _esegui(vista, ambito, articoli, args, kwargs):
             # 6) peso, prima di qualunque lavoro
             n = 1
             if articoli is not None:
-                n = int(articoli(request))
+                n = articoli(request)
+                # solo interi veri ≥ 1: niente costo nullo o negativo, niente testo, decimali o bool
+                if type(n) is not int or n < 1:
+                    return rifiuta("articoli_non_validi", categoria="servizio_cifra", coll_id=coll_id)
                 if n > MAX_ARTICOLI_BATCH:
                     return rifiuta("troppi_articoli", categoria="servizio_cifra", coll_id=coll_id)
             # 7) limiti: tutti o nessuno (SAVEPOINT), contatori per collegamento
