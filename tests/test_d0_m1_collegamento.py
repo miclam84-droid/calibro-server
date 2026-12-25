@@ -178,6 +178,64 @@ def test_migrazione_idempotente_e_prova_non_salva(base, monkeypatch):
     assert _sql(base, "SELECT count(*) FROM pg_constraint WHERE contype='f' AND confrelid='utenti'::regclass")[0][0] == 0
 
 
+def test_struttura_attesa_coincide_con_lo_schema(amb):
+    """La descrizione STRUTTURA_ATTESA e lo SCHEMA creato dal comando vero dicono la stessa cosa."""
+    c = amb(); cur = c.cursor()
+    vera = C.leggi_struttura(cur)
+    assert C.verifica_schema(cur) == []
+    c.rollback(); c.close()
+    attesa = {t: dict(v, colonne=tuple(v["colonne"])) for t, v in C.STRUTTURA_ATTESA.items()}
+    assert vera == attesa
+
+
+ALTERAZIONI = {   # struttura già esistente ma diversa → il comando deve fermarsi
+    "tipo": ("ALTER TABLE collegamento_limiti ALTER COLUMN conteggio TYPE bigint",
+             "collegamento_limiti.conteggio: tipo bigint, atteso integer"),
+    "colonna_mancante": ("ALTER TABLE collegamento DROP COLUMN motivo", "collegamento.motivo: colonna mancante"),
+    "colonna_in_piu": ("ALTER TABLE collegamento_accessi ADD COLUMN email TEXT",
+                       "collegamento_accessi.email: colonna in più"),
+    "not_null": ("ALTER TABLE collegamento ALTER COLUMN user_id DROP NOT NULL",
+                 "collegamento.user_id: NOT NULL False, atteso True"),
+    "chiave_primaria": ("ALTER TABLE collegamento_limiti DROP CONSTRAINT collegamento_limiti_pkey",
+                        "collegamento_limiti: vincolo chiave mancante"),
+    "unique": ("ALTER TABLE collegamento_token DROP CONSTRAINT collegamento_token_token_sha256_key",
+               "collegamento_token: vincolo chiave mancante"),
+    "chiave_esterna": ("ALTER TABLE collegamento_token DROP CONSTRAINT collegamento_token_collegamento_id_fkey; "
+                       "ALTER TABLE collegamento_token ADD FOREIGN KEY (collegamento_id) REFERENCES collegamento(id)",
+                       "collegamento_token: vincolo chiave"),
+    "indice_testa_non_parziale": ("DROP INDEX collegamento_token_testa; "
+                                  "CREATE UNIQUE INDEX collegamento_token_testa ON collegamento_token (collegamento_id)",
+                                  "collegamento_token: indice unico"),
+    "check_tolto": ("ALTER TABLE collegamento DROP CONSTRAINT collegamento_lingua_check",
+                    "collegamento: 12 vincoli CHECK, attesi 13"),
+}
+
+
+@pytest.mark.parametrize("caso", sorted(ALTERAZIONI))
+def test_migrazione_si_ferma_se_la_struttura_esistente_e_diversa(base, monkeypatch, caso):
+    """CREATE TABLE IF NOT EXISTS salterebbe la tabella sbagliata: il comando confronta la
+    struttura vera, annulla tutto, esce con codice 1 e dice cosa non torna (anche con --prova)."""
+    _collega_db(monkeypatch, base)
+    tutte = ("DROP TABLE IF EXISTS collegamento_accessi, collegamento_limiti, collegamento_token, "
+             "collegamento_richiesta, collegamento CASCADE")
+    try:
+        _sql(base, tutte)
+        assert APP.test_cli_runner().invoke(args=["migra-collegamento"]).exit_code == 0
+        sql, atteso = ALTERAZIONI[caso]
+        _sql(base, sql)
+        _sql(base, "DROP TABLE collegamento_richiesta")                # mancante: andrebbe ricreata
+        for argomenti in (["migra-collegamento", "--prova"], ["migra-collegamento"]):
+            r = APP.test_cli_runner().invoke(args=argomenti)
+            testo = r.output                                             # click ≥ 8.2: stdout + stderr
+            assert r.exit_code == 1, (caso, testo)
+            assert "ERRORE" in testo and "struttura diversa" in testo and atteso in testo, testo
+            assert not r.output.startswith("OK")
+        # annullato tutto: la tabella mancante NON è stata creata
+        assert _sql(base, "SELECT to_regclass('collegamento_richiesta')")[0][0] is None
+    finally:
+        _sql(base, tutte)                                                # le fixture successive ripartono pulite
+
+
 def test_lo_schema_non_si_crea_da_solo_in_esercizio():
     """Il DDL parte solo dal comando: né all'avvio né al primo uso del decoratore."""
     fonte = open(C.__file__, encoding="utf-8").read()
@@ -457,6 +515,36 @@ def test_400_oltre_200_articoli_prima_di_ogni_lavoro(amb, chiamate):
     assert chiamate == []
     assert _sql(amb, "SELECT count(*) FROM collegamento_limiti")[0][0] == 0           # nessun credito consumato
     assert _chiama("cifra.sicurezza_batch", token, json={"nomi": ["x"] * 200}).status_code == 200
+
+
+@pytest.mark.parametrize("valore", [0, -3, "5", "molti", 2.5, True, None, [1]])
+def test_peso_batch_non_valido_400_prima_di_ogni_lavoro(amb, monkeypatch, valore):
+    """Il peso del batch deve essere un int ≥ 1: zero, negativi, testo, decimali, bool → 400
+    articoli_non_validi, rotta mai eseguita, nessun credito consumato, nessun 401 contato."""
+    _cid, token = _nuovo_collegamento(amb)
+    eseguite = []
+    monkeypatch.setitem(APP.view_functions, "cifra.sicurezza_batch", C.richiede_collegamento(
+        "sicurezza:leggi", articoli=lambda req: valore)(lambda **kw: eseguite.append(1) or "x"))
+    r = _chiama("cifra.sicurezza_batch", token, json={"nomi": ["x"]})
+    assert r.status_code == 400 and r.get_json()["codice"] == "articoli_non_validi", r.get_json()
+    assert r.get_json()["errore"] == "Numero di articoli non valido."
+    assert eseguite == []
+    assert _sql(amb, "SELECT count(*) FROM collegamento_limiti")[0][0] == 0
+    assert _sql(amb, "SELECT categoria, esito, codice, motivo FROM collegamento_accessi") == [
+        ("servizio_cifra", "rifiutato", 400, "articoli_non_validi")]
+
+
+def test_peso_batch_testo_in_inglese_e_peso_valido_passa(amb, monkeypatch):
+    _cid, token = _nuovo_collegamento(amb)
+    for valore, atteso in ((0, 400), (1, 200), (C.MAX_ARTICOLI_BATCH, 200)):
+        monkeypatch.setitem(APP.view_functions, "cifra.sicurezza_batch", C.richiede_collegamento(
+            "sicurezza:leggi", articoli=lambda req, v=valore: v)(lambda **kw: "x"))
+        r = _chiama("cifra.sicurezza_batch", token, json={}, headers={"Accept-Language": "en"})
+        assert r.status_code == atteso, (valore, r.get_data())
+    monkeypatch.setitem(APP.view_functions, "cifra.sicurezza_batch", C.richiede_collegamento(
+        "sicurezza:leggi", articoli=lambda req: -1)(lambda **kw: "x"))
+    r = _chiama("cifra.sicurezza_batch", token, json={}, headers={"Accept-Language": "en"})
+    assert r.get_json()["errore"] == "Invalid number of items."
 
 
 def test_limite_proprio_del_batch(amb, chiamate):

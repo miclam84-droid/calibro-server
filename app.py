@@ -680,12 +680,22 @@ def migra_collegamento(prova):
                     "WHERE table_schema = current_schema() AND table_name = ANY(%s)", (list(_coll.TABELLE),))
         prima = sorted(r[0] for r in cur.fetchall())
         _coll.assicura_schema(cur)
+        # IF NOT EXISTS salta in silenzio una tabella già esistente con un'altra struttura:
+        # prima di dichiarare riuscito si confronta la struttura VERA con quella attesa.
+        differenze = _coll.verifica_schema(cur)
+        if differenze:
+            conn.rollback()
+            click.echo("ERRORE: le tabelle del collegamento esistono ma con una struttura diversa da "
+                       "quella attesa. Nessuna modifica salvata (annullato tutto). Non correggo da solo: "
+                       "serve una decisione a mano. Differenze:\n  - " + "\n  - ".join(differenze), err=True)
+            raise SystemExit(1)
         if prova:
             conn.rollback()
-            click.echo("PROVA: annullato. Tabelle già presenti: %s" % (", ".join(prima) or "nessuna"))
+            click.echo("PROVA: annullato. Struttura verificata. Tabelle già presenti: %s"
+                       % (", ".join(prima) or "nessuna"))
             return
         conn.commit()
-    click.echo("OK: tabelle del collegamento presenti (%s). Già c'erano: %s"
+    click.echo("OK: tabelle del collegamento presenti e con la struttura attesa (%s). Già c'erano: %s"
                % (", ".join(_coll.TABELLE), ", ".join(prima) or "nessuna"))
 
 @app.cli.command("import-usda")
