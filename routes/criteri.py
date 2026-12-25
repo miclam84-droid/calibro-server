@@ -576,6 +576,47 @@ ORIGINE_FONTE, ORIGINE_A_MANO, ORIGINE_AI = "fonte", "a_mano", "stima_ai"
 ORIGINE_EREDITATO, ORIGINE_STIMATO, ORIGINE_NON_REG = "ereditato", "stimato", "non_registrata"
 
 
+# PERCHE' SCRITTI A MANO NASCOSTI (verdetto del revisore 25/12 su #853: «NASCONDERE. Non
+# correggere con spiegazioni improvvisate»). Sono i testi che /admin/amplia-contrasto scrive
+# negli archi; qui si tolgono dalla VISUALIZZAZIONE (pagine e API pubbliche) finche' non ci
+# saranno fonti e motivazioni difendibili. Il dato nel DB non si tocca, la relazione di
+# contrasto resta elencata con la sua origine; si toglie solo la spiegazione.
+# Chiave = `tipo` dell'arco; il testo serve a riconoscerlo anche dove il `tipo` manca.
+PERCHE_CONTRASTO_NASCOSTI = {
+    "piccante_bilancia_dolce": {
+        "motivo": "affermazione sui recettori TRPV1 senza fonte: segnalata come errata dal revisore",
+        "testo": "Gli zuccheri saturano i recettori TRPV1 e riducono la percezione del piccante "
+                 "senza spegnere l'aroma.",
+    },
+    "amaro_pulisce_grasso": {
+        "motivo": "affermazione sulla secrezione biliare senza fonte: segnalata come errata dal revisore",
+        "testo": "I composti amari stimolano la secrezione biliare e puliscono la persistenza dei "
+                 "grassi densi.",
+    },
+    "umami_esalta_sapidita": {
+        "motivo": "parla di glutammato e sodio, non spiega il vettore umami/acido",
+        "testo": "L'acido glutammico agisce in sinergia col sodio, amplificando la sapidità percepita.",
+    },
+}
+
+
+def _norm_testo(s):
+    return " ".join(str(s or "").split()).lower()
+
+
+_TESTI_NASCOSTI = {_norm_testo(v["testo"]) for v in PERCHE_CONTRASTO_NASCOSTI.values()}
+
+
+def perche_contrasto_nascosto(d=None, testo=None):
+    """True se il perche' (dell'arco `d`, o il `testo` dato) e' nella lista di esclusione.
+    Per tipo dell'arco o per testo esatto (spazi e maiuscole a parte). Funzione pura."""
+    d = d if isinstance(d, dict) else {}
+    if str(d.get("tipo") or "").strip().lower() in PERCHE_CONTRASTO_NASCOSTI:
+        return True
+    t = _norm_testo(testo if testo is not None else d.get("perche"))
+    return bool(t) and t in _TESTI_NASCOSTI
+
+
 def _origine_arco_contrasto(d):
     """Origine di UN arco abbinamento_contrasto dal suo `data` (funzione pura).
     Valori scritti dal codice: build_ingredient_graph -> fonte 'stima_AI' / stato 'stimato_AI';
@@ -634,13 +675,16 @@ def _contrasto(cur, ing_id, limit=6):
                     except Exception:
                         d = {}
                 lista.append(d if isinstance(d, dict) else {})
-            origini, perche_mano = [], None
+            origini, perche_mano, nascosto = [], None, False
             for d in lista:
                 o = _origine_arco_contrasto(d)
                 if o not in origini:
                     origini.append(o)
-                if o == ORIGINE_A_MANO and not perche_mano and str(d.get("perche") or "").strip():
-                    perche_mano = str(d.get("perche")).strip()
+                if o == ORIGINE_A_MANO and str(d.get("perche") or "").strip():
+                    if perche_contrasto_nascosto(d):
+                        nascosto = True          # verdetto 25/12: non si mostra (lista sopra)
+                    elif not perche_mano:
+                        perche_mano = str(d.get("perche")).strip()
             if not origini:
                 origini = [ORIGINE_NON_REG]
             # ordine fisso: prima cio' che ha un perche' scritto, poi la stima, poi il resto
@@ -650,6 +694,10 @@ def _contrasto(cur, ing_id, limit=6):
             if perche_mano:
                 evidenza["perche_a_mano"] = perche_mano
                 perche = "contrasto scritto a mano da Matter, senza fonte citata: " + perche_mano
+            elif nascosto and origini[0] == ORIGINE_A_MANO:
+                evidenza["perche_nascosto"] = True
+                perche = ("contrasto scritto a mano da Matter, senza fonte citata: spiegazione "
+                          "ritirata in attesa di una fonte, da verificare al banco")
             elif origini[0] == ORIGINE_AI:
                 perche = "contrasto stimato dall'AI, da verificare al banco"
             else:

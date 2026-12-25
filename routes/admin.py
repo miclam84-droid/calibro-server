@@ -8409,6 +8409,8 @@ def admin_amplia_contrasto():
                   "birra amara", "caffè", "cacao amaro", "china"],
     }
     # i 4 vettori: (gruppo_A, gruppo_B, tipo, spiegazione)
+    # 25/12 (#853): tre di queste spiegazioni NON si mostrano (routes/criteri.py,
+    # PERCHE_CONTRASTO_NASCOSTI): restano qui solo come dato storico, non vanno ripubblicate.
     VETTORI = [
         ("grasso", "acido", "grasso_taglia_acido",
          "L'acidità taglia la patina dei grassi saturi e resetta il palato."),
