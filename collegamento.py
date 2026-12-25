@@ -14,7 +14,8 @@
 #  - il token «mtc1_» (256 bit), in database solo lo sha256;
 #  - gli ambiti chiusi e versionati (AMBITI);
 #  - il decoratore unico richiede_collegamento(ambito), NON ancora applicato alle rotte (M3);
-#  - il registro accessi (4 categorie) e i limiti in Postgres (UPSERT atomico, fail-closed);
+#  - il registro accessi (4 categorie) e i limiti in Postgres (UPSERT atomico, fail-closed,
+#    FINESTRE FISSE: a cavallo di due finestre passa fino a 2× il limite, vedi «Limiti» sotto);
 #  - l'ordine dei lucchetti per revoca, revoca totale e rinnovo (le rotte sono M2).
 # Niente rotte di consenso, scambio, rinnovo o revoca: sono M2.
 # ============================================================
@@ -309,6 +310,17 @@ def ip_hmac():
 
 
 # ── Limiti in Postgres (D0 v2 §2.9): UPSERT atomico, fail-closed ─────────────────────────
+# LIMITE NOTO DELLE FINESTRE FISSE (revisore 25/12: accettabili come soluzione iniziale, purché
+# documentato). Ogni contatore vale per una finestra allineata all'orologio del database
+# (floor(epoch / finestra) * finestra): il contatore si azzera di colpo all'inizio della finestra
+# successiva. Chi consuma tutto il limite negli ultimi istanti di una finestra e di nuovo tutto
+# nei primi istanti della successiva fa passare fino a 2× il limite in un intervallo lungo poco
+# più di zero secondi a cavallo del confine (es. 120 + 120 richieste in pochi secondi per il
+# limite di 120 al minuto; 10 + 10 per un limite di 10 ogni 15 minuti). I valori dei limiti
+# vanno quindi letti come «al massimo 2× in un intervallo qualunque lungo una finestra».
+# In futuro si preferisce una finestra mobile (es. media pesata di finestra corrente e
+# precedente) o un token bucket, che non hanno questo salto; NON cambiato qui: questo commento
+# non modifica il comportamento.
 
 _SQL_CONSUMA = """
     INSERT INTO collegamento_limiti AS l (chiave, finestra, conteggio)
@@ -321,7 +333,8 @@ _SQL_ATTESA = "SELECT GREATEST(1, CEIL(%(f)s - mod(extract(epoch FROM now())::nu
 
 def consuma(cur, chiave, costo, limite, finestra_s):
     """Consuma `costo` unità dal contatore (chiave, finestra corrente). Un'unica istruzione:
-    la riga è bloccata da ON CONFLICT, quindi richieste simultanee non superano il limite.
+    la riga è bloccata da ON CONFLICT, quindi richieste simultanee non superano il limite
+    DENTRO la finestra; a cavallo di due finestre fisse possono passarne fino a 2× (sopra).
     Restituisce (ammesso, secondi_di_attesa). Se non ammesso il contatore non cambia.
     Eccezioni del database: salgono al chiamante (che risponde 503)."""
     costo, limite, f = int(costo), int(limite), int(finestra_s)
