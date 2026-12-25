@@ -1392,9 +1392,17 @@ def ingrediente_tecniche(nodo_id):
 
 @bp.route("/v1/cifra/ingrediente/<nodo_id>", methods=["GET"])
 def cifra_ingrediente(nodo_id):
-    """Per CIFRA: dati operativi di un ingrediente per food cost + HACCP in un colpo."""
+    """Per CIFRA: dati operativi di un ingrediente per food cost + HACCP in un colpo.
+    D0 M0 (25/12): non più aperta. Serve la chiave di servizio di Cifra nell'intestazione
+    Authorization, confrontata a tempo costante (cifra_utils.chiave_servizio_ok): senza
+    credenziale 401, con la sessione di un utente Matter 403. In M1 diventa l'ambito
+    «sicurezza:leggi» del collegamento (Q5 del revisore)."""
     from flask import jsonify
     import json as _j
+    from cifra_utils import rifiuto_servizio
+    _rifiuto = rifiuto_servizio()
+    if _rifiuto is not None:
+        return _rifiuto
     try:
         from db import carica_grafo
         db = carica_grafo()

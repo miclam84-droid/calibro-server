@@ -38,10 +38,12 @@ def chiedi(monkeypatch):
     app.register_blueprint(bp_misc)
     app.config["TESTING"] = True
     client = app.test_client()
+    monkeypatch.setenv("MATTER_SERVICE_KEY", "chiave-solo-test")   # D0 M0: rotta con credenziali
 
     def _chiedi(data):
         monkeypatch.setattr(db, "carica_grafo", lambda: _grafo([("ing-x", "Ingrediente X", data)]))
-        r = client.get("/v1/cifra/ingrediente/ing-x")
+        r = client.get("/v1/cifra/ingrediente/ing-x",
+                       headers={"Authorization": "Bearer chiave-solo-test"})
         assert r.status_code == 200, r.get_data(as_text=True)
         return r.get_json()
     return _chiedi

@@ -196,7 +196,8 @@ def test_shelf_mancante_non_diventa_verde(monkeypatch):
     import db
     monkeypatch.setattr(db, "carica_grafo",
                         lambda: _DbGrafoFinto([("ing-x", "Ingrediente X", {"yield": 100})]))
-    r = _app(misc.bp).get("/v1/cifra/ingrediente/ing-x")
+    monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)        # D0 M0: rotta con credenziali
+    r = _app(misc.bp).get("/v1/cifra/ingrediente/ing-x", headers={"Authorization": "Bearer " + CHIAVE})
     assert r.status_code == 200
     d = r.get_json()
     assert d["semaforo_haccp"] != "verde"
@@ -211,7 +212,9 @@ def test_shelf_presente_comportamento_invariato(monkeypatch):
     dato = {"operativo": {"yield": 90, "shelf_life_giorni": 2}}
     monkeypatch.setattr(db, "carica_grafo",
                         lambda: _DbGrafoFinto([("ing-y", "Panna", dato)]))
-    d = _app(misc.bp).get("/v1/cifra/ingrediente/ing-y").get_json()
+    monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)        # D0 M0: rotta con credenziali
+    d = _app(misc.bp).get("/v1/cifra/ingrediente/ing-y",
+                          headers={"Authorization": "Bearer " + CHIAVE}).get_json()
     assert d["shelf_life_giorni"] == 2 and d["semaforo_haccp"] == "rosso"
 
 
