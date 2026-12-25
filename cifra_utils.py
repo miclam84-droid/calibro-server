@@ -48,6 +48,13 @@ def _auth_cifra():
     # Modalità Cifra: service key + email
     if service_key and auth == service_key:
         email = request.headers.get("X-User-Email","").strip().lower()
+        # PONTE EMAIL CHIUSO (25/12): Cifra non verifica le email dei suoi utenti, quindi
+        # X-User-Email vale SOLO per le email in MATTER_CIFRA_EMAIL_CONSENTITE (fail-closed).
+        # Fuori elenco: 403 PRIMA di guardare il database, risposta identica per account
+        # esistente o inesistente. Finisce con D0 (token del titolare, M1-M3).
+        if email and email not in _email_cifra_consentite():
+            from flask import abort
+            abort(_rifiuto_collegamento_non_autorizzato(email))
         if not email or not DATABASE_URL:
             return None
         try:
@@ -63,6 +70,48 @@ def _auth_cifra():
 
     # Modalità utente diretto: token sessione Matter
     return _utente_da_token(auth)
+
+
+# ── Ponte X-User-Email chiuso (contenimento 25/12) ───────────────────────────────────────
+# Elenco esplicito dal titolare (variabile d'ambiente su Railway, mai nel repo). Variabile
+# assente o vuota = nessuna email accettata. Nessuna email nella risposta né nei log.
+_MSG_COLLEGAMENTO_NON_AUTORIZZATO = {
+    "it": "Collegamento Matter non ancora autorizzato: in attesa del nuovo collegamento sicuro",
+    "en": "Matter connection not yet authorized: waiting for the new secure connection",
+    "es": "Conexión con Matter aún no autorizada: a la espera de la nueva conexión segura",
+}
+
+
+def _email_cifra_consentite():
+    """Insieme delle email (trim + minuscole) da MATTER_CIFRA_EMAIL_CONSENTITE, separate da
+    virgole; voci vuote ignorate. Letta a ogni richiesta: nessuna cache."""
+    grezzo = os.environ.get("MATTER_CIFRA_EMAIL_CONSENTITE", "") or ""
+    return {v.strip().lower() for v in grezzo.split(",") if v.strip()}
+
+
+def _rifiuto_collegamento_non_autorizzato(email):
+    """403 «collegamento_non_autorizzato», forma del contratto matter-cifra/v0 (#794):
+    {errore, codice, rif, contratto} + intestazione X-Matter-Contratto. Nel log solo esito,
+    rif e 8 caratteri dello sha256 dell'email (mai l'email)."""
+    import hashlib, logging, secrets
+    from flask import jsonify
+    lang = "it"
+    for v in (request.args.get("lang"), request.args.get("lingua"),
+              (request.headers.get("Accept-Language") or "")[:2]):
+        v = (v or "").strip().lower()[:2]
+        if v in _MSG_COLLEGAMENTO_NON_AUTORIZZATO:
+            lang = v
+            break
+    rif = secrets.token_hex(4).upper()
+    logging.getLogger("matter.cifra").warning(
+        "esito=collegamento_non_autorizzato rif=%s email_h=%s", rif,
+        hashlib.sha256(email.encode("utf-8")).hexdigest()[:8])
+    r = jsonify({"errore": _MSG_COLLEGAMENTO_NON_AUTORIZZATO[lang],
+                 "codice": "collegamento_non_autorizzato", "rif": rif,
+                 "contratto": CONTRATTO_VERSIONE})
+    r.status_code = 403
+    r.headers["X-Matter-Contratto"] = CONTRATTO_VERSIONE
+    return r
 
 
 # ── CLASSIFICAZIONE TCS (modello definitivo zona_pericolo) — ADDITIVA, gated da flag ──
