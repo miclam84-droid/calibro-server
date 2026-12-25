@@ -151,23 +151,22 @@ def test_avviso_api_nuovo_testo():
     assert "scienza (Ahn)" not in a
 
 
-HELP_IT = ("Le affinità aromatiche sono <strong>parentele d'aroma</strong> basate su composti "
-           "condivisi, non abbinamenti provati: secondo Ahn et al. (2011) le cucine occidentali "
-           "tendono ad accostare ingredienti con molti composti in comune, quelle dell'Asia "
-           "orientale tendono a evitarli.")
+# Testo a13 aggiornato il 25/12 (PR abbinamenti-testi-onesti): Ahn et al. 2011 mette anche
+# l'Europa meridionale (italiana compresa) tra le cucine che evitano i composti in comune.
+HELP_IT = ("Le affinità aromatiche sono <strong>parentele d’aroma</strong> basate su composti "
+           "condivisi, non abbinamenti provati: il dato dice se un composto c’è o non c’è, senza "
+           "concentrazioni né soglie di percezione, come scrivono gli autori stessi.")
 HELP_EN = ("Aroma affinities are <strong>aromatic kinships</strong> based on shared compounds, "
-           "not tested pairings: according to Ahn et al. (2011), Western cuisines tend to combine "
-           "ingredients with many compounds in common, while East Asian cuisines tend to avoid them.")
+           "not tested pairings: the data says whether a compound is present or not, without "
+           "concentrations or perception thresholds, as the authors themselves note.")
 HELP_ES = ("Las afinidades aromáticas son <strong>parentescos aromáticos</strong> basados en "
-           "compuestos compartidos, no maridajes probados: según Ahn et al. (2011), las cocinas "
-           "occidentales tienden a combinar ingredientes con muchos compuestos en común, mientras "
-           "que las de Asia oriental tienden a evitarlos.")
+           "compuestos compartidos, no maridajes probados: el dato dice si un compuesto está o no "
+           "está, sin concentraciones ni umbrales de percepción, como escriben los propios autores.")
 
 
 def test_aiuto_nuovo_testo_in_tre_lingue():
     t = leggi("templates/help.html")
-    assert HELP_IT in t                                 # testo statico (HTML)
-    assert HELP_IT.replace("'", "\\'") in t             # dizionario a13 (stringa JS tra apici)
+    assert t.count(HELP_IT) == 2                        # testo statico (HTML) + dizionario a13
     assert HELP_EN in t and HELP_ES in t
     for vecchio in ("ipotesi scientifiche", "scientific hypotheses", "hipótesis científicas"):
         assert vecchio not in t, vecchio
