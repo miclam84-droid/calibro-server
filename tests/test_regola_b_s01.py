@@ -1,4 +1,6 @@
-"""Regola B (S01), approvata dal revisore il 15/12/2026: testo identico, solo nelle istruzioni IT del banco."""
+"""Regola B (S01), approvata dal revisore il 15/12/2026; testo aggiornato con Q3 (qualità vs sicurezza,
+direzione approvata il 19/12/2026, insieme a Q4). Testo identico nei tre punti, solo nelle istruzioni IT.
+La parte di sicurezza (prime 6 righe) è invariata parola per parola: vedi test_q3q4_istruzioni_chat.py."""
 import ai
 
 TESTO_APPROVATO = (
@@ -9,7 +11,18 @@ TESTO_APPROVATO = (
     "- tempo di mantenimento a quella temperatura;\n"
     "- fonte scientifica o normativa pertinente alle condizioni considerate.\n"
     "Se queste informazioni mancano, non trasformare il valore gastronomico in una garanzia di "
-    "sicurezza. Dichiarare esplicitamente ciò che non è verificato e non inventare tempi o temperature.\n"
+    "sicurezza e non inventare tempi o temperature: di' in una frase che la sicurezza non si "
+    "stabilisce con quel valore e va verificata con il piano HACCP.\n"
+    "VALORI DI QUALITÀ: una temperatura o un tempo scelti per consistenza, colore o resa (es. il rosa "
+    "di un petto d'anatra, il riposo della carne, quanto uno sciroppo resta buono in frigo) sono valori "
+    "di qualità, non di sicurezza; anche una durata d'uso data per la qualità non è una scadenza sicura. "
+    "Se il valore chiesto è scritto nel contesto, dallo come valore orientativo, con la fonte se il "
+    "contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
+    "non rifiutarlo perché non è un dato di sicurezza.\n"
+    "Se il valore di qualità non è scritto nel contesto, non darlo: nessun numero dalla tua memoria o "
+    "dalla tua conoscenza generale, nemmeno come orientativo. Dillo in una frase sul valore, senza "
+    "nominare il contesto, e dai la leva misurabile.\n"
+    "Tieni le due cose separate: prima il valore di qualità, poi, solo se serve, la frase sulla sicurezza.\n"
 )
 
 

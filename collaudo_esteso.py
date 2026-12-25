@@ -5,7 +5,10 @@ SOLO STRUMENTO DI COLLAUDO ADMIN: nessun modulo della chat pubblica lo importa (
   divisione sistema/messaggio), senza memoria del Quaderno e senza storia, come il collaudo del 12/12.
 - Due varianti delle istruzioni: «attuale» (il testo che la chat pubblica usa oggi, byte per byte)
   e «candidata» (il testo della PR #786, Q3+Q4 con l'intestazione corretta il 19/12).
-  La candidata esiste SOLO qui: si ottiene applicando a quello attuale le sostituzioni esatte di #786.
+  Prima dell'unione di #786 la candidata esisteva SOLO qui: si otteneva applicando a quello attuale
+  le sostituzioni esatte di #786. Con #786 unita il testo della chat È la candidata: le sostituzioni
+  risultano già applicate, la candidata coincide con l'attuale (lo dice candidata_gia_in_uso()) e
+  lo strumento resta utile come regressione, non più come confronto.
 - Chiama il modello direttamente (come lo strumento Q1): nessun registro costi su database.
   Anche l'estrazione dei termini-chiave (ai.estrai_entita, che nella chat passa dal gateway)
   si fa con una chiamata diretta: stesso prompt, stesso modello, nessun altro fornitore.
@@ -28,16 +31,17 @@ MAX_TOKENS = 8192            # come /chiedi/stream (prima chiamata)
 MAX_TOKENS_CALCOLA = 1400    # come /chiedi/stream (continuazione dopo «calcola»)
 
 # ── Intestazione dei valori del grounding ─────────────────────────────────────────────────────
-# «attuale»: il testo di /chiedi/stream oggi (routes/chat.py, ramo master).
-# «candidata»: il testo della PR #786 dopo la correzione chiesta dal revisore il 19/12.
-INTESTAZIONE_GROUNDING = {
-    "attuale": "PARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi se pertinenti):",
-    "candidata": (
-        "VALORI DI RIFERIMENTO (orientativi, da tarare al banco; usali se pertinenti al caso chiesto, "
-        "con la fonte solo se è scritta accanto al valore; se per lo stesso caso non concordano con "
-        "altri valori che ricevi, dillo e riporta i valori, non sceglierne uno in silenzio):"
-    ),
-}
+# Prima di #786 /chiedi/stream usava INTESTAZIONE_PRIMA_786. La PR #786 (correzione del revisore
+# del 19/12) la sostituisce con INTESTAZIONE_786, ora in routes/chat.py (INTESTAZIONE_GROUNDING).
+# «attuale»: il testo di /chiedi/stream oggi (un test lo confronta con routes/chat.py).
+# «candidata»: il testo della PR #786.
+INTESTAZIONE_PRIMA_786 = "PARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi se pertinenti):"
+INTESTAZIONE_786 = (
+    "VALORI DI RIFERIMENTO (orientativi, da tarare al banco; usali se pertinenti al caso chiesto, "
+    "con la fonte solo se è scritta accanto al valore; se per lo stesso caso non concordano con "
+    "altri valori che ricevi, dillo e riporta i valori, non sceglierne uno in silenzio):"
+)
+INTESTAZIONE_GROUNDING = {"attuale": INTESTAZIONE_786, "candidata": INTESTAZIONE_786}
 
 # ── Istruzioni IT: le sostituzioni esatte della PR #786 (prima → dopo, occorrenze attese) ────────
 # Si applicano al testo prodotto da ai.costruisci_prompt (lingua IT). Se un «prima» non compare
@@ -96,13 +100,29 @@ SOSTITUZIONI_CANDIDATA = (
 )
 
 
+def _gia_applicata(prompt):
+    """True se il testo contiene già TUTTE le sostituzioni di #786 (e nessun «prima» residuo)."""
+    for prima, dopo, attese in SOSTITUZIONI_CANDIDATA:
+        if prompt.count(dopo) != attese:
+            return False
+        if prima not in dopo and prima in prompt:
+            return False
+    return True
+
+
 def istruzioni_variante(prompt, variante):
-    """Testo di ai.costruisci_prompt (IT) → la variante chiesta. «attuale» lo lascia identico."""
+    """Testo di ai.costruisci_prompt (IT) → la variante chiesta. «attuale» lo lascia identico.
+    «candidata»: se #786 è già nel testo (dopo l'unione) lo lascia identico; altrimenti applica
+    le sostituzioni esatte; un testo applicato a metà è sempre un errore, mai un testo ibrido."""
     if variante == "attuale":
         return prompt
     if variante != "candidata":
         raise ValueError(f"variante sconosciuta: {variante!r}")
+    if _gia_applicata(prompt):
+        return prompt
     for prima, dopo, attese in SOSTITUZIONI_CANDIDATA:
+        if prima in dopo and dopo in prompt:
+            raise ValueError(f"variante candidata non applicabile: «{dopo[:50]}…» è già nel testo (applicata a metà)")
         n = prompt.count(prima)
         if n != attese:
             raise ValueError(f"variante candidata non applicabile: «{prima[:50]}…» compare {n} volte, attese {attese}")
@@ -118,6 +138,14 @@ def senza_data(testo):
     """Le due righe con la data e i prodotti di stagione cambiano ogni giorno: l'impronta
     «senza data» resta uguale per tutto il giro anche se il giro passa la mezzanotte."""
     return re.sub(r"^Data odierna: [^\n]*\nProdotti di stagione ora [^\n]*\n", "", testo or "", count=1)
+
+
+def candidata_gia_in_uso():
+    """True quando la chat pubblica usa già il testo di #786: le due varianti coincidono e il
+    collaudo è una regressione, non un confronto. Va registrato in ogni giro."""
+    from ai import costruisci_prompt
+    p = costruisci_prompt("Domanda fissa per l'impronta del testo candidato.", {"fenomeni": []}, lang="it")
+    return _gia_applicata(p) and INTESTAZIONE_GROUNDING["attuale"] == INTESTAZIONE_GROUNDING["candidata"]
 
 
 VARIANTI_SHA256 = _sha(json.dumps({"intestazioni": INTESTAZIONE_GROUNDING, "sostituzioni": SOSTITUZIONI_CANDIDATA},
@@ -153,6 +181,10 @@ def prepara(db, domanda, variante, estrai):
         pass
     if not contesto:
         contesto = cerca_contesto(db, domanda)
+    if not contesto:
+        # Nessun fenomeno: stesso contesto vuoto della chat (routes.chat._contesto_vuoto, PR #844).
+        # Replicato qui finché la #844 non è in master; il test lo tiene uguale alla chat.
+        contesto = {"fenomeni": [], "errori": [], "prodotti_fisici": []}
     prompt = istruzioni_variante(costruisci_prompt(domanda, contesto, lang="it"), variante)
     gnd = []
     try:

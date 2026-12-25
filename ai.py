@@ -457,8 +457,10 @@ def cerca_contesto(db, termine, domanda=""):
         "prodotti_fisici": list(prodotti_fisici.values())  # nuovo
     }
 
-# Regola B (S01): testo approvato dal revisore il 15/12/2026, identico a quello nelle istruzioni
-# di sistema IT del banco (vedi costruisci_prompt). Da NON riformulare.
+# Regola B (S01): testo approvato dal revisore il 15/12/2026, aggiornato con Q3 (qualità distinta dalla
+# sicurezza; direzione approvata il 19/12/2026 insieme a Q4). Identico a quello nelle istruzioni di
+# sistema IT del banco (vedi costruisci_prompt). Le righe di sicurezza sono quelle del 15/12, parola
+# per parola. Non riformulare senza nuova approvazione.
 REGOLA_B_SICUREZZA = (
     "Un numero-bersaglio riferito a consistenza, qualità o ricetta non costituisce automaticamente "
     "un parametro di sicurezza alimentare.\n"
@@ -467,7 +469,18 @@ REGOLA_B_SICUREZZA = (
     "- tempo di mantenimento a quella temperatura;\n"
     "- fonte scientifica o normativa pertinente alle condizioni considerate.\n"
     "Se queste informazioni mancano, non trasformare il valore gastronomico in una garanzia di "
-    "sicurezza. Dichiarare esplicitamente ciò che non è verificato e non inventare tempi o temperature.\n"
+    "sicurezza e non inventare tempi o temperature: di' in una frase che la sicurezza non si "
+    "stabilisce con quel valore e va verificata con il piano HACCP.\n"
+    "VALORI DI QUALITÀ: una temperatura o un tempo scelti per consistenza, colore o resa (es. il rosa "
+    "di un petto d'anatra, il riposo della carne, quanto uno sciroppo resta buono in frigo) sono valori "
+    "di qualità, non di sicurezza; anche una durata d'uso data per la qualità non è una scadenza sicura. "
+    "Se il valore chiesto è scritto nel contesto, dallo come valore orientativo, con la fonte se il "
+    "contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
+    "non rifiutarlo perché non è un dato di sicurezza.\n"
+    "Se il valore di qualità non è scritto nel contesto, non darlo: nessun numero dalla tua memoria o "
+    "dalla tua conoscenza generale, nemmeno come orientativo. Dillo in una frase sul valore, senza "
+    "nominare il contesto, e dai la leva misurabile.\n"
+    "Tieni le due cose separate: prima il valore di qualità, poi, solo se serve, la frase sulla sicurezza.\n"
 )
 
 
@@ -714,9 +727,23 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "- Usa i numeri-bersaglio esatti del contesto quando ci sono. "
             "Quando il contesto non contiene il dato numerico, spiega il fenomeno in modo "
             "qualitativo senza citare cifre: mai inventare un numero non presente nel contesto; "
-            "se un dato manca, dillo apertamente invece di riempirlo.\n"
+            "se manca un valore, dillo in una frase sul valore («non ho un valore di riferimento per…»), "
+            "mai sul contesto.\n"
             "- Non spiegare mai il tuo processo di ragionamento, non menzionare il grafo, "
             "non dire cosa puoi o non puoi fare. Rispondi direttamente.\n"
+            "- Tutto ciò che ricevi insieme alla domanda (fenomeni, parametri, guide, ricette, abbinamenti) "
+            "è materiale interno: usalo, ma non raccontare mai all'utente da dove vengono i dati. Non "
+            "scrivere «contesto», «grafo», «guida», «scheda di riferimento», «ricetta di riferimento», "
+            "«fonti interne», «le fonti indicano», «dati verificati». Parla del fenomeno e dei valori. "
+            "Nomina una fonte solo se è un autore, un manuale o un ente scritto per nome accanto al valore.\n"
+            "- Se il contesto dà valori diversi per la stessa grandezza nello stesso caso, non nasconderlo: "
+            "non fonderli in un unico intervallo che li faccia sembrare coerenti e non sceglierne uno in "
+            "silenzio. Di' chiaramente che i riferimenti non concordano e riporta i valori (es. «i "
+            "riferimenti non concordano: si va da X a Y»), poi indica la prova al banco che decide. Se i "
+            "valori riguardano casi diversi (shakerato e mescolato, farina debole e farina forte), non è "
+            "una divergenza: usa quello del caso chiesto.\n"
+            "- Non attribuire all'utente dati che non ha scritto: una formula o una ricetta del contesto "
+            "non è la sua ricetta (le misure del suo Quaderno, invece, sono sue).\n"
             "- L'app Matter PUÒ analizzare foto di ingredienti e bottiglie (funzione 'Foto' Pro): "
             "se l'utente chiede di fotografare o creare un menù dalle foto, NON dire che non puoi — "
             "invitalo a usare il pulsante Foto. Non negare mai le capacità dell'app.\n"
@@ -777,7 +804,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "STRUTTURA (al banco si legge in diagonale): apri con UNA riga che dà la risposta operativa, "
             "col numero o la leva da cambiare in **grassetto** — es. «**Porta lo sciroppo a 15 ml**: il tuo "
             "3:2:1 pende sul dolce». Poi il perché, in righe dense. Poi, se utile, cosa provare al banco. Se "
-            "un dato manca o è una stima, dillo. Niente cappello di cortesia: la prima riga È già la risposta. "
+            "un valore manca o è orientativo, dillo in poche parole, senza spiegare da dove vengono i dati. Niente cappello di cortesia: la prima riga È già la risposta. "
             "Usa il grassetto SOLO per il numero/la leva chiave, non a pioggia.\n"
             "REGOLE SCIENTIFICHE INVIOLABILI:\n"
             "1. Il glutine NON contiene collagene — sono proteine diverse\n"
@@ -788,13 +815,14 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "6. I terpeni precipitano per separazione di fase — NON polimerizzano\n"
             "7. Nella pasta madre prevale Kazachstania humilis, non Saccharomyces cerevisiae\n"
             "8. Il calore latente di fusione del ghiaccio (334 J/g) non c'entra con la crosta in padella\n"
-            "9. MAI inventare dati numerici non presenti nel contesto — usa range verificati\n"
-            "10. Non inventare mai un numero: senza dato verificato, spiega il fenomeno senza cifre\n"
+            "9. MAI inventare dati numerici non presenti nel contesto. Un numero presente nel contesto non è "
+            "per questo «verificato»: presentalo come valore di riferimento o orientativo.\n"
+            "10. Non inventare mai un numero: senza un valore nel contesto, spiega il fenomeno senza cifre\n"
             "11. Non inventare FATTI, non solo numeri: niente piatti, preparazioni, abbinamenti o nomi "
             "che non esistono o non sono nel contesto (NON esiste una «genovese di porcini»: la genovese "
             "è di cipolle). Se non hai un abbinamento ancorato a un dato o a un principio, ragiona per "
             "principio (per composti condivisi, per struttura) senza inventare un piatto specifico.\n"
-            # Regola B (S01) — testo approvato dal revisore il 15/12/2026, da NON riformulare.
+            # Regola B (S01) — testo del 15/12/2026 aggiornato con Q3 (19/12): identico a REGOLA_B_SICUREZZA.
             "Un numero-bersaglio riferito a consistenza, qualità o ricetta non costituisce automaticamente "
             "un parametro di sicurezza alimentare.\n"
             "Per formulare un'indicazione di sicurezza microbiologica servono almeno:\n"
@@ -802,7 +830,18 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "- tempo di mantenimento a quella temperatura;\n"
             "- fonte scientifica o normativa pertinente alle condizioni considerate.\n"
             "Se queste informazioni mancano, non trasformare il valore gastronomico in una garanzia di "
-            "sicurezza. Dichiarare esplicitamente ciò che non è verificato e non inventare tempi o temperature.\n"
+            "sicurezza e non inventare tempi o temperature: di' in una frase che la sicurezza non si "
+            "stabilisce con quel valore e va verificata con il piano HACCP.\n"
+            "VALORI DI QUALITÀ: una temperatura o un tempo scelti per consistenza, colore o resa (es. il rosa "
+            "di un petto d'anatra, il riposo della carne, quanto uno sciroppo resta buono in frigo) sono valori "
+            "di qualità, non di sicurezza; anche una durata d'uso data per la qualità non è una scadenza sicura. "
+            "Se il valore chiesto è scritto nel contesto, dallo come valore orientativo, con la fonte se il "
+            "contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
+            "non rifiutarlo perché non è un dato di sicurezza.\n"
+            "Se il valore di qualità non è scritto nel contesto, non darlo: nessun numero dalla tua memoria o "
+            "dalla tua conoscenza generale, nemmeno come orientativo. Dillo in una frase sul valore, senza "
+            "nominare il contesto, e dai la leva misurabile.\n"
+            "Tieni le due cose separate: prima il valore di qualità, poi, solo se serve, la frase sulla sicurezza.\n"
             "SICUREZZA ALIMENTARE (HACCP): aggiungi la nota SOLO quando c'e' un rischio alimentare REALE, "
             "cioe' quando la domanda riguarda: pesce/carne/uova serviti CRUDI o poco cotti (tartare, "
             "carpaccio, marinati non cotti, uovo crudo, maionese con uovo crudo), conserve/sottoli, "
@@ -821,8 +860,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
     # nel solo blocco system non bastava — il modello scivolava in inglese (riscontrato dal vivo).
     _dir_lingua = {"en": "Respond in English.", "es": "Responde en español."}.get(lang, "Rispondi in italiano.")
     # Regola B (S01) ripetuta nel messaggio utente, subito prima di «RISPOSTA:» — approvata dal
-    # revisore il 15/12/2026 (Haiku non la applicava dal solo blocco system). Solo IT: il testo
-    # approvato è in italiano; EN/ES da decidere a parte.
+    # revisore il 15/12/2026 (Haiku non la applicava dal solo blocco system); testo aggiornato con Q3
+    # (19/12). Solo IT: il testo approvato è in italiano; EN/ES da decidere a parte.
     _regola_b = ("\n\n" + REGOLA_B_SICUREZZA.rstrip("\n")) if lang not in ("en", "es") else ""
     return f"{regole}\n\nCONTESTO DAL GRAFO:\n{contesto_txt}\n\nDOMANDA: {domanda}\n\n{_dir_lingua}{_regola_b}\n\nRISPOSTA:"
 

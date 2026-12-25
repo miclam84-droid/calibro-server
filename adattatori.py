@@ -71,7 +71,8 @@ def assembla_contesto_scienza(db, domanda, lingua="it", device_id=""):
         _gnd = grounding_per_richiesta(domanda, "")
         if _gnd:
             grounding_note = list(_gnd[:6])
-            prompt = prompt + ("\n\nPARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi se pertinenti):\n"
+            # Stessa intestazione della chat (PR #786): una sola costante, in routes/chat.py.
+            prompt = prompt + ("\n\n" + RC.INTESTAZIONE_GROUNDING + "\n"
                                + "\n".join(f"- {g}" for g in grounding_note) + "\n")
     except Exception:
         pass

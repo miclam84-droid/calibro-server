@@ -16,6 +16,17 @@ import motore as Motore
 import ai_gateway as GW
 bp = Blueprint("chat", __name__)
 
+# Intestazione dei valori del grounding bar/forno/cucina, uguale per /chiedi e /chiedi/stream.
+# Correzione chiesta dal revisore il 19/12/2026 con Q3+Q4: prima diceva «PARAMETRI VERIFICATI DA FONTI
+# PROFESSIONALI (usa ESATTAMENTE questi…)» e in /chiedi «sono corretti e NON negoziabili», in contrasto
+# con «valore orientativo» e con «dichiara quando i valori non concordano». Non riformulare senza
+# nuova approvazione: il testo è anche nella variante «candidata» dello strumento di collaudo esteso.
+INTESTAZIONE_GROUNDING = (
+    "VALORI DI RIFERIMENTO (orientativi, da tarare al banco; usali se pertinenti al caso chiesto, "
+    "con la fonte solo se è scritta accanto al valore; se per lo stesso caso non concordano con "
+    "altri valori che ricevi, dillo e riporta i valori, non sceglierne uno in silenzio):"
+)
+
 # Mappa delle sezioni dell'app (data/mappa_sezioni.json): fonte unica dell'assistente
 # di prodotto (campo `assistente` = risposta; `quando_e_rilevante` = trigger di navigazione).
 # Caricata una volta e cachata. Aggiungere/cambiare una sezione = modificare SOLO il JSON.
@@ -783,8 +794,7 @@ def chiedi():
         from grounding_bar_bakery import grounding_per_richiesta
         _gnd = grounding_per_richiesta(domanda, "")
         if _gnd:
-            prompt = prompt + ("\n\nPARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi "
-                               "se pertinenti, sono corretti e NON negoziabili):\n"
+            prompt = prompt + ("\n\n" + INTESTAZIONE_GROUNDING + "\n"
                                + "\n".join(f"- {g}" for g in _gnd[:6]) + "\n")
     except Exception:
         pass
@@ -1039,7 +1049,7 @@ def chiedi_stream():
                 from grounding_bar_bakery import grounding_per_richiesta
                 _gnd = grounding_per_richiesta(domanda, "")
                 if _gnd:
-                    prompt = prompt + ("\n\nPARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi se pertinenti):\n" + "\n".join(f"- {g}" for g in _gnd[:6]) + "\n")
+                    prompt = prompt + ("\n\n" + INTESTAZIONE_GROUNDING + "\n" + "\n".join(f"- {g}" for g in _gnd[:6]) + "\n")
             except Exception:
                 pass
             for _fn in (lambda: _contesto_ricette_abbinamenti(db, domanda),

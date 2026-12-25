@@ -1,10 +1,12 @@
 """Strumento admin di collaudo esteso (Q3+Q4, revisore 19/12/2026).
 
 Cosa garantiscono questi test:
-- la chat pubblica non vede mai la variante «candidata» (codice pubblico invariato, nessun import,
-  prompt pubblico identico alla variante «attuale» anche se si prova a chiedere la candidata);
+- la chat pubblica dà sempre e solo la variante «attuale»: nessun parametro del client sceglie il testo
+  (nessun import dello strumento, prompt pubblico identico alla variante «attuale»);
 - la variante «attuale» dello strumento è byte per byte il prompt che /chiedi/stream manda al modello;
-- la variante «candidata» è esattamente il testo della PR #786 (impronta condivisa con quella PR);
+- la variante «candidata» è esattamente il testo della PR #786 (impronta condivisa con quella PR).
+  Con #786 unita la chat usa già quel testo: le due varianti coincidono (candidata_gia_in_uso) e il
+  testo di prima si ricostruisce invertendo le sostituzioni (così si prova anche il percorso di prima);
 - lo strumento accetta solo id dell'insieme autorizzato, legge il database in sola lettura, non scrive
   il registro costi né i log su database, non chiama la rete nei test.
 Nessuna chiamata all'API: il modello è sempre sostituito da una funzione finta.
@@ -43,7 +45,7 @@ def _estrai(domanda):
     return C.termini_da_testo(ESTRATTI)
 
 
-# Frasi che esistono solo nella variante candidata.
+# Frasi introdotte dalla PR #786 (prima esistevano solo nella variante candidata dello strumento).
 SOLO_CANDIDATA = ("VALORI DI QUALITÀ", "i riferimenti non concordano", "VALORI DI RIFERIMENTO (orientativi",
                   "non sceglierne uno in silenzio", "non ho un valore di riferimento per")
 
@@ -83,12 +85,33 @@ def _prompt(lang="it", domanda=DOMANDA_IMPRONTA):
 
 
 def test_attuale_identica_al_testo_di_oggi():
+    import routes.chat as RC
     p = _prompt()
     assert C.istruzioni_variante(p, "attuale") is p
-    assert C.INTESTAZIONE_GROUNDING["attuale"] == (
-        "PARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi se pertinenti):")
-    src = (RADICE / "routes" / "chat.py").read_text(encoding="utf-8")
-    assert ('"\\n\\n' + C.INTESTAZIONE_GROUNDING["attuale"] + '\\n"') in src      # è quella di /chiedi/stream
+    assert C.INTESTAZIONE_GROUNDING["attuale"] == RC.INTESTAZIONE_GROUNDING     # è quella di /chiedi/stream
+    assert C.INTESTAZIONE_PRIMA_786 not in (RADICE / "routes" / "chat.py").read_text(encoding="utf-8")
+
+
+def _prima_di_786(p):
+    """Il testo IT com'era prima della #786: le sostituzioni invertite, in ordine inverso."""
+    for prima, dopo, attese in reversed(C.SOSTITUZIONI_CANDIDATA):
+        assert p.count(dopo) == attese
+        p = p.replace(dopo, prima)
+    return p
+
+
+def test_dopo_l_unione_candidata_gia_in_uso():
+    p = _prompt()
+    assert C.istruzioni_variante(p, "candidata") == p
+    assert C.INTESTAZIONE_GROUNDING["candidata"] == C.INTESTAZIONE_GROUNDING["attuale"]
+    assert C.candidata_gia_in_uso() is True
+
+
+def test_dal_testo_di_prima_la_candidata_e_il_testo_di_oggi():
+    """Il percorso usato prima dell'unione (collaudo su master): testo vecchio + sostituzioni = testo unito."""
+    vecchio = _prima_di_786(_prompt())
+    assert "Dichiarare esplicitamente ciò che non è verificato" in vecchio and "VALORI DI QUALITÀ" not in vecchio
+    assert C.istruzioni_variante(vecchio, "candidata") == _prompt()
 
 
 def test_candidata_identica_alla_pr_786():
@@ -115,8 +138,15 @@ def test_candidata_contiene_q3_q4_e_la_sicurezza_invariata():
 def test_candidata_non_si_applica_a_meta():
     with pytest.raises(ValueError):
         C.istruzioni_variante(_prompt("en"), "candidata")              # EN/ES invariati in #786
+    p = _prompt()
+    assert C.istruzioni_variante(C.istruzioni_variante(p, "candidata"), "candidata") == p   # idempotente
+    for i, (prima, dopo, attese) in enumerate(C.SOSTITUZIONI_CANDIDATA):
+        a_meta = p.replace(dopo, prima)                    # una sola sostituzione tolta: testo ibrido
+        with pytest.raises(ValueError):
+            C.istruzioni_variante(a_meta, "candidata")
+    vecchio = _prima_di_786(p)                             # solo la riga Q4 aggiunta: ibrido anche questo
     with pytest.raises(ValueError):
-        C.istruzioni_variante(C.istruzioni_variante(_prompt(), "candidata"), "candidata")
+        C.istruzioni_variante(vecchio.replace(C._RISPONDI, C._RISPONDI + C._Q4_RIGHE_NUOVE), "candidata")
     with pytest.raises(ValueError):
         C.istruzioni_variante(_prompt(), "pubblica")
 
@@ -152,9 +182,9 @@ def test_nessun_modulo_pubblico_importa_lo_strumento():
                     assert nome in ammessi.get(rel, set()), f"{rel} importa {nome}"
 
 
-def test_le_frasi_candidate_esistono_solo_nello_strumento():
+def test_le_frasi_di_786_solo_nella_chat_it_e_nello_strumento():
     for rel, p in _sorgenti():
-        if rel == "collaudo_esteso.py":
+        if rel in ("collaudo_esteso.py", "ai.py", "routes/chat.py"):
             continue
         t = p.read_text(encoding="utf-8", errors="ignore")
         for frase in SOLO_CANDIDATA:
@@ -200,7 +230,7 @@ def test_variante_attuale_uguale_al_prompt_di_chiedi_stream(app_pubblica, id_):
 
 
 @pytest.mark.parametrize("modo", ["pubblico", "pubblico+variante", "collaudo+variante"])
-def test_la_chat_pubblica_non_da_mai_la_candidata(app_pubblica, modo):
+def test_la_chat_pubblica_da_sempre_l_attuale(app_pubblica, modo):
     client, visti = app_pubblica
     q = PER_ID["Q3"]["q"]                         # ha anche il grounding (manzo sottovuoto)
     if modo == "pubblico":
@@ -213,21 +243,23 @@ def test_la_chat_pubblica_non_da_mai_la_candidata(app_pubblica, modo):
     from db import carica_grafo
     attuale = C.prepara(carica_grafo(), q, "attuale", _estrai)
     testo = visti[0]["system"] + visti[0]["utente"]
-    for frase in SOLO_CANDIDATA:
-        assert frase not in testo
+    for frase in SOLO_CANDIDATA:                  # #786 unita: il testo pubblico è il suo
+        assert frase in testo
+    assert C.INTESTAZIONE_PRIMA_786 not in testo
     assert visti[0]["system"] == attuale["sistema"] and visti[0]["utente"] == attuale["messaggio"]
 
 
-def test_chiedi_non_stream_senza_candidata(monkeypatch):
+def test_chiedi_non_stream_ignora_la_variante(monkeypatch):
     import app as A
     import routes.chat as RC
     visti = []
     monkeypatch.setattr(ai, "_haiku_raw", lambda prompt, max_tokens=600: ESTRATTI)
     monkeypatch.setattr(RC, "chiedi_mistral", lambda prompt, history=None, **k: visti.append(prompt) or "ok")
-    r = A.app.test_client().post("/chiedi", json={"domanda": PER_ID["Q3"]["q"], "lang": "it", "variante": "candidata"})
-    assert r.status_code == 200 and len(visti) == 1
-    for frase in SOLO_CANDIDATA:
-        assert frase not in visti[0]
+    c = A.app.test_client()
+    r = c.post("/chiedi", json={"domanda": PER_ID["Q3"]["q"], "lang": "it", "variante": "attuale"})
+    r2 = c.post("/chiedi", json={"domanda": PER_ID["Q3"]["q"], "lang": "it", "variante": "candidata"})
+    assert r.status_code == 200 and r2.status_code == 200 and len(visti) == 2
+    assert visti[0] == visti[1]                   # il client non sceglie il testo
 
 
 # ───────────────────────── endpoint admin ─────────────────────────
@@ -381,8 +413,8 @@ def test_variante_attuale_dallo_strumento(admin):
     g = r.get_json()["risultati"][0]["giri"][0]
     assert g["modello_richiesto"] == GW._MODEL_HAIKU
     assert C.INTESTAZIONE_GROUNDING["attuale"] in g["prompt_testo"]
-    for frase in SOLO_CANDIDATA:
-        assert frase not in g["sistema_testo"] + g["prompt_testo"]
+    assert C.INTESTAZIONE_PRIMA_786 not in g["prompt_testo"]
+    assert r.get_json()["config"]["candidata_gia_in_uso"] is True        # #786 unita: regressione, non confronto
 
 
 def test_calcola_eseguito_altri_strumenti_no(admin, monkeypatch):
