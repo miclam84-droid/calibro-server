@@ -89,11 +89,14 @@ window.I18N_DICT = {
   function LL(o){ return (typeof window._L === "function") ? window._L(o) : o.it; }
   function tok(){ try{ return localStorage.getItem("matter_token") || ""; }catch(e){ return ""; } }
 
-  // L'id della richiesta arriva nell'indirizzo (flusso approvato, §2.1 passo 2): lo si legge e
-  // lo si toglie SUBITO dalla barra e dalla cronologia; resta solo in questa scheda.
+  // L'id della richiesta arriva nel FRAMMENTO (#richiesta=…, riserva 1 del revisore su M2): il
+  // browser non lo manda mai al server, quindi non finisce nei log. Si accetta ancora ?richiesta=
+  // (link vecchi). In tutti e due i casi lo si toglie SUBITO dalla barra e dalla cronologia;
+  // resta solo in questa scheda.
   var richiesta = "";
   try{
-    var u = new URLSearchParams(location.search).get("richiesta");
+    var h = new URLSearchParams((location.hash || "").replace(/^#/, "")).get("richiesta");
+    var u = h || new URLSearchParams(location.search).get("richiesta");
     if(u){ sessionStorage.setItem(K_RIC, u); history.replaceState(null, "", "/collega"); }
     richiesta = sessionStorage.getItem(K_RIC) || "";
   }catch(e){}
