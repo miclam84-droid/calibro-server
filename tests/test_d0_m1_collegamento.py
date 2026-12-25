@@ -195,6 +195,26 @@ def test_struttura_attesa_coincide_con_lo_schema(amb):
     assert vera == attesa
 
 
+def test_ogni_indice_dello_schema_e_descritto_in_struttura_attesa():
+    """Revisione della migrazione D0: ogni CREATE INDEX di SCHEMA (unico o no) ha la sua riga in
+    STRUTTURA_ATTESA, nella tabella giusta, con le colonne nello stesso ordine; niente in più."""
+    import re
+    dallo_schema = {}
+    for s in C.SCHEMA:
+        m = re.match(r"\s*CREATE (UNIQUE )?INDEX IF NOT EXISTS (\w+)\s+ON (\w+)\s*(?:USING (\w+)\s*)?\(([^)]*)\)", s)
+        if m:
+            cols = tuple(x.strip() for x in m.group(5).split(","))
+            dallo_schema[m.group(2)] = (bool(m.group(1)), m.group(3), cols, m.group(4) or "btree")
+    descritti = {}
+    for t, a in C.STRUTTURA_ATTESA.items():
+        for nome, cols, _cond in a["unici_parziali"]:
+            descritti[nome] = (True, t, cols, "btree")
+        for nome, cols, metodo, _cond in a["indici"]:
+            descritti[nome] = (False, t, cols, metodo)
+    assert descritti == dallo_schema
+    assert sum(1 for u, *_ in dallo_schema.values() if not u) == 3
+
+
 ALTERAZIONI = {   # struttura già esistente ma diversa → il comando deve fermarsi
     "tipo": ("ALTER TABLE collegamento_limiti ALTER COLUMN conteggio TYPE bigint",
              "collegamento_limiti.conteggio: tipo bigint, atteso integer"),
@@ -215,6 +235,26 @@ ALTERAZIONI = {   # struttura già esistente ma diversa → il comando deve ferm
                                   "collegamento_token: indice unico"),
     "check_tolto": ("ALTER TABLE collegamento DROP CONSTRAINT collegamento_lingua_check",
                     "collegamento: 15 vincoli CHECK, attesi 16"),
+    # indici NON unici (revisione della migrazione D0, 25/12): presenza e definizione
+    # mancante e NON ricreabile: il nome è occupato da un'altra relazione, CREATE INDEX IF NOT EXISTS
+    # salta in silenzio (un indice solo cancellato invece il comando lo ricrea: test sotto)
+    "indice_ordinario_mancante": ("DROP INDEX collegamento_utente; "
+                                  "CREATE VIEW collegamento_utente AS SELECT id FROM collegamento",
+                                  "collegamento: indice mancante o diverso ('collegamento_utente', ('user_id', 'id'), 'btree', '')"),
+    "indice_ordinario_su_altra_tabella": ("DROP INDEX collegamento_accessi_ts; "
+                                          "CREATE INDEX collegamento_accessi_ts ON collegamento_token (scade_il)",
+                                          "collegamento_accessi: indice mancante o diverso ('collegamento_accessi_ts', ('ts',), 'btree', '')"),
+    "indice_ordinario_colonne_diverse": ("DROP INDEX collegamento_accessi_coll; CREATE INDEX collegamento_accessi_coll "
+                                         "ON collegamento_accessi (ts, collegamento_id)",
+                                         "collegamento_accessi: indice non previsto ('collegamento_accessi_coll', ('ts', 'collegamento_id')"),
+    "indice_ordinario_metodo_diverso": ("DROP INDEX collegamento_accessi_ts; CREATE INDEX collegamento_accessi_ts "
+                                        "ON collegamento_accessi USING hash (ts)",
+                                        "collegamento_accessi: indice non previsto ('collegamento_accessi_ts', ('ts',), 'hash', '')"),
+    "indice_ordinario_parziale": ("DROP INDEX collegamento_utente; CREATE INDEX collegamento_utente "
+                                  "ON collegamento (user_id, id) WHERE stato = 'attivo'",
+                                  "collegamento: indice non previsto ('collegamento_utente', ('user_id', 'id'), 'btree', \"stato='attivo'\")"),
+    "indice_ordinario_in_piu": ("CREATE INDEX collegamento_token_scade ON collegamento_token (scade_il)",
+                                "collegamento_token: indice non previsto ('collegamento_token_scade', ('scade_il',), 'btree', '')"),
 }
 
 
@@ -241,6 +281,31 @@ def test_migrazione_si_ferma_se_la_struttura_esistente_e_diversa(base, monkeypat
         assert _sql(base, "SELECT to_regclass('collegamento_richiesta')")[0][0] is None
     finally:
         _sql(base, tutte)                                                # le fixture successive ripartono pulite
+
+
+def test_indice_ordinario_cancellato_viene_ricreato_e_verificato(base, monkeypatch):
+    """Un indice ordinario solo cancellato: verifica_schema lo segnala; il comando lo ricrea
+    (CREATE INDEX IF NOT EXISTS) con la definizione attesa e la verifica torna pulita."""
+    _collega_db(monkeypatch, base)
+    tutte = ("DROP TABLE IF EXISTS collegamento_accessi, collegamento_limiti, collegamento_token, "
+             "collegamento_richiesta, collegamento CASCADE")
+    try:
+        _sql(base, tutte)
+        assert APP.test_cli_runner().invoke(args=["migra-collegamento"]).exit_code == 0
+        _sql(base, "DROP INDEX collegamento_utente; DROP INDEX collegamento_accessi_coll; DROP INDEX collegamento_accessi_ts")
+        c = base(); cur = c.cursor()
+        diff = C.verifica_schema(cur)
+        c.rollback(); c.close()
+        assert sorted(d.split(" ")[0] + d.split("(")[1].split(",")[0] for d in diff) == [
+            "collegamento:'collegamento_utente'", "collegamento_accessi:'collegamento_accessi_coll'",
+            "collegamento_accessi:'collegamento_accessi_ts'"], diff
+        r = APP.test_cli_runner().invoke(args=["migra-collegamento"])
+        assert r.exit_code == 0 and r.output.startswith("OK"), r.output
+        c = base(); cur = c.cursor()
+        assert C.verifica_schema(cur) == []
+        c.rollback(); c.close()
+    finally:
+        _sql(base, tutte)
 
 
 def test_lo_schema_non_si_crea_da_solo_in_esercizio():

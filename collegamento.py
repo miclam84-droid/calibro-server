@@ -235,7 +235,9 @@ def assicura_schema(cur):
 # differenza annulla tutto e si ferma con un messaggio (non corregge nulla da sé).
 # Si confrontano: colonne (nome, tipo esatto, NOT NULL), chiavi primarie, UNIQUE, chiavi esterne
 # (colonne, tabella di arrivo, ON DELETE, DEFERRABLE), indici unici parziali (colonne e
-# condizione) e il NUMERO dei CHECK per tabella. Il testo dei CHECK non si confronta (dipende
+# condizione), indici NON unici (revisione della migrazione D0, 25/12: nome, tabella, colonne in
+# ordine, metodo di accesso, eventuale WHERE; anche quelli in più, non previsti) e il NUMERO dei
+# CHECK per tabella. Il testo dei CHECK non si confronta (dipende
 # da come Postgres lo riscrive): i CHECK sono provati dai test sullo schema appena creato.
 # Il test test_struttura_attesa_coincide_con_lo_schema garantisce che questa descrizione e
 # SCHEMA dicano la stessa cosa.
@@ -254,6 +256,7 @@ STRUTTURA_ATTESA = {
                    ("f", ("sostituisce_id",), "collegamento", ("id",), "n", False, False)},
         "unici_parziali": {("collegamento_attivita_attiva", ("cifra_conto_id", "cifra_attivita_id"),
                             "stato='attivo'")},
+        "indici": {("collegamento_utente", ("user_id", "id"), "btree", "")},
         "check": 16,
     },
     "collegamento_token": {
@@ -266,6 +269,7 @@ STRUTTURA_ATTESA = {
                    ("f", ("sostituito_da",), "collegamento_token", ("id",), "a", True, True)},
         "unici_parziali": {("collegamento_token_testa", ("collegamento_id",),
                             "revocato_ilisnullandsostituito_daisnull")},
+        "indici": set(),
         "check": 3,
     },
     "collegamento_richiesta": {
@@ -282,6 +286,7 @@ STRUTTURA_ATTESA = {
         "chiavi": {("p", ("id_sha256",)),
                    ("f", ("collegamento_id",), "collegamento", ("id",), "n", False, False)},
         "unici_parziali": set(),
+        "indici": set(),
         "check": 17,
     },
     "collegamento_accessi": {
@@ -293,18 +298,22 @@ STRUTTURA_ATTESA = {
         "chiavi": {("p", ("id",)),
                    ("f", ("collegamento_id",), "collegamento", ("id",), "n", False, False)},
         "unici_parziali": set(),
+        "indici": {("collegamento_accessi_coll", ("collegamento_id", "ts"), "btree", ""),
+                   ("collegamento_accessi_ts", ("ts",), "btree", "")},
         "check": 11,
     },
     "collegamento_limiti": {
         "colonne": (("chiave", _T, True), ("finestra", _TS, True), ("conteggio", _I, True)),
         "chiavi": {("p", ("chiave", "finestra"))},
         "unici_parziali": set(),
+        "indici": set(),
         "check": 2,
     },
     "collegamento_avviso_reset": {
         "colonne": (("user_id", _I, True), ("creato_il", _TS, True)),
         "chiavi": {("p", ("user_id",))},
         "unici_parziali": set(),
+        "indici": set(),
         "check": 0,
     },
 }
@@ -333,6 +342,19 @@ _SQL_UNICI_PARZIALI = (
     "FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class c ON c.oid = x.indrelid "
     "WHERE x.indisunique AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = x.indexrelid) "
     "AND c.relnamespace = " + _SQL_NS + " AND c.relname = ANY(%s)")
+# Indici NON unici (revisione della migrazione D0): tutte le colonne di indkey in ordine (anche
+# le INCLUDE), per nome da pg_attribute come negli altri controlli; solo per una colonna-
+# espressione (attnum 0) il testo di pg_get_indexdef(indice, k, true). Metodo di accesso da
+# pg_am; condizione nella stessa forma di _condizione().
+_SQL_INDICI = (
+    "SELECT c.relname, i.relname, "
+    "ARRAY(SELECT coalesce(a.attname::text, pg_get_indexdef(x.indexrelid, u.o::int, true)) "
+    "      FROM unnest(x.indkey::int2[]) WITH ORDINALITY u(n, o) LEFT JOIN pg_attribute a "
+    "      ON a.attrelid = x.indrelid AND a.attnum = u.n AND u.n > 0 ORDER BY u.o), "
+    "am.amname, pg_get_expr(x.indpred, x.indrelid) "
+    "FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class c ON c.oid = x.indrelid "
+    "JOIN pg_am am ON am.oid = i.relam "
+    "WHERE NOT x.indisunique AND c.relnamespace = " + _SQL_NS + " AND c.relname = ANY(%s)")
 
 
 def _condizione(testo):
@@ -346,7 +368,7 @@ def leggi_struttura(cur):
     vera = {}
     cur.execute(_SQL_COLONNE, (tab,))
     for t, col, tipo, nn in cur.fetchall():
-        vera.setdefault(t, {"colonne": [], "chiavi": set(), "unici_parziali": set(), "check": 0})
+        vera.setdefault(t, {"colonne": [], "chiavi": set(), "unici_parziali": set(), "indici": set(), "check": 0})
         vera[t]["colonne"].append((col, tipo, bool(nn)))
     cur.execute(_SQL_CHIAVI, (tab,))
     for t, tipo, cols, arrivo, cols_arrivo, del_tipo, differibile, differito in cur.fetchall():
@@ -363,6 +385,10 @@ def leggi_struttura(cur):
     for t, nome, cols, cond in cur.fetchall():
         if t in vera:
             vera[t]["unici_parziali"].add((nome, tuple(cols), _condizione(cond)))
+    cur.execute(_SQL_INDICI, (tab,))
+    for t, nome, cols, metodo, cond in cur.fetchall():
+        if t in vera:
+            vera[t]["indici"].add((nome, tuple(cols), metodo, _condizione(cond)))
     for t in vera:
         vera[t]["colonne"] = tuple(vera[t]["colonne"])
     return vera
@@ -397,6 +423,10 @@ def verifica_schema(cur):
             diff.append("%s: indice unico mancante o diverso %s" % (t, k))
         for k in sorted(v["unici_parziali"] - attesa["unici_parziali"], key=repr):
             diff.append("%s: indice unico non previsto %s" % (t, k))
+        for k in sorted(attesa["indici"] - v["indici"], key=repr):
+            diff.append("%s: indice mancante o diverso %s" % (t, k))
+        for k in sorted(v["indici"] - attesa["indici"], key=repr):
+            diff.append("%s: indice non previsto %s" % (t, k))
         if v["check"] != attesa["check"]:
             diff.append("%s: %d vincoli CHECK, attesi %d" % (t, v["check"], attesa["check"]))
     return diff
