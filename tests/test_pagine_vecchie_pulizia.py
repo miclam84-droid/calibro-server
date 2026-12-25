@@ -171,11 +171,13 @@ def test_elenco_scienza_legge_q_dall_indirizzo():
 
 # ── /famiglie ───────────────────────────────────────────────────────────────────
 
-def test_famiglie_senza_link_dalle_altre_pagine():
+def test_famiglie_linkata_solo_dalla_home():
     # PR famiglie-cucina (22-12): la pagina ora ha contenuto vero (categorie di cucina),
-    # quindi niente più noindex; l'ingresso dalla home lo decide Michele: nessun link.
+    # quindi niente più noindex. Giro 23/12 (PR home-ingressi): l'ingresso è nella home,
+    # porta «Ingrediente»; nessun'altra pagina la linka.
     assert 'name="robots"' not in leggi("templates/famiglie.html")
+    assert 'href="/famiglie"' in leggi("templates/home-nuova.html")
     for cartella in ("templates", "static"):
         for nome in os.listdir(os.path.join(RADICE, cartella)):
-            if nome.endswith((".html", ".js")) and nome != "famiglie.html":
+            if nome.endswith((".html", ".js")) and nome not in ("famiglie.html", "home-nuova.html"):
                 assert not re.search(r"""["'(]/famiglie\b""", leggi(os.path.join(cartella, nome))), nome
