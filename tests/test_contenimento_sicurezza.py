@@ -11,6 +11,7 @@ rompono) ma valgono null, con `valutabile: false`, un motivo e un'avvertenza. Lo
 Niente DB: le letture sono finte (monkeypatch). Nessuna chiave vera.
 """
 import re
+from aiuto_decoratore_finto import ponte_finto  # D0 M3
 
 import flask
 import pytest
@@ -98,6 +99,7 @@ def test_rotta_per_nome_pizza_in_teglia_niente_dieci_giorni(monkeypatch):
 
 def _post(path, body, monkeypatch):
     monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)
+    ponte_finto(monkeypatch)   # D0 M3: corpo della rotta, autorizzazione senza database
     return _app(cifra.bp).post(path, json=body, headers={"Authorization": "Bearer " + CHIAVE})
 
 
@@ -131,6 +133,7 @@ def test_temperatura_zero_resta_zero(monkeypatch):
 
 def test_temperatura_zero_via_get(monkeypatch):
     monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)
+    ponte_finto(monkeypatch)   # D0 M3: corpo della rotta, autorizzazione senza database
     r = _app(cifra.bp).get("/v1/sicurezza?temperatura=0&aw=0.97",
                            headers={"Authorization": "Bearer " + CHIAVE})
     assert r.get_json()["temperatura_conservazione_max_c"] == 0.0
@@ -163,7 +166,7 @@ def test_batch_temperatura_zero(monkeypatch):
 # ── 3. Profilo di un esperimento del quaderno: /v1/ricetta/<int>/sicurezza (routes/cifra.py) ──
 
 def _esperimento_finto(monkeypatch, riga):
-    monkeypatch.setattr(cifra, "_auth_cifra", lambda: "u-test")
+    ponte_finto(monkeypatch, sempre=True)   # D0 M3: prima _auth_cifra → "u-test"
     monkeypatch.setattr(cifra, "DATABASE_URL", "postgres://finto")
     monkeypatch.setattr(cifra, "_get_conn", lambda: _ConnFinta(riga))
     monkeypatch.setattr(cifra, "_release_conn", lambda *a, **k: None)
@@ -197,6 +200,7 @@ def test_shelf_mancante_non_diventa_verde(monkeypatch):
     monkeypatch.setattr(db, "carica_grafo",
                         lambda: _DbGrafoFinto([("ing-x", "Ingrediente X", {"yield": 100})]))
     monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)        # D0 M0: rotta con credenziali
+    ponte_finto(monkeypatch)   # D0 M3: corpo della rotta, autorizzazione senza database
     r = _app(misc.bp).get("/v1/cifra/ingrediente/ing-x", headers={"Authorization": "Bearer " + CHIAVE})
     assert r.status_code == 200
     d = r.get_json()
@@ -213,6 +217,7 @@ def test_shelf_presente_comportamento_invariato(monkeypatch):
     monkeypatch.setattr(db, "carica_grafo",
                         lambda: _DbGrafoFinto([("ing-y", "Panna", dato)]))
     monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)        # D0 M0: rotta con credenziali
+    ponte_finto(monkeypatch)   # D0 M3: corpo della rotta, autorizzazione senza database
     d = _app(misc.bp).get("/v1/cifra/ingrediente/ing-y",
                           headers={"Authorization": "Bearer " + CHIAVE}).get_json()
     assert d["shelf_life_giorni"] == 2 and d["semaforo_haccp"] == "rosso"

@@ -376,10 +376,11 @@ def test_token_valido_passa_sulle_6_rotte(amb, chiamate):
 def test_senza_token_o_token_fuori_intestazione_401_e_rotta_mai_eseguita(amb, chiamate):
     _cid, token = _nuovo_collegamento(amb)
     c = APP.test_client()
+    # D0 M3: il token nell'INDIRIZZO non arriva più al decoratore: il filtro WSGI risponde 400
+    # prima di Flask e revoca il collegamento (provato in test_d0_m3_filtro_credenziali.py). Qui
+    # restano i casi in cui il token sta altrove che nell'intestazione Bearer.
     risposte = [
         c.get("/v1/cifra/ricette"),
-        c.get("/v1/cifra/ricette?token=" + token),                                  # nell'indirizzo: mai letto
-        c.get("/v1/cifra/ricette?access_token=" + token),
         c.post("/v1/sicurezza", json={"token": token}),                             # nel corpo: mai letto
         c.get("/v1/cifra/ricette", headers={"Authorization": token}),               # senza «Bearer»
         c.get("/v1/cifra/ricette", headers={"Authorization": "Basic " + token}),
@@ -664,7 +665,7 @@ def test_registro_una_riga_per_richiesta_senza_dati_personali(amb, chiamate, mon
     _lontano_dal_bordo(60)
     cid, token = _nuovo_collegamento(amb, ambiti=("ricette:leggi",))
     altro, _h = C.genera_token()
-    q = "?email=uno@example.com&token=" + token
+    q = "?email=uno@example.com&rif=" + C.impronta(token)   # D0 M3: un token nell'indirizzo → 400 del filtro
     c = APP.test_client()
     h = {"Authorization": "Bearer " + token, "X-User-Email": "uno@example.com"}
     risposte = [

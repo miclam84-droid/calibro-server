@@ -14,7 +14,8 @@
 #    tabelle: se mancano, il decoratore risponde 503 (fail-closed);
 #  - il token «mtc1_» (256 bit), in database solo lo sha256;
 #  - gli ambiti chiusi e versionati (AMBITI);
-#  - il decoratore unico richiede_collegamento(ambito), NON ancora applicato alle rotte (M3);
+#  - il decoratore unico richiede_collegamento(ambito), applicato da M3 alle 6 rotte, col ponte
+#    della via vecchia (ponte_cifra.py);
 #  - il registro accessi (4 categorie) e i limiti in Postgres (UPSERT atomico, fail-closed,
 #    FINESTRE FISSE: a cavallo di due finestre passa fino a 2× il limite, vedi «Limiti» sotto);
 #  - l'ordine dei lucchetti per revoca, revoca totale e rinnovo (le rotte sono M2).
@@ -631,43 +632,59 @@ _STATO = {
     "account_non_attivo": 401, "fuori_ambito": 403, "consenso_da_rinnovare": 403,
     "troppi_articoli": 400, "articoli_non_validi": 400, "troppe_richieste": 429,
     "troppi_rifiuti": 429, "servizio_non_disponibile": 503,
+    # D0 M3, ponte (motivi nel registro; verso Cifra escono come autenticazione_richiesta, il
+    # codice del contratto v0 per «credenziale assente o non valida», tabella D-N1):
+    "ponte_chiuso": 401, "ponte_account_collegato": 401,
 }
+_CODICE_PUBBLICO = {"ponte_chiuso": "autenticazione_richiesta",
+                    "ponte_account_collegato": "autenticazione_richiesta"}
 # Testi propri di un codice (prevalgono su quelli per stato HTTP).
 _TESTI_CODICE = {
     "articoli_non_validi": {"it": "Numero di articoli non valido.",
                             "en": "Invalid number of items.",
                             "es": "Número de artículos no válido."},
 }
+# Q1 del revisore (D0 v2 §4, §6): senza collegamento valido né ponte Cifra mostra
+# «Non valutabile: collega Matter», NON «Matter non raggiungibile». Per questo ogni 401 e 403 del
+# decoratore porta «azione»: "collega_matter" e «valutabile»: false; 5xx e timeout restano
+# «non raggiungibile» (contratto v0, tabella degli errori).
 _TESTI = {
-    "it": {401: "Collegamento a Matter non valido: ricollega Matter.",
-           403: "Il collegamento non autorizza questa lettura: serve un nuovo consenso del titolare.",
+    "it": {401: "Non valutabile: collega Matter.",
+           403: "Non valutabile: collega Matter (serve un nuovo consenso del titolare).",
            400: "Troppi articoli in una sola richiesta (massimo %d)." % MAX_ARTICOLI_BATCH,
            429: "Troppe richieste in poco tempo. Riprova più tardi.",
            503: "Servizio momentaneamente non disponibile. Riprova tra poco."},
-    "en": {401: "Invalid Matter connection: reconnect Matter.",
-           403: "The connection does not allow this read: the owner must consent again.",
+    "en": {401: "Not assessable: connect Matter.",
+           403: "Not assessable: connect Matter (the owner must consent again).",
            400: "Too many items in one request (maximum %d)." % MAX_ARTICOLI_BATCH,
            429: "Too many requests. Try again later.",
            503: "Service temporarily unavailable. Try again shortly."},
-    "es": {401: "Conexión con Matter no válida: vuelve a conectar Matter.",
-           403: "La conexión no permite esta lectura: el titular debe consentir de nuevo.",
+    "es": {401: "No evaluable: conecta Matter.",
+           403: "No evaluable: conecta Matter (el titular debe consentir de nuevo).",
            400: "Demasiados artículos en una sola petición (máximo %d)." % MAX_ARTICOLI_BATCH,
            429: "Demasiadas peticiones. Inténtalo más tarde.",
            503: "Servicio no disponible por el momento. Inténtalo en breve."},
 }
+AZIONE_COLLEGA = "collega_matter"
 
 
 def _rifiuto(codice, attesa=None):
     from flask import jsonify, request
+    from cifra_utils import CONTRATTO_VERSIONE
     lingua = (request.headers.get("Accept-Language") or "")[:2].lower()
     stato = _STATO[codice]
     if codice in _TESTI_CODICE:
         testo = _TESTI_CODICE[codice].get(lingua, _TESTI_CODICE[codice]["it"])
     else:
         testo = _TESTI.get(lingua, _TESTI["it"])[stato]
-    r = jsonify({"errore": testo, "codice": codice})
+    corpo = {"errore": testo, "codice": _CODICE_PUBBLICO.get(codice, codice), "rif": None,
+             "contratto": CONTRATTO_VERSIONE}
+    if stato in (401, 403):
+        corpo.update(azione=AZIONE_COLLEGA, valutabile=False)
+    r = jsonify(corpo)
     r.status_code = stato
     r.headers["Cache-Control"] = "no-store"
+    r.headers["X-Matter-Contratto"] = CONTRATTO_VERSIONE
     if attesa:
         r.headers["Retry-After"] = str(int(attesa))
     elif stato == 503:
@@ -706,7 +723,7 @@ _SQL_TOKEN = (
 
 
 def richiede_collegamento(ambito, articoli=None):
-    """Decoratore UNICO per il perimetro Cifra. NON ancora applicato alle rotte (M3).
+    """Decoratore UNICO per il perimetro Cifra, applicato da M3 alle 6 rotte di AMBITI.
     `ambito` deve essere concedibile nella versione corrente (altrimenti errore all'import).
     `articoli`: funzione(request) → numero di articoli; se c'è, la rotta è un batch (limite
     proprio, oltre MAX_ARTICOLI_BATCH 400, peso N sugli articoli). Deve dare un int ≥ 1: zero,
@@ -714,6 +731,14 @@ def richiede_collegamento(ambito, articoli=None):
     Ordine: limite dei rifiuti per IP → token dall'intestazione → database (nessuna cache) →
     matrice di validità → account attivo → ambito e versione → peso → limiti → registro → rotta.
     Ogni rifiuto avviene PRIMA della rotta. Database giù o ADMIN_SECRET assente: 503.
+
+    PONTE (D0 M3, D0 v2 §3): senza token mtc1_, la chiave di servizio nell'intestazione vale
+    SOLO mentre ponte_cifra.aperto(). Per «ricette:leggi» serve anche X-User-Email, tra le email
+    di MATTER_CIFRA_EMAIL_CONSENTITE (#850), di un account attivo SENZA collegamenti attivi (per un
+    account già collegato la via vecchia è chiusa subito). Peso del batch e 400 oltre 200
+    articoli anche sul ponte; i limiti al minuto per collegamento no (il ponte non ha un
+    collegamento). Ogni chiamata ponte ha la sua riga nel registro (meccanismo «ponte») e le
+    intestazioni Deprecation e Sunset. La rotta riceve in g.collegamento id None e meccanismo «ponte».
 
     REVOCA CONCORRENTE (revisore 25/12 sera), comportamento voluto e documentato: il decoratore
     verifica il token e fa COMMIT (registro e ultimo uso) PRIMA di eseguire la rotta, e non tiene
@@ -738,10 +763,41 @@ def richiede_collegamento(ambito, articoli=None):
     return decora
 
 
+def _con_intestazioni_ponte(risposta):
+    import ponte_cifra
+    for k, v in ponte_cifra.intestazioni().items():
+        risposta.headers[k] = v
+    return risposta
+
+
 def _esegui(vista, ambito, articoli, args, kwargs):
-    from flask import g, make_response, request
-    from config import DATABASE_URL
+    from flask import g, make_response
     t0 = time.monotonic()
+    token = _token_da_intestazione()
+    ponte = False
+    if token is None:
+        # via vecchia: la chiave di servizio, confrontata a tempo costante (cifra_utils), anche
+        # prima di sapere se c'è il database. Un valore che comincia con mtc1_ non è mai la chiave.
+        import cifra_utils
+        cred = cifra_utils.bearer_da_richiesta()
+        ponte = bool(cred) and not cred.startswith(PREFISSO_TOKEN) and cifra_utils.chiave_servizio_ok(cred)
+    esito = _autorizza(ambito, articoli, token, ponte, t0)
+    if not isinstance(esito, dict):
+        return _con_intestazioni_ponte(esito) if ponte else esito
+    g.collegamento = types.MappingProxyType(esito["contesto"])
+    codice_finale = 500
+    try:
+        risposta = make_response(vista(*args, **kwargs))
+        codice_finale = risposta.status_code
+        return _con_intestazioni_ponte(risposta) if ponte else risposta
+    finally:
+        _chiudi_riga(esito["id_riga"], codice_finale, int((time.monotonic() - t0) * 1000))
+
+
+def _autorizza(ambito, articoli, token, ponte, t0):
+    """La risposta di rifiuto, oppure {"contesto": …, "id_riga": …} se la richiesta passa."""
+    from flask import request
+    from config import DATABASE_URL
     endpoint, risorsa = _schema_endpoint(), _risorsa_id()
     if not DATABASE_URL:
         return _rifiuto("servizio_non_disponibile")
@@ -750,8 +806,8 @@ def _esegui(vista, ambito, articoli, args, kwargs):
     except ChiaveMancante:
         print("[collegamento] ADMIN_SECRET assente: rifiuto 503")
         return _rifiuto("servizio_non_disponibile")
-    token = _token_da_intestazione()
     imp = impronta(token) if token else None
+    meccanismo = "token" if token else ("ponte" if ponte else "nessuno")
 
     def ms():
         return int((time.monotonic() - t0) * 1000)
@@ -768,12 +824,24 @@ def _esegui(vista, ambito, articoli, args, kwargs):
                     if not ammesso:
                         codice, attesa, categoria = "troppi_rifiuti", att, "non_autorizzato"
                         stato = _STATO[codice]
-                registra_accesso(cur, categoria, "token" if token else "nessuno", "rifiutato",
+                registra_accesso(cur, categoria, meccanismo, "rifiutato",
                                  codice=stato, motivo=codice, collegamento_id=coll_id,
                                  impronta_token=imp, ambito=ambito, endpoint=endpoint,
                                  risorsa_id=risorsa, durata_ms=ms(), ip_h=ip_h)
                 conn.commit()
                 return _rifiuto(codice, attesa)
+
+            def peso():
+                """Numero di articoli (1 se non è un batch) o il codice del rifiuto."""
+                if articoli is None:
+                    return 1
+                n = articoli(request)
+                # solo interi veri ≥ 1: niente costo nullo o negativo, niente testo, decimali o bool
+                if type(n) is not int or n < 1:
+                    return "articoli_non_validi"
+                if n > MAX_ARTICOLI_BATCH:
+                    return "troppi_articoli"
+                return n
 
             # 1) troppi 401 da questo IP: 429 prima di guardare il token. SOLO un'ottimizzazione
             #    (evita la lettura del token): sotto concorrenza più richieste possono leggere 29;
@@ -781,6 +849,8 @@ def _esegui(vista, ambito, articoli, args, kwargs):
             if conteggio(cur, "rif401:" + ip_h, FINESTRA_IP_SECONDI) >= LIMITE_401_IP:
                 cur.execute(_SQL_ATTESA, {"f": FINESTRA_IP_SECONDI})
                 return rifiuta("troppi_rifiuti", attesa=cur.fetchone()[0], conta_401=False)
+            if ponte:
+                return _autorizza_ponte(cur, conn, ambito, rifiuta, peso, imp, endpoint, risorsa, ip_h)
             # 2) token solo dall'intestazione
             if not token:
                 return rifiuta("autenticazione_richiesta")
@@ -804,14 +874,9 @@ def _esegui(vista, ambito, articoli, args, kwargs):
             if tabella is None or request.endpoint not in tabella.get(ambito, frozenset()):
                 return rifiuta("consenso_da_rinnovare", coll_id=coll_id)
             # 6) peso, prima di qualunque lavoro
-            n = 1
-            if articoli is not None:
-                n = articoli(request)
-                # solo interi veri ≥ 1: niente costo nullo o negativo, niente testo, decimali o bool
-                if type(n) is not int or n < 1:
-                    return rifiuta("articoli_non_validi", categoria="servizio_cifra", coll_id=coll_id)
-                if n > MAX_ARTICOLI_BATCH:
-                    return rifiuta("troppi_articoli", categoria="servizio_cifra", coll_id=coll_id)
+            n = peso()
+            if isinstance(n, str):
+                return rifiuta(n, categoria="servizio_cifra", coll_id=coll_id)
             # 7) limiti: tutti o nessuno (SAVEPOINT), contatori per collegamento
             cur.execute("SAVEPOINT limiti")
             base = "coll:%d:" % coll_id
@@ -834,17 +899,57 @@ def _esegui(vista, ambito, articoli, args, kwargs):
     except Exception as e:
         print("[collegamento] database non disponibile: %s" % type(e).__name__)
         return _rifiuto("servizio_non_disponibile")
-
-    g.collegamento = types.MappingProxyType({
+    return {"id_riga": id_riga, "contesto": {
         "id": coll_id, "user_id": user_id, "ambito": ambito, "versione_ambiti": versione_c,
-        "token_id": tok_id, "impronta": imp, "articoli": n})
-    codice_finale = 500
-    try:
-        risposta = make_response(vista(*args, **kwargs))
-        codice_finale = risposta.status_code
-        return risposta
-    finally:
-        _chiudi_riga(id_riga, codice_finale, ms())
+        "token_id": tok_id, "impronta": imp, "articoli": n, "meccanismo": "token"}}
+
+
+def _autorizza_ponte(cur, conn, ambito, rifiuta_base, peso, imp, endpoint, risorsa, ip_h):
+    """Via vecchia (chiave di servizio già verificata) durante il ponte. Rifiuto o contesto.
+    I suoi 401 NON contano nel limite dei rifiuti per IP (LIMITE_401_IP): quel limite frena chi
+    indovina token, e qui il chiamante ha già dimostrato la chiave. Contarli farebbe arrivare
+    al 429 l'unico IP dei server di Cifra, bloccando anche le chiamate col token."""
+    from flask import request
+    import cifra_utils
+    import ponte_cifra
+
+    def rifiuta(codice, **kw):
+        return rifiuta_base(codice, conta_401=False, **kw)
+    if not ponte_cifra.aperto():
+        return rifiuta("ponte_chiuso")                       # data passata o variabile assente
+    user_id = None
+    if ambito == "ricette:leggi":
+        email = (request.headers.get("X-User-Email") or "").strip().lower()
+        if not email:
+            return rifiuta("autenticazione_richiesta")
+        if email not in cifra_utils._email_cifra_consentite():
+            # #850: fuori elenco 403 «collegamento_non_autorizzato» (forma del contratto v0), PRIMA
+            # di guardare gli utenti; nel registro solo il motivo, mai l'email.
+            registra_accesso(cur, "non_autorizzato", "ponte", "rifiutato", codice=403,
+                             motivo="email_non_consentita", ambito=ambito, endpoint=endpoint,
+                             risorsa_id=risorsa, ip_h=ip_h)
+            conn.commit()
+            # risposta della #850 invariata (Cifra la mostra già come «collega Matter», Q1)
+            r = cifra_utils._rifiuto_collegamento_non_autorizzato(email)
+            r.headers["Cache-Control"] = "no-store"
+            return r
+        cur.execute("SELECT id FROM utenti WHERE lower(email) = %s AND attivo = TRUE", (email,))
+        u = cur.fetchone()
+        if not u:
+            return rifiuta("autenticazione_richiesta")
+        user_id = int(u[0])
+        cur.execute("SELECT 1 FROM collegamento WHERE user_id = %s AND stato = 'attivo' LIMIT 1", (user_id,))
+        if cur.fetchone():
+            return rifiuta("ponte_account_collegato")         # già collegato: via vecchia chiusa subito
+    n = peso()
+    if isinstance(n, str):
+        return rifiuta(n, categoria="servizio_cifra")
+    id_riga = registra_accesso(cur, "servizio_cifra", "ponte", "ok", ambito=ambito, endpoint=endpoint,
+                               risorsa_id=risorsa, ip_h=ip_h)
+    conn.commit()
+    return {"id_riga": id_riga, "contesto": {
+        "id": None, "user_id": user_id, "ambito": ambito, "versione_ambiti": None,
+        "token_id": None, "impronta": None, "articoli": n, "meccanismo": "ponte"}}
 
 
 def _chiudi_riga(id_riga, codice, durata):
