@@ -34,6 +34,8 @@ from routes.admin import (
     _rigen_worker,
     _scheda_lang,
 )
+# lotto 14 (revisore 25/12): le rotte di eredita' dei composti rispondono 410
+from eredita_composti import risposta_rotta_disattivata
 
 @bp.route("/v1/admin/migrate-modello", methods=["POST"])
 def admin_migrate_modello():
@@ -3597,56 +3599,11 @@ def admin_ripara_poveri():
 
 @bp.route("/admin/collega-varianti-genitore")
 def admin_collega_varianti_genitore():
-    """Collega le varianti specifiche (aceto di X, acciughe Y) al loro ingrediente-madre, ereditandone
-    i composti. Non aggiunge composti nuovi: collega le varianti al genitore che li ha già."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    n = min(int(request.args.get("n", "40")), 80)
-    # varianti -> parola-madre da cui ereditare i composti
-    MADRI = ["aceto", "acciughe", "pomodoro", "cipolla", "peperone", "olio", "vino", "formaggio",
-             "pepe", "sale", "zucchero", "farina", "latte", "burro", "miele", "limone", "arancia",
-             "mela", "pera", "funghi", "basilico", "prezzemolo", "menta", "cioccolato", "caffè",
-             "riso", "pane", "pasta", "birra", "aglio", "zenzero", "cannella", "vaniglia", "senape"]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        collegate = 0; archi = 0
-        cur.execute("""SELECT n.id, LOWER(n.name) FROM nodes n
-                       WHERE n.type IN ('Ingrediente','Prodotto') AND n.id LIKE 'ing-%%'
-                       AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')
-                       LIMIT %s""", (n,))
-        senza = cur.fetchall()
-        for idv, nomev in senza:
-            # trovo la madre (la parola-madre contenuta nel nome)
-            madre_nome = None
-            for m in MADRI:
-                if m in nomev:
-                    madre_nome = m; break
-            if not madre_nome: continue
-            # nodo madre CON composti (il più ricco)
-            cur.execute("""SELECT n.id FROM nodes n
-                           WHERE n.type IN ('Ingrediente','Prodotto') AND LOWER(n.name) LIKE %s
-                           AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')
-                           ORDER BY (SELECT COUNT(*) FROM edges e2 WHERE e2.from_id=n.id AND e2.relation='contiene_composto') DESC LIMIT 1""",
-                        (f"%{madre_nome}%",))
-            rmadre = cur.fetchone()
-            if not rmadre: continue
-            id_madre = rmadre[0]
-            # eredita i composti della madre
-            cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (id_madre,))
-            for to_id, data in cur.fetchall():
-                cur.execute("SELECT 1 FROM edges WHERE from_id=%s AND to_id=%s AND relation='contiene_composto' LIMIT 1", (idv, to_id))
-                if cur.fetchone(): continue
-                dstr = json.dumps(data, ensure_ascii=False) if isinstance(data,(dict,list)) else (data or '{}')
-                cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (idv,to_id,dstr))
-                archi += 1
-            collegate += 1
-            conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"varianti_collegate": collegate, "composti_ereditati": archi})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Collega le varianti specifiche (aceto di X, acciughe Y) al loro ingrediente-madre, ereditandone
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/collega-varianti-genitore")
 
 
 @bp.route("/admin/assegna-proprieta")
@@ -3707,236 +3664,38 @@ def admin_assegna_proprieta():
 
 @bp.route("/admin/aggiungi-tagli-carne")
 def admin_aggiungi_tagli_carne():
-    """Aggiunge i tagli di manzo come nodi-figli: ereditano composti dal 'manzo' genitore + hanno
-    proprieta' e caratteristiche proprie. Profondita' gastronomica reale (non piu' 'manzo' generico)."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    # tagli: nome, caratteristica, proprieta' specifiche (override sul base manzo), uso
-    # proprieta 0-10: grasso, corposita, umami, astringente(qui=fibrosita), + note
-    TAGLI = [
-        ("Filetto di manzo", "Il taglio piu' tenero e magro, poca infiltrazione di grasso", {"grasso":2,"corposita":5,"umami":6}, "scottatura veloce, tartare, Wellington"),
-        ("Controfiletto di manzo", "Magro ma saporito, dalla lombata", {"grasso":4,"corposita":6,"umami":7}, "bistecca, roast beef"),
-        ("Costata di manzo", "Ricca di grasso intramuscolare, molto saporita", {"grasso":7,"corposita":8,"umami":8}, "griglia, fiorentina"),
-        ("Fiorentina", "Bistecca con osso a T da lombata, la regina toscana", {"grasso":6,"corposita":8,"umami":8}, "griglia al sangue"),
-        ("Scamone di manzo", "Magro, versatile, dalla coscia posteriore", {"grasso":3,"corposita":6,"umami":6}, "arrosto, straccetti, tagliata"),
-        ("Guancia di manzo", "Muscolo ricco di collagene, diventa gelatinoso in cottura lunga", {"grasso":5,"corposita":9,"umami":8}, "brasato, stracotto"),
-        ("Cappello del prete", "Spalla con nervatura centrale, tenero da lungo", {"grasso":5,"corposita":8,"umami":7}, "brasato, bollito"),
-        ("Ossobuco", "Fetta di stinco con osso e midollo", {"grasso":5,"corposita":8,"umami":8}, "ossobuco alla milanese"),
-        ("Brisket (petto)", "Petto fibroso, ricco di collagene", {"grasso":6,"corposita":8,"umami":7}, "affumicatura lunga, bollito"),
-        ("Picanha (codone)", "Taglio brasiliano con cappello di grasso", {"grasso":7,"corposita":7,"umami":7}, "griglia, spiedo"),
-        ("Tomahawk", "Costata con osso lungo intero", {"grasso":7,"corposita":8,"umami":8}, "griglia, effetto scenografico"),
-        ("Reale di manzo", "Spalla anteriore, saporito e magro-medio", {"grasso":4,"corposita":7,"umami":7}, "brasato, ragu'"),
-    ]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        # trovo il manzo genitore (con composti)
-        cur.execute("""SELECT id FROM nodes WHERE type IN ('Ingrediente','Prodotto') AND LOWER(name) LIKE '%%manzo%%'
-                       AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=id AND e.relation='contiene_composto')
-                       ORDER BY (SELECT COUNT(*) FROM edges e2 WHERE e2.from_id=id AND e2.relation='contiene_composto') DESC LIMIT 1""")
-        rm = cur.fetchone()
-        id_manzo = rm[0] if rm else None
-        aggiunti = 0
-        for nome, carat, prop_spec, uso in TAGLI:
-            nid = "ing-" + nome.lower().replace(" ","-").replace("(","").replace(")","").replace("'","")
-            cur.execute("SELECT id FROM nodes WHERE id=%s", (nid,))
-            if cur.fetchone(): continue
-            # proprieta complete: base carne + override specifici
-            prop = {"salato":1,"acido":0,"dolce":0,"amaro":0,"umami":prop_spec.get("umami",6),
-                    "grasso":prop_spec.get("grasso",5),"corposita":prop_spec.get("corposita",7),
-                    "croccante":0,"astringente":0,"piccante":0,"termico":4,"aroma_fresco":0,
-                    "aroma_caldo":5,"effervescenza":0,"fermentato":0}
-            data = {"nome": nome, "disciplina": "cucina", "categoria": "carne_bovina",
-                    "caratteristica": carat, "uso_tipico": uso, "genitore": "manzo", "proprieta": prop}
-            cur.execute("INSERT INTO nodes (id,name,type,data) VALUES (%s,%s,'Ingrediente',%s)",
-                        (nid, nome, json.dumps(data, ensure_ascii=False)))
-            # eredita i composti del manzo
-            if id_manzo:
-                cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (id_manzo,))
-                for to_id, cdata in cur.fetchall():
-                    cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (nid,to_id,cstr))
-            aggiunti += 1
-            conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"tagli_aggiunti": aggiunti, "genitore_manzo": id_manzo})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Aggiunge i tagli di manzo come nodi-figli: ereditano composti dal 'manzo' genitore + hanno
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/aggiungi-tagli-carne")
 
 
 @bp.route("/admin/aggiungi-varieta-pomodoro")
 def admin_aggiungi_varieta_pomodoro():
-    """Profondita' pomodoro: le cultivar italiane vere come nodi-figli, ereditano composti dal pomodoro
-    genitore + hanno caratteristiche/proprieta' proprie. Grounding su varieta' reali."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    # cultivar reali italiane: nome, caratteristica, proprieta specifiche, uso
-    VARIETA = [
-        ("Pomodoro San Marzano DOP", "Allungato, polpa densa, pochi semi, acidita' equilibrata - il re della salsa", {"acido":5,"dolce":4,"umami":7}, "salsa, pelati, pizza"),
-        ("Pomodoro del Piennolo del Vesuvio DOP", "Piccolo, buccia spessa, sapore intenso e sapido, si conserva a grappolo", {"acido":6,"dolce":5,"umami":8,"salato":2}, "spaghetti, conserva, pizza napoletana"),
-        ("Pomodoro Corbarino", "Piccolo e dolce, cresce sui monti Lattari, ottimo a grappolo", {"acido":5,"dolce":6,"umami":7}, "salsa dolce, conserva"),
-        ("Pomodoro Datterino", "Piccolo, molto dolce, forma allungata, poca acidita'", {"acido":3,"dolce":8,"umami":6}, "insalata, salse veloci, confit"),
-        ("Pomodoro Ciliegino", "Tondo piccolo, succoso, dolce-acidulo, versatile", {"acido":5,"dolce":6,"umami":5}, "insalata, pasta, conserve"),
-        ("Pomodoro Cuore di Bue", "Grande, costoluto, poca acqua, polpa carnosa e dolce", {"acido":3,"dolce":6,"umami":6,"corposita":5}, "insalata, caprese, crudo"),
-        ("Pomodoro Costoluto Fiorentino", "Costoluto, saporito, polpa consistente", {"acido":5,"dolce":5,"umami":6}, "insalata, ripieno"),
-        ("Pomodoro Pizzutello", "Piccolo con punta, dolce e croccante, tipico laziale", {"acido":4,"dolce":7,"umami":5,"croccante":3}, "insalata, aperitivo"),
-        ("Pomodoro Marinda (Camone)", "Verde-rossastro, croccante, molto sapido, tipico sardo/siciliano", {"acido":6,"dolce":4,"umami":6,"salato":3,"croccante":4}, "insalata, crudo"),
-        ("Pomodoro Pelato (conserva)", "Pomodoro pelato in conserva, pronto per la salsa", {"acido":5,"dolce":4,"umami":6}, "salsa, sugo, tutto l'anno"),
-        ("Passata di pomodoro", "Pomodoro passato e conservato, base per sughi", {"acido":5,"dolce":4,"umami":6}, "sugo veloce"),
-        ("Concentrato di pomodoro", "Pomodoro ridotto e concentrato, umami intenso", {"acido":4,"dolce":5,"umami":9,"corposita":4}, "insaporire, colore, fondo"),
-    ]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        cur.execute("""SELECT id FROM nodes WHERE type IN ('Ingrediente','Prodotto') AND LOWER(name) LIKE '%%pomodoro%%'
-                       AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=id AND e.relation='contiene_composto')
-                       ORDER BY (SELECT COUNT(*) FROM edges e2 WHERE e2.from_id=id AND e2.relation='contiene_composto') DESC LIMIT 1""")
-        rm = cur.fetchone(); id_pom = rm[0] if rm else None
-        aggiunti = 0
-        for nome, carat, prop_spec, uso in VARIETA:
-            nid = "ing-" + nome.lower().replace(" ","-").replace("(","").replace(")","").replace("'","")
-            cur.execute("SELECT id FROM nodes WHERE id=%s", (nid,))
-            if cur.fetchone(): continue
-            prop = {"salato":prop_spec.get("salato",1),"acido":prop_spec.get("acido",5),"dolce":prop_spec.get("dolce",4),
-                    "amaro":1,"umami":prop_spec.get("umami",6),"grasso":0,"corposita":prop_spec.get("corposita",3),
-                    "croccante":prop_spec.get("croccante",0),"astringente":0,"piccante":0,"termico":-1,
-                    "aroma_fresco":5,"aroma_caldo":1,"effervescenza":0,"fermentato":0}
-            data = {"nome": nome, "disciplina": "cucina", "categoria": "pomodoro_varieta",
-                    "caratteristica": carat, "uso_tipico": uso, "genitore": "pomodoro", "proprieta": prop}
-            cur.execute("INSERT INTO nodes (id,name,type,data) VALUES (%s,%s,'Ingrediente',%s)",
-                        (nid, nome, json.dumps(data, ensure_ascii=False)))
-            if id_pom:
-                cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (id_pom,))
-                for to_id, cdata in cur.fetchall():
-                    cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (nid,to_id,cstr))
-            aggiunti += 1; conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"varieta_aggiunte": aggiunti, "genitore": id_pom})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Profondita' pomodoro: le cultivar italiane vere come nodi-figli, ereditano composti dal pomodoro
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/aggiungi-varieta-pomodoro")
 
 
 @bp.route("/admin/aggiungi-varieta-farina")
 def admin_aggiungi_varieta_farina():
-    """Profondita' farine: tipi ufficiali italiani (Tipo 0/1/2, integrale, semola, W forza) come nodi
-    con caratteristica tecnica (W, proteine, uso). Grounding su classificazione reale."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    # farine: nome, caratteristica tecnica reale, uso
-    FARINE = [
-        ("Farina 00", "Raffinata, W medio-basso (150-250), poca crusca, elastica", "dolci, pasta fresca, besciamella"),
-        ("Farina 0", "Poco meno raffinata della 00, piu' proteine, W 220-280", "pane comune, pizza classica"),
-        ("Farina Tipo 1", "Semi-integrale, piu' fibre e sapore, W variabile", "pane rustico, pizza a lunga lievitazione"),
-        ("Farina Tipo 2", "Semi-integrale piu' grezza, ricca di crusca e germe", "pane integrale, impasti saporiti"),
-        ("Farina integrale", "Macinazione completa del chicco, massima fibra, W basso", "pane integrale, biscotti rustici"),
-        ("Farina Manitoba (W350+)", "Forza alta, tanto glutine, grande assorbimento acqua", "panettone, lievitati lunghi, rinforzo impasti"),
-        ("Semola di grano duro", "Da grano duro, granulosa, colore ambrato, alto glutine", "pasta secca, pane di Altamura"),
-        ("Semola rimacinata", "Semola macinata piu' fine, per impasti lisci", "pane pugliese, focaccia, orecchiette"),
-        ("Farina di grano arso", "Grano tostato, colore scuro, aroma affumicato, tipica pugliese", "pasta, pane aromatico"),
-        ("Farina di farro", "Da farro, meno glutine del grano, sapore rustico", "pane, dolci, pasta rustica"),
-        ("Farina di segale", "Scura, poco glutine, sapore intenso, alta idratazione", "pane nero, pane di segale"),
-        ("Farina di riso", "Senza glutine, neutra, granulosa", "senza glutine, tempura, addensare"),
-        ("Farina di mais (fumetto)", "Da mais, senza glutine, gialla", "polenta, pane di mais, dolci"),
-        ("Farina di grano tenero W180 (debole)", "Forza bassa, poco glutine, per prodotti friabili", "frolla, biscotti, grissini"),
-        ("Farina W260-280 (media)", "Forza media, equilibrata, versatile", "pizza, pane, lievitazione media"),
-    ]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        cur.execute("""SELECT id FROM nodes WHERE type IN ('Ingrediente','Prodotto')
-                       AND (LOWER(name) LIKE '%%farina%%' OR LOWER(name) LIKE '%%wheat_flour%%')
-                       AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=id AND e.relation='contiene_composto')
-                       ORDER BY (SELECT COUNT(*) FROM edges e2 WHERE e2.from_id=id AND e2.relation='contiene_composto') DESC LIMIT 1""")
-        rm = cur.fetchone(); id_far = rm[0] if rm else None
-        aggiunti = 0
-        for nome, carat, uso in FARINE:
-            nid = "ing-" + nome.lower().replace(" ","-").replace("(","").replace(")","").replace("+","").replace("'","")
-            cur.execute("SELECT id FROM nodes WHERE id=%s", (nid,))
-            if cur.fetchone(): continue
-            # farine: profilo neutro, corposita/struttura da glutine
-            prop = {"salato":0,"acido":0,"dolce":1,"amaro":0,"umami":1,"grasso":1,"corposita":4,
-                    "croccante":0,"astringente":0,"piccante":0,"termico":2,"aroma_fresco":0,
-                    "aroma_caldo":2,"effervescenza":0,"fermentato":0}
-            data = {"nome": nome, "disciplina": "panificazione", "categoria": "farina",
-                    "caratteristica": carat, "uso_tipico": uso, "genitore": "farina", "proprieta": prop}
-            cur.execute("INSERT INTO nodes (id,name,type,data) VALUES (%s,%s,'Ingrediente',%s)",
-                        (nid, nome, json.dumps(data, ensure_ascii=False)))
-            if id_far:
-                cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (id_far,))
-                for to_id, cdata in cur.fetchall():
-                    cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (nid,to_id,cstr))
-            aggiunti += 1; conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"farine_aggiunte": aggiunti, "genitore": id_far})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Profondita' farine: tipi ufficiali italiani (Tipo 0/1/2, integrale, semola, W forza) come nodi
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/aggiungi-varieta-farina")
 
 
 @bp.route("/admin/aggiungi-formaggi-pesce")
 def admin_aggiungi_formaggi_pesce():
-    """Profondita' formaggi e pesce: varieta' italiane/comuni come nodi con caratteristica e proprieta'."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    # (nome, genitore_cerca, disciplina, categoria, caratteristica, uso, prop_override)
-    ITEMS = [
-        # FORMAGGI
-        ("Parmigiano Reggiano 24 mesi", "parmesan", "cucina", "formaggio", "Stagionato, granuloso, umami intenso, cristalli di tirosina", "grattugiato, scaglie", {"umami":9,"salato":7,"grasso":6,"corposita":7,"fermentato":7}),
-        ("Parmigiano Reggiano 36 mesi", "parmesan", "cucina", "formaggio", "Lungo affinamento, piu' friabile e complesso", "degustazione, scaglie", {"umami":10,"salato":7,"grasso":6,"corposita":8,"fermentato":8}),
-        ("Grana Padano", "parmesan", "cucina", "formaggio", "Simile al parmigiano, piu' dolce e meno intenso", "grattugiato, cucina", {"umami":8,"salato":6,"grasso":6,"fermentato":6}),
-        ("Pecorino Romano", "cheese", "cucina", "formaggio", "Di pecora, molto sapido e piccante, tipico laziale", "cacio e pepe, amatriciana", {"umami":8,"salato":9,"grasso":6,"piccante":2,"fermentato":6}),
-        ("Mozzarella di Bufala Campana DOP", "cheese", "cucina", "formaggio", "Fresca, lattica, succosa, di latte di bufala", "caprese, pizza, cruda", {"umami":4,"salato":3,"grasso":6,"corposita":4,"fermentato":3}),
-        ("Fior di latte", "cheese", "cucina", "formaggio", "Mozzarella di latte vaccino, piu' delicata", "pizza, cucina", {"umami":3,"salato":3,"grasso":5,"fermentato":3}),
-        ("Gorgonzola DOP", "cheese", "cucina", "formaggio", "Erborinato, cremoso, piccante o dolce", "risotti, salse, crudo", {"umami":6,"salato":6,"grasso":7,"piccante":3,"fermentato":8}),
-        ("Ricotta", "cheese", "cucina", "formaggio", "Da siero, dolce, leggera, morbida", "dolci, ripieni, cucina", {"umami":2,"salato":1,"grasso":4,"dolce":2,"corposita":3}),
-        ("Stracciatella", "cheese", "cucina", "formaggio", "Cuore cremoso della burrata, ricca e lattica", "crudo, pizza, antipasti", {"umami":3,"salato":2,"grasso":7,"corposita":5}),
-        ("Caciocavallo", "cheese", "cucina", "formaggio", "A pasta filata stagionato, saporito, del sud", "grigliato, cucina", {"umami":6,"salato":5,"grasso":6,"fermentato":6}),
-        # PESCE
-        ("Branzino (spigola)", "fish", "cucina", "pesce", "Bianco, magro, delicato, carne soda", "al forno, all'acqua pazza, crudo", {"umami":5,"grasso":3,"corposita":4}),
-        ("Orata", "fish", "cucina", "pesce", "Bianco, leggermente grasso, saporito", "al forno, alla griglia", {"umami":5,"grasso":4,"corposita":4}),
-        ("Salmone", "salmon", "cucina", "pesce", "Grasso, rosa, ricco di omega-3, versatile", "crudo, affumicato, cotto", {"umami":6,"grasso":7,"corposita":6}),
-        ("Tonno rosso", "tuna", "cucina", "pesce", "Carne rossa compatta, umami intenso", "crudo, scottato, tataki", {"umami":8,"grasso":5,"corposita":7}),
-        ("Baccala (merluzzo salato)", "fish", "cucina", "pesce", "Merluzzo conservato sotto sale, da dissalare", "mantecato, fritto, in umido", {"umami":7,"salato":6,"grasso":2,"corposita":5,"fermentato":2}),
-        ("Acciughe del Cantabrico", "anchovy", "cucina", "pesce", "Sotto sale/olio, umami potentissimo, sapide", "insaporire, crudo, bagna cauda", {"umami":9,"salato":8,"grasso":4,"fermentato":4}),
-        ("Gambero rosso di Mazara", "shrimp", "cucina", "pesce", "Dolce, delicato, pregiato, siciliano", "crudo, scottato", {"umami":6,"dolce":4,"grasso":2,"corposita":3}),
-        ("Cozze", "mussel", "cucina", "pesce", "Molluschi, sapore di mare, iodati", "impepata, pasta, sauté", {"umami":6,"salato":4,"corposita":3}),
-        ("Vongole", "clam", "cucina", "pesce", "Molluschi piccoli, sapidi, dolci", "spaghetti, sauté", {"umami":6,"salato":4,"dolce":2}),
-        ("Polpo", "octopus", "cucina", "pesce", "Mollusco, carne soda, da cuocere bene", "bollito, grigliato, insalata", {"umami":6,"corposita":6,"grasso":2}),
-    ]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        aggiunti = 0
-        for nome, gen, disc, cat, carat, uso, prop_ov in ITEMS:
-            nid = "ing-" + nome.lower().replace(" ","-").replace("(","").replace(")","").replace("'","")
-            cur.execute("SELECT id FROM nodes WHERE id=%s", (nid,))
-            if cur.fetchone(): continue
-            prop = {"salato":prop_ov.get("salato",1),"acido":0,"dolce":prop_ov.get("dolce",0),"amaro":0,
-                    "umami":prop_ov.get("umami",5),"grasso":prop_ov.get("grasso",4),"corposita":prop_ov.get("corposita",4),
-                    "croccante":0,"astringente":0,"piccante":prop_ov.get("piccante",0),"termico":2,
-                    "aroma_fresco":1,"aroma_caldo":2,"effervescenza":0,"fermentato":prop_ov.get("fermentato",0)}
-            data = {"nome": nome, "disciplina": disc, "categoria": cat, "caratteristica": carat,
-                    "uso_tipico": uso, "proprieta": prop}
-            cur.execute("INSERT INTO nodes (id,name,type,data) VALUES (%s,%s,'Ingrediente',%s)",
-                        (nid, nome, json.dumps(data, ensure_ascii=False)))
-            # eredita composti dal genitore ahn
-            cur.execute("""SELECT id FROM nodes WHERE id LIKE 'ahn_%%' AND LOWER(name) LIKE %s LIMIT 1""", (f"%{gen}%",))
-            rg = cur.fetchone()
-            if rg:
-                cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (rg[0],))
-                for to_id, cdata in cur.fetchall():
-                    cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (nid,to_id,cstr))
-            aggiunti += 1; conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"aggiunti": aggiunti})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Profondita' formaggi e pesce: varieta' italiane/comuni come nodi con caratteristica e proprieta'.
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/aggiungi-formaggi-pesce")
 
 
 @bp.route("/admin/pulisci-varieta")
@@ -3985,268 +3744,38 @@ def admin_pulisci_varieta():
 
 @bp.route("/admin/collega-composti-esteso")
 def admin_collega_composti_esteso():
-    """Collega gli ingredienti italiani senza composti ai gemelli Ahn (che li hanno), ereditando i
-    composti. Mappa IT->EN estesa. Sblocca il PERCHE del grafo e migliora il Composer. Batch."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    n = min(int(request.args.get("n", "60")), 120)
-    # mappa estesa IT (parola nel nome) -> EN (nome ahn)
-    MAP = {
-        "orata":"fish","branzino":"fish","spigola":"fish","seppia":"squid","calamaro":"squid",
-        "ostrich":"oyster","ostrica":"oyster","cozza":"mussel","vongola":"clam","polpo":"octopus",
-        "gambero":"shrimp","scampo":"shrimp","aragosta":"lobster","granchio":"crab","sarda":"sardine",
-        "sardina":"sardine","sgombro":"mackerel","merluzzo":"cod","baccala":"cod","acciuga":"anchovy",
-        "alice":"anchovy","triglia":"fish","rombo":"fish","sogliola":"fish","cernia":"fish",
-        "oliva":"olive","olive":"olive","cappero":"caper","carciofo":"artichoke","cardo":"artichoke",
-        "finocchio":"fennel","radicchio":"chicory","cicoria":"chicory","scarola":"endive","catalogna":"chicory",
-        "shiitake":"shiitake","porcino":"mushroom","champignon":"mushroom","fungo":"mushroom","tartufo":"truffle",
-        "orzo":"barley","farro":"spelt","avena":"oat","segale":"rye","miglio":"millet","grano saraceno":"buckwheat",
-        "ceci":"chickpea","lenticchi":"lentil","fagiol":"bean","fava":"broad_bean","pisell":"pea","cicerchia":"legume",
-        "zucchin":"zucchini","melanzan":"eggplant","peperon":"bell_pepper","cavolo":"cabbage","verza":"cabbage",
-        "broccolo":"broccoli","cavolfiore":"cauliflower","rapa":"turnip","barbabietola":"beet","topinambur":"artichoke",
-        "porro":"leek","scalogno":"shallot","erba cipollina":"chive","aneto":"dill","dragoncello":"tarragon",
-        "cerfoglio":"chervil","maggiorana":"marjoram","santoreggia":"savory","nocciol":"hazelnut","mandorl":"almond",
-        "pistacchio":"pistachio","pinolo":"pine_nut","castagn":"chestnut","noce":"walnut","anacardo":"cashew",
-        "fico":"fig","cachi":"persimmon","melagrana":"pomegranate","melograno":"pomegranate","cotogn":"quince",
-        "nespola":"loquat","sorba":"fruit","mirtillo":"blueberry","lampone":"raspberry","mora":"blackberry",
-        "ribes":"currant","uva spina":"gooseberry","prugna":"plum","susina":"plum","albicocca":"apricot",
-        "pangrattato":"bread","semola":"wheat","grissini":"bread","piadina":"bread","focaccia":"bread",
-    }
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        # italiani senza composti
-        cur.execute("""SELECT id, LOWER(name) FROM nodes n WHERE n.type IN ('Ingrediente','Prodotto')
-                       AND n.id LIKE 'ing-%%'
-                       AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')
-                       LIMIT %s""", (n,))
-        senza = cur.fetchall()
-        collegati = 0; archi = 0
-        for idv, nomev in senza:
-            ahn = None
-            for ita, en in MAP.items():
-                if ita in nomev:
-                    ahn = en; break
-            if not ahn: continue
-            cur.execute("""SELECT id FROM nodes WHERE id LIKE 'ahn_%%' AND LOWER(name) LIKE %s
-                           ORDER BY (SELECT COUNT(*) FROM edges e WHERE e.from_id=nodes.id AND e.relation='contiene_composto') DESC LIMIT 1""", (f"%{ahn}%",))
-            r = cur.fetchone()
-            if not r: continue
-            id_ahn = r[0]
-            cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (id_ahn,))
-            comp = cur.fetchall()
-            if not comp: continue
-            for to_id, cdata in comp:
-                cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (idv,to_id,cstr))
-                archi += 1
-            collegati += 1
-            conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"ingredienti_collegati": collegati, "composti_ereditati": archi})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Collega gli ingredienti italiani senza composti ai gemelli Ahn (che li hanno), ereditando i
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/collega-composti-esteso")
 
 
 @bp.route("/admin/aggiungi-verdure-erbe")
 def admin_aggiungi_verdure_erbe():
-    """Profondita' verdure/ortaggi + erbe aromatiche: varieta' e tipi reali come nodi con caratteristica,
-    uso, proprieta', operativo (yield/stagione/allergeni). Grounding su prodotti reali del banco."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    # (nome, gemello_ahn, categoria, caratteristica, uso, prop_override, yield%, stagione)
-    ITEMS = [
-        # VERDURE/ORTAGGI
-        ("Zucchina romanesca", "zucchini", "verdura", "Costoluta, soda, saporita, tipica laziale", "fiori ripieni, pasta, griglia", {"dolce":3,"umami":3,"corposita":3}, 90, "estate"),
-        ("Melanzana violetta di Firenze", "eggplant", "verdura", "Grande, tonda, polpa dolce e poco amara", "parmigiana, ripieni", {"amaro":2,"corposita":4,"umami":3}, 85, "estate"),
-        ("Melanzana lunga napoletana", "eggplant", "verdura", "Allungata, buccia sottile, poca acqua", "friggere, grigliare", {"amaro":2,"corposita":3}, 88, "estate"),
-        ("Peperone di Carmagnola", "bell_pepper", "verdura", "Dolce, carnoso, piemontese IGP", "peperonata, ripieni, crudo", {"dolce":5,"croccante":4,"aroma_fresco":3}, 90, "estate"),
-        ("Friggitello", "bell_pepper", "verdura", "Piccolo, verde, dolce, si frigge intero", "padella, contorno", {"dolce":3,"amaro":2,"aroma_fresco":3}, 92, "estate"),
-        ("Carciofo romanesco (mammola)", "artichoke", "verdura", "Tondo, senza spine, tenero, laziale IGP", "alla romana, alla giudia", {"amaro":5,"astringente":3,"umami":4}, 45, "primavera"),
-        ("Carciofo violetto di Sant'Erasmo", "artichoke", "verdura", "Piccolo, violetto, tenero, veneziano", "crudo, fritto", {"amaro":4,"astringente":3}, 45, "primavera"),
-        ("Radicchio di Treviso IGP", "chicory", "verdura", "Allungato, amaro, croccante, veneto", "risotto, griglia, crudo", {"amaro":6,"astringente":3,"croccante":3}, 88, "inverno"),
-        ("Radicchio di Chioggia", "chicory", "verdura", "Tondo, rosso, amaro medio", "insalata, griglia", {"amaro":5,"croccante":3}, 88, "inverno"),
-        ("Puntarelle", "chicory", "verdura", "Germogli di catalogna, croccanti, amari, romani", "crude con acciuga e aglio", {"amaro":6,"croccante":5,"aroma_fresco":3}, 60, "inverno"),
-        ("Cavolo nero toscano", "cabbage", "verdura", "Foglie scure, saporite, resistenti", "ribollita, zuppe, chips", {"amaro":4,"umami":3,"corposita":3}, 75, "inverno"),
-        ("Zucca mantovana", "pumpkin", "verdura", "Polpa dolce e asciutta, buccia verde bitorzoluta", "tortelli, risotti, vellutate", {"dolce":6,"corposita":4,"umami":3}, 80, "autunno"),
-        ("Patata di Bologna DOP", "potato", "verdura", "Pasta gialla, soda, versatile", "gnocchi, purè, forno", {"dolce":2,"corposita":4}, 85, "tutto l'anno"),
-        ("Patata viola (vitelotte)", "potato", "verdura", "Polpa viola, nocciolata, scenografica", "purè colorato, chips", {"dolce":2,"corposita":4,"aroma_caldo":2}, 82, "autunno"),
-        ("Asparago verde", "asparagus", "verdura", "Turione verde, erbaceo, tenero in punta", "risotti, uova, griglia", {"amaro":3,"umami":4,"aroma_fresco":4}, 70, "primavera"),
-        ("Asparago bianco di Bassano DOP", "asparagus", "verdura", "Coltivato senza luce, delicato, dolce", "lessato, con uova", {"amaro":2,"dolce":3,"umami":4}, 60, "primavera"),
-        # ERBE AROMATICHE
-        ("Basilico genovese DOP", "basil", "erba", "Foglia piccola, profumo intenso, poco mentolato", "pesto, crudo", {"aroma_fresco":9,"amaro":2}, 95, "estate"),
-        ("Menta romana (mentuccia)", "mint", "erba", "Piccola, intensa, tipica romana", "carciofi, trippa", {"aroma_fresco":9,"termico":-7}, 95, "primavera"),
-        ("Prezzemolo riccio", "parsley", "erba", "Decorativo, sapore piu' delicato", "guarnizione, salse", {"aroma_fresco":6,"amaro":2}, 95, "tutto l'anno"),
-        ("Salvia", "sage", "erba", "Vellutata, balsamica, intensa", "burro e salvia, carni", {"aroma_caldo":5,"amaro":3,"astringente":2}, 95, "tutto l'anno"),
-        ("Rosmarino", "rosemary", "erba", "Aghiforme, resinoso, persistente", "arrosti, patate, focaccia", {"aroma_caldo":6,"amaro":2}, 95, "tutto l'anno"),
-    ]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        aggiunti = 0
-        for nome, gen, cat, carat, uso, prop_ov, yld, stag in ITEMS:
-            nid = "ing-" + nome.lower().replace(" ","-").replace("(","").replace(")","").replace("'","")
-            cur.execute("SELECT id FROM nodes WHERE id=%s", (nid,))
-            if cur.fetchone(): continue
-            prop = {"salato":0,"acido":prop_ov.get("acido",0),"dolce":prop_ov.get("dolce",2),
-                    "amaro":prop_ov.get("amaro",0),"umami":prop_ov.get("umami",2),"grasso":0,
-                    "corposita":prop_ov.get("corposita",2),"croccante":prop_ov.get("croccante",0),
-                    "astringente":prop_ov.get("astringente",0),"piccante":0,"termico":prop_ov.get("termico",-1),
-                    "aroma_fresco":prop_ov.get("aroma_fresco",3),"aroma_caldo":prop_ov.get("aroma_caldo",1),
-                    "effervescenza":0,"fermentato":0}
-            operativo = {"yield": yld, "scarto_perc": 100-yld, "stagione": stag,
-                         "conservazione": "frigo cassetto verdura" if cat=="verdura" else "frigo/fresco",
-                         "shelf_life_giorni": 5 if cat=="verdura" else 4, "allergeni": []}
-            data = {"nome": nome, "disciplina": "cucina", "categoria": cat, "caratteristica": carat,
-                    "uso_tipico": uso, "proprieta": prop, "operativo": operativo}
-            cur.execute("INSERT INTO nodes (id,name,type,data) VALUES (%s,%s,'Ingrediente',%s)",
-                        (nid, nome, json.dumps(data, ensure_ascii=False)))
-            cur.execute("""SELECT id FROM nodes WHERE id LIKE 'ahn_%%' AND LOWER(name) LIKE %s LIMIT 1""", (f"%{gen}%",))
-            rg = cur.fetchone()
-            if rg:
-                cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (rg[0],))
-                for to_id, cdata in cur.fetchall():
-                    cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (nid,to_id,cstr))
-            aggiunti += 1; conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"aggiunti": aggiunti})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Profondita' verdure/ortaggi + erbe aromatiche: varieta' e tipi reali come nodi con caratteristica,
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/aggiungi-verdure-erbe")
 
 
 @bp.route("/admin/aggiungi-frutta-salumi")
 def admin_aggiungi_frutta_salumi():
-    """Profondita' frutta + salumi: varieta' reali come nodi con caratteristica, uso, proprieta', operativo."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    ITEMS = [
-        # FRUTTA
-        ("Limone di Sorrento IGP", "lemon", "frutta", "Buccia spessa e profumata, succoso, poco acido", "delizia, limoncello, pesce", {"acido":8,"aroma_fresco":9,"amaro":2}, 45, "tutto l'anno", ["nessuno"]),
-        ("Limone di Amalfi (sfusato)", "lemon", "frutta", "Allungato, buccia ricca di oli essenziali", "granita, dolci, crudo", {"acido":8,"aroma_fresco":9}, 45, "tutto l'anno", []),
-        ("Arancia rossa di Sicilia IGP", "orange", "frutta", "Polpa rossa (antociani), succosa, dolce-acidula", "spremuta, insalata, dolci", {"acido":5,"dolce":6,"aroma_fresco":6}, 55, "inverno", []),
-        ("Bergamotto", "bergamot", "frutta", "Agrume calabrese, amaro e profumatissimo", "Earl Grey, profumi, dolci", {"acido":7,"amaro":5,"aroma_fresco":9}, 40, "inverno", []),
-        ("Fico bianco del Cilento DOP", "fig", "frutta", "Dolce, polpa chiara, delicato", "crudo, confetture, con salumi", {"dolce":8,"corposita":3}, 90, "estate", []),
-        ("Pesca di Verona IGP (percoca)", "peach", "frutta", "Polpa gialla soda, dolce, da sciroppo", "sciroppo, dolci, crudo", {"dolce":7,"acido":3,"aroma_fresco":5}, 88, "estate", []),
-        ("Fragola di Nemi", "strawberry", "frutta", "Piccola, profumata, dolce-acidula, laziale", "crudo, dolci", {"dolce":7,"acido":5,"aroma_fresco":7}, 92, "primavera", []),
-        ("Mela Annurca IGP", "apple", "frutta", "Campana, soda, croccante, acidula", "crudo, forno, dolci", {"dolce":5,"acido":4,"croccante":5}, 88, "autunno", []),
-        ("Uva fragola", "grape", "frutta", "Aromatica, dolce, sentore di fragola", "crudo, succo, dolci", {"dolce":7,"aroma_fresco":5}, 85, "autunno", []),
-        # SALUMI
-        ("Guanciale amatriciano", "pork", "salume", "Guancia di maiale stagionata, grasso pregiato, pepata", "amatriciana, gricia, carbonara", {"grasso":9,"salato":7,"umami":6,"aroma_caldo":4}, 95, "tutto l'anno", []),
-        ("Pancetta tesa", "pork", "salume", "Pancia stagionata, grasso e magro alternati", "sughi, involtini", {"grasso":8,"salato":6,"umami":5}, 95, "tutto l'anno", []),
-        ("Prosciutto di Parma DOP", "ham", "salume", "Crudo dolce, stagionato, magro", "crudo, con melone, panini", {"salato":5,"umami":7,"grasso":4,"fermentato":6}, 90, "tutto l'anno", []),
-        ("Prosciutto di San Daniele DOP", "ham", "salume", "Crudo friulano, dolce, stagionatura lunga", "crudo, affettato", {"salato":5,"umami":7,"fermentato":6}, 90, "tutto l'anno", []),
-        ("Mortadella di Bologna IGP", "pork", "salume", "Cotto, morbido, con lardelli e pistacchio", "panini, crudo, spuma", {"salato":5,"grasso":7,"umami":6}, 98, "tutto l'anno", ["frutta a guscio"]),
-        ("Nduja di Spilinga", "pork", "salume", "Salume spalmabile piccantissimo calabrese", "pizza, pasta, crostini", {"grasso":7,"salato":6,"piccante":9,"umami":5,"aroma_caldo":5}, 98, "tutto l'anno", []),
-        ("Speck Alto Adige IGP", "ham", "salume", "Crudo affumicato, aromatico, tirolese", "crudo, canederli, panini", {"salato":6,"umami":6,"aroma_caldo":6,"fermentato":5}, 92, "tutto l'anno", []),
-        ("Bresaola della Valtellina IGP", "beef", "salume", "Manzo stagionato, magrissimo, delicato", "crudo con rucola e grana", {"salato":5,"umami":7,"grasso":1,"fermentato":5}, 92, "tutto l'anno", []),
-        ("Salame Milano", "pork", "salume", "Grana fine, stagionato, equilibrato", "panini, taglieri", {"salato":6,"grasso":7,"umami":6,"fermentato":6}, 95, "tutto l'anno", []),
-        ("Lardo di Colonnata IGP", "pork", "salume", "Lardo stagionato nel marmo con erbe, fondente", "crostini caldi, avvolgere", {"grasso":10,"salato":6,"aroma_caldo":4}, 98, "tutto l'anno", []),
-    ]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        aggiunti = 0
-        for nome, gen, cat, carat, uso, prop_ov, yld, stag, allerg in ITEMS:
-            nid = "ing-" + nome.lower().replace(" ","-").replace("(","").replace(")","").replace("'","")
-            cur.execute("SELECT id FROM nodes WHERE id=%s", (nid,))
-            if cur.fetchone(): continue
-            prop = {"salato":prop_ov.get("salato",0),"acido":prop_ov.get("acido",0),"dolce":prop_ov.get("dolce",0),
-                    "amaro":prop_ov.get("amaro",0),"umami":prop_ov.get("umami",0),"grasso":prop_ov.get("grasso",0),
-                    "corposita":prop_ov.get("corposita",3),"croccante":prop_ov.get("croccante",0),"astringente":0,
-                    "piccante":prop_ov.get("piccante",0),"termico":prop_ov.get("termico",1),
-                    "aroma_fresco":prop_ov.get("aroma_fresco",0),"aroma_caldo":prop_ov.get("aroma_caldo",1),
-                    "effervescenza":0,"fermentato":prop_ov.get("fermentato",0)}
-            sl = 90 if cat=="salume" else 6
-            cons = "frigo, sottovuoto" if cat=="salume" else "fresco/frigo"
-            operativo = {"yield": yld, "scarto_perc": 100-yld, "stagione": stag,
-                         "conservazione": cons, "shelf_life_giorni": sl,
-                         "allergeni": [] if allerg==["nessuno"] else allerg}
-            data = {"nome": nome, "disciplina": "cucina", "categoria": cat, "caratteristica": carat,
-                    "uso_tipico": uso, "proprieta": prop, "operativo": operativo}
-            cur.execute("INSERT INTO nodes (id,name,type,data) VALUES (%s,%s,'Ingrediente',%s)",
-                        (nid, nome, json.dumps(data, ensure_ascii=False)))
-            cur.execute("""SELECT id FROM nodes WHERE id LIKE 'ahn_%%' AND LOWER(name) LIKE %s LIMIT 1""", (f"%{gen}%",))
-            rg = cur.fetchone()
-            if rg:
-                cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (rg[0],))
-                for to_id, cdata in cur.fetchall():
-                    cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (nid,to_id,cstr))
-            aggiunti += 1; conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"aggiunti": aggiunti})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Profondita' frutta + salumi: varieta' reali come nodi con caratteristica, uso, proprieta', operativo.
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/aggiungi-frutta-salumi")
 
 
 @bp.route("/admin/aggiungi-legumi-dispensa")
 def admin_aggiungi_legumi_dispensa():
-    """Profondita' legumi/cereali + dispensa/condimenti: tipi reali come nodi con caratteristica, uso,
-    proprieta', operativo."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    ITEMS = [
-        # LEGUMI/CEREALI
-        ("Fagiolo cannellino", "bean", "legume", "Bianco, piccolo, cremoso, buccia sottile", "zuppe, contorni, pasta e fagioli", {"corposita":4,"umami":3,"dolce":2}, 100, "secco/anno", []),
-        ("Fagiolo borlotto", "bean", "legume", "Screziato, saporito, cremoso da cotto", "pasta e fagioli, zuppe", {"corposita":5,"umami":4,"dolce":2}, 100, "secco/anno", []),
-        ("Cece di Cicerale", "chickpea", "legume", "Piccolo, saporito, buccia fine, cilentano", "hummus, zuppe, farinata", {"corposita":5,"umami":4,"dolce":2,"aroma_caldo":2}, 100, "secco/anno", []),
-        ("Lenticchia di Castelluccio IGP", "lentil", "legume", "Piccola, non si sfalda, saporita, umbra", "zuppe, cotechino, contorni", {"corposita":4,"umami":4,"aroma_caldo":2}, 100, "secco/anno", []),
-        ("Fava fresca", "broad_bean", "legume", "Verde, dolce, tenera da cruda", "crudo con pecorino, vignarola", {"dolce":4,"aroma_fresco":4,"corposita":3}, 40, "primavera", []),
-        ("Pisello fresco", "pea", "legume", "Dolce, tenero, primaverile", "risi e bisi, contorni", {"dolce":5,"aroma_fresco":4}, 40, "primavera", []),
-        ("Riso Carnaroli", "rice", "cereale", "Chicco grande, tiene la cottura, molto amido", "risotti", {"corposita":4,"dolce":2}, 100, "secco/anno", []),
-        ("Riso Arborio", "rice", "cereale", "Amidaceo, cremoso, per risotti classici", "risotti, supplì", {"corposita":4,"dolce":2}, 100, "secco/anno", []),
-        ("Riso Vialone Nano", "rice", "cereale", "Piccolo, veneto, assorbe bene i condimenti", "risotti all'onda", {"corposita":4}, 100, "secco/anno", []),
-        # DISPENSA/CONDIMENTI
-        ("Olio EVO taggiasca", "olive_oil", "condimento", "Ligure, delicato, dolce, mandorlato", "pesce, crudo, dolci", {"grasso":8,"amaro":2,"aroma_fresco":3}, 100, "anno", []),
-        ("Olio EVO coratina", "olive_oil", "condimento", "Pugliese, intenso, amaro e piccante, ricco di polifenoli", "zuppe, carne, bruschetta", {"grasso":8,"amaro":5,"piccante":3,"aroma_fresco":4}, 100, "anno", []),
-        ("Aceto Balsamico Tradizionale di Modena DOP", "vinegar", "condimento", "Invecchiato, denso, dolce-acido, sciropposo", "gocce su parmigiano, carne, fragole", {"acido":6,"dolce":6,"corposita":4,"fermentato":7}, 100, "anno", []),
-        ("Colatura di alici di Cetara", "anchovy", "condimento", "Liquido ambrato da alici, umami potentissimo", "spaghetti, insaporire", {"umami":10,"salato":9,"fermentato":6}, 100, "anno", ["pesce"]),
-        ("Miele di castagno", "honey", "condimento", "Scuro, amarognolo, aromatico", "formaggi, dolci", {"dolce":8,"amaro":3,"aroma_caldo":4}, 100, "anno", []),
-        ("Miele di acacia", "honey", "condimento", "Chiaro, delicato, liquido, molto dolce", "dolci, bevande, formaggi freschi", {"dolce":9,"aroma_fresco":2}, 100, "anno", []),
-        ("Sale di Cervia", "salt", "condimento", "Marino integrale, dolce, ricco di minerali", "tutto", {"salato":9}, 100, "anno", []),
-        ("Pepe di Sichuan", "pepper", "spezia", "Agrumato, anestetizzante, non piccante ma pungente", "cucina asiatica, carni", {"aroma_fresco":5,"piccante":3,"termico":2}, 100, "anno", []),
-        ("Zafferano di Navelli DOP", "saffron", "spezia", "Abruzzese, aroma intenso, colore oro", "risotto alla milanese, dolci", {"amaro":3,"aroma_caldo":6,"aroma_fresco":2}, 100, "anno", []),
-        ("Peperoncino di Diamante", "chili", "spezia", "Calabrese, piccante e fruttato", "nduja, sughi, olio piccante", {"piccante":8,"aroma_caldo":3,"dolce":2}, 100, "anno", []),
-    ]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        aggiunti = 0
-        for nome, gen, cat, carat, uso, prop_ov, yld, stag, allerg in ITEMS:
-            nid = "ing-" + nome.lower().replace(" ","-").replace("(","").replace(")","").replace("'","")
-            cur.execute("SELECT id FROM nodes WHERE id=%s", (nid,))
-            if cur.fetchone(): continue
-            prop = {"salato":prop_ov.get("salato",0),"acido":prop_ov.get("acido",0),"dolce":prop_ov.get("dolce",0),
-                    "amaro":prop_ov.get("amaro",0),"umami":prop_ov.get("umami",0),"grasso":prop_ov.get("grasso",0),
-                    "corposita":prop_ov.get("corposita",2),"croccante":0,"astringente":0,
-                    "piccante":prop_ov.get("piccante",0),"termico":prop_ov.get("termico",1),
-                    "aroma_fresco":prop_ov.get("aroma_fresco",0),"aroma_caldo":prop_ov.get("aroma_caldo",1),
-                    "effervescenza":0,"fermentato":prop_ov.get("fermentato",0)}
-            sl = 365 if cat in ("legume","cereale","condimento","spezia") else 5
-            operativo = {"yield": yld, "scarto_perc": 100-yld, "stagione": stag,
-                         "conservazione": "luogo secco" if cat in ("legume","cereale","spezia") else "dispensa",
-                         "shelf_life_giorni": sl, "allergeni": allerg}
-            data = {"nome": nome, "disciplina": "cucina", "categoria": cat, "caratteristica": carat,
-                    "uso_tipico": uso, "proprieta": prop, "operativo": operativo}
-            cur.execute("INSERT INTO nodes (id,name,type,data) VALUES (%s,%s,'Ingrediente',%s)",
-                        (nid, nome, json.dumps(data, ensure_ascii=False)))
-            cur.execute("""SELECT id FROM nodes WHERE id LIKE 'ahn_%%' AND LOWER(name) LIKE %s LIMIT 1""", (f"%{gen}%",))
-            rg = cur.fetchone()
-            if rg:
-                cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (rg[0],))
-                for to_id, cdata in cur.fetchall():
-                    cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (nid,to_id,cstr))
-            aggiunti += 1; conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"aggiunti": aggiunti})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Profondita' legumi/cereali + dispensa/condimenti: tipi reali come nodi con caratteristica, uso,
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/aggiungi-legumi-dispensa")
 
 
 @bp.route("/admin/arricchisci-esistenti")
@@ -4297,72 +3826,11 @@ def admin_arricchisci_esistenti():
 
 @bp.route("/admin/aggiungi-pasticceria-bar")
 def admin_aggiungi_pasticceria_bar():
-    """Profondita' pasticceria/dolci + bar/cocktail: ingredienti tecnici veri (i domini di Michele)."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    ITEMS = [
-        ("Cioccolato fondente 70%", "cocoa", "pasticceria", "Fondente equilibrato, amaro medio, versatile", "ganache, mousse, temperaggio", {"amaro":6,"dolce":4,"grasso":6,"corposita":6,"aroma_caldo":6}, ["latte","soia"]),
-        ("Cioccolato fondente 85%", "cocoa", "pasticceria", "Molto amaro, poco zucchero, intenso", "degustazione, ganache intense", {"amaro":8,"dolce":2,"grasso":7,"astringente":4,"aroma_caldo":7}, ["latte","soia"]),
-        ("Cioccolato al latte", "cocoa", "pasticceria", "Dolce, cremoso, cacao basso", "praline, coperture, mousse", {"dolce":7,"grasso":6,"amaro":2,"corposita":5}, ["latte","soia"]),
-        ("Cioccolato bianco", "cocoa", "pasticceria", "Burro di cacao + latte + zucchero, no cacao", "ganache montate, decori", {"dolce":8,"grasso":7,"corposita":5}, ["latte","soia"]),
-        ("Cacao amaro in polvere", "cocoa", "pasticceria", "Cacao sgrassato, amaro intenso, colore scuro", "torte, spolvero, impasti", {"amaro":8,"aroma_caldo":7,"astringente":4}, []),
-        ("Pasta di nocciola", "hazelnut", "pasticceria", "Nocciole tostate in pasta, oleosa, aromatica", "gianduia, creme, gelato", {"grasso":8,"dolce":3,"aroma_caldo":6,"corposita":6}, ["frutta a guscio"]),
-        ("Pasta di pistacchio", "pistachio", "pasticceria", "Pistacchio puro in pasta, verde, aromatico", "creme, gelato, farcitura", {"grasso":7,"dolce":2,"aroma_fresco":3,"corposita":6}, ["frutta a guscio"]),
-        ("Zucchero semolato", "sugar", "pasticceria", "Saccarosio fine, dolcezza pulita", "impasti, meringhe, sciroppi", {"dolce":10}, []),
-        ("Zucchero a velo", "sugar", "pasticceria", "Macinato finissimo, si scioglie subito", "glasse, spolvero, frolle", {"dolce":10}, []),
-        ("Zucchero di canna grezzo", "sugar", "pasticceria", "Integrale, note di melassa, umido", "impasti rustici, crumble", {"dolce":8,"aroma_caldo":4,"corposita":2}, []),
-        ("Glucosio (sciroppo)", "sugar", "pasticceria", "Sciroppo anti-cristallizzazione, poco dolce", "gelati, caramelle, ganache", {"dolce":5,"corposita":3}, []),
-        ("Panna fresca 35%", "cream", "pasticceria", "Panna da montare, ricca di grasso", "chantilly, ganache, mousse", {"grasso":8,"corposita":6,"dolce":2}, ["latte"]),
-        ("Burro di cacao", "cocoa", "pasticceria", "Grasso puro del cacao, fonde a 34C", "temperaggio, fluidificare", {"grasso":10,"corposita":5,"aroma_caldo":3}, []),
-        ("Gelatina alimentare", "gelatin", "pasticceria", "Addensante proteico, gelifica a freddo", "bavaresi, mousse, gelatine", {"corposita":3}, []),
-        ("Vaniglia Bourbon (bacca)", "vanilla", "pasticceria", "Bacca aromatica, dolce e balsamica", "creme, gelati, impasti", {"dolce":4,"aroma_caldo":6,"aroma_fresco":2}, []),
-        ("Gin London Dry", "gin", "bar", "Distillato al ginepro, secco, botanico", "gin tonic, martini, negroni", {"aroma_fresco":7,"amaro":3,"termico":-2}, []),
-        ("Vermouth rosso", "vermouth", "bar", "Vino aromatizzato, dolce-amaro, speziato", "negroni, manhattan, americano", {"dolce":5,"amaro":5,"aroma_caldo":4,"fermentato":5}, ["solfiti"]),
-        ("Campari (bitter)", "bitter", "bar", "Bitter rosso, amaro intenso, agrumato", "negroni, spritz, americano", {"amaro":8,"dolce":4,"aroma_fresco":3}, []),
-        ("Rum agricolo", "rum", "bar", "Da succo di canna, erbaceo, complesso", "ti punch, daiquiri, mai tai", {"dolce":4,"aroma_caldo":6,"fermentato":4}, []),
-        ("Rum scuro invecchiato", "rum", "bar", "Invecchiato, note di caramello e spezie", "old fashioned, dark & stormy", {"dolce":5,"aroma_caldo":8,"corposita":4}, []),
-        ("Tequila 100% agave", "tequila", "bar", "Da agave blu, vegetale, minerale", "margarita, paloma", {"aroma_fresco":5,"amaro":3,"termico":2}, []),
-        ("Whisky torbato", "whisky", "bar", "Affumicato, torba, iodato", "sour, penicillin, liscio", {"aroma_caldo":8,"amaro":4,"fermentato":4}, []),
-        ("Angostura bitter", "bitter", "bar", "Concentrato aromatico, speziato, amarissimo", "old fashioned, manhattan (gocce)", {"amaro":9,"aroma_caldo":6,"astringente":3}, []),
-        ("Sciroppo di zucchero (gomma)", "sugar", "bar", "Zucchero liquido, dolcezza per drink", "sour, tiki, equilibrare", {"dolce":9,"corposita":3}, []),
-        ("Curacao / Triple sec", "liqueur", "bar", "Liquore d'arancia, dolce-agrumato", "margarita, cosmopolitan, sidecar", {"dolce":7,"aroma_fresco":6,"amaro":2}, []),
-        ("Prosecco", "wine", "bar", "Spumante veneto, fresco, floreale", "spritz, bellini, mimosa", {"acido":5,"effervescenza":9,"dolce":3,"fermentato":5}, ["solfiti"]),
-        ("Acqua tonica", "water", "bar", "Effervescente con chinino amaro", "gin tonic, allungare", {"effervescenza":9,"amaro":3}, []),
-        ("Lime fresco (succo)", "lime", "bar", "Succo acido e aromatico, base dei sour", "daiquiri, margarita, mojito", {"acido":9,"aroma_fresco":8}, []),
-    ]
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        aggiunti = 0
-        for nome, gen, cat, carat, uso, prop_ov, allerg in ITEMS:
-            nid = "ing-" + nome.lower().replace(" ","-").replace("(","").replace(")","").replace("'","").replace("/","-").replace("%","")
-            cur.execute("SELECT id FROM nodes WHERE id=%s", (nid,))
-            if cur.fetchone(): continue
-            prop = {"salato":0,"acido":prop_ov.get("acido",0),"dolce":prop_ov.get("dolce",0),"amaro":prop_ov.get("amaro",0),
-                    "umami":0,"grasso":prop_ov.get("grasso",0),"corposita":prop_ov.get("corposita",2),"croccante":0,
-                    "astringente":prop_ov.get("astringente",0),"piccante":0,"termico":prop_ov.get("termico",1),
-                    "aroma_fresco":prop_ov.get("aroma_fresco",0),"aroma_caldo":prop_ov.get("aroma_caldo",1),
-                    "effervescenza":prop_ov.get("effervescenza",0),"fermentato":prop_ov.get("fermentato",0)}
-            sl = 365 if cat=="bar" else (20 if ("panna" in nome.lower() or "gelatina" in nome.lower()) else 180)
-            operativo = {"yield":100,"scarto_perc":0,"conservazione":"dispensa/bar" if cat=="bar" else "dispensa",
-                         "shelf_life_giorni":sl,"allergeni":allerg}
-            data = {"nome":nome,"disciplina":cat,"categoria":cat,"caratteristica":carat,
-                    "uso_tipico":uso,"proprieta":prop,"operativo":operativo}
-            cur.execute("INSERT INTO nodes (id,name,type,data) VALUES (%s,%s,'Ingrediente',%s)",
-                        (nid, nome, json.dumps(data, ensure_ascii=False)))
-            cur.execute("""SELECT id FROM nodes WHERE id LIKE 'ahn_%%' AND LOWER(name) LIKE %s LIMIT 1""", (f"%{gen}%",))
-            rg = cur.fetchone()
-            if rg:
-                cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'", (rg[0],))
-                for to_id, cdata in cur.fetchall():
-                    cstr = json.dumps(cdata, ensure_ascii=False) if isinstance(cdata,(dict,list)) else (cdata or '{}')
-                    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)", (nid,to_id,cstr))
-            aggiunti += 1; conn.commit()
-        cur.close(); conn.close()
-        return jsonify({"aggiunti": aggiunti})
-    except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Profondita' pasticceria/dolci + bar/cocktail: ingredienti tecnici veri (i domini di Michele).
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/aggiungi-pasticceria-bar")
 
 
 @bp.route("/admin/aggiungi-prezzi")
@@ -6642,192 +6110,17 @@ def admin_forza_nomi_scientifici_comuni():
 
 
 
-import re as _re_composti
-
-# Liste condivise fra eredita-composti-v2 e la ripulitura (unica fonte di verita').
-_MADRI_COMPOSTI = [
-    "aceto", "acciughe", "pomodoro", "cipolla", "peperone", "olio", "vino", "formaggio",
-    "pepe", "sale", "zucchero", "farina", "latte", "burro", "miele", "limone", "arancia",
-    "mela", "pera", "funghi", "fungo", "basilico", "prezzemolo", "menta", "cioccolato",
-    "caffè", "riso", "pane", "pasta", "birra", "aglio", "zenzero", "cannella", "vaniglia",
-    "senape",
-    "manzo", "maiale", "pollo", "tacchino", "agnello", "vitello", "pesce", "tonno",
-    "salmone", "arachid", "nocciol", "mandorl", "noce", "uva", "fagiol", "pecorino",
-    "parmigiano", "mozzarella", "ricotta", "yogurt", "panna", "tè", "cacao", "oliva",
-    "mandarino", "pompelmo", "gamberi", "gambero",
-]
-_ESCLUDI_COMPOSTI = (
-    "arrost", "grigli", "frit", "bollit", "lessad", "lessat", "al forno", "cotto", "cotta",
-    "tostat", "affumicat", "stagionat", "essiccat", "secco", "secca", "disidratat",
-    "fermentat", "brasat", "caramellat",
-    "garum", "bitter", "aroma di", "aroma naturale", "estratto", "essenza", "liquore",
-    "analcolic", "amaro all",
-)
-# "Contenitori": l'aroma e' dato dal CONTENUTO, non dal contenitore. "pasta di curry",
-# "farina di pistacchio" NON devono ereditare dalla pasta/farina di grano: se il complemento
-# non e' una madre nota, non si eredita (resta per le fonti CC-BY).
-_CONTENITORI_COMPOSTI = ("pasta", "farina", "olio", "burro", "latte", "crema", "sciroppo", "salsa", "purea")
-
-
-def _tok_madre(m, testo):
-    """True se la radice-madre `m` INIZIA una parola di `testo` (match per parola, non
-    sottostringa): evita falsi positivi come 'menta' dentro 'ali-menta-re'. Le radici
-    (arachid, nocciol...) matchano il plurale perche' confrontano l'inizio del token."""
-    for tok in _re_composti.split(r"[^0-9a-zàèéìòùç']+", (testo or "").lower()):
-        if tok and tok.startswith(m):
-            return True
-    return False
-
-
-def _madre_666(nomev, madri):
-    """La VECCHIA scelta-madre (match per sottostringa, 'X di Y' -> Y, fallback prima madre):
-    serve SOLO alla ripulitura per capire se una variante fu collegata dal v2 vecchio. Se
-    ritorna None, il v2 NON l'aveva collegata -> eventuali composti sono pre-esistenti."""
-    nomev = (nomev or "").strip().lower()
-    if nomev.startswith("aceto"):
-        return "aceto" if "aceto" in madri else None
-    if " di " in nomev:
-        coda = nomev.split(" di ", 1)[1]
-        m = next((x for x in madri if x in coda), None)
-        if m:
-            return m
-    return next((x for x in madri if x in nomev), None)
-
-
-def _scegli_madre(nomev, madri):
-    """Sceglie la madre da cui ereditare i composti aromatici.
-    - 'X di Y' preferisce Y (il complemento specifica l'aroma: 'burro di cacao' -> cacao,
-      'olio di oliva' -> oliva, 'pasta di nocciola' -> nocciola);
-    - se Y non e' una madre nota e X e' un CONTENITORE (pasta/farina/olio...), NON si eredita
-      (es. 'pasta di curry', 'farina di pistacchio' -> None: aroma del contenuto ignoto);
-    - eccezione ACETO (fermentato): 'aceto di X' -> aceto;
-    - match per PAROLA (vedi _tok_madre), cosi' 'anidride carbonica alimentare' non prende 'menta'.
-    Ritorna None se nessuna madre valida."""
-    nomev = (nomev or "").strip().lower()
-    if nomev.startswith("aceto"):
-        return "aceto" if "aceto" in madri else None
-    if " di " in nomev:
-        testa, coda = nomev.split(" di ", 1)
-        m = next((x for x in madri if _tok_madre(x, coda)), None)
-        if m:
-            return m
-        if any(testa.strip().startswith(c) for c in _CONTENITORI_COMPOSTI):
-            return None
-    return next((x for x in madri if _tok_madre(x, nomev)), None)
+# Le liste e le funzioni di scelta della "madre" (_MADRI_COMPOSTI, _scegli_madre...) servivano
+# solo a /admin/eredita-composti-v2, ora disattivata (lotto 14): tolte, restano in aa25662.
 
 
 @bp.route("/admin/eredita-composti-v2")
 def admin_eredita_composti_v2():
-    """Composti aromatici — ereditarieta' per VARIANTI (ampiezza, 01/12). Collega gli ingredienti
-    'ing-%' SENZA composti al loro ingrediente-madre, ereditandone gli archi contiene_composto.
-    Rispetto al vecchio /admin/collega-varianti-genitore:
-      - DRY-RUN di default (scrive solo con &esegui=1), cancello ADMIN_SECRET;
-      - lista MADRI ampliata (carni, pesci, frutta secca, latticini, te', cacao...);
-      - ESCLUDE le forme COTTE/TRASFORMATE: la cottura/affumicatura/stagionatura crea aromi
-        nuovi (Maillard) che il crudo non ha, quindi NON si ereditano dal crudo — quelle
-        restano scoperte e andranno con dati propri (fonti CC-BY), non per ereditarieta'.
-    Non crea composti nuovi: aggancia solo a molecole gia' nel grafo (rete Ahn)."""
-    from flask import request, jsonify
-    import os, psycopg2, json
-    if not _admin_ok(request):
-        return jsonify({"errore": "non autorizzato"}), 403
-    try:
-        n = min(int(request.args.get("n", "80")), 400)
-    except ValueError:
-        n = 80
-    esegui = request.args.get("esegui") == "1"
-    MADRI = _MADRI_COMPOSTI
-    ESCLUDI_FORME = _ESCLUDI_COMPOSTI
-    conn = None
-    try:
-        conn = psycopg2.connect(os.environ["DATABASE_URL"])
-        cur = conn.cursor()
-        cur.execute(
-            """SELECT n.id, LOWER(n.name) FROM nodes n
-               WHERE n.type IN ('Ingrediente','Prodotto') AND n.id LIKE 'ing-%%'
-               AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')
-               LIMIT %s""",
-            (n,),
-        )
-        senza = cur.fetchall()
-        collegate = 0
-        archi = 0
-        saltate_forma = 0
-        senza_madre = 0
-        campione = []
-        for idv, nomev in senza:
-            if any(x in nomev for x in ESCLUDI_FORME):
-                saltate_forma += 1
-                continue
-            madre_nome = _scegli_madre(nomev, MADRI)
-            if not madre_nome:
-                senza_madre += 1
-                continue
-            cur.execute(
-                """SELECT n.id FROM nodes n
-                   WHERE n.type IN ('Ingrediente','Prodotto') AND LOWER(n.name) LIKE %s
-                   AND EXISTS (SELECT 1 FROM edges e WHERE e.from_id=n.id AND e.relation='contiene_composto')
-                   ORDER BY (SELECT COUNT(*) FROM edges e2 WHERE e2.from_id=n.id AND e2.relation='contiene_composto') DESC
-                   LIMIT 1""",
-                (f"%{madre_nome}%",),
-            )
-            rmadre = cur.fetchone()
-            if not rmadre:
-                senza_madre += 1
-                continue
-            id_madre = rmadre[0]
-            cur.execute(
-                "SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto'",
-                (id_madre,),
-            )
-            da_ereditare = cur.fetchall()
-            nuovi = 0
-            for to_id, data in da_ereditare:
-                cur.execute(
-                    "SELECT 1 FROM edges WHERE from_id=%s AND to_id=%s AND relation='contiene_composto' LIMIT 1",
-                    (idv, to_id),
-                )
-                if cur.fetchone():
-                    continue
-                if esegui:
-                    dstr = json.dumps(data, ensure_ascii=False) if isinstance(data, (dict, list)) else (data or "{}")
-                    cur.execute(
-                        "INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'contiene_composto',%s)",
-                        (idv, to_id, dstr),
-                    )
-                nuovi += 1
-            if nuovi:
-                collegate += 1
-                archi += nuovi
-                if len(campione) < 40:
-                    campione.append({"variante": nomev, "madre": madre_nome, "composti": nuovi})
-            if esegui:
-                conn.commit()
-        cur.close()
-        return jsonify({
-            "dry_run": (not esegui),
-            "varianti_collegabili": collegate,
-            "composti_da_ereditare": archi,
-            "saltate_forma_cotta": saltate_forma,
-            "senza_madre": senza_madre,
-            "esaminate": len(senza),
-            "nota": ("DRY-RUN: nessuna scrittura. Aggiungi &esegui=1 per collegare." if not esegui
-                     else "ESEGUITO: varianti collegate ai genitori (escluse le forme cotte/trasformate)."),
-            "campione": campione,
-        })
-    except Exception as e:
-        try:
-            if conn:
-                conn.rollback()
-        except Exception:
-            pass
-        return jsonify({"errore": str(e)[:200]})
-    finally:
-        try:
-            if conn:
-                conn.close()
-        except Exception:
-            pass
+    """DISATTIVATA (lotto 14, revisore 25/12): risponde 410, non legge e non scrive.
+    Prima: Composti aromatici — ereditarieta' per VARIANTI (ampiezza, 01/12). Collega gli ingredienti
+    Sceglieva il genitore dei composti per sottostringa del nome (LIKE '%…%' … LIMIT 1).
+    Il codice originale e' in origin/master aa25662; regole per il futuro in eredita_composti.py."""
+    return risposta_rotta_disattivata("/admin/eredita-composti-v2")
 
 
 # Errori verificati a mano sui campioni DRY-RUN (01/12): varianti che l'ereditarieta' v2 ha

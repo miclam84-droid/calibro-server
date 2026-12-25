@@ -998,6 +998,11 @@ def import_pubchem():
             # Archi verso nodi Ahn corrispondenti
             for ingr in meta["ingr"]:
                 ahn_id = "ahn_" + ingr.lower().replace(" ", "_")
+                # lotto 14: niente composti su un nodo con composti_stato='non_disponibile'
+                from eredita_composti import composti_bloccati
+                if composti_bloccati(cur, ahn_id):
+                    click.echo(f"  saltato {ahn_id}: composti_stato non_disponibile")
+                    continue
                 cur.execute("""
                     INSERT INTO edges (from_id, to_id, relation, data)
                     VALUES (%s, %s, 'contiene_composto', '{}')
