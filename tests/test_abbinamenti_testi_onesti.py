@@ -66,7 +66,9 @@ def test_rete_contrasto_dicitura_vera_in_tre_lingue():
     assert "Relazione di <strong>contrasto</strong> qualitativa, da verificare al banco" in SCOPRI
     assert "A qualitative <strong>contrast</strong> relation, to be checked at the bench" in SCOPRI
     assert "Relación de <strong>contraste</strong> cualitativa, por verificar en la mesa" in SCOPRI
-    assert "elenco scritto a mano o da una stima dell'AI" in SCOPRI
+    # dal 25/12 (abbinamenti-origine) l'origine si legge dall'arco: la frase «non distinguiamo
+    # ancora» e' sostituita dall'origine di ogni legame (test_abbinamenti_origine.py)
+    assert "non distinguiamo ancora" not in SCOPRI
 
 
 def test_sottotitolo_rete_dice_mappate_non_documentate():
@@ -87,14 +89,16 @@ class _CurFinto:
 
 
 def test_criteri_contrasto_perche_onesto():
+    # archi senza data: dal 25/12 l'origine e' «non registrata» (mai indovinata)
     from routes.criteri import _contrasto
-    out = _contrasto(_CurFinto([("aceto",), ("limone",)]), "ing-x")
+    out = _contrasto(_CurFinto([("aceto", None), ("limone", [{}])]), "ing-x")
     assert [r["ingrediente"] for r in out] == ["aceto", "limone"]
     for r in out:
         assert r["criterio"] == "contrasto"
-        assert r["evidenza"] == {"tipo": "qualitativo"}
+        assert r["evidenza"]["tipo"] == "qualitativo"
+        assert r["evidenza"]["origine"] == "non_registrata"
         assert "documentato" not in r["perche"] and "curat" not in r["perche"]
-        assert r["perche"].startswith("contrasto qualitativo, da verificare al banco")
+        assert r["perche"].startswith("contrasto qualitativo, origine non registrata")
 
 
 # ---------- b) i due modi di abbinare: stessa frase nelle due pagine ----------
@@ -241,7 +245,7 @@ def test_lab_412_frase_due_modi(browser, server):
         assert frase.startswith("Due modi di abbinare.")
         assert "acido/grasso, dolce/amaro, sapido/dolce, fresco/caldo, croccante/cremoso" in frase
         assert "suggerimento, non una legge" in frase
-        assert "Con cosa si abbina" in pg.inner_text("main")
+        assert "Abbinamenti d'uso e aromi in comune" in pg.inner_text("main")   # titolo onesto, 25/12
         assert pg.evaluate("document.documentElement.scrollWidth") <= 412
         fuori = pg.evaluate("""(function(){var r=document.getElementById('due-modi').getBoundingClientRect();
             return r.right > 412.5 || r.left < -0.5;})()""")

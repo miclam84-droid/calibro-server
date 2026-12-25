@@ -287,7 +287,8 @@ def test_pagina_unica_412_confronto_funziona(browser, server):
         assert "Cosa gli somiglia" not in corpo and "Chiedi a Matter del pomodoro" in corpo
         assert "Confrontalo con un altro ingrediente" in corpo
         # le sezioni che già funzionavano restano
-        for s in ("Con cosa si abbina", "Cosa ci fai", "Passata di pomodoro", "Misura al banco"):
+        # titolo degli abbinamenti onesto dal 25/12 (abbinamenti-origine): non piu' «Con cosa si abbina»
+        for s in ("Ingredienti con aromi in comune", "Cosa ci fai", "Passata di pomodoro", "Misura al banco"):
             assert s in corpo, s
         pg.fill("#cf-b", "basilico")
         pg.click("#cf-go")

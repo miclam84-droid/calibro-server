@@ -185,6 +185,13 @@
   .sheet-prov{margin-top:14px}
   .prov-curato{background:var(--verde); color:#fff; border-radius:var(--r-pill); padding:3px 9px; font-size:11.5px; font-weight:600}
   .prov-src{font-size:11.5px; color:var(--ink-soft); margin-left:6px}
+  /* origine di ogni legame (25/12): bordo, non pieno, per non sembrare un bollino di qualità */
+  .prov-orig{display:inline-block; border:1px solid var(--riga); color:var(--ink); border-radius:var(--r-pill); padding:3px 9px; font-size:11.5px; font-weight:600; line-height:1.35}
+  .prov-orig-stima_ai, .prov-orig-non_registrata{color:var(--ink-soft)}
+  .comp-chip .comp-orig{color:var(--ink-soft,#6b7280); font-style:italic; font-weight:400}
+  .comp-chip.is-firma .comp-orig{color:rgba(255,255,255,.82)}
+  .sheet-perche{margin-top:10px; font-size:14px; line-height:1.5; color:var(--ink)}
+  .sheet-perche-nota{font-size:12px; color:var(--ink-soft)}
   .sheet-limite{
     margin-top:14px; border-top:1px solid var(--riga); padding-top:12px;
     font-size:13px; color:var(--ink-soft); line-height:1.5;
@@ -246,8 +253,8 @@
 
   <div class="legenda" id="legenda">
     <span class="lg"><span class="mk"><span class="dot"></span></span><span><strong data-i18n="lg_base">Parentela molecolare</strong> <span data-i18n="lg_base_d">· composti condivisi</span></span></span>
-    <span class="lg"><span class="mk"><span class="ring"></span></span><span><strong data-i18n="lg_contr">Contrasto</strong> <span data-i18n="lg_contr_d">· relazione qualitativa</span></span></span>
-    <span class="lg"><span class="mk"><span class="ringt"></span></span><span><strong data-i18n="lg_trad">Tradizione</strong> <span data-i18n="lg_trad_d">· abbinamento documentato</span></span></span>
+    <span class="lg"><span class="mk"><span class="ring"></span></span><span><strong data-i18n="lg_contr">Contrasto</strong> <span data-i18n="lg_contr_d">· relazione qualitativa, origine su ogni legame</span></span></span>
+    <span class="lg"><span class="mk"><span class="ringt"></span></span><span><strong data-i18n="lg_trad">Tradizione</strong> <span data-i18n="lg_trad_d">· accostamento d’uso, origine su ogni legame</span></span></span>
   </div>
 
   <!-- I DUE MODI DI ABBINARE: frase fissa, sempre visibile (stesso testo nel Lab ingrediente) -->
@@ -287,9 +294,9 @@ window.I18N_DICT = {
   lg_base:    {it:"Parentela molecolare", en:"Molecular kinship", es:"Parentesco molecular"},
   lg_base_d:  {it:"· composti condivisi", en:"· shared compounds", es:"· compuestos compartidos"},
   lg_contr:   {it:"Contrasto", en:"Contrast", es:"Contraste"},
-  lg_contr_d: {it:"· relazione qualitativa", en:"· qualitative relation", es:"· relación cualitativa"},
+  lg_contr_d: {it:"· relazione qualitativa, origine su ogni legame", en:"· qualitative relation, origin on each link", es:"· relación cualitativa, origen en cada vínculo"},
   lg_trad:    {it:"Tradizione", en:"Tradition", es:"Tradición"},
-  lg_trad_d:  {it:"· abbinamento documentato", en:"· documented pairing", es:"· maridaje documentado"},
+  lg_trad_d:  {it:"· accostamento d’uso, origine su ogni legame", en:"· pairing in use, origin on each link", es:"· maridaje de uso, origen en cada vínculo"},
   tutti_legami: {it:"Tutti i legami", en:"All the links", es:"Todos los vínculos"},
   legame_h:   {it:"Legame", en:"Link", es:"Vínculo"},
   chiudi:     {it:"Chiudi", en:"Close", es:"Cerrar"},
@@ -388,6 +395,25 @@ window.I18N_DICT = {
     return out;
   }
 
+  // ORIGINE di ogni legame (abbinamenti-origine 25/12). Principio del revisore: distinguere
+  // sempre dato da fonte, dato ereditato, relazione stimata dall'AI, informazione non disponibile.
+  // Stesse etichette del Lab ingrediente. Codici da /v1/criteri (evidenza.origine).
+  var ORIGINE = {
+    fonte:{it:"da fonte",en:"from a source",es:"de fuente"},
+    a_mano:{it:"scritto a mano da Matter, senza fonte citata",en:"hand-written by Matter, no source cited",es:"escrito a mano por Matter, sin fuente citada"},
+    stima_ai:{it:"stima AI",en:"AI estimate",es:"estimación de la IA"},
+    ereditato:{it:"ereditato da un altro ingrediente",en:"inherited from another ingredient",es:"heredado de otro ingrediente"},
+    stimato:{it:"stimato",en:"estimated",es:"estimado"},
+    non_registrata:{it:"origine non registrata",en:"origin not recorded",es:"origen no registrado"}
+  };
+  function origineDi(rel){
+    var o = rel && rel.evidenza && rel.evidenza.origine;
+    return ORIGINE[o] ? o : "non_registrata";
+  }
+  function chipOrigine(o){
+    return '<div class="sheet-prov"><span class="prov prov-orig prov-orig-' + o + '">' + esc(_L({it:"Origine", en:"Origin", es:"Origen"})) + ': ' + esc(_L(ORIGINE[o])) + '</span></div>';
+  }
+
   function composti(rel){
     var ev = rel && rel.evidenza || {};
     var n = ev.composti_condivisi;
@@ -415,17 +441,30 @@ window.I18N_DICT = {
         dett.slice(0,8).forEach(function(d){
           var od = d.odore ? '<span class="comp-od"> · ' + esc(d.odore) + '</span>' : '';
           var fir = d.ruolo === 'firma' ? ' is-firma' : '';
-          html += '<span class="comp-chip' + fir + '">' + esc(d.nome) + od + '</span>';
+          // origine del singolo composto quando non è «da fonte» (ereditato, stimato, stima AI)
+          var orc = (d.origine && d.origine !== "fonte" && d.origine !== "non_registrata" && ORIGINE[d.origine])
+            ? '<span class="comp-orig"> · ' + esc(_L(ORIGINE[d.origine])) + '</span>' : '';
+          html += '<span class="comp-chip' + fir + '">' + esc(d.nome) + od + orc + '</span>';
         });
         html += '</div></div>';
-        var fonti = dett.map(function(d){ return d.fonte; }).filter(function(f){ return f; });
+        // «Da fonte» solo per i composti che hanno davvero stato da_fonte (prima l'etichetta di
+        // dato curato copriva anche gli ereditati e gli stimati). Gli altri si contano per origine.
+        var daFonte = dett.filter(function(d){ return d.origine === "fonte" || (d.origine == null && d.fonte); });
+        var fonti = daFonte.map(function(d){ return d.fonte; }).filter(function(f){ return f; });
         var uniq = fonti.filter(function(f, i){ return fonti.indexOf(f) === i; }).slice(0, 3);
+        var altri = {};
+        dett.forEach(function(d){ if (d.origine && d.origine !== "fonte") altri[d.origine] = (altri[d.origine] || 0) + 1; });
+        var altriTxt = Object.keys(altri).map(function(k){ return esc(_L(ORIGINE[k] || ORIGINE.non_registrata)) + ': ' + altri[k]; }).join(' · ');
         if (uniq.length) {
           html += '<div class="sheet-prov"><span class="prov prov-curato">' +
-                  _L({it:"Dato curato", en:"Curated data", es:"Dato curado"}) + '</span> ' +
-                  '<span class="prov-src">' + esc(uniq.join(' · ')) + '</span></div>';
+                  _L({it:"Da fonte", en:"From a source", es:"De fuente"}) + '</span> ' +
+                  '<span class="prov-src">' + esc(uniq.join(' · ')) + '</span>' +
+                  (altriTxt ? '<span class="prov-src"> · ' + altriTxt + '</span>' : '') + '</div>';
+        } else if ((rel.evidenza || {}).composti_centro_ai) {
+          html += chipOrigine("stima_ai");
         } else {
-          html += '<div class="sheet-prov"><span class="prov prov-fonte">' + esc(FONTE) + '</span></div>';
+          html += '<div class="sheet-prov"><span class="prov prov-fonte">' + esc(FONTE) + '</span>' +
+                  (altriTxt ? '<span class="prov-src"> · ' + altriTxt + '</span>' : '') + '</div>';
         }
       } else if (comps.length) {
         html += '<div class="sheet-comps"><span class="eyebrow">' + _L({it:"Composti caratterizzanti", en:"Characterising compounds", es:"Compuestos caracterizantes"}) + '</span>' +
@@ -437,22 +476,43 @@ window.I18N_DICT = {
         html += '<div class="sheet-prov"><span class="prov prov-fonte">' + esc(FONTE) + '</span></div>';
       }
     } else if (crit === "tradizione") {
-      html += '<p class="sheet-coppia" style="margin-top:12px">' + _L({
-        it:"Relazione di <strong>tradizione</strong>: accostamento documentato dalla cultura, <strong>non</strong> un legame molecolare. Qui non contiamo sostanze in comune.",
-        en:"A <strong>tradition</strong> relation: a pairing documented by culture, <strong>not</strong> a molecular link. Here we count no substances in common.",
-        es:"Relación de <strong>tradición</strong>: una combinación documentada por la cultura, <strong>no</strong> un vínculo molecular. Aquí no contamos sustancias en común."
-      }) + '</p>';
+      // Prima diceva sempre «documentato dalla cultura», anche per gli archi proposti dall'AI.
+      var evT = rel.evidenza || {}, oT = origineDi(rel);
+      var piatto = evT.piatto ? (' (' + esc(evT.piatto) + ')') : '';
+      html += '<p class="sheet-coppia" style="margin-top:12px">' + (oT === "fonte"
+        ? _L({
+            it:"Relazione di <strong>tradizione</strong>: accostamento che compare in " + esc(String(evT.da_ricette || "")) + " ricette" + piatto + ". È cultura, <strong>non</strong> un legame molecolare.",
+            en:"A <strong>tradition</strong> relation: a pairing found in " + esc(String(evT.da_ricette || "")) + " recipes" + piatto + ". It is culture, <strong>not</strong> a molecular link.",
+            es:"Relación de <strong>tradición</strong>: una combinación que aparece en " + esc(String(evT.da_ricette || "")) + " recetas" + piatto + ". Es cultura, <strong>no</strong> un vínculo molecular."})
+        : _L({
+            it:"Relazione di <strong>tradizione</strong> proposta, da verificare" + piatto + ": non è documentata da ricette. <strong>Non</strong> è un legame molecolare.",
+            en:"A proposed <strong>tradition</strong> relation, to be verified" + piatto + ": it is not documented by recipes. It is <strong>not</strong> a molecular link.",
+            es:"Relación de <strong>tradición</strong> propuesta, por verificar" + piatto + ": no está documentada por recetas. <strong>No</strong> es un vínculo molecular."})
+      ) + '</p>' + chipOrigine(oT);
     } else if (crit === "contrasto") {
+      // Origine letta dall'arco (fonte di e.data): elenco scritto a mano col suo perché, stima
+      // dell'AI (il suo testo non si mostra), oppure origine non registrata.
+      var evC = rel.evidenza || {}, oC = origineDi(rel);
       html += '<p class="sheet-coppia" style="margin-top:12px">' + _L({
-        it:"Relazione di <strong>contrasto</strong> qualitativa, da verificare al banco: non distinguiamo ancora se viene da un elenco scritto a mano o da una stima dell'AI. ",
-        en:"A qualitative <strong>contrast</strong> relation, to be checked at the bench: we don't yet tell apart whether it comes from a hand-written list or from an AI estimate. ",
-        es:"Relación de <strong>contraste</strong> cualitativa, por verificar en la mesa: aún no distinguimos si viene de una lista escrita a mano o de una estimación de la IA. "
+        it:"Relazione di <strong>contrasto</strong> qualitativa, da verificare al banco. ",
+        en:"A qualitative <strong>contrast</strong> relation, to be checked at the bench. ",
+        es:"Relación de <strong>contraste</strong> cualitativa, por verificar en la mesa. "
       }) +
               (n !== null ? '' : _L({
                 it:"Senza un conteggio di sostanze in comune: non è un legame molecolare misurato.",
                 en:"Without a count of substances in common: it is not a measured molecular link.",
                 es:"Sin un recuento de sustancias en común: no es un vínculo molecular medido."
               })) + '</p>';
+      if (evC.perche_a_mano) {
+        html += '<p class="sheet-perche"><strong>' + _L({it:"Il perché", en:"Why", es:"El porqué"}) + '</strong> <span class="sheet-perche-nota">(' +
+                esc(_L(ORIGINE.a_mano)) + ')</span>: ' + esc(evC.perche_a_mano) + '</p>';
+      }
+      var oAltre = (Array.isArray(evC.origini) ? evC.origini : []).filter(function(x){ return x !== oC && ORIGINE[x]; });
+      html += chipOrigine(oC);
+      if (oAltre.length) {
+        html += '<div class="sheet-prov"><span class="prov-src">' + _L({it:"Anche: ", en:"Also: ", es:"También: "}) +
+                esc(oAltre.map(function(x){ return _L(ORIGINE[x]); }).join(' · ')) + '</span></div>';
+      }
     }
 
     html += '<p class="sheet-limite"><strong>' + _L({it:"Il limite.", en:"The limit.", es:"El límite."}) + '</strong> ' + esc(LIMITE()) + '</p>';
@@ -646,9 +706,9 @@ window.I18N_DICT = {
       var isBase = r.criterio === "base_aromatica", n = composti(r);
       var row = document.createElement("div"); row.className = "barra";
       var nome = document.createElement("div"); nome.className = "barra-nome";
-      var tip = isBase ? "" : (r.criterio === "contrasto"
+      var tip = isBase ? "" : ((r.criterio === "contrasto"
         ? _L({it:"contrasto", en:"contrast", es:"contraste"})
-        : _L({it:"tradizione", en:"tradition", es:"tradición"}));
+        : _L({it:"tradizione", en:"tradition", es:"tradición"})) + " · " + _L(ORIGINE[origineDi(r)]));
       nome.innerHTML = esc(cap(r.ingrediente)) + (tip ? ('<small class="' + (r.criterio === "contrasto" ? "lg-contr-c" : "lg-trad-c") + '">' + tip + '</small>') : '');
       var track = document.createElement("div"); track.className = "barra-track";
       var fill = document.createElement("div");
@@ -888,7 +948,9 @@ window.I18N_DICT = {
     // CREDITO fonte dei composti (CC-BY: l'attribuzione deve vedersi)
     var elCred = document.getElementById("grafo-credito");
     if (elCred) {
-      var credTxt = (d.fonte && d.fonte.composti) ? String(d.fonte.composti) : "";
+      // Ahn si cita solo se ci sono legami molecolari (il server non lo manda per i soli contrasti)
+      var credTxt = (d.fonte && d.fonte.composti) ? String(d.fonte.composti)
+                  : (d.fonte && d.fonte.contrasto) ? String(d.fonte.contrasto) : "";
       if (credTxt) { elCred.textContent = credTxt; elCred.hidden = false; }
       else { elCred.textContent = ""; elCred.hidden = true; }
     }

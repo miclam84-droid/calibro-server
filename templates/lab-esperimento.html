@@ -171,6 +171,7 @@
   .sost-rb--moderato{color:var(--soft)}
   .sost-rb--debole{color:var(--faint)}
   .sost-ev{font-size:13px; color:var(--soft); line-height:1.45; margin-top:6px}
+  .sost-ev.sost-orig{font-size:12px; margin-top:3px}
 
   /* ---- Twist dal canone: sostituisci un ingrediente, vedi cosa cambia ---- */
   .tw-sec{margin-top:14px}
@@ -711,13 +712,40 @@
         btn.textContent=_L({it:"Riprova",en:"Try again",es:"Reintentar"});
       });
   }
+  // ORIGINE (abbinamenti-origine 25/12): stesse etichette della Rete dei sapori. Il principio
+  // del revisore: distinguere sempre dato da fonte, dato ereditato, stima AI, dato non disponibile.
+  function _etichettaOrigine(k){
+    var T={
+      fonte:{it:"da fonte",en:"from a source",es:"de fuente"},
+      a_mano:{it:"scritto a mano da Matter, senza fonte citata",en:"hand-written by Matter, no source cited",es:"escrito a mano por Matter, sin fuente citada"},
+      stima_ai:{it:"stima AI",en:"AI estimate",es:"estimación de la IA"},
+      ereditato:{it:"ereditato da un altro ingrediente",en:"inherited from another ingredient",es:"heredado de otro ingrediente"},
+      stimato:{it:"stimato",en:"estimated",es:"estimado"},
+      non_registrata:{it:"origine non registrata",en:"origin not recorded",es:"origen no registrado"}
+    };
+    return _L(T[k]||T.non_registrata);
+  }
+  function _origineComposti(a){
+    var c=(a&&a.origine_composti)||{}, ord=["fonte","ereditato","stimato","stima_ai","non_registrata"], parti=[];
+    ord.forEach(function(k){ if(c[k]) parti.push(_etichettaOrigine(k)+": "+c[k]); });
+    if(!parti.length) return "";
+    var t=_L({it:"Origine delle molecole più rare in comune: ",en:"Origin of the rarest shared molecules: ",es:"Origen de las moléculas más raras en común: "})+parti.join(" · ");
+    if(a.composti_centro_ai) t+=" · "+_L({it:"i composti di questo ingrediente sono stimati dall'AI",en:"this ingredient's compounds are AI estimates",es:"los compuestos de este ingrediente son estimaciones de la IA"});
+    return t;
+  }
   function renderAbbinamenti(nome, d, slot){
         // Q6 (revisore 19/12): prima gli abbinamenti d'uso (esplorativi, indicati dall'AI),
         // poi le affinità aromatiche (verificati = molecole in comune). Chiavi JSON invariate.
         var ver=(d.verificati||[]), esp=(d.esplorativi||[]), gen=!!d.esplorativi_generabili;
         if(!ver.length && !esp.length && !gen) return; // niente sezione vuota
         var tit='<p class="sub" style="margin-top:16px; font-weight:600; color:var(--ink)">';
-        var h='<section class="lab-sec"><h2>'+_L({it:"Con cosa si abbina",en:"What it pairs with",es:"Con qué marida"})+'</h2>';
+        // Titolo onesto (abbinamenti-origine 25/12): le affinità sono soprattutto ingredienti
+        // SIMILI (aromi in comune), non compagni di piatto. «Con cosa si abbina» prometteva troppo.
+        var titSez = (ver.length && (esp.length || gen))
+          ? {it:"Abbinamenti d'uso e aromi in comune",en:"Common pairings and shared aromas",es:"Maridajes de uso y aromas en común"}
+          : ver.length ? {it:"Ingredienti con aromi in comune",en:"Ingredients with aromas in common",es:"Ingredientes con aromas en común"}
+          : {it:"Abbinamenti d'uso",en:"Common pairings",es:"Maridajes de uso"};
+        var h='<section class="lab-sec"><h2 id="abbina-titolo">'+_L(titSez)+'</h2>';
         // I DUE MODI DI ABBINARE: frase fissa (stesso testo nella Rete dei sapori, /scopri-nuovo).
         h+='<p class="sub due-modi" id="due-modi">'+_L({it:"<strong>Due modi di abbinare.</strong> Per <strong>analogia</strong>: ingredienti con aromi in comune — è ciò che misura la parentela molecolare. Per <strong>contrasto</strong>: sapori opposti che si bilanciano — acido/grasso, dolce/amaro, sapido/dolce, fresco/caldo, croccante/cremoso. L’affinità molecolare è un suggerimento, non una legge: secondo Ahn et al. (2011) le cucine nordamericane ed europee occidentali tendono a usare coppie con composti in comune, quelle dell’Asia orientale e dell’Europa meridionale (compresa l’italiana) tendono a evitarle.",
             en:"<strong>Two ways to pair.</strong> By <strong>analogy</strong>: ingredients with aromas in common — what molecular kinship measures. By <strong>contrast</strong>: opposite tastes that balance each other — acid/fat, sweet/bitter, savoury/sweet, cool/warm, crunchy/creamy. Molecular affinity is a suggestion, not a law: according to Ahn et al. (2011), North American and Western European cuisines tend to use pairs that share compounds, while East Asian and Southern European cuisines (Italian included) tend to avoid them.",
@@ -750,14 +778,16 @@
             h+='<div class="sost-top"><span class="sost-nome">'+esc(a.ingrediente)+'</span><span class="sost-rb sost-rb--'+rb+'">'+rbLab+'</span></div>';
             var _pl=_percheLeggibile(a.perche);
             if(_pl) h+='<div class="sost-ev">'+esc(_pl)+'</div>';
+            var _or=_origineComposti(a);
+            if(_or) h+='<div class="sost-ev sost-orig">'+esc(_or)+'</div>';
             h+='</a>';
           });
           h+='</div>';
         }
-        h+='<p class="sub" style="margin-top:14px; font-size:13px">'+_L({
-            it:"Le affinità aromatiche vengono dalla rete dei sapori (Ahn et al. 2011), integrata con altre fonti: misurano molecole in comune, non abbinamenti provati. Gli abbinamenti d'uso sono indicati dall'AI: confermali al banco.",
-            en:"Aroma affinities come from the flavour network (Ahn et al. 2011), integrated with other sources: they measure shared molecules, not tested pairings. Common pairings are suggested by AI: confirm them at the bench.",
-            es:"Las afinidades aromáticas vienen de la red de sabores (Ahn et al. 2011), integrada con otras fuentes: miden moléculas en común, no maridajes probados. Los maridajes de uso los sugiere la IA: confírmalos en tu mesa de trabajo."})+'</p>';
+        h+='<p class="sub" id="abbina-legenda" style="margin-top:14px; font-size:13px">'+_L({
+            it:"Le affinità aromatiche sono calcolate dalle molecole in comune: composti della rete di Ahn et al. (2011), del dataset Matter con la sua fonte e, per alcuni ingredienti, stimati dall'AI. L'origine dei composti è indicata su ogni voce. Misurano molecole in comune, non abbinamenti provati. Gli abbinamenti d'uso sono indicati dall'AI: confermali al banco.",
+            en:"Aroma affinities are calculated from shared molecules: compounds from the Ahn et al. (2011) network, from the Matter dataset with its source and, for some ingredients, estimated by AI. The origin of the compounds is shown on each entry. They measure shared molecules, not tested pairings. Common pairings are suggested by AI: confirm them at the bench.",
+            es:"Las afinidades aromáticas se calculan a partir de las moléculas en común: compuestos de la red de Ahn et al. (2011), del dataset Matter con su fuente y, para algunos ingredientes, estimados por la IA. El origen de los compuestos se indica en cada entrada. Miden moléculas en común, no maridajes probados. Los maridajes de uso los sugiere la IA: confírmalos en tu mesa de trabajo."})+'</p>';
         h+='<p class="sub" style="margin-top:10px"><a class="impara-link" style="margin-top:0" href="/scopri-nuovo/'+encodeURIComponent(nome)+'">'+_L({it:"Esplora la rete dei sapori →",en:"Explore the flavour network →",es:"Explora la red de sabores →"})+'</a></p>';
         h+='</section>';
         slot.innerHTML=h;
@@ -914,7 +944,7 @@
     // aroma: note concrete prima, carattere caldo/fresco come orientamento (decisione #44)
     h+=renderAroma(gusto&&gusto.aroma);
 
-    // "Con cosa si abbina": riempito async da caricaAbbinamenti() — prima gli abbinamenti d'uso
+    // Abbinamenti d'uso e aromi in comune: riempito async da caricaAbbinamenti() — prima gli abbinamenti d'uso
     // (AI, da provare), poi le affinità aromatiche (molecole in comune, col composto-ponte).
     // Prima erano chip anonimi (solo nomi): ora ogni abbinamento porta la sua evidenza.
     h+='<div id="abbinamenti-slot"></div>';

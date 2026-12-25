@@ -45,10 +45,12 @@ SCALA = {
     "en": ("strong affinity", "moderate affinity", "weak affinity"),
     "es": ("afinidad marcada", "afinidad moderada", "afinidad débil"),
 }
+# nota finale aggiornata il 25/12 (abbinamenti-origine): «integrata con altre fonti» nascondeva
+# i composti stimati dall'AI; ora le tre provenienze sono dette e l'origine sta su ogni voce
 NOTA = {
-    "it": "Le affinità aromatiche vengono dalla rete dei sapori (Ahn et al. 2011), integrata con altre fonti: misurano molecole in comune, non abbinamenti provati. Gli abbinamenti d'uso sono indicati dall'AI: confermali al banco.",
-    "en": "Aroma affinities come from the flavour network (Ahn et al. 2011), integrated with other sources: they measure shared molecules, not tested pairings. Common pairings are suggested by AI: confirm them at the bench.",
-    "es": "Las afinidades aromáticas vienen de la red de sabores (Ahn et al. 2011), integrada con otras fuentes: miden moléculas en común, no maridajes probados. Los maridajes de uso los sugiere la IA: confírmalos en tu mesa de trabajo.",
+    "it": "Le affinità aromatiche sono calcolate dalle molecole in comune: composti della rete di Ahn et al. (2011), del dataset Matter con la sua fonte e, per alcuni ingredienti, stimati dall'AI. L'origine dei composti è indicata su ogni voce. Misurano molecole in comune, non abbinamenti provati. Gli abbinamenti d'uso sono indicati dall'AI: confermali al banco.",
+    "en": "Aroma affinities are calculated from shared molecules: compounds from the Ahn et al. (2011) network, from the Matter dataset with its source and, for some ingredients, estimated by AI. The origin of the compounds is shown on each entry. They measure shared molecules, not tested pairings. Common pairings are suggested by AI: confirm them at the bench.",
+    "es": "Las afinidades aromáticas se calculan a partir de las moléculas en común: compuestos de la red de Ahn et al. (2011), del dataset Matter con su fuente y, para algunos ingredientes, estimados por la IA. El origen de los compuestos se indica en cada entrada. Miden moléculas en común, no maridajes probados. Los maridajes de uso los sugiere la IA: confírmalos en tu mesa de trabajo.",
 }
 PULSANTE = {
     "it": "Genera gli abbinamenti d'uso",
@@ -79,7 +81,8 @@ def _render(dati, lingua="it"):
     f = estrai_funzione(t, "function renderAbbinamenti(").replace("_L(", "_LQ6(")
     # aiuti per il "perche" leggibile (rifiniture da telefono 22/12)
     aiuti = "\n".join(estrai_funzione(t, "function %s(" % n) for n in
-                      ("_molGrezza", "_molLeggibili", "_molInComune", "_percheLeggibile")).replace("_L(", "_LQ6(")
+                      ("_molGrezza", "_molLeggibili", "_molInComune", "_percheLeggibile",
+                       "_etichettaOrigine", "_origineComposti")).replace("_L(", "_LQ6(")
     codice = ("function el(id){ return document.getElementById(id); }\n"
               + estrai_funzione(t, "function esc(") + "\n" + aiuti + "\n"
               + "function _LQ6(o){ return o[" + json.dumps(lingua) + "]; }\n"
