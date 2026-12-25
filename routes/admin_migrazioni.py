@@ -4490,18 +4490,28 @@ def admin_aggiungi_territorio():
     }
     try:
         conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        agg = 0
+        import atlante_doppioni as _ad
+        cur.execute("SELECT id, name, (data ? 'regione') FROM nodes WHERE type IN ('Ingrediente','Prodotto')")
+        _indice_atlante = _ad.indice_nodi(cur.fetchall())
+        agg = 0; saltati_doppione = []
         for nome, (terr, reg, tutela) in TERR.items():
             cur.execute("SELECT id, data FROM nodes WHERE LOWER(name)=LOWER(%s) AND type IN ('Ingrediente','Prodotto') LIMIT 1", (nome,))
             r = cur.fetchone()
             if not r: continue
+            # SEED GEMELLA (lotto 13e): se il doppione di questo nodo (stesso nome senza DOP/IGP,
+            # es. ing-fico-bianco-del-cilento-dop / bio-fico-bianco-del-cilento) è già nell'Atlante,
+            # non rimetto la regione qui: rifarei il doppione che il lotto ha tolto.
+            if _ad.gemello_con_regione(_indice_atlante, r[0], nome):
+                saltati_doppione.append({"nome": nome, "nodo": r[0]})
+                continue
             dd = r[1] if isinstance(r[1], dict) else json.loads(r[1])
             dd["territorio"] = terr; dd["regione"] = reg
             if tutela: dd["tutela"] = tutela
             cur.execute("UPDATE nodes SET data=%s WHERE id=%s", (json.dumps(dd, ensure_ascii=False), r[0]))
+            _ad.segna_regione(_indice_atlante, r[0])
             agg += 1
         conn.commit(); cur.close(); conn.close()
-        return jsonify({"territorio_assegnato": agg})
+        return jsonify({"territorio_assegnato": agg, "saltati_doppione": saltati_doppione})
     except Exception as e:
         return jsonify({"errore": _testo_errore(e)})
 
@@ -5027,7 +5037,10 @@ def admin_applica_bersagli():
     """Applica i bersagli da data/bersagli_bar.json ai protocolli (idempotente).
     Per ogni voce scrive data['bersaglio'], data['variabile_critica'], data['il_punto']
     (tipo/modo/bersaglio/evidence con fonte) e data['bersaglio_fonte']. I numeri vengono
-    da fonti citate (IBA, Morgenthaler, classici). Riscrive gli stessi valori se rilanciato."""
+    da fonti citate (IBA, Morgenthaler, classici). Riscrive gli stessi valori se rilanciato.
+    SEED GEMELLA (lotto 13): le voci con "gestito_da_lotto" NON si applicano. Quei protocolli
+    li corregge un lotto dati approvato (righe per ID): rilanciare questa rotta li riporterebbe
+    al valore vecchio e annullerebbe il lotto. Escono in "saltati_lotto"."""
     from flask import request, jsonify
     import os, psycopg2, json
     if not _admin_ok(request):
@@ -5040,10 +5053,13 @@ def admin_applica_bersagli():
             with open(_fp, encoding="utf-8") as f:
                 voci.extend(json.load(f).get("bersagli", []))
         conn = psycopg2.connect(os.environ["DATABASE_URL"]); cur = conn.cursor()
-        applicati = []; non_trovati = []
+        applicati = []; non_trovati = []; saltati_lotto = []
         for v in voci:
             pid = v.get("id")
             if not pid:
+                continue
+            if v.get("gestito_da_lotto"):
+                saltati_lotto.append({"id": pid, "lotto": v.get("gestito_da_lotto")})
                 continue
             cur.execute("SELECT data FROM nodes WHERE id=%s AND type='Protocollo'", (pid,))
             row = cur.fetchone()
@@ -5067,7 +5083,8 @@ def admin_applica_bersagli():
             cur.execute("UPDATE nodes SET data=%s WHERE id=%s", (json.dumps(dd, ensure_ascii=False), pid))
             applicati.append(v.get("nome") or pid)
         conn.commit(); cur.close(); conn.close()
-        return jsonify({"applicati": len(applicati), "nomi": applicati, "non_trovati": non_trovati})
+        return jsonify({"applicati": len(applicati), "nomi": applicati, "non_trovati": non_trovati,
+                        "saltati_lotto": saltati_lotto})
     except Exception as e:
         return jsonify({"errore": _testo_errore(e)})
 
