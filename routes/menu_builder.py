@@ -493,7 +493,11 @@ def _analizza_voci_allergeni(voci, lingua, salvate=None):
             v["dieta"] = dict(_DIETA_NESSUNA)
         else:
             try:
-                d = deduci_dieta(segnali)
+                # il nome della voce conta come per gli allergeni (ramo diete-conservative):
+                # «Paella» con riso e piselli non è vegana. Il nome va come NOME, non come
+                # ingrediente: un nome di fantasia non è un «ingrediente non riconosciuto»
+                d = deduci_dieta(_segnali_voce(dict(v, nome="")) or segnali,
+                                 nome_piatto=str(v.get("nome") or ""))
             except Exception:
                 _log.error("deduzione dieta fallita per una voce: nessun bollino", exc_info=True)
                 d = dict(_DIETA_NESSUNA)
