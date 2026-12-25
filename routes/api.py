@@ -6586,6 +6586,7 @@ def grafo_ego(ingrediente):
     from flask import jsonify, request
     import os, psycopg2, json
     from db import _get_conn, _release_conn
+    from routes.criteri import perche_contrasto_nascosto as _perche_nascosto
     conn = None
     try:
         vicini = []
@@ -6610,7 +6611,7 @@ def grafo_ego(ingrediente):
                 if isinstance(a, dict) and (a.get("ingrediente") or a.get("nome")):
                     vicini.append({"nome": a.get("ingrediente") or a.get("nome"), "tipo": "analogia",
                                    "forza": round(a.get("overlap",70)/100.0,2) if a.get("overlap") else 0.7,
-                                   "perche": str(a.get("perche",""))[:100]})
+                                   "perche": ("" if _perche_nascosto(testo=a.get("perche")) else str(a.get("perche",""))[:100])})
             # 2. vicini dagli ARCHI DI ABBINAMENTO (con overlap vero + perche vero dai composti condivisi)
             if len(vicini) < 5:
                 cur.execute("""SELECT n2.name, e.data, e.relation FROM edges e
@@ -6626,6 +6627,9 @@ def grafo_ego(ingrediente):
                     # tipo vero: contrasto se la relazione lo dice, altrimenti analogia
                     tipo = "contrasto" if (rel and "contrast" in str(rel).lower()) else "analogia"
                     perche = ed.get("perche","") or ("condividono composti aromatici" if ov else "collegati nel grafo")
+                    # verdetto del revisore 25/12 (#853): i perche' della lista di esclusione non si mostrano
+                    if tipo == "contrasto" and _perche_nascosto(ed):
+                        perche = "contrasto da verificare al banco"
                     vicini.append({"nome": nv, "tipo": tipo,
                                    "forza": round(ov/100.0,2) if ov else 0.5,
                                    "perche": str(perche)[:100]})

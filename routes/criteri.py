@@ -325,6 +325,23 @@ def _banda_molecolare(score):
     return "debole"
 
 
+def _origine_composto(info, base_ai=False):
+    """Origine di un composto dell'ingrediente base, dall'arco contiene_composto (pura).
+    Il dataset Matter scrive stato da_fonte/derivato/stimato con la fonte; Ahn e i composti
+    generati dall'AI hanno l'arco vuoto: si distinguono solo dal nodo (ai_*)."""
+    info = info if isinstance(info, dict) else {}
+    stato = str(info.get("stato") or "").strip().lower()
+    if stato == "da_fonte" and info.get("fonte"):
+        return ORIGINE_FONTE
+    if stato == "derivato":
+        return ORIGINE_EREDITATO
+    if stato == "stimato":
+        return ORIGINE_STIMATO
+    if base_ai:
+        return ORIGINE_AI
+    return ORIGINE_NON_REG
+
+
 def _base_aromatica(cur, ing_id, base_nome, limit=12, min_shared=3, pool=200):
     """Criterio 1: ingredienti che condividono composti volatili reali.
     - solo partner INGREDIENTE canonico (niente nodi 'Prodotto' = varianti/tagli che copiano la chimica);
@@ -412,11 +429,14 @@ def _base_aromatica(cur, ing_id, base_nome, limit=12, min_shared=3, pool=200):
     dett = {}
     if tutti_ids:
         cur.execute(
-            """SELECT to_id, data->>'descrittore', data->>'ruolo', data->>'fonte'
+            """SELECT to_id, data->>'descrittore', data->>'ruolo', data->>'fonte', data->>'stato'
                FROM edges WHERE from_id=%s AND relation='contiene_composto' AND to_id = ANY(%s)""",
             (ing_id, list(tutti_ids)))
-        for cid, odore, ruolo, fonte in cur.fetchall():
-            dett[cid] = {"odore": odore, "ruolo": ruolo, "fonte": fonte}
+        for riga in cur.fetchall():
+            cid, odore, ruolo, fonte = riga[0], riga[1], riga[2], riga[3]
+            stato = riga[4] if len(riga) > 4 else None
+            dett[cid] = {"odore": odore, "ruolo": ruolo, "fonte": fonte, "stato": stato}
+    base_ai = str(ing_id or "").startswith("ai_")   # nodo creato dall'AI (aggiungi_ingrediente)
     for r in out:
         ids = r.pop("_ids", [])
         shared = r.pop("_shared", 0)
@@ -430,11 +450,13 @@ def _base_aromatica(cur, ing_id, base_nome, limit=12, min_shared=3, pool=200):
             info = dett.get(c) or {}
             if nm not in per_nome:
                 per_nome[nm] = {"nome": nm, "odore": info.get("odore"),
-                                "ruolo": info.get("ruolo"), "fonte": info.get("fonte")}
+                                "ruolo": info.get("ruolo"), "fonte": info.get("fonte"),
+                                "origine": _origine_composto(info, base_ai)}
                 ordine.append(nm)
             elif not per_nome[nm]["odore"] and info.get("odore"):
                 per_nome[nm].update({"odore": info.get("odore"), "ruolo": info.get("ruolo"),
-                                     "fonte": info.get("fonte")})
+                                     "fonte": info.get("fonte"),
+                                     "origine": _origine_composto(info, base_ai)})
         tutti_dett = [per_nome[nm] for nm in ordine]
         # priorita' all'ARGOMENTO leggibile: prima i composti di cui sappiamo l'odore (le firme
         # dell'ingrediente base), poi gli altri per rarita'. Restano tutti composti DAVVERO
@@ -445,6 +467,13 @@ def _base_aromatica(cur, ing_id, base_nome, limit=12, min_shared=3, pool=200):
         nomi = [d["nome"] for d in dettaglio]
         r["evidenza"]["composti_dettaglio"] = dettaglio
         r["evidenza"]["composti_caratterizzanti"] = nomi
+        # origine dei composti mostrati (conteggio per codice) e del profilo del centro
+        _conta = {}
+        for d in dettaglio:
+            _conta[d["origine"]] = _conta.get(d["origine"], 0) + 1
+        r["evidenza"]["origine_composti"] = _conta
+        if base_ai:
+            r["evidenza"]["composti_centro_ai"] = True
         r["perche"] = ("condivide composti caratterizzanti"
                        + (f" — {', '.join(nomi[:3])} (e altri, {shared} in tutto)" if nomi
                           else f" — {shared} composti"))
@@ -479,7 +508,10 @@ def _classifica_tradizione(edge_data):
     is_ai = (fonte == "ai_validato") or (verificato is False)
     documentato = ha_ricette and not is_ai
 
-    evidenza = {"tipo": "documentato" if documentato else "proposta"}
+    evidenza = {"tipo": "documentato" if documentato else "proposta",
+                # origine (25/12): fonte = da ricette reali; stima_ai = arco marcato AI;
+                # altrimenti l'arco non dice da dove viene (non lo si indovina)
+                "origine": ("fonte" if documentato else ("stima_ai" if is_ai else "non_registrata"))}
     if piatto:
         evidenza["piatto"] = piatto
     if n_ricette is not None:
@@ -530,18 +562,90 @@ def _tradizione(cur, ing_id, limit=6):
     return out
 
 
+# ORIGINE di una relazione (abbinamenti-origine 25/12, principio del revisore: l'interfaccia
+# distingue sempre dato da fonte, dato ereditato, relazione stimata dall'AI, informazione non
+# disponibile). Codici brevi, uguali per contrasto, tradizione e composti; le etichette
+# IT/EN/ES stanno nelle pagine.
+#   fonte          = dato da fonte (tradizione: da >= 2 ricette; composto: stato da_fonte)
+#   a_mano         = elenco scritto a mano da Matter, senza fonte pubblicata
+#   stima_ai       = relazione stimata dall'AI
+#   ereditato      = dato ereditato da un altro ingrediente (composto: stato derivato)
+#   stimato        = valore stimato (composto: stato stimato)
+#   non_registrata = l'arco non dice da dove viene
+ORIGINE_FONTE, ORIGINE_A_MANO, ORIGINE_AI = "fonte", "a_mano", "stima_ai"
+ORIGINE_EREDITATO, ORIGINE_STIMATO, ORIGINE_NON_REG = "ereditato", "stimato", "non_registrata"
+
+
+# PERCHE' SCRITTI A MANO NASCOSTI (verdetto del revisore 25/12 su #853: «NASCONDERE. Non
+# correggere con spiegazioni improvvisate»). Sono i testi che /admin/amplia-contrasto scrive
+# negli archi; qui si tolgono dalla VISUALIZZAZIONE (pagine e API pubbliche) finche' non ci
+# saranno fonti e motivazioni difendibili. Il dato nel DB non si tocca, la relazione di
+# contrasto resta elencata con la sua origine; si toglie solo la spiegazione.
+# Chiave = `tipo` dell'arco; il testo serve a riconoscerlo anche dove il `tipo` manca.
+PERCHE_CONTRASTO_NASCOSTI = {
+    "piccante_bilancia_dolce": {
+        "motivo": "affermazione sui recettori TRPV1 senza fonte: segnalata come errata dal revisore",
+        "testo": "Gli zuccheri saturano i recettori TRPV1 e riducono la percezione del piccante "
+                 "senza spegnere l'aroma.",
+    },
+    "amaro_pulisce_grasso": {
+        "motivo": "affermazione sulla secrezione biliare senza fonte: segnalata come errata dal revisore",
+        "testo": "I composti amari stimolano la secrezione biliare e puliscono la persistenza dei "
+                 "grassi densi.",
+    },
+    "umami_esalta_sapidita": {
+        "motivo": "parla di glutammato e sodio, non spiega il vettore umami/acido",
+        "testo": "L'acido glutammico agisce in sinergia col sodio, amplificando la sapidità percepita.",
+    },
+}
+
+
+def _norm_testo(s):
+    return " ".join(str(s or "").split()).lower()
+
+
+_TESTI_NASCOSTI = {_norm_testo(v["testo"]) for v in PERCHE_CONTRASTO_NASCOSTI.values()}
+
+
+def perche_contrasto_nascosto(d=None, testo=None):
+    """True se il perche' (dell'arco `d`, o il `testo` dato) e' nella lista di esclusione.
+    Per tipo dell'arco o per testo esatto (spazi e maiuscole a parte). Funzione pura."""
+    d = d if isinstance(d, dict) else {}
+    if str(d.get("tipo") or "").strip().lower() in PERCHE_CONTRASTO_NASCOSTI:
+        return True
+    t = _norm_testo(testo if testo is not None else d.get("perche"))
+    return bool(t) and t in _TESTI_NASCOSTI
+
+
+def _origine_arco_contrasto(d):
+    """Origine di UN arco abbinamento_contrasto dal suo `data` (funzione pura).
+    Valori scritti dal codice: build_ingredient_graph -> fonte 'stima_AI' / stato 'stimato_AI';
+    /admin/amplia-contrasto -> fonte 'dataset Matter Lab (vettori estesi)' con un `perche`
+    scritto a mano. Tutto il resto -> non registrata (mai indovinata)."""
+    d = d if isinstance(d, dict) else {}
+    fonte = str(d.get("fonte") or "").strip().lower()
+    stato = str(d.get("stato") or "").strip().lower()
+    if fonte == "stima_ai" or stato == "stimato_ai":
+        return ORIGINE_AI
+    if fonte.startswith("dataset matter lab"):
+        return ORIGINE_A_MANO
+    return ORIGINE_NON_REG
+
+
 def _contrasto(cur, ing_id, limit=6):
     """Criterio: contrasto (archi abbinamento_contrasto, bidirezionali).
     NON l'euristica fisico-chimica (quella richiede dati grassi/ph/amaro oggi non popolati).
-    ONESTA' DEI DATI (verifica 25/12): gli archi vengono in parte da una stima AI
-    (build_ingredient_graph, fonte stima_AI) e in parte da elenchi scritti a mano
-    (/admin/amplia-contrasto). Questa query non legge l'origine dell'arco, quindi il testo
-    e' lo stesso per tutti e non dice mai "documentato" ne' "curato"."""
+    ONESTA' DEI DATI: gli archi vengono in parte da una stima AI (build_ingredient_graph,
+    fonte stima_AI) e in parte da elenchi scritti a mano (/admin/amplia-contrasto, con un
+    perche' scritto). Dal 25/12 si legge e.data: ogni contrasto porta la sua origine e, se
+    scritto a mano, il suo perche'. Stessi partner di prima (una riga per nome, stesso limite;
+    ORDER BY nome rende esplicito l'ordine che il DISTINCT di prima dava di fatto, alfabetico):
+    cambia solo cio' che si dice di ognuno. Il perche' generato dall'AI non si mostra."""
     out = []
     try:
         cur.execute(
             r"""
-            SELECT DISTINCT n.name
+            SELECT n.name, json_agg(e.data)
             FROM edges e
             JOIN nodes n ON n.id = CASE WHEN e.from_id = %s THEN e.to_id ELSE e.from_id END
             WHERE (e.from_id = %s OR e.to_id = %s) AND e.relation = 'abbinamento_contrasto'
@@ -549,17 +653,62 @@ def _contrasto(cur, ing_id, limit=6):
               AND n.type IN ('Ingrediente', 'Prodotto')
               AND (n.data->>'visibility') IS DISTINCT FROM 'hidden'
               AND n.name NOT LIKE '%%\_%%'
+            GROUP BY n.name
+            ORDER BY n.name
             LIMIT %s
             """,
             (ing_id, ing_id, ing_id, ing_id, limit),
         )
-        for (name,) in cur.fetchall():
+        for riga in cur.fetchall():
+            name = riga[0]
+            archi = riga[1] if len(riga) > 1 else None
+            if isinstance(archi, str):
+                try:
+                    archi = json.loads(archi)
+                except Exception:
+                    archi = None
+            lista = []
+            for d in (archi if isinstance(archi, list) else []):
+                if isinstance(d, str):
+                    try:
+                        d = json.loads(d)
+                    except Exception:
+                        d = {}
+                lista.append(d if isinstance(d, dict) else {})
+            origini, perche_mano, nascosto = [], None, False
+            for d in lista:
+                o = _origine_arco_contrasto(d)
+                if o not in origini:
+                    origini.append(o)
+                if o == ORIGINE_A_MANO and str(d.get("perche") or "").strip():
+                    if perche_contrasto_nascosto(d):
+                        nascosto = True          # verdetto 25/12: non si mostra (lista sopra)
+                    elif not perche_mano:
+                        perche_mano = str(d.get("perche")).strip()
+            if not origini:
+                origini = [ORIGINE_NON_REG]
+            # ordine fisso: prima cio' che ha un perche' scritto, poi la stima, poi il resto
+            _ord = {ORIGINE_A_MANO: 0, ORIGINE_AI: 1, ORIGINE_NON_REG: 2}
+            origini.sort(key=lambda o: _ord.get(o, 3))
+            evidenza = {"tipo": "qualitativo", "origine": origini[0], "origini": origini}
+            if perche_mano:
+                evidenza["perche_a_mano"] = perche_mano
+                perche = "contrasto scritto a mano da Matter, senza fonte citata: " + perche_mano
+            elif nascosto and origini[0] == ORIGINE_A_MANO:
+                evidenza["perche_nascosto"] = True
+                perche = ("contrasto scritto a mano da Matter, senza fonte citata: spiegazione "
+                          "ritirata in attesa di una fonte, da verificare al banco")
+            elif origini[0] == ORIGINE_AI:
+                perche = "contrasto stimato dall'AI, da verificare al banco"
+            else:
+                perche = "contrasto qualitativo, origine non registrata: da verificare al banco"
             out.append({
                 "ingrediente": name,
                 "criterio": "contrasto",
-                "evidenza": {"tipo": "qualitativo"},
+                "evidenza": evidenza,
+                "provenienza": origini[0],
                 "robustezza": None,
-                "perche": "contrasto qualitativo, da verificare al banco (origine non distinta: elenco scritto a mano o stima AI)",
+                "perche": perche,
             })
     except Exception:
         pass
@@ -868,6 +1017,14 @@ def criteri(ingrediente):
                        "perfiles de sabor 0-10 (algunos valores aun estimados). Una "
                        "relacion de equilibrio, no una promesa de calidad."),
             },
+            "contrasto": {
+                "it": ("Contrasti: elenchi scritti a mano da Matter e stime dell'AI, senza fonte "
+                       "pubblicata. L'origine e' indicata su ogni relazione."),
+                "en": ("Contrasts: lists written by hand by Matter and AI estimates, with no "
+                       "published source. The origin is shown on each relation."),
+                "es": ("Contrastes: listas escritas a mano por Matter y estimaciones de la IA, sin "
+                       "fuente publicada. El origen se indica en cada relacion."),
+            },
             "tradizione": {
                 "it": "Abbinamenti per tradizione: compilazione Matter (proposti, da verificare).",
                 "en": "Pairings by tradition: Matter compilation (proposed, to be verified).",
@@ -875,7 +1032,9 @@ def criteri(ingrediente):
             },
         }
         fonte = {}
-        if (not magro and base) or contr:
+        # Ahn et al. si cita solo quando si mostrano legami molecolari (25/12): i contrasti non
+        # vengono da Ahn (stima AI o elenco a mano), citarlo su una rete di soli contrasti era falso.
+        if not magro and base:
             fonte["composti"] = (_CIT["composti"][_lang] +
                                  "Ahn, Ahnert, Bagrow, Barabasi (2011), "
                                  "\"Flavor network and the principles of food pairing\", Scientific Reports. "
@@ -885,6 +1044,8 @@ def criteri(ingrediente):
             fonte["struttura_gusto"] = _CIT["struttura_gusto"][_lang]
         if trad:
             fonte["tradizione"] = _CIT["tradizione"][_lang]
+        if contr:
+            fonte["contrasto"] = _CIT["contrasto"][_lang]
         # strato di lettura: nomi ingredienti in EN/ES (overlay nome_i18n, fallback IT)
         if _lang in ("en", "es"):
             _nomi = [ing_nome] + [p.get("ingrediente") for p in partner] \

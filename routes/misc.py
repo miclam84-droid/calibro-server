@@ -618,7 +618,11 @@ def _abbina_verificati(ingrediente):
             out = []
             if _canon:
                 _ab = _base_aromatica(_cu, _canon[0], _canon[1], limit=12)
-                out = [{"ingrediente": a["ingrediente"], "robustezza": a.get("robustezza"), "perche": a.get("perche")} for a in _ab]
+                # origine dei composti (25/12): solo presentazione, stesso elenco e stesso ordine
+                out = [{"ingrediente": a["ingrediente"], "robustezza": a.get("robustezza"), "perche": a.get("perche"),
+                        "origine_composti": (a.get("evidenza") or {}).get("origine_composti") or {},
+                        "composti_centro_ai": bool((a.get("evidenza") or {}).get("composti_centro_ai"))}
+                       for a in _ab]
             _cu.close()
             return out
     except Exception:
