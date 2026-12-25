@@ -27,6 +27,14 @@
   .cl-msg{margin-top:14px;font-size:14px;line-height:1.5;color:var(--ink)}
   .cl-msg.err{color:var(--oxblood)}
   .cl-stato{margin-top:18px;font-size:14px;line-height:1.5;color:var(--ink)}
+  /* A1 R5: l'account della sessione e cosa riceve Cifra; R3: la sostituzione ha un riquadro proprio */
+  .cl-nota{margin:10px 0 0;font-size:13px;line-height:1.5;color:var(--ink-soft)}
+  .cl-nota a{color:var(--ink);font-weight:600}
+  .cl-sost{border-color:var(--oxblood);border-width:2px}
+  .cl-sost[hidden]{display:none}
+  /* «Torna a Cifra» solo dopo il consenso (prima .btn vinceva su [hidden] e il pulsante, senza
+     indirizzo, si vedeva anche accanto agli errori) */
+  #cl-ritorno[hidden]{display:none}
 </style>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0E5A4F">
@@ -52,7 +60,10 @@
 
     <div id="cl-consenso" hidden>
       <h1 class="cl-titolo" id="cl-titolo"></h1>
-      <div class="cl-box"><dl class="cl-righe" id="cl-righe"></dl></div>
+      <div class="cl-box"><dl class="cl-righe" id="cl-righe"></dl>
+        <p class="cl-nota"><a href="/account" id="cl-non-tu"></a></p>
+        <p class="cl-nota" id="cl-riceve"></p></div>
+      <div class="cl-box cl-sost" id="cl-sost" role="note" hidden><ul class="cl-lista" id="cl-sost-l"></ul></div>
       <div class="cl-box"><p class="cl-h" id="cl-permessi-t"></p><ul class="cl-lista" id="cl-permessi"></ul></div>
       <div class="cl-box"><p class="cl-h" id="cl-conseguenze-t"></p><ul class="cl-lista" id="cl-conseguenze"></ul></div>
       <div class="cl-box cl-avviso" id="cl-avviso" role="note"></div>
@@ -113,6 +124,10 @@ window.I18N_DICT = {
   function render(){
     var t = dati.testo;
     $("cl-titolo").textContent = t.titolo;
+    $("cl-non-tu").textContent = t.non_tu;            // «Non è il tuo account? Esci e accedi…»
+    $("cl-riceve").textContent = t.cifra_riceve;
+    if(t.sostituzione){ lista($("cl-sost-l"), t.sostituzione); $("cl-sost").hidden = false; }
+    else { $("cl-sost").hidden = true; }
     var dl = $("cl-righe"); dl.textContent = "";
     t.righe.forEach(function(r){
       var dt=document.createElement("dt"), dd=document.createElement("dd");
@@ -149,15 +164,19 @@ window.I18N_DICT = {
     inVolo = true; $("cl-si").disabled = true;
     fetch("/v1/collegamento/conferma", {method:"POST",
       headers:{"Content-Type":"application/json", "Authorization":"Bearer " + tok(), "X-CSRF-Token": dati.csrf},
-      body: JSON.stringify({richiesta: richiesta, versione_testo: dati.versione_testo, impronta: dati.impronta, lingua: dati.lingua})
+      body: JSON.stringify({richiesta: richiesta, versione_testo: dati.versione_testo, impronta: dati.impronta, lingua: dati.lingua, tipo_consenso: dati.tipo_consenso})
     }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; }); })
     .then(function(res){
       inVolo = false; $("cl-si").disabled = false;
       if(res.s===200){
         fine();
-        msg(LL({it:"Fatto: Cifra è collegata al tuo account Matter. Puoi scollegarla quando vuoi da Account → Collegamenti.", en:"Done: Cifra is connected to your Matter account. You can disconnect it whenever you want from Account → Connections.", es:"Hecho: Cifra está conectada a tu cuenta de Matter. Puedes desconectarla cuando quieras desde Cuenta → Conexiones."}));
+        msg(LL({it:"Consenso registrato. Il collegamento si completa quando torni a Cifra; poi lo vedi in Account → Collegamenti.", en:"Consent recorded. The connection is completed when you go back to Cifra; then you will see it in Account → Connections.", es:"Consentimiento registrado. La conexión se completa cuando vuelvas a Cifra; después la verás en Cuenta → Conexiones."}));
         if(res.j.ritorno){ var a=$("cl-ritorno"); a.href=res.j.ritorno; a.hidden=false; }
         return;
+      }
+      if(res.s===409 && res.j.codice==="account_diverso"){
+        // A1 R2: messaggio fisso dal server; non si ricarica e non cambia niente
+        fine(); msg(res.j.errore || errDi(409), true); return;
       }
       if(res.s===409){
         msg(LL({it:"Il testo del consenso è cambiato nel frattempo: te lo mostro di nuovo, rileggilo prima di confermare.", en:"The consent text changed in the meantime: here it is again, read it before confirming.", es:"El texto del consentimiento cambió mientras tanto: aquí está de nuevo, léelo antes de confirmar."}), true);
@@ -168,9 +187,17 @@ window.I18N_DICT = {
     }).catch(function(){ inVolo = false; $("cl-si").disabled = false; msg(errDi(0), true); });
   });
 
+  // A1 R5: «No» chiude la richiesta anche sul server (POST /v1/collegamento/annulla, CSRF)
   $("cl-no").addEventListener("click", function(){
-    fine();
-    msg(LL({it:"Non hai collegato niente. Puoi chiudere questa pagina.", en:"Nothing was connected. You can close this page.", es:"No has conectado nada. Puedes cerrar esta página."}));
+    if(inVolo || !dati) return;
+    inVolo = true;
+    fetch("/v1/collegamento/annulla", {method:"POST",
+      headers:{"Content-Type":"application/json", "Authorization":"Bearer " + tok(), "X-CSRF-Token": dati.csrf},
+      body: JSON.stringify({richiesta: richiesta})
+    }).then(function(r){ return r.status; }).catch(function(){ return 0; }).then(function(){
+      inVolo = false; fine();
+      msg(LL({it:"Non hai collegato niente. Puoi chiudere questa pagina.", en:"Nothing was connected. You can close this page.", es:"No has conectado nada. Puedes cerrar esta página."}));
+    });
   });
 
   // cambio lingua: il testo si richiede nella lingua nuova (nuova impronta)

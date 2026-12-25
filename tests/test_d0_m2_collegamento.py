@@ -35,6 +35,8 @@ PW = "password-giusta-123"
 AVVISO_IT = ("In questa versione Matter non separa i dati per sede: tutte le attività collegate a questo "
              "account Matter vedono le stesse ricette.")
 _IP = itertools.count(1)
+# A1: chiave dedicata dell'account_ref, finta (32 byte in base64url), solo nei test
+CHIAVE_REF = "Y2hpYXZlLWZpbnRhLWRlbC1yZWYtc29sby10ZXN0LTMy"
 
 
 # ═══════════════════ ambiente ═══════════════════
@@ -90,6 +92,7 @@ def amb(base, monkeypatch):
     for v in ("MATTER_CIFRA_SEGRETO_PRECEDENTE", "MATTER_CIFRA_SEGRETO_PRECEDENTE_FINO_AL"):
         monkeypatch.delenv(v, raising=False)
     monkeypatch.setenv("MATTER_CIFRA_URL_RITORNO", "https://cifra.example/torna")
+    monkeypatch.setenv("MATTER_CIFRA_REF_CHIAVE", CHIAVE_REF)
     return base
 
 
@@ -141,7 +144,7 @@ def _dettagli(rid, sess=S1, lingua="it"):
 
 def _conferma(rid, det, sess=S1, csrf=None, headers=None, **sovr):
     corpo = {"richiesta": rid, "versione_testo": det["versione_testo"], "impronta": det["impronta"],
-             "lingua": det["lingua"]}
+             "lingua": det["lingua"], "tipo_consenso": det.get("tipo_consenso", "ordinario")}
     corpo.update(sovr)
     h = dict(_bearer(sess), **{"X-CSRF-Token": det["csrf"] if csrf is None else csrf})
     h.update(headers or {})
@@ -153,15 +156,23 @@ def _scambia(rid, verifier, segreto=SEG):
                                                         "segreto_client": segreto}, headers=_ip())
 
 
-def _flusso(sess=S1, attivita="att-1", conto="conto-1"):
-    """avvia → dettagli → conferma → scambia. Restituisce (collegamento_id, token)."""
-    r, v = _avvia(attivita=attivita, conto=conto)
+def _accetta(token):
+    return _cl().post("/v1/collegamento/accetta", headers=dict(_bearer(token), **_ip()))
+
+
+def _flusso(sess=S1, attivita="att-1", conto="conto-1", accetta=True, sostituisci=None):
+    """avvia → dettagli → conferma → scambia (→ accetta, A1 punto D, come farebbe Cifra dopo il
+    confronto del ref). Restituisce (collegamento_id, token)."""
+    extra = {} if sostituisci is None else {"sostituisci_account": sostituisci}
+    r, v = _avvia(attivita=attivita, conto=conto, **extra)
     assert r.status_code == 201, r.get_json()
     rid = r.get_json()["richiesta_id"]
     det = _dettagli(rid, sess).get_json()
     assert _conferma(rid, det, sess).status_code == 200
     s = _scambia(rid, v)
     assert s.status_code == 200, s.get_json()
+    if accetta:
+        assert _accetta(s.get_json()["token"]).status_code == 200
     return s.get_json()["collegamento_id"], s.get_json()["token"]
 
 
@@ -200,29 +211,41 @@ def test_flusso_completo_consenso_registrato_token_una_volta(amb, chiamate):
     assert t["righe"][0] == ["Servizio", "Cifra"]
     assert t["righe"][1] == ["Attività", "Bar att-1"]
     assert t["righe"][2] == ["Account Cifra", "Conto conto-1 (referente: Mario)"]
-    assert t["righe"][3][0] == "Account Matter che autorizza"
+    assert t["righe"][3] == ["Account Matter che autorizza", "uno@example.com"]     # A1 R5
+    assert t["cifra_riceve"].count("un•••@example.com") == 1 and t["sostituzione"] is None
     assert t["permessi"] == ["leggere le tue ricette e i loro profili",
                              "leggere i profili di sicurezza calcolati da Matter"]
     assert len(t["conseguenze"]) == 4 and "Account → Collegamenti" in t["conseguenze"][3]
     assert t["avviso"] == AVVISO_IT
     assert t["gia_collegate"] == ["Nessuna."]
-    assert det["versione_testo"] == R.VERSIONE_TESTO_CORRENTE and len(det["impronta"]) == 64
-    assert "@" not in d.get_data(as_text=True)                       # nessuna email nella risposta
+    assert det["versione_testo"] == R.VERSIONE_TESTO_CORRENTE == "consenso-d0-v2" and len(det["impronta"]) == 64
+    assert det["tipo_consenso"] == "ordinario"
     c = _conferma(rid, det)
     assert c.status_code == 200
     assert c.get_json()["ritorno"] == "https://cifra.example/torna?richiesta=" + rid
-    riga = _sql(amb, "SELECT user_id, ambiti, versione_ambiti, versione_testo, lingua, impronta_testo, stato "
-                     "FROM collegamento")
-    assert riga == [(1, ["ricette:leggi", "sicurezza:leggi"], "ambiti-v1", "consenso-d0-v1", "it",
-                     det["impronta"], "attivo")]
+    assert _uno(amb, "SELECT count(*) FROM collegamento") == 0                  # A1 R1: solo il consenso
+    assert _sql(amb, "SELECT confermata_da, versione_testo, lingua, impronta_testo, ip_hmac_conferma ~ '^[0-9a-f]{64}$', "
+                     "sigillo_consenso ~ '^[0-9a-f]{64}$', esito FROM collegamento_richiesta") == [
+        (1, "consenso-d0-v2", "it", det["impronta"], True, True, None)]
     s = _scambia(rid, v)
     assert s.status_code == 200 and s.headers["Cache-Control"] == "no-store"
     tok = s.get_json()["token"]
     assert tok.startswith("mtc1_") and s.get_json()["collegamento_id"] == 1
+    assert s.get_json()["stato"] == "da_accettare"
+    am = s.get_json()["account_matter"]
+    assert am["etichetta"] == "un•••@example.com" and am["tipo_consenso"] == "ordinario"
+    assert am["ref"].startswith("r1.") and am["confermato_il"]
+    riga = _sql(amb, "SELECT user_id, ambiti, versione_ambiti, versione_testo, lingua, impronta_testo, stato, "
+                     "account_ref, etichetta_account, tipo_consenso, sostituisce_id, accettato_il FROM collegamento")
+    assert riga == [(1, ["ricette:leggi", "sicurezza:leggi"], "ambiti-v1", "consenso-d0-v2", "it",
+                     det["impronta"], "attivo", am["ref"], "un•••@example.com", "ordinario", None, None)]
     assert _uno(amb, "SELECT token_sha256 FROM collegamento_token") == C.sha256_hex(tok)   # CA9
     assert _scambia(rid, v).status_code == 400                                             # una volta sola
+    assert _chiama("cifra.ricette_per_cifra", tok).status_code == 403                    # A1 D: da accettare
+    assert _accetta(tok).status_code == 200
     assert _chiama("cifra.ricette_per_cifra", tok).status_code == 200
-    assert {(a[0], a[2]) for a in _accessi(amb)} >= {("azione_titolare", "consenso"),
+    assert {(a[0], a[2]) for a in _accessi(amb)} >= {("azione_titolare", "consenso_dato"),
+                                                     ("azione_titolare", "accettazione"),
                                                      ("rinnovo_revoca", "avvio"), ("rinnovo_revoca", "scambio")}
 
 
@@ -242,7 +265,7 @@ def test_pagina_consenso_in_tre_lingue_e_attivita_gia_collegate(amb):
     # la lingua scelta resta nel collegamento
     det = _dettagli(rid, lingua="es").get_json()
     assert _conferma(rid, det).status_code == 200
-    assert _uno(amb, "SELECT lingua FROM collegamento WHERE cifra_attivita_id = 'att-c'") == "es"
+    assert _uno(amb, "SELECT lingua FROM collegamento_richiesta WHERE cifra_attivita_id = 'att-c'") == "es"
 
 
 # ═══════════════════ 2. CA14: sessione, richiesta, CSRF ═══════════════════
@@ -307,19 +330,28 @@ def test_ca17_versione_o_impronta_diverse_409(amb, monkeypatch):
     assert _conferma(rid, det).status_code == 409
     monkeypatch.setattr(C, "VERSIONE_AMBITI_CORRENTE", "ambiti-v1")
     assert _conferma(rid, det).status_code == 200
-    assert _uno(amb, "SELECT impronta_testo FROM collegamento WHERE cifra_attivita_id = 'att-1'") == det["impronta"]
+    assert _uno(amb, "SELECT impronta_testo FROM collegamento_richiesta WHERE cifra_attivita_id = 'att-1'") == det["impronta"]
 
 
-# ═══════════════════ 4. CA2: un secondo consenso revoca il primo ═══════════════════
+# ═══════════════════ 4. CA2 aggiornato (A1, dichiarato): senza sostituisci 409, con sostituisci revoca ═══════════════════
 
-def test_ca2_secondo_consenso_revoca_il_primo_attivita_separate(amb, chiamate):
+def test_ca2_aggiornato(amb, chiamate):
     c1, t1 = _flusso(attivita="att-x")
     cy, ty = _flusso(attivita="att-y")
     assert _chiama("cifra.ricette_per_cifra", t1).get_json()["collegamento"] == c1
-    assert _chiama("cifra.ricette_per_cifra", ty).get_json()["collegamento"] == cy
-    c2, t2 = _flusso(sess=S2, attivita="att-x")                     # nuovo titolare della stessa attività
+    # un altro account sulla stessa attività SENZA sostituisci_account: 409 alla conferma (cortesia)
+    r, v = _avvia(attivita="att-x")
+    rid = r.get_json()["richiesta_id"]
+    risposta = _conferma(rid, _dettagli(rid, S2).get_json(), S2)
+    assert risposta.status_code == 409 and risposta.get_json()["codice"] == "account_diverso"
+    assert risposta.get_json()["errore"].startswith("Questa attività di Cifra è collegata a un altro account Matter")
+    assert _uno(amb, "SELECT stato FROM collegamento WHERE id = %s", (c1,)) == "attivo"
+    # CON sostituisci_account (autorizzato in Cifra): il primo è revocato allo scambio
+    c2, t2 = _flusso(sess=S2, attivita="att-x", sostituisci=True)
     assert _sql(amb, "SELECT stato, revocato_da, motivo FROM collegamento WHERE id = %s", (c1,)) == \
-        [("revocato", "automatica", "nuovo_consenso")]
+        [("revocato", "automatica", "sostituito_altro_account")]
+    assert _sql(amb, "SELECT tipo_consenso, sostituisce_id FROM collegamento WHERE id = %s", (c2,)) == \
+        [("sostituzione", c1)]
     assert _chiama("cifra.ricette_per_cifra", t1).status_code == 401
     assert _chiama("cifra.ricette_per_cifra", t2).get_json()["user_id"] == 2
     assert _chiama("cifra.ricette_per_cifra", ty).status_code == 200
@@ -364,8 +396,9 @@ def test_attivita_oltre_il_limite_non_blocca_un_altra_dietro_lo_stesso_ip(amb):
     assert r.status_code == 201
     # stesso id attività sotto un altro conto Cifra: è un'altra attività
     assert _avvia(attivita="att-A", conto="conto-2", headers=ip)[0].status_code == 201
-    # scambia conta sull'attività della richiesta: att-A è esaurita, att-B no
-    rid_a = codici[0].get_json()["richiesta_id"]
+    # scambia conta sull'attività della richiesta: att-A è esaurita, att-B no. A1 R6: ogni
+    # avvia ha chiuso la richiesta precedente della stessa attività, vale solo l'ultima
+    rid_a = codici[-2].get_json()["richiesta_id"]
     assert _conferma(rid_a, _dettagli(rid_a).get_json()).status_code == 200
     s = _cl().post("/v1/collegamento/scambia", json={"richiesta_id": rid_a, "code_verifier": _verifier(),
                                                      "segreto_client": SEG}, headers=ip)

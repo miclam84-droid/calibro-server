@@ -20,6 +20,11 @@
 #    FINESTRE FISSE: a cavallo di due finestre passa fino a 2× il limite, vedi «Limiti» sotto);
 #  - l'ordine dei lucchetti per revoca, revoca totale e rinnovo (le rotte sono M2).
 # Niente rotte di consenso, scambio, rinnovo o revoca: sono M2.
+# A1 (vincolo d'identità del consenso, disegno + addendum approvati per il codice il 25/12):
+# colonne d'identità e di accettazione nello schema (la migrazione non è mai stata eseguita: si
+# cambia la definizione, nessuna ALTER), lucchetti L1/L2 per attività e account, account_ref
+# HKDF con la chiave dedicata MATTER_CIFRA_REF_CHIAVE, sigillo del consenso, e nel decoratore
+# 403 accettazione_mancante finché Cifra non ha accettato il collegamento.
 # ============================================================
 import functools
 import hashlib
@@ -82,6 +87,10 @@ LIMITE_AVVIO_GLOBALE = 1000            # in tutto, freno di emergenza: alto, non
                                        # bottiglia ordinario
 FINESTRA_IP_SECONDI = 900
 CONSERVAZIONE_REGISTRO_GIORNI = 180    # da confermare
+# A1 punto D: un collegamento nasce «da accettare»; Cifra chiama /accetta entro questo tempo
+# dalla nascita, poi non più (resta inutilizzabile e il prossimo scambio lo revoca).
+# PROVVISORIO, SENZA FONTE.
+DURATA_ACCETTAZIONE_ORE = 24
 
 PREFISSO_TOKEN = "mtc1_"
 _RE_TOKEN = re.compile(r"mtc1_[A-Za-z0-9_-]{43}")
@@ -112,6 +121,13 @@ SCHEMA = (
         revocato_il        TIMESTAMPTZ,
         revocato_da        TEXT CHECK (revocato_da IN ('titolare', 'cifra', 'automatica', 'admin')),
         motivo             TEXT CHECK (motivo ~ '^[a-z_]{1,40}$'),
+        -- A1 (vincolo d'identità, addendum C e D): che cosa ha visto Cifra, che consenso, chi ha
+        -- preso il posto di chi, e se Cifra ha accettato il collegamento (NULL alla nascita)
+        account_ref        TEXT NOT NULL CHECK (account_ref ~ '^r[0-9]+\\.[0-9a-f]{32}$'),
+        etichetta_account  TEXT NOT NULL CHECK (char_length(etichetta_account) BETWEEN 1 AND 320),
+        tipo_consenso      TEXT NOT NULL CHECK (tipo_consenso IN ('ordinario', 'sostituzione')),
+        sostituisce_id     INTEGER REFERENCES collegamento(id) ON DELETE SET NULL,
+        accettato_il       TIMESTAMPTZ,
         CHECK ((stato = 'revocato') = (revocato_il IS NOT NULL))
     )""" % {"ambiti": _LISTA_AMBITI_SQL},
     # una sola attività attiva per (conto, attività) di Cifra
@@ -155,6 +171,14 @@ SCHEMA = (
         confermata_il       TIMESTAMPTZ,
         usata_il            TIMESTAMPTZ,
         collegamento_id     INTEGER REFERENCES collegamento(id) ON DELETE SET NULL,
+        -- A1: tipo del consenso fissato a /avvia (mai cambiato da una rotta), esito della
+        -- chiusura, HMAC dell'IP della conferma, sigillo del consenso (ricalcolato allo scambio)
+        sostituisci_account BOOLEAN NOT NULL DEFAULT FALSE,
+        esito               TEXT CHECK (esito IN ('scambiata', 'annullata', 'sostituita', 'verifica_fallita',
+                                                  'account_diverso', 'revocata_dal_titolare',
+                                                  'consenso_alterato')),
+        ip_hmac_conferma    TEXT CHECK (ip_hmac_conferma ~ '^[0-9a-f]{64}$'),
+        sigillo_consenso    TEXT CHECK (sigillo_consenso ~ '^[0-9a-f]{64}$'),
         CHECK (scade_il > creata_il)
     )""" % {"ambiti": _LISTA_AMBITI_SQL},
     """CREATE TABLE IF NOT EXISTS collegamento_accessi (
@@ -223,11 +247,14 @@ STRUTTURA_ATTESA = {
                     ("etichetta_conto", _T, True), ("ambiti", _TA, True), ("versione_ambiti", _T, True),
                     ("versione_testo", _T, True), ("lingua", _T, True), ("impronta_testo", _T, True),
                     ("stato", _T, True), ("creato_il", _TS, True), ("revocato_il", _TS, False),
-                    ("revocato_da", _T, False), ("motivo", _T, False)),
-        "chiavi": {("p", ("id",))},
+                    ("revocato_da", _T, False), ("motivo", _T, False),
+                    ("account_ref", _T, True), ("etichetta_account", _T, True), ("tipo_consenso", _T, True),
+                    ("sostituisce_id", _I, False), ("accettato_il", _TS, False)),
+        "chiavi": {("p", ("id",)),
+                   ("f", ("sostituisce_id",), "collegamento", ("id",), "n", False, False)},
         "unici_parziali": {("collegamento_attivita_attiva", ("cifra_conto_id", "cifra_attivita_id"),
                             "stato='attivo'")},
-        "check": 13,
+        "check": 16,
     },
     "collegamento_token": {
         "colonne": (("id", _I, True), ("collegamento_id", _I, True), ("token_sha256", _T, True),
@@ -249,11 +276,13 @@ STRUTTURA_ATTESA = {
                     ("versione_ambiti", _T, True), ("versione_testo", _T, False), ("lingua", _T, False),
                     ("impronta_testo", _T, False), ("creata_il", _TS, True), ("scade_il", _TS, True),
                     ("confermata_da", _I, False), ("confermata_il", _TS, False),
-                    ("usata_il", _TS, False), ("collegamento_id", _I, False)),
+                    ("usata_il", _TS, False), ("collegamento_id", _I, False),
+                    ("sostituisci_account", "boolean", True), ("esito", _T, False),
+                    ("ip_hmac_conferma", _T, False), ("sigillo_consenso", _T, False)),
         "chiavi": {("p", ("id_sha256",)),
                    ("f", ("collegamento_id",), "collegamento", ("id",), "n", False, False)},
         "unici_parziali": set(),
-        "check": 14,
+        "check": 17,
     },
     "collegamento_accessi": {
         "colonne": (("id", "bigint", True), ("ts", _TS, True), ("categoria", _T, True),
@@ -483,6 +512,133 @@ def blocca_per_token(cur, token_sha):
     return cur.fetchone()
 
 
+# ── A1: serializzazione per attività e per account (addendum A) ─────────────────────────
+# Ordine globale, sempre crescente (nessuna operazione lo prende al contrario):
+#   L1 attività (advisory) → L2 account (advisory) → L3 utenti FOR KEY SHARE (auth.blocca_account)
+#   → L4 collegamento_richiesta FOR UPDATE → L5 collegamento FOR UPDATE (per id) → L6 token.
+# Chi prende cosa: /avvia L1→L4; /conferma e /annulla L1→L2→L3→L4; /scambia L1→L2→L3→L4→L5→L6;
+# /accetta, Scollega, revoca da Cifra, rinnovo L5→L6; revoca totale L2→L3→L4→L5→L6.
+# La cancellazione dell'account resta utenti FOR UPDATE → collegamenti → richieste (non prende
+# lucchetti advisory, quindi non aspetta niente che chi tiene L1/L2 senza L3 possa tenere).
+# Forma a DUE int4 di pg_advisory_xact_lock: per la documentazione di PostgreSQL non si
+# sovrappone alla forma a un bigint, l'unica già usata (quaderno_unico.py). Una collisione di k
+# costa un'attesa, non uno stallo: nessuna transazione prende due L1.
+CLASSE_ATTIVITA = 31001
+CLASSE_ACCOUNT = 31002
+ORDINE_LUCCHETTI_A1 = ("L1 attività", "L2 account", "L3 utenti FOR KEY SHARE", "L4 richiesta FOR UPDATE",
+                       "L5 collegamento FOR UPDATE per id", "L6 token")
+
+
+def chiave_attivita(cifra_conto_id, cifra_attivita_id):
+    """k di L1: i primi 4 byte (int4 con segno) di SHA-256(utf8("cifra" 0x1F conto 0x1F attivita)).
+    0x1F non è ammesso negli id (regex di M2): la codifica non è ambigua."""
+    testo = "cifra\x1f%s\x1f%s" % (cifra_conto_id, cifra_attivita_id)
+    return int.from_bytes(hashlib.sha256(testo.encode("utf-8")).digest()[:4], "big", signed=True)
+
+
+def blocca_attivita(cur, cifra_conto_id, cifra_attivita_id):
+    """L1, fino alla fine della transazione."""
+    cur.execute("SELECT pg_advisory_xact_lock(%s, %s)",
+                (CLASSE_ATTIVITA, chiave_attivita(cifra_conto_id, cifra_attivita_id)))
+
+
+def blocca_account_l2(cur, user_id):
+    """L2, fino alla fine della transazione (non tocca la riga utenti: piano e profilo liberi)."""
+    cur.execute("SELECT pg_advisory_xact_lock(%s, %s)", (CLASSE_ACCOUNT, int(user_id)))
+
+
+# ── A1: identità restituita a Cifra e sigillo del consenso (addendum B e C) ─────────────
+# Chiave DEDICATA MATTER_CIFRA_REF_CHIAVE (32 byte casuali in base64url, solo variabile
+# d'ambiente), separata da ADMIN_SECRET. Mancante, illeggibile o sotto i 32 byte: le rotte che ne
+# hanno bisogno rispondono 503 e non nasce niente (fail-closed). HKDF-SHA256 (RFC 5869) con salt
+# e info espliciti: info diverse → chiavi indipendenti. È una chiave di pseudonimo, stabile: si
+# ruota solo se trapela, passando a v2 (nuova info, prefisso "r2."), mai una tabella vecchio↔nuovo.
+VARIABILE_CHIAVE_REF = "MATTER_CIFRA_REF_CHIAVE"
+HKDF_SALT = b"matter-d0-collegamento"
+HKDF_INFO_REF = b"cifra|account-ref|v1"
+HKDF_INFO_SIGILLO = b"cifra|sigillo-consenso|v1"
+VERSIONE_REF = "r1."
+_RE_REF = re.compile(r"r[0-9]+\.[0-9a-f]{32}")
+_RE_B64URL = re.compile(r"[A-Za-z0-9_-]+={0,2}")
+
+
+class ChiaveRefMancante(RuntimeError):
+    """MATTER_CIFRA_REF_CHIAVE assente, illeggibile o più corta di 32 byte → 503."""
+
+
+def hkdf_sha256(ikm, salt, info, lunghezza=32):
+    """HKDF-SHA256 (RFC 5869 §2.2–2.3): estrazione con salt, espansione con info."""
+    prk = hmac.new(salt, ikm, hashlib.sha256).digest()
+    okm, t, i = b"", b"", 1
+    while len(okm) < lunghezza:
+        t = hmac.new(prk, t + info + bytes([i]), hashlib.sha256).digest()
+        okm += t
+        i += 1
+    return okm[:lunghezza]
+
+
+def _chiave_ref_grezza():
+    import base64
+    grezzo = (os.environ.get(VARIABILE_CHIAVE_REF) or "").strip()
+    if not grezzo or not _RE_B64URL.fullmatch(grezzo):
+        raise ChiaveRefMancante()
+    try:
+        ikm = base64.urlsafe_b64decode(grezzo + "=" * (-len(grezzo.rstrip("=")) % 4))
+    except Exception:
+        raise ChiaveRefMancante()
+    if len(ikm) < 32:
+        raise ChiaveRefMancante()
+    return ikm
+
+
+def chiavi_identita():
+    """(K_ref, K_sigillo), 32 byte ciascuna. ChiaveRefMancante se la chiave non è utilizzabile."""
+    ikm = _chiave_ref_grezza()
+    return (hkdf_sha256(ikm, HKDF_SALT, HKDF_INFO_REF), hkdf_sha256(ikm, HKDF_SALT, HKDF_INFO_SIGILLO))
+
+
+def account_ref(user_id, k_ref=None):
+    """"r1." + 32 cifre esadecimali minuscole: i primi 16 byte di HMAC-SHA256(K_ref,
+    utf8("v1|cifra|" + user_id in decimale, senza zeri iniziali)). Stabile, opaco, solo per Cifra."""
+    k = k_ref if k_ref is not None else chiavi_identita()[0]
+    dati = ("v1|cifra|%d" % int(user_id)).encode("utf-8")
+    return VERSIONE_REF + hmac.new(k, dati, hashlib.sha256).digest()[:16].hex()
+
+
+def etichetta_account(email):
+    """Etichetta riconoscibile, NON autentica niente: email in NFC minuscola, le prime 2 lettere
+    della parte locale (1 se è lunga al massimo 2), «•••@», dominio. Generata da Matter, mai
+    scelta dall'utente."""
+    import unicodedata
+    e = unicodedata.normalize("NFC", (email or "").strip()).lower()
+    locale, chiocciola, dominio = e.rpartition("@")
+    if not chiocciola or not locale or not dominio:
+        return "•••"
+    inizio = locale[:1] if len(locale) <= 2 else locale[:2]
+    return (inizio + "•••@" + dominio)[:320]
+
+
+def forma_canonica_sigillo(ric):
+    """JSON con chiavi ordinate dei campi che il consenso fissa (addendum B)."""
+    import json
+    return json.dumps({
+        "id_sha256": ric["id_sha256"], "confermata_da": int(ric["confermata_da"]),
+        "sostituisci_account": bool(ric["sostituisci_account"]),
+        "cifra_conto_id": ric["cifra_conto_id"], "cifra_attivita_id": ric["cifra_attivita_id"],
+        "ambiti": sorted(ric["ambiti"]), "versione_ambiti": ric["versione_ambiti"],
+        "versione_testo": ric["versione_testo"], "lingua": ric["lingua"],
+        "impronta_testo": ric["impronta_testo"],
+    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def sigillo_consenso(ric, k_sigillo=None):
+    """HMAC-SHA256(K_sigillo, forma canonica), 64 cifre esadecimali. Scritto alla conferma,
+    ricalcolato allo scambio: se il tipo o un altro campo cambia dopo il consenso, anche
+    direttamente nel database, non coincide più."""
+    k = k_sigillo if k_sigillo is not None else chiavi_identita()[1]
+    return hmac.new(k, forma_canonica_sigillo(ric).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 # ── IP solo da proxy attendibili (addendum punto 5) ──────────────────────────────────────
 
 class ChiaveMancante(RuntimeError):
@@ -702,6 +858,8 @@ _STATO = {
     # D0 M3, ponte (motivi nel registro; verso Cifra escono come autenticazione_richiesta, il
     # codice del contratto v0 per «credenziale assente o non valida», tabella D-N1):
     "ponte_chiuso": 401, "ponte_account_collegato": 401,
+    # A1 punto D: collegamento non ancora accettato da Cifra (le 6 rotte e il rinnovo)
+    "accettazione_mancante": 403,
 }
 _CODICE_PUBBLICO = {"ponte_chiuso": "autenticazione_richiesta",
                     "ponte_account_collegato": "autenticazione_richiesta"}
@@ -710,6 +868,9 @@ _TESTI_CODICE = {
     "articoli_non_validi": {"it": "Numero di articoli non valido.",
                             "en": "Invalid number of items.",
                             "es": "Número de artículos no válido."},
+    "accettazione_mancante": {"it": "Non valutabile: il collegamento non è ancora stato accettato in Cifra.",
+                              "en": "Not assessable: the connection has not been accepted in Cifra yet.",
+                              "es": "No evaluable: la conexión aún no ha sido aceptada en Cifra."},
 }
 # Q1 del revisore (D0 v2 §4, §6): senza collegamento valido né ponte Cifra mostra
 # «Non valutabile: collega Matter», NON «Matter non raggiungibile». Per questo ogni 401 e 403 del
@@ -784,7 +945,7 @@ MARCA = object()
 
 _SQL_TOKEN = (
     "SELECT t.id, t.collegamento_id, c.stato, t.revocato_il, t.sostituito_da, t.grazia_fino_al, "
-    "t.scade_il, now(), c.user_id, c.ambiti, c.versione_ambiti, u.attivo "
+    "t.scade_il, now(), c.user_id, c.ambiti, c.versione_ambiti, u.attivo, c.accettato_il "
     "FROM collegamento_token t JOIN collegamento c ON c.id = t.collegamento_id "
     "LEFT JOIN utenti u ON u.id = c.user_id WHERE t.token_sha256 = %s")
 
@@ -796,7 +957,8 @@ def richiede_collegamento(ambito, articoli=None):
     proprio, oltre MAX_ARTICOLI_BATCH 400, peso N sugli articoli). Deve dare un int ≥ 1: zero,
     negativi, testo, decimali o bool = 400 articoli_non_validi, prima di ogni lavoro.
     Ordine: limite dei rifiuti per IP → token dall'intestazione → database (nessuna cache) →
-    matrice di validità → account attivo → ambito e versione → peso → limiti → registro → rotta.
+    matrice di validità → account attivo → collegamento accettato (A1, altrimenti 403
+    accettazione_mancante) → ambito e versione → peso → limiti → registro → rotta.
     Ogni rifiuto avviene PRIMA della rotta. Database giù o ADMIN_SECRET assente: 503.
 
     PONTE (D0 M3, D0 v2 §3): senza token mtc1_, la chiave di servizio nell'intestazione vale
@@ -929,13 +1091,17 @@ def _autorizza(ambito, articoli, token, ponte, t0):
             if not riga:
                 return rifiuta("token_sconosciuto")
             (tok_id, coll_id, stato_c, revocato_il, sostituito_da, grazia, scade_il, adesso,
-             user_id, ambiti_c, versione_c, attivo) = riga
+             user_id, ambiti_c, versione_c, attivo, accettato_il) = riga
             # 4) matrice di validità, uso «lettura» (il token in grazia legge)
             esito = valuta_token(stato_c, revocato_il, sostituito_da, grazia, scade_il, adesso)
             if esito:
                 return rifiuta(esito, coll_id=coll_id)
             if attivo is not True:
                 return rifiuta("account_non_attivo", coll_id=coll_id)
+            # 4b) A1 punto D: finché Cifra non ha accettato il collegamento (POST /accetta) il
+            #     token non apre niente. 403, non 401: non conta nei limiti dei rifiuti.
+            if accettato_il is None:
+                return rifiuta("accettazione_mancante", coll_id=coll_id)
             # 5) ambito e versione consentita dal collegamento
             if ambito not in (ambiti_c or []):
                 return rifiuta("fuori_ambito", coll_id=coll_id)

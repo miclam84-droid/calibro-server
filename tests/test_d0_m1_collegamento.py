@@ -102,15 +102,22 @@ def _sql(nuova, sql, par=()):
     return righe
 
 
+REF_FINTO = "r1." + "a" * 32
+
+
 def _nuovo_collegamento(nuova, user_id=1, ambiti=("sicurezza:leggi", "ricette:leggi"),
-                        versione="ambiti-v1", attivita="att-1"):
-    """Un collegamento attivo con un token di testa. Restituisce (id, token in chiaro)."""
+                        versione="ambiti-v1", attivita="att-1", accettato=True):
+    """Un collegamento attivo con un token di testa. Restituisce (id, token in chiaro).
+    A1: con le colonne d'identità; `accettato` (default) = già accettato da Cifra, come dopo
+    POST /v1/collegamento/accetta (altrimenti le 6 rotte rispondono 403)."""
     c = nuova()
     cur = c.cursor()
     cur.execute("INSERT INTO collegamento (user_id, cifra_conto_id, cifra_attivita_id, etichetta_attivita, "
-                "etichetta_conto, ambiti, versione_ambiti, versione_testo, lingua, impronta_testo) "
-                "VALUES (%s, 'conto-1', %s, 'Bar di prova', 'Conto di prova', %s, %s, 'testo-v1', 'it', %s) "
-                "RETURNING id", (user_id, attivita, list(ambiti), versione, IMPRONTA_TESTO))
+                "etichetta_conto, ambiti, versione_ambiti, versione_testo, lingua, impronta_testo, "
+                "account_ref, etichetta_account, tipo_consenso, accettato_il) "
+                "VALUES (%s, 'conto-1', %s, 'Bar di prova', 'Conto di prova', %s, %s, 'testo-v1', 'it', %s, "
+                "%s, 'un•••@example.com', 'ordinario', CASE WHEN %s THEN now() END) "
+                "RETURNING id", (user_id, attivita, list(ambiti), versione, IMPRONTA_TESTO, REF_FINTO, accettato))
     cid = cur.fetchone()[0]
     token, _tid = C.emetti_token(cur, cid)
     c.commit()
@@ -207,7 +214,7 @@ ALTERAZIONI = {   # struttura già esistente ma diversa → il comando deve ferm
                                   "CREATE UNIQUE INDEX collegamento_token_testa ON collegamento_token (collegamento_id)",
                                   "collegamento_token: indice unico"),
     "check_tolto": ("ALTER TABLE collegamento DROP CONSTRAINT collegamento_lingua_check",
-                    "collegamento: 12 vincoli CHECK, attesi 13"),
+                    "collegamento: 15 vincoli CHECK, attesi 16"),
 }
 
 
@@ -260,8 +267,9 @@ def _errore_sql(nuova, sql, par=()):
 
 
 _INS = ("INSERT INTO collegamento (user_id, cifra_conto_id, cifra_attivita_id, etichetta_attivita, etichetta_conto, "
-        "ambiti, versione_ambiti, versione_testo, lingua, impronta_testo) VALUES "
-        "(1, 'c', %s, 'a', 'b', %s, 'ambiti-v1', 'v1', 'it', %s)")
+        "ambiti, versione_ambiti, versione_testo, lingua, impronta_testo, account_ref, etichetta_account, "
+        "tipo_consenso) VALUES (1, 'c', %s, 'a', 'b', %s, 'ambiti-v1', 'v1', 'it', %s, 'r1." + "a" * 32 + "', "
+        "'un•••@example.com', 'ordinario')")
 
 
 def test_check_ambiti_lista_chiusa_e_riservati(amb):

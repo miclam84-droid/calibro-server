@@ -79,7 +79,9 @@ def test_r1_link_col_frammento_l_id_non_arriva_al_server(browser, srv, amb):  # 
     p.wait_for_selector("#cl-ritorno:not([hidden])")
     assert not [u for u in reg["url"] if rid in u]                             # nessuna richiesta HTTP lo porta
     assert srv.viste and not [v for v in srv.viste if rid in v]                # il server non l'ha mai visto
-    assert _uno(amb, "SELECT count(*) FROM collegamento WHERE cifra_attivita_id = 'att-frammento'") == 1
+    # A1 R1: la conferma registra il consenso sulla richiesta; il collegamento nasce allo scambio
+    assert _uno(amb, "SELECT count(*) FROM collegamento_richiesta WHERE cifra_attivita_id = 'att-frammento' "
+                     "AND confermata_da = 1") == 1
     assert not reg["errori"]
     ctx.close()
 

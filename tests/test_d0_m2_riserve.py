@@ -187,9 +187,11 @@ def test_r3_registro_restituito_al_massimo_20_per_collegamento_i_piu_recenti(amb
 
 def test_r3_al_massimo_50_collegamenti(amb):
     _sql(amb, "INSERT INTO collegamento (user_id, cifra_conto_id, cifra_attivita_id, etichetta_attivita, "
-              "etichetta_conto, ambiti, versione_ambiti, versione_testo, lingua, impronta_testo, stato, revocato_il) "
+              "etichetta_conto, ambiti, versione_ambiti, versione_testo, lingua, impronta_testo, stato, revocato_il, "
+              "account_ref, etichetta_account, tipo_consenso) "
               "SELECT 1, 'c', 'a' || g, 'Bar', 'Conto', ARRAY['ricette:leggi'], 'ambiti-v1', 't', 'it', %s, "
-              "'revocato', now() FROM generate_series(1, 80) g", ("a" * 64,))
+              "'revocato', now(), %s, 'un•••@example.com', 'ordinario' FROM generate_series(1, 80) g",
+              ("a" * 64, "r1." + "a" * 32))
     j = _cl().get("/v1/account/collegamenti", headers=_bearer(S1)).get_json()
     assert len(j["collegamenti"]) == 50
 
