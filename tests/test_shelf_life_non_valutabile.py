@@ -132,6 +132,14 @@ def test_allergeni_lista_vuota_dichiarata_resta_da_grafo(chiedi):
     assert j["allergeni"] == [] and j["allergeni_stato"] == "da_grafo"
 
 
+def test_knowledge_bus_allergeni_mancanti_non_verificati():
+    from knowledge_bus import knowledge_bus
+    out = knowledge_bus("Ingrediente X", {}, layers=["products"])["knowledge_layers"]["products"]
+    assert out["allergeni"] == [] and out["allergeni_stato"] == "non_verificati"
+    out = knowledge_bus("X", {"operativo": {"allergeni": ["latte"]}}, layers=["products"])
+    assert out["knowledge_layers"]["products"]["allergeni_stato"] == "da_grafo"
+
+
 # ── funzione pura ─────────────────────────────────────────────────────────────
 
 def test_funzione_pura_mai_verde_senza_dato():
