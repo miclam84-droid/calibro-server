@@ -1309,30 +1309,38 @@
   }
 
   // ---------- AVVIO ----------
-  getJSON("/v1/foto-ingrediente-nuovo/"+encodeURIComponent(NOME_VISTA)).then(function(f){ if(f&&f.url) FOTO=f; }, function(){}).then(function(){
-  getJSON("/v1/ingrediente/"+encodeURIComponent(ING)).then(function(ingr){
-    getJSON("/v1/composti/"+encodeURIComponent(ING)).then(function(comp){ COMPOSTI=comp; }, function(){}).then(function(){
-    getJSON("/v1/profilo-gusto/"+encodeURIComponent(ING)+"?lang="+(window._lang||"it")).then(function(gusto){
-      getJSON("/v1/ingrediente/"+encodeURIComponent(ING)+"/protocolli").then(function(prot){
-        var esps=(prot&&prot.esperimenti)||[];
-        Promise.all(esps.map(function(e){
-          return getJSON("/v1/protocollo/"+encodeURIComponent(e.id)).then(function(d){ DETT[e.id]=d; });
-        })).then(function(){
-          _STATO.ingr=ingr; _STATO.gusto=gusto; _STATO.esps=esps; _STATO.detId=null;
-          // Nessun esperimento: forse è una PREPARAZIONE (cocktail/piatto). Provo la ricetta vera.
-          if(!esps.length){
-            getJSON("/v1/preparazione/"+encodeURIComponent(ING)).then(function(prep){
-              if(prep && prep.trovato && prep.match==="esatto"){ _STATO.prep=prep; renderPreparazione(prep); }
-              else { renderLista(ingr, gusto, esps); }
-            }, function(){ renderLista(ingr, gusto, esps); });
-          } else {
-            renderLista(ingr, gusto, esps);
-          }
-        });
-      });
-    });
-    });
+  // Lab veloce (25/12): prima 5 chiamate in fila e poi 32 dettagli dei protocolli (3-4 s per il
+  // pomodoro). Ora le 5 partono insieme e i dettagli arrivano nella stessa risposta dei protocolli
+  // (?dettagli=1, stessa funzione del server della rotta singola). Un dettaglio che manca nel blocco
+  // (server vecchio, errore su quel protocollo) si chiede alla rotta singola come prima. La pagina
+  // si disegna quando c'e' tutto, come prima: stesso contenuto, stesso ordine, solo meno attesa.
+  function _caricaDettagli(prot, esps){
+    var blocco=(prot && prot.dettagli && typeof prot.dettagli==="object") ? prot.dettagli : {};
+    return Promise.all(esps.map(function(e){
+      if(Object.prototype.hasOwnProperty.call(blocco, e.id)){ DETT[e.id]=blocco[e.id]; return null; }
+      return getJSON("/v1/protocollo/"+encodeURIComponent(e.id)).then(function(d){ DETT[e.id]=d; });
+    }));
+  }
+  var _pFoto=getJSON("/v1/foto-ingrediente-nuovo/"+encodeURIComponent(NOME_VISTA)).then(function(f){ if(f&&f.url) FOTO=f; }, function(){});
+  var _pIngr=getJSON("/v1/ingrediente/"+encodeURIComponent(ING));
+  var _pComp=getJSON("/v1/composti/"+encodeURIComponent(ING)).then(function(comp){ COMPOSTI=comp; }, function(){});
+  var _pGusto=getJSON("/v1/profilo-gusto/"+encodeURIComponent(ING)+"?lang="+(window._lang||"it"));
+  var _pEsps=getJSON("/v1/ingrediente/"+encodeURIComponent(ING)+"/protocolli?dettagli=1").then(function(prot){
+    var esps=(prot&&prot.esperimenti)||[];
+    return _caricaDettagli(prot, esps).then(function(){ return esps; });
   });
+  Promise.all([_pFoto, _pIngr, _pComp, _pGusto, _pEsps]).then(function(v){
+    var ingr=v[1], gusto=v[3], esps=v[4];
+    _STATO.ingr=ingr; _STATO.gusto=gusto; _STATO.esps=esps; _STATO.detId=null;
+    // Nessun esperimento: forse è una PREPARAZIONE (cocktail/piatto). Provo la ricetta vera.
+    if(!esps.length){
+      getJSON("/v1/preparazione/"+encodeURIComponent(ING)).then(function(prep){
+        if(prep && prep.trovato && prep.match==="esatto"){ _STATO.prep=prep; renderPreparazione(prep); }
+        else { renderLista(ingr, gusto, esps); }
+      }, function(){ renderLista(ingr, gusto, esps); });
+    } else {
+      renderLista(ingr, gusto, esps);
+    }
   });
 })();
 </script>

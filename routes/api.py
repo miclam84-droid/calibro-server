@@ -5600,7 +5600,7 @@ def protocolli_di_ingrediente(ingrediente):
     """PROTOCOL HUB (65C #429): dato un ingrediente, gli ESPERIMENTI che puoi fare con esso.
     Ordinati per RILEVANZA: prima dove l'ingrediente è PROTAGONISTA (reagente #1 per massa),
     poi gli altri. Non una scheda: un laboratorio. Usa gli archi usa_reagente."""
-    from flask import jsonify
+    from flask import jsonify, request
     import json, re
     def _massa_g(q, u):
         try: v = float(str(q).replace(",", "."))
@@ -5671,20 +5671,134 @@ def protocolli_di_ingrediente(ingrediente):
                     "ipotesi": dd.get("ipotesi",""), "bersaglio": dd.get("bersaglio",{}),
                     "fenomeni": [ (f.get("nome") if isinstance(f, dict) else f) for f in dd.get("fenomeni",[]) ],
                     "protagonista": prot,
-                }))
+                }, (pid, nome, data)))
+            # protagonisti prima, poi per nome; cap a 32
+            cand.sort(key=lambda t: (0 if t[0] else 1, t[1]))
+            esperimenti = [c[2] for c in cand[:32]]
+            # ?dettagli=1 (lab-veloce 25/12): le schede complete dei 32 nella stessa risposta, al posto
+            # di 32 chiamate a /v1/protocollo/<id>. Stesso contenuto (stessa funzione), lingua it come
+            # la rotta singola chiamata dal Lab. Senza il parametro la risposta e' identica a prima.
+            dettagli = None
+            if request.args.get("dettagli") == "1":
+                try:
+                    dettagli = _dettagli_in_blocco(cur, [c[3] for c in cand[:32]], _lang_valida(request))
+                except Exception:
+                    dettagli = None   # il client ripiega sulle chiamate singole
             cur.close()
-        # protagonisti prima, poi per nome; cap a 32 (il client fa un fetch-dettaglio per ognuno)
-        cand.sort(key=lambda t: (0 if t[0] else 1, t[1]))
-        esperimenti = [c[2] for c in cand[:32]]
-        return jsonify({
+        risp = {
             "ingrediente": ing_nome,
             "esperimenti": esperimenti,
             "n_esperimenti": len(esperimenti),
             "n_totali": len(cand),
             "nota": "Gli esperimenti che puoi fare con questo ingrediente. Non una scheda: un laboratorio."
-        })
+        }
+        if dettagli is not None:
+            risp["dettagli"] = dettagli
+        return jsonify(risp)
     except Exception as e:
         return jsonify({"errore": _testo_errore(e)})
+
+
+def _dettaglio_protocollo(pid, nome, raw, lang, dati_fenomeno):
+    """La scheda di un protocollo, nella forma di /v1/protocollo/<id>. Una sola funzione per la
+    rotta singola e per i dettagli in blocco del Lab (lab-veloce 25/12): stesso contenuto per
+    costruzione. `dati_fenomeno(fid)` restituisce il data del nodo-fenomeno o None."""
+    import json
+    dd = raw if isinstance(raw, dict) else json.loads(raw)
+    dd = _vista_protocollo_lingua(dd, lang)
+    # arricchisco i fenomeni con la loro causalita (per il Composer/Diagnosi nella scheda)
+    fenomeni_ricchi = []
+    for f in dd.get("fenomeni", []):
+        if isinstance(f, str):
+            f = {"nome": f}
+        # lo slug puo stare in fenomeno_id (vecchio) o slug (il collegamento nuovo)
+        fid = f.get("fenomeno_id") or f.get("slug")
+        fen = {"nome": f.get("nome"), "causalita": f.get("causalita"), "slug": fid}
+        if fid:
+            fdd = dati_fenomeno(fid)
+            if fdd is not None:
+                if fen["causalita"] is None:
+                    fen["causalita"] = fdd.get("causalita")
+        fenomeni_ricchi.append(fen)
+    # NUOVO SCHEMA (compatibilita: i campi vecchi restano, i nuovi derivano)
+    bers = dd.get("bersaglio",{}) or {}
+    il_punto = dd.get("il_punto")  # se gia convertito, usa quello
+    if not il_punto:
+        # deriva il_punto dal bersaglio vecchio (euristica provvisoria, la ri-curatela lo raffina)
+        val = str(bers.get("valore","")).strip()
+        seg = dd.get("segnale") or (dd.get("sensori",{}) if isinstance(dd.get("sensori"),str) else "")
+        if val and seg:
+            il_punto = {"tipo":"misto","bersaglio":bers,"segnale":seg}
+        elif val:
+            il_punto = {"tipo":"bersaglio","bersaglio":bers,"segnale":""}
+        elif seg:
+            il_punto = {"tipo":"segnale","bersaglio":None,"segnale":seg}
+        else:
+            il_punto = {"tipo":"non_definito","bersaglio":None,"segnale":""}
+    return {
+        "id": pid, "nome": nome,
+        "disciplina": dd.get("disciplina",""),
+        # --- NUOVO SCHEMA ---
+        "cosa_voglio_ottenere": dd.get("cosa_voglio_ottenere") or dd.get("ipotesi",""),
+        "principio": dd.get("principio",""),
+        "variabile_critica": dd.get("variabile_critica",""),
+        "il_punto": il_punto,
+        "errori": dd.get("errori",[]),
+        "ingredienti": dd.get("ingredienti") or dd.get("reagenti",[]),
+        "fenomeni": fenomeni_ricchi,
+        "origine": ("canonica" if any(str(pid).startswith(px) for px in ("ric-cls","ric-base","ric-iba")) else "variante"),
+        "classificazione_qualita": dd.get("classificazione_qualita",""),
+        # --- VECCHI (compatibilita, non rompere il frontend attuale) ---
+        "ipotesi": dd.get("ipotesi",""),
+        "bersaglio": bers,
+        "bersaglio_fonte": dd.get("bersaglio_fonte",""),
+        "reagenti": dd.get("reagenti",[]),
+        "sensori": dd.get("sensori",{}),
+        "diagnosi": dd.get("diagnosi",[]),
+        "punto_critico": dd.get("punto_critico_originale",""),
+        "verificato": dd.get("verificato"),
+        "stato_epistemico": _stato_epistemico(dd),
+        "deriva_da_ricetta": dd.get("deriva_da_ricetta",""),
+    }
+
+
+def _dettagli_in_blocco(cur, righe, lang):
+    """Dettagli di piu' protocolli con DUE query in tutto (i protocolli li ha gia' letti chi chiama,
+    i nodi-fenomeno in una query sola). righe = [(id, nome, data)]. Un protocollo che non si
+    riesce a comporre resta fuori: il client lo chiede alla rotta singola, come prima."""
+    import json
+    fids = set()
+    for _pid, _nm, raw in righe:
+        try:
+            dd = raw if isinstance(raw, dict) else json.loads(raw)
+            for f in (dd.get("fenomeni") or []):
+                if isinstance(f, dict):
+                    fid = f.get("fenomeno_id") or f.get("slug")
+                    if fid: fids.add(fid)
+        except Exception:
+            pass
+    fen_data = {}
+    if fids:
+        cur.execute("SELECT id, data FROM nodes WHERE id = ANY(%s)", (list(fids),))
+        for fid, fraw in cur.fetchall():
+            try:
+                fen_data[fid] = fraw if isinstance(fraw, dict) else json.loads(fraw)
+            except Exception:
+                fen_data[fid] = None
+    def _fenomeno(fid):
+        if fid not in fen_data:
+            return None
+        fdd = fen_data[fid]
+        if fdd is None:
+            raise ValueError("fenomeno illeggibile")
+        return fdd
+    out = {}
+    for pid, nome, raw in righe:
+        try:
+            out[pid] = _dettaglio_protocollo(pid, nome, raw, lang, _fenomeno)
+        except Exception:
+            continue
+    return out
 
 
 @bp.route("/v1/protocollo/<pid>")
@@ -5692,7 +5806,7 @@ def leggi_protocollo(pid):
     """La SCHEDA PROTOCOLLO completa (per il frontend, board design 3). Tutti i campi dell'esperimento:
     ipotesi, variabile critica, bersaglio, reagenti, fenomeni (con causalita), sensori, diagnosi."""
     from flask import jsonify, request
-    import os, psycopg2, json
+    import json
     try:
         from db import connessione
         with connessione() as conn:
@@ -5700,65 +5814,15 @@ def leggi_protocollo(pid):
             cur.execute("SELECT id, name, data FROM nodes WHERE id=%s", (pid,))
             r = cur.fetchone()
             if not r: cur.close(); return jsonify({"errore":"protocollo non trovato"}), 404
-            dd = r[2] if isinstance(r[2], dict) else json.loads(r[2])
-            dd = _vista_protocollo_lingua(dd, _lang_valida(request))
-            # arricchisco i fenomeni con la loro causalita (per il Composer/Diagnosi nella scheda)
-            fenomeni_ricchi = []
-            for f in dd.get("fenomeni", []):
-                if isinstance(f, str):
-                    f = {"nome": f}
-                # lo slug puo stare in fenomeno_id (vecchio) o slug (il collegamento nuovo)
-                fid = f.get("fenomeno_id") or f.get("slug")
-                fen = {"nome": f.get("nome"), "causalita": f.get("causalita"), "slug": fid}
-                if fid:
-                    cur.execute("SELECT data FROM nodes WHERE id=%s", (fid,))
-                    fr = cur.fetchone()
-                    if fr:
-                        fdd = fr[0] if isinstance(fr[0], dict) else json.loads(fr[0])
-                        if fen["causalita"] is None:
-                            fen["causalita"] = fdd.get("causalita")
-                fenomeni_ricchi.append(fen)
+            def _fenomeno(fid):
+                cur.execute("SELECT data FROM nodes WHERE id=%s", (fid,))
+                fr = cur.fetchone()
+                if not fr:
+                    return None
+                return fr[0] if isinstance(fr[0], dict) else json.loads(fr[0])
+            scheda = _dettaglio_protocollo(r[0], r[1], r[2], _lang_valida(request), _fenomeno)
             cur.close()
-        # NUOVO SCHEMA (compatibilita: i campi vecchi restano, i nuovi derivano)
-        bers = dd.get("bersaglio",{}) or {}
-        il_punto = dd.get("il_punto")  # se gia convertito, usa quello
-        if not il_punto:
-            # deriva il_punto dal bersaglio vecchio (euristica provvisoria, la ri-curatela lo raffina)
-            val = str(bers.get("valore","")).strip()
-            seg = dd.get("segnale") or (dd.get("sensori",{}) if isinstance(dd.get("sensori"),str) else "")
-            if val and seg:
-                il_punto = {"tipo":"misto","bersaglio":bers,"segnale":seg}
-            elif val:
-                il_punto = {"tipo":"bersaglio","bersaglio":bers,"segnale":""}
-            elif seg:
-                il_punto = {"tipo":"segnale","bersaglio":None,"segnale":seg}
-            else:
-                il_punto = {"tipo":"non_definito","bersaglio":None,"segnale":""}
-        return jsonify({
-            "id": r[0], "nome": r[1],
-            "disciplina": dd.get("disciplina",""),
-            # --- NUOVO SCHEMA ---
-            "cosa_voglio_ottenere": dd.get("cosa_voglio_ottenere") or dd.get("ipotesi",""),
-            "principio": dd.get("principio",""),
-            "variabile_critica": dd.get("variabile_critica",""),
-            "il_punto": il_punto,
-            "errori": dd.get("errori",[]),
-            "ingredienti": dd.get("ingredienti") or dd.get("reagenti",[]),
-            "fenomeni": fenomeni_ricchi,
-            "origine": ("canonica" if any(str(pid).startswith(px) for px in ("ric-cls","ric-base","ric-iba")) else "variante"),
-            "classificazione_qualita": dd.get("classificazione_qualita",""),
-            # --- VECCHI (compatibilita, non rompere il frontend attuale) ---
-            "ipotesi": dd.get("ipotesi",""),
-            "bersaglio": bers,
-            "bersaglio_fonte": dd.get("bersaglio_fonte",""),
-            "reagenti": dd.get("reagenti",[]),
-            "sensori": dd.get("sensori",{}),
-            "diagnosi": dd.get("diagnosi",[]),
-            "punto_critico": dd.get("punto_critico_originale",""),
-            "verificato": dd.get("verificato"),
-            "stato_epistemico": _stato_epistemico(dd),
-            "deriva_da_ricetta": dd.get("deriva_da_ricetta",""),
-        })
+        return jsonify(scheda)
     except Exception as e:
         return jsonify({"errore": _testo_errore(e)})
 
