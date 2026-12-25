@@ -103,6 +103,7 @@
   .h3p-sec a{font-weight:600; font-size:14px; color:var(--soft); text-decoration:none}
   .h3p-sec a:hover{color:var(--verde-testo)}
   @media(min-width:860px){ .calc4{grid-template-columns:repeat(4,1fr)} }
+  .calc4 .c4-largo{grid-column:1/-1}
   /* sezione Impara (audit 19/12; nome scelto dal revisore): tre schede, stessa forma dei calcolatori */
   .calc4.calc3 .c4:last-child{grid-column:1/-1}
   @media(min-width:860px){ .calc4.calc3{grid-template-columns:repeat(3,1fr)} .calc4.calc3 .c4:last-child{grid-column:auto} }
@@ -270,6 +271,7 @@
       <a class="c4" href="/banco/calcolatori#c=bilanciamento_sour"><span class="c4-n" data-i18n="c4_sour">Bilanciamento sour</span><span class="c4-d" data-i18n="c4_sour_d">Bar · acido e zucchero</span></a>
       <a class="c4" href="/banco/calcolatori#c=idratazione_pane"><span class="c4-n" data-i18n="c4_idra">Idratazione impasto</span><span class="c4-d" data-i18n="c4_idra_d">Forno · % acqua</span></a>
       <a class="c4" href="/banco/calcolatori#c=estrazione_caffe"><span class="c4-n" data-i18n="c4_caf">Estrazione caffè</span><span class="c4-d" data-i18n="c4_caf_d">Caffè · % estratto</span></a>
+      <a class="c4 c4-largo" href="/banco/food-cost"><span class="c4-n" data-i18n="c4_fc">Food cost di un piatto</span><span class="c4-d" data-i18n="c4_fc_d">Cucina · costo a porzione, food cost %, margine</span></a>
     </div>
   </section>
 
@@ -337,6 +339,8 @@ window.I18N_DICT = {
   c4_idra_d: {it:"Forno · % acqua", en:"Bakery · % water", es:"Horno · % agua"},
   c4_caf: {it:"Estrazione caffè", en:"Coffee extraction", es:"Extracción de café"},
   c4_caf_d: {it:"Caffè · % estratto", en:"Coffee · % extracted", es:"Café · % extraído"},
+  c4_fc: {it:"Food cost di un piatto", en:"Dish food cost", es:"Food cost de un plato"},
+  c4_fc_d: {it:"Cucina · costo a porzione, food cost %, margine", en:"Kitchen · cost per portion, food cost %, margin", es:"Cocina · costo por porción, food cost %, margen"},
   p_chiedi: {it:"Chiedi", en:"Ask", es:"Pregunta"},
   chiedi_ph: {it:"Perché il sour è troppo dolce?", en:"Why is my sour too sweet?", es:"¿Por qué mi sour está demasiado dulce?"},
   chiedi_aria: {it:"La tua domanda a Matter", en:"Your question to Matter", es:"Tu pregunta a Matter"},

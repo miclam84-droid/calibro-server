@@ -243,7 +243,7 @@ POSITIVI = {
     "conversione_teglie": ["base1_cm", "alt1_cm", "base2_cm", "alt2_cm", "diametro1_cm", "diametro2_cm"],
     "resa_calo_peso": ["peso_crudo_g", "prezzo_vendita", "porzioni"],
     "scalatore_impasto": ["peso_totale_g"],
-    "food_cost_piatto": ["prezzo_vendita"],
+    "food_cost_piatto": ["prezzo_vendita", "porzioni"],
     "bilanciamento_sour": [],
 }
 NON_NEGATIVI = {
@@ -260,6 +260,7 @@ PERCENTUALI = {
     "pareggia_acidita": ["acido_cur_perc", "acido_tgt_perc"],
     "brix_to_abv": ["brix"],
     "resa_calo_peso": ["calo_perc"],
+    "food_cost_piatto": ["iva_perc"],
 }
 # INSOLITO: (campo, sotto, sopra) — STIMA DI MESTIERE, senza fonte con pagina.
 INSOLITI = {
@@ -285,6 +286,12 @@ TESTI_CONTROLLI = {
     "calo_100": {"it": "Con un calo del 100% non resta niente da pesare: il calo deve stare sotto il 100%.",
                  "en": "With a 100% loss nothing is left to weigh: the loss must be below 100%.",
                  "es": "Con una merma del 100% no queda nada que pesar: la merma debe estar por debajo del 100%."},
+    "scarto_100": {"it": "Con uno scarto del 100% non resta niente da usare: lo scarto deve stare sotto il 100%.",
+                   "en": "With 100% waste nothing is left to use: waste must be below 100%.",
+                   "es": "Con un desperdicio del 100% no queda nada que usar: el desperdicio debe estar por debajo del 100%."},
+    "unita_prezzo": {"it": "Unità del prezzo non valida: usa €/kg, €/l o €/pezzo.",
+                     "en": "Price unit not valid: use €/kg, €/l or €/piece.",
+                     "es": "Unidad del precio no válida: usa €/kg, €/l o €/pieza."},
     "resa_oltre_100": {"it": "La resa esce oltre il 100%: vorrebbe dire estrarre più caffè di quello messo. Ricontrolla dose, bevanda e TDS.",
                        "en": "The yield comes out above 100%: that would mean extracting more coffee than you put in. Check dose, beverage and TDS.",
                        "es": "El rendimiento sale por encima del 100%: significaría extraer más café del que pusiste. Revisa dosis, bebida y TDS."},
@@ -326,6 +333,10 @@ NOMI_CAMPI = {
     "porzioni": {"it": "Porzioni", "en": "Portions", "es": "Porciones"},
     "grammi": {"it": "Grammi", "en": "Grams", "es": "Gramos"},
     "prezzo_kg": {"it": "Prezzo al kg", "en": "Price per kg", "es": "Precio por kg"},
+    "quantita": {"it": "Quantità usata", "en": "Amount used", "es": "Cantidad usada"},
+    "prezzo": {"it": "Prezzo d'acquisto", "en": "Purchase price", "es": "Precio de compra"},
+    "scarto_perc": {"it": "Scarto", "en": "Waste", "es": "Desperdicio"},
+    "iva_perc": {"it": "IVA", "en": "VAT", "es": "IVA"},
     "dil_perc": {"it": "Diluizione", "en": "Dilution", "es": "Dilución"},
     "abv_perc": {"it": "Gradazione", "en": "Strength", "es": "Graduación"},
     "ey_perc": {"it": "Resa di estrazione", "en": "Extraction yield", "es": "Rendimiento de extracción"},
@@ -340,7 +351,7 @@ def nome_campo(campo, lang="it"):
     return _tr(NOMI_CAMPI.get(campo, {"it": campo}), lang)
 
 
-_CAMPI_TESTO = {"nome", "tipo_vino", "metodo", "forma1", "forma2", "tecnica", "calcolo", "tipo"}
+_CAMPI_TESTO = {"nome", "tipo_vino", "metodo", "forma1", "forma2", "tecnica", "calcolo", "tipo", "unita_prezzo"}
 
 
 def controlla_ingressi(calcolo, parametri, lang="it"):
@@ -420,7 +431,7 @@ def controlla_ingressi(calcolo, parametri, lang="it"):
         for i in (p.get("ingredienti") or []):
             if not isinstance(i, dict):
                 continue
-            for campo in ("grammi", "prezzo_kg"):
+            for campo in ("grammi", "prezzo_kg", "quantita", "prezzo", "scarto_perc"):
                 v = i.get(campo)
                 if v in (None, ""):
                     continue
@@ -430,6 +441,11 @@ def controlla_ingressi(calcolo, parametri, lang="it"):
                     return _tr(TESTI_CONTROLLI["non_numero"], lang).format(campo=nome_campo(campo, lang))
                 if x < 0:
                     return _tr(TESTI_CONTROLLI["non_negativo"], lang).format(campo=nome_campo(campo, lang))
+                if campo == "scarto_perc" and x >= 100:
+                    return _tr(TESTI_CONTROLLI["scarto_100"], lang)
+            u = i.get("unita_prezzo")
+            if u not in (None, "") and str(u).strip().lower() not in UNITA_PREZZO:
+                return _tr(TESTI_CONTROLLI["unita_prezzo"], lang)
     if calcolo == "scalatore_impasto" and isinstance(p.get("percentuali"), dict):
         for k, v in p["percentuali"].items():
             try:
@@ -670,6 +686,19 @@ NOTA_FOOD_COST = ("Soglie del food cost (30% e 35%): riferimento operativo, stim
                   "pagina, non una soglia universale; cambiano col tipo di locale. Il conto (costo / prezzo × 100) è esatto.")
 
 
+# FOOD COST DI UN PIATTO (PR food-cost-piatto): le formule sono conti, non stime.
+#  costo riga      = quantità usata ÷ (1 − scarto%/100) × prezzo d'acquisto per unità
+#                    (€/kg → grammi ÷ 1000; €/l → ml ÷ 1000; €/pezzo → pezzi)
+#  costo a porzione = somma delle righe con prezzo ÷ porzioni
+#  prezzo netto    = prezzo di vendita ÷ (1 + IVA%/100) se dichiarato IVA inclusa; uguale se IVA esclusa
+#  food cost %     = costo a porzione ÷ prezzo netto × 100 ; margine = prezzo netto − costo a porzione
+# Convenzione dichiarata: costo e prezzo si confrontano entrambi SENZA IVA.
+# IVA proposta (modificabile): 10%, somministrazione di alimenti e bevande.
+IVA_SOMMINISTRAZIONE_PERC = 10.0
+FONTE_IVA_SOMMINISTRAZIONE = "DPR 633/1972, Tabella A, parte III, n. 121 (somministrazione di alimenti e bevande)"
+UNITA_PREZZO = ("kg", "l", "pz")   # €/kg, €/l, €/pezzo
+
+
 def fascia_food_cost(pct):
     v = float(pct)
     if v < FOOD_COST_SOGLIA_BASSA:
@@ -749,9 +778,9 @@ def descrizione_pubblica():
             "es": "Moldes: se escala por superficie (rectángulo: lado × lado; redondo: π × radio²), con el mismo grosor de masa.",
         },
         "food_cost": {
-            "it": f"Food cost: il conto è costo / prezzo × 100. Le soglie ({num_it(FOOD_COST_SOGLIA_BASSA)}% e {num_it(FOOD_COST_SOGLIA_ALTA)}%) sono un riferimento operativo (stima di mestiere, senza fonte con pagina), non una soglia universale. Scalatore d'impasto: acqua {num_it(SCALATORE_ACQUA_PCT)}% e sale {num_it(SCALATORE_SALE_PCT)}% sono valori d'esempio (stime di mestiere); il lievito è la stessa stima della regola unica.",
-            "en": f"Food cost: the maths is cost / price × 100. The thresholds ({num_it(FOOD_COST_SOGLIA_BASSA)}% and {num_it(FOOD_COST_SOGLIA_ALTA)}%) are an operational reference (a craft estimate, no page-cited source), not a universal threshold. Dough scaler: water {num_it(SCALATORE_ACQUA_PCT)}% and salt {num_it(SCALATORE_SALE_PCT)}% are example values (craft estimates); the yeast is the same estimate as the single rule.",
-            "es": f"Food cost: la cuenta es costo / precio × 100. Los umbrales ({num_it(FOOD_COST_SOGLIA_BASSA)}% y {num_it(FOOD_COST_SOGLIA_ALTA)}%) son una referencia operativa (estimación de oficio, sin fuente con página), no un umbral universal. Escalador de masa: agua {num_it(SCALATORE_ACQUA_PCT)}% y sal {num_it(SCALATORE_SALE_PCT)}% son valores de ejemplo (estimaciones de oficio); la levadura es la misma estimación de la regla única.",
+            "it": f"Food cost: il conto è costo / prezzo × 100. Le soglie ({num_it(FOOD_COST_SOGLIA_BASSA)}% e {num_it(FOOD_COST_SOGLIA_ALTA)}%) sono un riferimento operativo (stima di mestiere, senza fonte con pagina), non una soglia universale. Scalatore d'impasto: acqua {num_it(SCALATORE_ACQUA_PCT)}% e sale {num_it(SCALATORE_SALE_PCT)}% sono valori d'esempio (stime di mestiere); il lievito è la stessa stima della regola unica. Food cost di un piatto: costo di una riga = quantità usata ÷ (1 − scarto%) × prezzo d'acquisto (€/kg e €/l sui grammi o ml ÷ 1000, €/pezzo sui pezzi); costo a porzione = somma ÷ porzioni; con il prezzo IVA inclusa si scorpora l'IVA (prezzo ÷ (1 + IVA%)) e il food cost si calcola sul prezzo senza IVA, come i costi. IVA proposta {num_it(IVA_SOMMINISTRAZIONE_PERC)}% ({FONTE_IVA_SOMMINISTRAZIONE}), tipica della somministrazione e non universale: l'aliquota dipende dal tipo di operazione, va verificata con il proprio consulente ed è sempre modificabile.",
+            "en": f"Food cost: the maths is cost / price × 100. The thresholds ({num_it(FOOD_COST_SOGLIA_BASSA)}% and {num_it(FOOD_COST_SOGLIA_ALTA)}%) are an operational reference (a craft estimate, no page-cited source), not a universal threshold. Dough scaler: water {num_it(SCALATORE_ACQUA_PCT)}% and salt {num_it(SCALATORE_SALE_PCT)}% are example values (craft estimates); the yeast is the same estimate as the single rule. Dish food cost: cost of a line = amount used ÷ (1 − waste%) × purchase price (€/kg and €/l on grams or ml ÷ 1000, €/piece on pieces); cost per portion = sum ÷ portions; with a VAT-inclusive price the VAT is taken out (price ÷ (1 + VAT%)) and food cost is worked out on the price without VAT, like the costs. Suggested Italian VAT {num_it(IVA_SOMMINISTRAZIONE_PERC)}% ({FONTE_IVA_SOMMINISTRAZIONE}), typical for serving food and drink and not universal: the rate depends on the kind of transaction, should be checked with your accountant and is always editable.",
+            "es": f"Food cost: la cuenta es costo / precio × 100. Los umbrales ({num_it(FOOD_COST_SOGLIA_BASSA)}% y {num_it(FOOD_COST_SOGLIA_ALTA)}%) son una referencia operativa (estimación de oficio, sin fuente con página), no un umbral universal. Escalador de masa: agua {num_it(SCALATORE_ACQUA_PCT)}% y sal {num_it(SCALATORE_SALE_PCT)}% son valores de ejemplo (estimaciones de oficio); la levadura es la misma estimación de la regla única. Food cost de un plato: costo de una línea = cantidad usada ÷ (1 − desperdicio%) × precio de compra (€/kg y €/l sobre gramos o ml ÷ 1000, €/pieza sobre piezas); costo por porción = suma ÷ porciones; con el precio IVA incluido se descuenta el IVA (precio ÷ (1 + IVA%)) y el food cost se calcula sobre el precio sin IVA, como los costos. IVA italiano propuesto {num_it(IVA_SOMMINISTRAZIONE_PERC)}% ({FONTE_IVA_SOMMINISTRAZIONE}), típico del servicio de comidas y bebidas y no universal: el tipo depende de la operación, hay que verificarlo con el propio asesor y siempre es modificable.",
         },
         "controlli": {
             "it": "Valori impossibili (una percentuale fuori da 0–100, un peso negativo, un calo del 100%): nessun conto, te lo diciamo. Valori insoliti: il conto si fa, con un avviso; quelle soglie sono di mestiere.",
@@ -761,6 +790,7 @@ def descrizione_pubblica():
         "costanti": {
             "oiv_brix": [OIV_BRIX_MIN, OIV_BRIX_MAX],
             "food_cost_soglie": [FOOD_COST_SOGLIA_BASSA, FOOD_COST_SOGLIA_ALTA],
+            "iva_somministrazione_perc": IVA_SOMMINISTRAZIONE_PERC,
             "napoletana_stg": {"idratazione": NAPOLETANA_IDRATAZIONE, "sale_pct": NAPOLETANA_SALE_PCT,
                                "lievito_g_per_litro_acqua": NAPOLETANA_LIEVITO_G_PER_LITRO,
                                "lievito_pct_derivato": list(NAPOLETANA_LIEVITO_PCT_DERIVATO), "W": NAPOLETANA_STG["W"],
