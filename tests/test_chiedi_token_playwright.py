@@ -113,6 +113,9 @@ def test_collegato_gratuito_food_cost_col_listino_dell_account(browser, s):
     assert h.get("x-token") == t and h.get("x-device-id") == DEV_TEL
     assert set(s["reg"]["modelli"]) == {GW._MODEL_HAIKU}
     assert reg["errori_js"] == [] and card
+    # revisore 25/12: dove si vede il limite (collegato gratuito) c'è la quota condivisa
+    assert p.is_visible("#ctx-free")
+    assert "un altro account gratuito sullo stesso telefono non ne aggiunge" in p.inner_text("#ctx-free")
     ctx.close()
 
 
@@ -173,6 +176,8 @@ def test_anonimo_poi_accesso_sullo_stesso_telefono_non_riparte_da_zero(browser, 
     # il gate risponde 402: la pagina apre il riquadro di Matter Pro col titolo del server
     p.wait_for_selector(".ms-scrim:not([hidden]) .ms-title")
     assert "3 domande di oggi" in p.inner_text(".ms-scrim .ms-title")
+    # revisore 25/12: nel riquadro del limite c'è detto che la quota è condivisa (account + telefono)
+    assert "un altro account gratuito sullo stesso telefono" in p.inner_text(".ms-scrim .pw-quota")
     assert len(s["reg"]["modelli"]) == 3                 # nessuna chiamata al «modello» in più
     assert reg["richieste"][0]["headers"].get("x-token") == s["tok"]["free"]
     ctx.close()

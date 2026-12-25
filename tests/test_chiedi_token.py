@@ -352,3 +352,46 @@ def test_le_pagine_che_chiedono_mandano_l_identita_con_idH():
                 if percorso == "/chiedi" and m.group(0).startswith('fetch("/chiedi/stream'):
                     continue
                 assert re.search(r"headers\s*:\s*idH\(", blocco), (nome, percorso, blocco[:120])
+
+
+# ── riserva del revisore 25/12: la quota condivisa va detta dove si vede il limite ──
+# «La quota condivisa sul telefono con due account gratuiti va comunicata chiaramente.»
+
+QUOTA_PEZZI = {"it": ("3 domande", "account", "telefono", "un altro account gratuito"),
+               "en": ("3 questions", "account", "phone", "another free account"),
+               "es": ("3 preguntas", "cuenta", "teléfono", "otra cuenta gratuita")}
+
+
+def _chat_src():
+    import os
+    from js_funzioni import RADICE
+    with open(os.path.join(RADICE, "templates", "chat-nuovo.html"), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_riga_del_piano_gratuito_dice_la_quota_condivisa_nelle_tre_lingue():
+    import re
+    src = _chat_src()
+    riga = re.search(r"^\s*ctx_piano: \{(.*)\},$", src, re.M).group(1)
+    testi = dict(re.findall(r'(it|en|es):"([^"]+)"', riga))
+    assert set(testi) == {"it", "en", "es"}
+    for lingua, pezzi in QUOTA_PEZZI.items():
+        for pz in pezzi:
+            assert pz in testi[lingua], (lingua, pz)
+    # il testo IT è anche quello scritto nell'HTML, visibile prima del cambio lingua
+    assert 'data-i18n="ctx_piano">' + testi["it"] + "</p>" in src
+
+
+def test_riquadro_del_limite_dice_la_quota_condivisa_nelle_tre_lingue():
+    import re
+    src = _chat_src()
+    blocco = src[src.index("var QUOTA_CONDIVISA = {"):src.index("function mostraPaywall(pw, motivo)")]
+    testi = dict(re.findall(r'(it|en|es):"([^"]+)"', blocco))
+    assert set(testi) == {"it", "en", "es"}
+    for lingua, pezzi in QUOTA_PEZZI.items():
+        for pz in pezzi:
+            assert pz in testi[lingua], (lingua, pz)
+    # il 402 passa il motivo del server; la riga compare per account/dispositivo, non per la rete
+    assert "window.mostraPaywall(d.paywall || {}, d.motivo)" in src
+    assert '(motivo && motivo !== "rete") ? \'<p class="ms-sub pw-quota">\'' in src
+

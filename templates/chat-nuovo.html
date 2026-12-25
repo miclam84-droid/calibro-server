@@ -261,7 +261,7 @@
          Senza account → cosa si perde. Account Free → la regola del piano. Pro → niente.
          Il numero di domande rimaste arriva in fase 2 (oggi il browser non lo riceve). -->
     <p class="chat-ctx" id="ctx-anon" hidden><span data-i18n="ctx_salva">Senza account questa conversazione non viene salvata.</span> <a href="/account" data-i18n="ctx_crea">Crea un account</a></p>
-    <p class="chat-ctx" id="ctx-free" hidden data-i18n="ctx_piano">Piano gratuito: 3 domande al giorno.</p>
+    <p class="chat-ctx" id="ctx-free" hidden data-i18n="ctx_piano">Piano gratuito: 3 domande al giorno, una sola quota per account e per telefono: un altro account gratuito sullo stesso telefono non ne aggiunge.</p>
     <script>(function(){var tok="",pi="";try{tok=localStorage.getItem("matter_token")||"";pi=localStorage.getItem("matter_piano")||"";}catch(e){}
       if(!tok) document.getElementById("ctx-anon").hidden=false; else if(pi!=="pro") document.getElementById("ctx-free").hidden=false;})();</script>
     <form class="chat-form" id="form" autocomplete="off">
@@ -291,7 +291,8 @@ window.I18N_DICT = {
   problema_link: {it:"Ho un problema da risolvere →", en:"I have a problem to solve →", es:"Tengo un problema que resolver →"},
   ctx_salva: {it:"Senza account questa conversazione non viene salvata.", en:"Without an account this conversation is not saved.", es:"Sin cuenta esta conversación no se guarda."},
   ctx_crea: {it:"Crea un account", en:"Create an account", es:"Crea una cuenta"},
-  ctx_piano: {it:"Piano gratuito: 3 domande al giorno.", en:"Free plan: 3 questions a day.", es:"Plan gratuito: 3 preguntas al día."},
+  // revisore 25/12 (#840): la quota condivisa sul telefono va detta dove si vede il limite
+  ctx_piano: {it:"Piano gratuito: 3 domande al giorno, una sola quota per account e per telefono: un altro account gratuito sullo stesso telefono non ne aggiunge.", en:"Free plan: 3 questions a day, one quota per account and per phone: another free account on the same phone doesn't add more.", es:"Plan gratuito: 3 preguntas al día, una sola cuota por cuenta y por teléfono: otra cuenta gratuita en el mismo teléfono no añade más."},
   lista_aria: {it:"Conversazione con Matter", en:"Conversation with Matter", es:"Conversación con Matter"},
   domanda_ph: {it:"Scrivi la tua domanda…", en:"Write your question…", es:"Escribe tu pregunta…"},
   domanda_aria: {it:"La tua domanda", en:"Your question", es:"Tu pregunta"},
@@ -948,7 +949,7 @@ window.I18N_DICT = {
       if(res.status === 402 && (d.paywall || d.trial_esaurito)){
         // mostraPaywall vive nell'altro blocco <script> (con le sue dipendenze):
         // è esposta su window, qui la chiamo da lì. Fallback onesto se mancasse.
-        if(typeof window.mostraPaywall === "function"){ window.mostraPaywall(d.paywall || {}); }
+        if(typeof window.mostraPaywall === "function"){ window.mostraPaywall(d.paywall || {}, d.motivo); }
         else { aggiungiErrore(_L({it:"Hai usato le tue prove gratuite. Accedi per continuare con Matter Pro.", en:"You've used your free trials. Sign in to continue with Matter Pro.", es:"Has usado tus pruebas gratuitas. Inicia sesión para continuar con Matter Pro."})); }
         bloccaInvio(false); return;
       }
@@ -1170,7 +1171,12 @@ window.I18N_DICT = {
   // una decisione del gate, non del frontend. Riusa lo scrim/card del login.
   function _esc(s){ var n=document.createElement("div"); n.textContent=(s==null?"":String(s)); return n.innerHTML; }
   var pwScrim=null;
-  function mostraPaywall(pw){
+  // revisore 25/12 (#840): quando il limite scatta, si dice che la quota è condivisa (account +
+  // telefono). Non per il limite di rete (motivo «rete»), che ha già il suo testo dal server.
+  var QUOTA_CONDIVISA = {it:"Le 3 domande sono una quota unica per account e per telefono: contano anche quelle fatte senza accesso o con un altro account gratuito sullo stesso telefono.",
+    en:"The 3 questions are one quota per account and per phone: questions asked without signing in or with another free account on the same phone count too.",
+    es:"Las 3 preguntas son una única cuota por cuenta y por teléfono: también cuentan las hechas sin iniciar sesión o con otra cuenta gratuita en el mismo teléfono."};
+  function mostraPaywall(pw, motivo){
     pw = pw || {};
     if(!pwScrim){
       pwScrim=document.createElement("div");
@@ -1191,6 +1197,7 @@ window.I18N_DICT = {
       '<div class="ms-card" role="document">'
       + '<h2 class="ms-title">'+_esc(titolo)+'</h2>'
       + (sub ? '<p class="ms-sub">'+_esc(sub)+'</p>' : '')
+      + ((motivo && motivo !== "rete") ? '<p class="ms-sub pw-quota">'+_esc(LL(QUOTA_CONDIVISA))+'</p>' : '')
       + (li ? '<ul style="margin:10px 0;padding-left:18px;line-height:1.6">'+li+'</ul>' : '')
       + (prezzo ? '<p style="font-weight:700;font-size:1.12em;margin:8px 0 2px">'+_esc(prezzo)+'</p>' : '')
       + '<div class="ms-actions">'
