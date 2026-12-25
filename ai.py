@@ -864,7 +864,7 @@ def _haiku_raw(prompt, max_tokens=600):
     import ai_gateway as GW
     return GW.route_fast(prompt, max_tokens=max_tokens)
 
-def chiedi_mistral(prompt, history=None, usa_tools=True):
+def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None):
     """Nome storico mantenuto — ora usa AI Gateway route_chat con fallback automatico.
     I tools (calcola) vengono passati solo se il prompt contiene numeri — altrimenti
     Sonnet tende a fare tool_use su domande semplici esaurendo i token.
@@ -879,7 +879,11 @@ def chiedi_mistral(prompt, history=None, usa_tools=True):
         _ha_numeri = bool(_re2.search(r'\d+[\s,.]?\d*\s*(ml|g|kg|°|%|bar|L|cl)', prompt[-500:]))
         _tools_da_usare = _TOOLS if _ha_numeri else None
     try:
-        out = GW.route_chat(prompt, tools=_tools_da_usare, history=history)
+        # modello: quello del piano di chi chiede (PR chiedi-token); None = come prima
+        if modello:
+            out = GW.route_chat(prompt, tools=_tools_da_usare, history=history, modello=modello)
+        else:
+            out = GW.route_chat(prompt, tools=_tools_da_usare, history=history)
         if out:
             return _pulisci_markdown(out) if isinstance(out, str) else out
     except Exception as e:
