@@ -73,8 +73,8 @@ CATEGORIE = ("servizio_cifra", "azione_titolare", "rinnovo_revoca", "non_autoriz
 
 # ── Schema (D0 v2 §2.3, §2.10; addendum punto 1) ─────────────────────────────────────────
 # Nessuna chiave esterna verso utenti(id): cancellazione_account.py annulla tutto se trova un
-# vincolo verso utenti che non gestisce. Le tabelle entrano nel registro della cancellazione
-# con M2 (D0 v2 §10), quando nasce la prima rotta che scrive un collegamento.
+# vincolo verso utenti che non gestisce. Da M2 le tabelle sono nel registro della cancellazione
+# (cancellazione_account.TABELLE_COLLEGAMENTO), con le rotte che scrivono i collegamenti.
 _LISTA_AMBITI_SQL = "ARRAY[%s]::text[]" % ", ".join("'%s'" % a for a in sorted(AMBITI_CONCEDIBILI))
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS collegamento (

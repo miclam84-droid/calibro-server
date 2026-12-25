@@ -82,6 +82,9 @@
   .acc-stato p{ font-size:13.5px; color:var(--ink-soft); line-height:1.5; margin:8px 0 0; }
   .acc-stato .acc-email{ color:var(--ink); font-weight:600; }
   .acc-logout{ margin-top:18px; }
+  .acc-link-righe{ margin:14px 0 0; font-size:13px; color:var(--ink-soft); }
+  .acc-link-righe .acc-link{ margin-top:0; }
+  #acc-avviso-reset[hidden]{ display:none; }
 
   /* riga "Pro in arrivo": sobria, senza link di pagamento */
   .acc-pro-info{
@@ -167,6 +170,14 @@
       <div class="acc-pro-info" id="acc-pro-info" data-i18n-html="acc_pro_in_arrivo">
         <strong>Abbonamento Pro in arrivo.</strong> Le funzioni avanzate (voce e foto) arriveranno con un piano Pro. Non è ancora attivabile: per ora l'account è gratuito e serve a non perdere i tuoi dati.
       </div>
+
+      <!-- D0 M2: servizi esterni collegati (Cifra) e revoca totale. Dopo un reset della password
+           (Q3: il reset NON revoca) un avviso porta a Sicurezza, finché non la si apre. -->
+      <div class="acc-pro-info" id="acc-avviso-reset" hidden>
+        <span data-i18n="acc_avviso_reset">Hai reimpostato la password: i servizi esterni collegati (per esempio Cifra) restano collegati.</span>
+        <a href="/account/sicurezza" data-i18n="acc_vai_sicurezza">Controlla in Sicurezza</a>
+      </div>
+      <p class="acc-link-righe"><a class="acc-link" href="/account/collegamenti" id="acc-collegamenti" data-i18n="acc_collegamenti">Collegamenti</a> · <a class="acc-link" href="/account/sicurezza" id="acc-sicurezza" data-i18n="acc_sicurezza">Sicurezza</a></p>
 
       <div class="acc-logout">
         <button type="button" class="btn btn--ghost btn--block" id="btn-logout" data-i18n="acc_esci">Esci</button>
@@ -318,6 +329,10 @@ window.I18N_DICT = {
   acc_reset_conferma_intro: {it:"Scegli una nuova password per il tuo account.", en:"Choose a new password for your account.", es:"Elige una nueva contraseña para tu cuenta."},
   acc_imposta_password: {it:"Imposta la password", en:"Set the password", es:"Establecer la contraseña"},
   acc_esci: {it:"Esci", en:"Sign out", es:"Salir"},
+  acc_collegamenti: {it:"Collegamenti", en:"Connections", es:"Conexiones"},
+  acc_sicurezza: {it:"Sicurezza", en:"Security", es:"Seguridad"},
+  acc_avviso_reset: {it:"Hai reimpostato la password: i servizi esterni collegati (per esempio Cifra) restano collegati.", en:"You reset your password: connected external services (for example Cifra) stay connected.", es:"Has restablecido la contraseña: los servicios externos conectados (por ejemplo Cifra) siguen conectados."},
+  acc_vai_sicurezza: {it:"Controlla in Sicurezza", en:"Check in Security", es:"Revisa en Seguridad"},
   acc_sei_dentro: {it:"Sei collegato", en:"You're signed in", es:"Has iniciado sesión"},
   // elimina account — testi della spec SPEC-CANCELLAZIONE-ACCOUNT §5 (PR #790); l'esito è il testo del server
   acc_cancella_btn: {it:"Elimina account", en:"Delete account", es:"Eliminar cuenta"},
@@ -466,6 +481,9 @@ window.I18N_DICT = {
 
     montaSposta();
 
+    var avvisoReset = $("acc-avviso-reset");
+    if(avvisoReset){ try{ avvisoReset.hidden = localStorage.getItem("matter_avviso_reset") !== "1"; }catch(e){} }
+
     // riga "Pro in arrivo" visibile solo se NON Pro (chi è già Pro non ha nulla da attendere)
     var proInfo = $("acc-pro-info");
     if(proInfo) proInfo.style.display = isPro() ? "none" : "";
@@ -591,6 +609,7 @@ window.I18N_DICT = {
       var j=res.j||{};
       if(res.ok){
         mostraMsg(msg, j.messaggio || LL({it:"Password aggiornata. Ora puoi accedere.", en:"Password updated. You can sign in now.", es:"Contraseña actualizada. Ya puedes iniciar sesión."}), "ok");
+        try{ localStorage.setItem("matter_avviso_reset", "1"); }catch(e){}   // Q3: avviso dopo il reset
         setTimeout(function(){ form.hidden=true; vaiTab("accedi"); }, 1600);
       } else {
         mostraMsg(msg, j.errore || LL({it:"Link non valido o scaduto. Richiedine uno nuovo.", en:"Invalid or expired link. Request a new one.", es:"Enlace no válido o caducado. Solicita uno nuevo."}), "err");
