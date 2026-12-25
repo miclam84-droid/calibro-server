@@ -228,12 +228,25 @@ _PAROLE_DEBOLI = {
     "consistenza","colore","sapore","gusto","aspetto","odore","profumo","risultato","prodotto",
     "preparato","preparata","preparati","preparate","riuscito","riuscita","riuscite",
     "venuto","venuta","venuti","venute","fatto","fatta","fatti","fatte","problema","difetto","piatto",
+    # LOTTO 13 (giro 23/12): verbi e avverbi GENERICI. «separa» agganciava la chiarificazione del
+    # vino («la caseina non si separa») a una maionese impazzita: da soli non ancorano più.
+    "separa","separano","separata","separato","separati","separate","separazione","separarsi",
+    "diventa","diventano","diventato","diventata","mentre","aggiungo","aggiungi","aggiunge",
+    "aggiunto","aggiunta","aggiunti","aggiunte","aggiungere",
 }
+
+# punteggiatura -> spazio: «impazzisce:» e «l'olio» devono diventare «impazzisce» e «olio».
+_RE_PUNTEGGIATURA = re.compile(r"[^\w\s]+", re.UNICODE)
+
+
+def _tokens(testo):
+    """Testo minuscolo senza punteggiatura, spezzato in parole. Funzione pura."""
+    return _RE_PUNTEGGIATURA.sub(" ", (testo or "").lower()).split()
 
 
 def _parole_sintomo(sintomo):
-    """Parole di CONTENUTO di un sintomo (>3 lettere, non stopword). Funzione pura."""
-    return set(w for w in (sintomo or "").lower().split() if len(w) > 3 and w not in _STOP_SINTOMO)
+    """Parole di CONTENUTO di un sintomo (>3 lettere, non stopword, senza punteggiatura). Funzione pura."""
+    return set(w for w in _tokens(sintomo) if len(w) > 3 and w not in _STOP_SINTOMO)
 
 
 def _rilevanza_patrimonio(parole, sintomo_protocollo):
@@ -246,8 +259,9 @@ def _rilevanza_patrimonio(parole, sintomo_protocollo):
     bonus. Cosi' i carciofi non pescano piu' ipotesi di pasta solo perche' entrambi "duri"."""
     if not parole:
         return 0
-    s = (sintomo_protocollo or "").lower()
-    s_tok = set(s.split())
+    s_tok_l = _tokens(sintomo_protocollo)
+    s = " ".join(s_tok_l)
+    s_tok = set(s_tok_l)
     comuni = parole & s_tok
     specifiche = {p for p in comuni if p not in _PAROLE_DEBOLI}
     if specifiche:
@@ -256,6 +270,98 @@ def _rilevanza_patrimonio(parole, sintomo_protocollo):
     # nessun token specifico esatto: match debole per CONTENIMENTO, ma solo su parole
     # specifiche lunghe (>=5). Una parola generica non aggancia mai da sola.
     return sum(1 for p in parole if p not in _PAROLE_DEBOLI and len(p) >= 5 and p in s)
+
+
+_DISCIPLINE_SEMPRE = {"", "trasversale"}
+
+
+def _cause_dal_patrimonio(sintomo, disciplina, protocolli, limite=5):
+    """LOTTO 13 — cause del PATRIMONIO per /v1/diagnosi (funzione pura, testabile senza DB).
+
+    ``protocolli``: iterabile di (nome, data) dei nodi Protocollo con diagnosi.
+    Regole (giro 23/12, «la mia maionese impazzisce» → «pH troppo alto» del vino):
+    1. parole senza punteggiatura; i verbi generici (separa, diventa, aggiungo...) non ancorano;
+    2. il NOME del protocollo conta: se il sintomo nomina una parola specifica che sta nel nome di
+       un protocollo con diagnosi (maionese → «Maionese classica emulsionata»; se ne nomina più
+       d'una vale la prima nella frase), le diagnosi di quel protocollo entrano anche se il loro sintomo usa
+       altre parole («emulsione rotta»), e il nome aggiunge punteggio;
+    3. filtro per INGREDIENTE/preparazione: con una parola nominata, restano solo le diagnosi dei
+       protocolli che la portano nel nome o il cui sintomo la contiene;
+    4. filtro per DISCIPLINA (data o dedotta): restano la stessa disciplina, «trasversale» e i
+       protocolli senza disciplina; un protocollo di altra disciplina passa solo se il sintomo lo
+       nomina E il sintomo della diagnosi combacia.
+    Dedup per testo della causa, ordinate per punteggio, al massimo ``limite``."""
+    parole = _parole_sintomo(sintomo)
+    if not parole:
+        return []
+    specifiche = {p for p in parole if p not in _PAROLE_DEBOLI}
+    disc = (disciplina or "").strip().lower()
+    righe = []
+    for nome, data in (protocolli or []):
+        dd = data if isinstance(data, dict) else {}
+        diag = [dg for dg in (dd.get("diagnosi") or []) if isinstance(dg, dict)]
+        if diag:
+            righe.append((nome, dd, diag, specifiche & set(_tokens(nome))))
+    # parole del sintomo che nominano almeno un protocollo con diagnosi (l'ingrediente o la
+    # preparazione). Ne tengo UNA: la prima nella frase, di solito il soggetto. In «la mia maionese
+    # impazzisce ... aggiungo l'olio» l'àncora è «maionese», non «olio» (che è nel nome di
+    # gnocco fritto all'olio, spaghetti aglio olio, pane all'olio...).
+    nel_qualche_nome = set()
+    for _r in righe:
+        nel_qualche_nome |= _r[3]
+    nominate = set()
+    for _w in _tokens(sintomo):
+        if _w in nel_qualche_nome:
+            nominate = {_w}
+            break
+    scored = []
+    for nome, dd, diag, nel_nome_tutte in righe:
+        nel_nome = bool(nel_nome_tutte & nominate)
+        p_disc = str(dd.get("disciplina", "") or "").strip().lower()
+        in_disc = (not disc) or p_disc in _DISCIPLINE_SEMPRE or p_disc == disc
+        if not in_disc and not nel_nome:
+            continue
+        # 2 per parola: un nome che combacia pesa meno di un sintomo che combacia (3 per parola)
+        bonus_nome = 2 * len(nel_nome_tutte) if nel_nome else 0
+        for dg in diag:
+            s_dg = str(dg.get("sintomo", ""))
+            if nominate and not nel_nome and not (nominate & set(_tokens(s_dg))):
+                continue
+            sc_s = _rilevanza_patrimonio(parole, s_dg)
+            if not in_disc and sc_s <= 0:
+                continue
+            score = sc_s + bonus_nome
+            if score > 0:
+                scored.append((score, {"causa": dg.get("causa", ""), "correzione": dg.get("correzione", ""),
+                                       "da_protocollo": nome, "sintomo": dg.get("sintomo", "")}))
+    scored.sort(key=lambda t: -t[0])
+    out, visti = [], set()
+    for _sc, c in scored:
+        k = (c.get("causa") or "").strip().lower()
+        if k and k not in visti:
+            visti.add(k)
+            out.append(c)
+        if len(out) >= limite:
+            break
+    return out
+
+
+_SEGNAPOSTO_SENSORI = {"cosa osservare", "...", "vista/tatto/olfatto"}
+
+
+def _togli_segnaposto_sensori(sensori):
+    """Scarta i «sensori da controllare» che sono il segnaposto dello schema ricopiato dall'AI
+    («vista/tatto/olfatto» — «cosa osservare»): un riquadro vuoto non aiuta. Funzione pura."""
+    out = []
+    for x in (sensori or []):
+        if not isinstance(x, dict):
+            continue
+        dom = str(x.get("domanda", "") or "").strip().lower()
+        sen = str(x.get("sensore", "") or "").strip().lower()
+        if not dom or dom in _SEGNAPOSTO_SENSORI or sen in _SEGNAPOSTO_SENSORI:
+            continue
+        out.append(x)
+    return out
 
 
 def _fondi_cause(patrimonio, ai):
@@ -5871,31 +5977,16 @@ def diagnosi_interattiva():
     try:
         conn = _get_conn(); cur = conn.cursor()
         # 1. cerco nelle DIAGNOSI dei protocolli un sintomo simile (patrimonio esistente)
-        cur.execute("""SELECT name, data FROM nodes WHERE type='Protocollo' AND data->'diagnosi' IS NOT NULL LIMIT 500""")
-        # Match col patrimonio: RILEVANTE e LIMITATO. Prima togliamo le parole vuote ("troppo"/"poco"
-        # matchavano tutto → 150+ cause-spazzatura), poi ordiniamo per rilevanza, dedup e cap a 5.
+        # LOTTO 13: tutti i protocolli con diagnosi (prima LIMIT 500 senza ordine su ~600: alcuni
+        # restavano fuori a caso). Match col patrimonio: parole senza punteggiatura, verbi generici
+        # deboli, nome del protocollo, filtro per ingrediente e per disciplina (_cause_dal_patrimonio).
+        cur.execute("""SELECT name, data FROM nodes WHERE type='Protocollo' AND data->'diagnosi' IS NOT NULL LIMIT 5000""")
         sint_l = sintomo.lower()
-        parole = _parole_sintomo(sint_l)
-        _scored = []
+        _protocolli = []
         for nome, data in cur.fetchall():
-            dd = data if isinstance(data,dict) else json.loads(data)
-            for dg in dd.get("diagnosi",[]):
-                s = str(dg.get("sintomo","")).lower()
-                score = _rilevanza_patrimonio(parole, s)
-                if score > 0:
-                    # `sintomo` = il sintomo della ricetta che ha fatto match: è il NESSO
-                    # (perché questa ricetta genera l'ipotesi), da mostrare nel frontend.
-                    _scored.append((score, {"causa":dg.get("causa",""),"correzione":dg.get("correzione",""),
-                                            "da_protocollo":nome,"sintomo":dg.get("sintomo","")}))
-        _scored.sort(key=lambda t: -t[0])
-        cause_trovate = []
-        _visti_c = set()
-        for _sc, _c in _scored:
-            _k = (_c.get("causa") or "").strip().lower()
-            if _k and _k not in _visti_c:
-                _visti_c.add(_k); cause_trovate.append(_c)
-            if len(cause_trovate) >= 5:
-                break
+            _protocolli.append((nome, data if isinstance(data, dict) else json.loads(data)))
+        # `sintomo` di ogni causa = il sintomo della ricetta che ha fatto match: è il NESSO.
+        cause_trovate = _cause_dal_patrimonio(sintomo, disciplina, _protocolli, limite=5)
         cause_ctx = json.dumps(cause_trovate[:5],ensure_ascii=False) if cause_trovate else "nessuna nel patrimonio"
         risultato = {"sintomo_interpretato":sintomo,"fenomeno":"","cause":[],"sensori_da_controllare":[]}
         # ONESTA' DEI DATI: le cause del PATRIMONIO (da fonte) vanno SEMPRE nella risposta, anche
@@ -5968,6 +6059,8 @@ def diagnosi_interattiva():
         # il patrimonio ha diagnosi pertinenti. `risultato["cause"]` qui contiene le cause AI (o []).
         cause_ai = risultato.get("cause") if isinstance(risultato.get("cause"), list) else []
         risultato["cause"] = _fondi_cause(cause_patrimonio, cause_ai)
+        # LOTTO 13: niente riquadro «Vista — cosa osservare» vuoto (segnaposto dello schema)
+        risultato["sensori_da_controllare"] = _togli_segnaposto_sensori(risultato.get("sensori_da_controllare"))
         # Se abbiamo riconosciuto un fenomeno sorgentato dal sintomo, è LUI a comandare: nome
         # coerente + causalita_fonte verificata attaccata direttamente, saltando il lookup per
         # nome (che altrimenti potrebbe ripescare un fenomeno generico come "idratazione").
