@@ -113,6 +113,8 @@
   .legenda .mk .dot{width:13px;height:13px;border-radius:50%;background:var(--ind);border:1.5px solid var(--ind-bordo)}
   .legenda .mk .ring{width:12px;height:12px;border-radius:50%;border:2px solid var(--contrasto)}
   .legenda .mk .ringt{width:12px;height:12px;border-radius:50%;border:1.5px dashed var(--ink-soft)}
+  .due-modi{margin-top:14px; font-size:13px; color:var(--ink-soft); line-height:1.5}
+  .due-modi strong{color:var(--ink); font-weight:600}
 
   /* barre "tutti i legami": seconda modalità di lettura (confronta e ordina) */
   .barre-wrap[hidden]{display:none !important}
@@ -225,7 +227,7 @@
         <h1 class="scopri-centro" id="centro-nome">…</h1>
       </div>
     </div>
-    <p class="scopri-sub" id="centro-sub" data-i18n="scopri_sub">Lo spessore di un legame è il numero di composti aromatici che i due ingredienti condividono davvero. Tocca un vicino per ricentrare, tocca un legame per vederne la prova. Mostriamo le relazioni documentate finora: l’assenza di un legame non è una bocciatura.</p>
+    <p class="scopri-sub" id="centro-sub" data-i18n="scopri_sub">Lo spessore di un legame è il numero di composti aromatici che i due ingredienti condividono davvero. Tocca un vicino per ricentrare, tocca un legame per vederne la prova. Mostriamo le relazioni mappate finora: l’assenza di un legame non è una bocciatura.</p>
     <div class="scopri-foto-cred" id="centro-foto-cred" hidden></div>
     <div class="scopri-azioni">
       <a class="btn" id="vai-lab" href="/scopri-nuovo" data-i18n="apri_lab">Apri il laboratorio →</a>
@@ -247,6 +249,9 @@
     <span class="lg"><span class="mk"><span class="ring"></span></span><span><strong data-i18n="lg_contr">Contrasto</strong> <span data-i18n="lg_contr_d">· relazione qualitativa</span></span></span>
     <span class="lg"><span class="mk"><span class="ringt"></span></span><span><strong data-i18n="lg_trad">Tradizione</strong> <span data-i18n="lg_trad_d">· abbinamento documentato</span></span></span>
   </div>
+
+  <!-- I DUE MODI DI ABBINARE: frase fissa, sempre visibile (stesso testo nel Lab ingrediente) -->
+  <p class="due-modi" id="due-modi" data-i18n-html="due_modi"><strong>Due modi di abbinare.</strong> Per <strong>analogia</strong>: ingredienti con aromi in comune — è ciò che misura la parentela molecolare. Per <strong>contrasto</strong>: sapori opposti che si bilanciano — acido/grasso, dolce/amaro, sapido/dolce, fresco/caldo, croccante/cremoso. L’affinità molecolare è un suggerimento, non una legge: secondo Ahn et al. (2011) le cucine nordamericane ed europee occidentali tendono a usare coppie con composti in comune, quelle dell’Asia orientale e dell’Europa meridionale (compresa l’italiana) tendono a evitarle.</p>
 
   <div class="barre-wrap" id="barre-wrap" hidden>
     <div class="barre-h" data-i18n="tutti_legami">Tutti i legami</div>
@@ -278,7 +283,7 @@ window.I18N_DICT = {
   centra_aria:{it:"Centra la vista su un ingrediente", en:"Centre the view on an ingredient", es:"Centra la vista en un ingrediente"},
   centra_btn: {it:"Centra", en:"Centre", es:"Centrar"},
   al_centro:  {it:"Al centro della rete", en:"At the centre of the map", es:"En el centro de la red"},
-  scopri_sub: {it:"Lo spessore di un legame è il numero di composti aromatici che i due ingredienti condividono davvero. Tocca un vicino per ricentrare, tocca un legame per vederne la prova. Mostriamo le relazioni documentate finora: l’assenza di un legame non è una bocciatura.", en:"The thickness of a link is the number of aroma compounds the two ingredients really share. Tap a neighbour to re-centre, tap a link to see its evidence. We show the relations documented so far: a missing link is not a rejection.", es:"El grosor de un vínculo es el número de compuestos aromáticos que los dos ingredientes comparten de verdad. Toca un vecino para recentrar, toca un vínculo para ver su evidencia. Mostramos las relaciones documentadas hasta ahora: la ausencia de un vínculo no es un rechazo."},
+  scopri_sub: {it:"Lo spessore di un legame è il numero di composti aromatici che i due ingredienti condividono davvero. Tocca un vicino per ricentrare, tocca un legame per vederne la prova. Mostriamo le relazioni mappate finora: l’assenza di un legame non è una bocciatura.", en:"The thickness of a link is the number of aroma compounds the two ingredients really share. Tap a neighbour to re-centre, tap a link to see its evidence. We show the relations mapped so far: a missing link is not a rejection.", es:"El grosor de un vínculo es el número de compuestos aromáticos que los dos ingredientes comparten de verdad. Toca un vecino para recentrar, toca un vínculo para ver su evidencia. Mostramos las relaciones mapeadas hasta ahora: la ausencia de un vínculo no es un rechazo."},
   lg_base:    {it:"Parentela molecolare", en:"Molecular kinship", es:"Parentesco molecular"},
   lg_base_d:  {it:"· composti condivisi", en:"· shared compounds", es:"· compuestos compartidos"},
   lg_contr:   {it:"Contrasto", en:"Contrast", es:"Contraste"},
@@ -289,7 +294,10 @@ window.I18N_DICT = {
   legame_h:   {it:"Legame", en:"Link", es:"Vínculo"},
   chiudi:     {it:"Chiudi", en:"Close", es:"Cerrar"},
   foto_fonte_aria: {it:"Mostra la fonte della foto", en:"Show the photo source", es:"Muestra la fuente de la foto"},
-  tela_aria: {it:"Rete dei sapori dell'ingrediente", en:"Flavour map of the ingredient", es:"Red de sabores del ingrediente"}
+  tela_aria: {it:"Rete dei sapori dell'ingrediente", en:"Flavour map of the ingredient", es:"Red de sabores del ingrediente"},
+  due_modi: {it:"<strong>Due modi di abbinare.</strong> Per <strong>analogia</strong>: ingredienti con aromi in comune — è ciò che misura la parentela molecolare. Per <strong>contrasto</strong>: sapori opposti che si bilanciano — acido/grasso, dolce/amaro, sapido/dolce, fresco/caldo, croccante/cremoso. L’affinità molecolare è un suggerimento, non una legge: secondo Ahn et al. (2011) le cucine nordamericane ed europee occidentali tendono a usare coppie con composti in comune, quelle dell’Asia orientale e dell’Europa meridionale (compresa l’italiana) tendono a evitarle.",
+    en:"<strong>Two ways to pair.</strong> By <strong>analogy</strong>: ingredients with aromas in common — what molecular kinship measures. By <strong>contrast</strong>: opposite tastes that balance each other — acid/fat, sweet/bitter, savoury/sweet, cool/warm, crunchy/creamy. Molecular affinity is a suggestion, not a law: according to Ahn et al. (2011), North American and Western European cuisines tend to use pairs that share compounds, while East Asian and Southern European cuisines (Italian included) tend to avoid them.",
+    es:"<strong>Dos maneras de combinar.</strong> Por <strong>analogía</strong>: ingredientes con aromas en común — es lo que mide el parentesco molecular. Por <strong>contraste</strong>: sabores opuestos que se equilibran — ácido/graso, dulce/amargo, salado/dulce, fresco/cálido, crujiente/cremoso. La afinidad molecular es una sugerencia, no una ley: según Ahn et al. (2011), las cocinas norteamericanas y de Europa occidental tienden a usar pares con compuestos en común; las de Asia oriental y del sur de Europa (incluida la italiana) tienden a evitarlos."}
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
@@ -436,9 +444,9 @@ window.I18N_DICT = {
       }) + '</p>';
     } else if (crit === "contrasto") {
       html += '<p class="sheet-coppia" style="margin-top:12px">' + _L({
-        it:"Relazione di <strong>contrasto</strong> documentata e curata a mano. ",
-        en:"A <strong>contrast</strong> relation, documented and hand-curated. ",
-        es:"Relación de <strong>contraste</strong> documentada y curada a mano. "
+        it:"Relazione di <strong>contrasto</strong> qualitativa, da verificare al banco: non distinguiamo ancora se viene da un elenco scritto a mano o da una stima dell'AI. ",
+        en:"A qualitative <strong>contrast</strong> relation, to be checked at the bench: we don't yet tell apart whether it comes from a hand-written list or from an AI estimate. ",
+        es:"Relación de <strong>contraste</strong> cualitativa, por verificar en la mesa: aún no distinguimos si viene de una lista escrita a mano o de una estimación de la IA. "
       }) +
               (n !== null ? '' : _L({
                 it:"Senza un conteggio di sostanze in comune: non è un legame molecolare misurato.",
