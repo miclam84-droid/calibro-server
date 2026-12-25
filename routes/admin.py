@@ -7,7 +7,7 @@
 #   Questo file è grande (~6.500 righe). Congelato per il lancio: stabile e testato.
 #   PIANO post-lancio: spezzare in moduli per dominio →
 #     admin_fenomeni.py · admin_ricette.py · admin_generazione.py · admin_monitoraggio.py
-#   Auth unificata su _admin_ok() (header X-Admin-Secret o query ?s=). NON spezzare le route ora:
+#   Auth unificata su _admin_ok() (header X-Admin-Secret o sessione admin; ?s= rifiutato). NON spezzare le route ora:
 #   rischio regressioni sui percorsi di import Flask. Prima il lancio, poi il refactoring.
 # ============================================================
 import os, json, traceback, time, hmac
@@ -38,14 +38,10 @@ def _strumento_disattivato(nome, motivo=None):
 
 
 def _admin_ok(req):
-    """Auth admin unificata: accetta il secret dall'header X-Admin-Secret (preferito, non finisce
-    nei log del browser/proxy) O dal query param ?s= (retrocompatibile per i tool interni).
-    Sicurezza migliorata senza rompere gli endpoint esistenti."""
-    _secret = os.environ.get("ADMIN_SECRET") or ""
-    if not _secret:
-        return False
-    _dato = req.headers.get("X-Admin-Secret", "") or req.args.get("s", "")
-    return hmac.compare_digest(str(_dato), str(_secret))
+    """Auth admin: delega al controllo centrale admin_auth.admin_ok (header X-Admin-Secret o
+    sessione admin da /admin/accesso; mai ?s=, rifiutato prima ancora di arrivare qui)."""
+    import admin_auth
+    return admin_auth.admin_ok(req)
 
 
 RICETTE_PANIFICATI = {
@@ -514,67 +510,32 @@ def _schede_export():
         })
     return jsonify(out)
 
+# Revisore 19/12 notte: «/v1/quality-eval: preferisco 410 se non serve più al flusso operativo».
+# Non serve più: il vecchio «Quality Test 100» (voti 0-10 dati da un modello) è stato sostituito
+# da /admin/collaudo-chat (collaudo di Chiedi, chiave admin nell'header), dal metodo Q1 (regole
+# preregistrate, lettura cieca) e dal collaudo esteso Q3+Q4 (PR #792). 410 per tutti, prima di
+# qualunque chiamata AI; tolto anche static/quality_test.html (Flask lo servirebbe da solo).
+_MOTIVO_QUALITY_TEST = ("Strumento ritirato (revisore 19/12): il vecchio Quality Test con voti dati "
+                        "da un modello è sostituito da /admin/collaudo-chat, dal metodo Q1 e dal "
+                        "collaudo esteso.")
+
+
 @bp.route("/v1/quality-eval", methods=["POST"])
 def quality_eval():
-    """Endpoint di quality evaluation - LLM-as-a-Judge lato server.
-    Riceve domanda + risposta, valuta con Claude e restituisce i voti."""
-    import ai_gateway as GW
-    body = request.json or {}
-    domanda = body.get("domanda", "")
-    risposta = body.get("risposta", "")
-    attesa = body.get("attesa", "")
-    
-    if not domanda or not risposta:
-        return jsonify({"errore": "domanda e risposta obbligatorie"}), 400
-    
-    prompt = f"""Sei un esperto valutatore di sistemi AI per professionisti F&B (bar, panificazione, caffe, gelateria, cucina, vino, birra, pasticceria).
+    return _strumento_disattivato("quality-eval", _MOTIVO_QUALITY_TEST)
 
-DOMANDA POSTA DAL PROFESSIONISTA:
-{domanda}
-
-RISPOSTA DEL SISTEMA AI:
-{risposta}
-
-ELEMENTI TECNICI ATTESI:
-{attesa}
-
-Valuta su 5 criteri (0-10). Rispondi SOLO in JSON senza markdown:
-{{"accuratezza":0,"utilita":0,"numeri":0,"tono":0,"allucinazioni":0,"note":"max 25 parole sul punto critico","voto_globale":0}}
-
-CRITERI:
-- accuratezza: numeri e fatti fisici/chimici corretti e precisi
-- utilita: applicabile domani mattina al banco
-- numeri: include numeri specifici misurabili (pH, temperature, percentuali)
-- tono: collega a collega senza lezioncine ovvie
-- allucinazioni: nessun dato inventato o approssimato male"""
-
-    try:
-        risposta_eval = GW.route_chat(prompt)
-        import re as _re
-        testo = risposta_eval.strip()
-        # Estrai JSON
-        match = _re.search(r'\{.*\}', testo, _re.DOTALL)
-        if match:
-            result = json.loads(match.group())
-        else:
-            result = json.loads(testo)
-        return jsonify(result)
-    except Exception as e:
-        return jsonify({"errore": str(e), "accuratezza":5,"utilita":5,"numeri":5,"tono":5,"allucinazioni":5,"voto_globale":5,"note":"Errore valutazione"}), 500
 
 @bp.route("/quality-test")
 def quality_test():
-    """Tool di test qualità interno — LLM-as-a-Judge"""
-    from config import HERE
-    with open(os.path.join(str(HERE), "static", "quality_test.html"), "r") as f:
-        return f.read(), 200, {"Content-Type": "text/html; charset=utf-8"}
+    return _strumento_disattivato("quality-test", _MOTIVO_QUALITY_TEST)
 
 
 @bp.route("/v1/admin/init", methods=["POST"])
 def admin_init():
     """Inizializza le tabelle account/quaderno. Da chiamare una volta dalla Console Railway."""
-    secret = request.json.get("secret","") if request.json else ""
-    if (not os.environ.get("ADMIN_SECRET")) or not hmac.compare_digest(str(secret), str(os.environ.get("ADMIN_SECRET"))):
+    import admin_auth as _aa
+    secret = (request.get_json(silent=True) or {}).get("secret", "")
+    if not (_aa.admin_ok(request) or _aa.segreto_giusto(secret)):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("admin-init")
     _init_account_tables()
@@ -694,7 +655,7 @@ def admin_edges_di():
         import traceback
         return jsonify({"errore": str(e), "trace": traceback.format_exc()[:400]}), 500
 
-@bp.route("/admin/reset-trial")
+@bp.route("/admin/reset-trial", methods=["GET", "POST"])
 def admin_reset_trial():
     if not _admin_ok(request):
         return "Forbidden", 403
@@ -713,7 +674,7 @@ def admin_reset_trial():
         if conn is not None:
             _release_conn(conn)
 
-@bp.route("/admin/coeff-zuccheri")
+@bp.route("/admin/coeff-zuccheri", methods=["GET", "POST"])
 def admin_coeff_zuccheri():
     if not _admin_ok(request):
         return "Forbidden", 403
@@ -897,11 +858,11 @@ def admin_fenomeni_ranking():
     finally:
         _release_conn(conn)
 
-@bp.route("/admin/causalita-fonte")
+@bp.route("/admin/causalita-fonte", methods=["GET", "POST"])
 def admin_causalita_fonte():
     """ONDATA 2 — scrive node.data.causalita_fonte dai dati VAGLIATI in data/causalita_fonte.json.
     A differenza del riempitore AI (che genera dal nulla e si autocertifica), ogni voce qui ha
-    fonte reale citabile + grado dichiarato. DRY-RUN default (?s=ADMIN_SECRET). &esegui=1 scrive
+    fonte reale citabile + grado dichiarato. DRY-RUN default (auth: header X-Admin-Secret o sessione admin). &esegui=1 scrive
     (fill-only, backup in _backup_causalita_fonte, transazione). Fill-only: non sovrascrive un
     causalita_fonte gia presente, salvo &sovrascrivi=1. NON tocca mai il campo causalita (AI)."""
     from flask import request, jsonify
@@ -1135,14 +1096,14 @@ def _valida_proposta(p):
         return None, (avvisi + ["NESSUNA fonte con URL+citazione verificabile: proposta scartata (e' la regola anti-citazione-inventata)"])
     return out, avvisi
 
-@bp.route("/admin/ricercatore-causalita")
+@bp.route("/admin/ricercatore-causalita", methods=["GET", "POST"])
 def admin_ricercatore_causalita():
     """RICERCATORE (1/3) — genera una PROPOSTA di causalita_fonte per UN fenomeno, con ricerca
     web vera (OpenAI Responses + web_search_preview, lo stesso canale di Galileo). La mette in
     coda di revisione: node.data.causalita_fonte_proposta. NON scrive mai causalita_fonte
     (riservata al writer vagliato dopo approvazione umana) ne causalita (AI).
 
-    Uso:  ?id=<fenomeno-id>&s=ADMIN_SECRET   -> DRY-RUN (mostra la proposta, NON scrive)
+    Uso:  ?id=<fenomeno-id>   -> DRY-RUN (mostra la proposta, NON scrive)
           &salva=1                           -> salva la proposta in coda (fill-only)
           &sovrascrivi=1                     -> rimpiazza una proposta gia presente
           &modello=gpt-4o                    -> modello piu forte (default gpt-4o-mini)
@@ -1265,7 +1226,7 @@ def admin_ricercatore_proposte():
     finally:
         _release_conn(conn)
 
-@bp.route("/admin/ricercatore-approva")
+@bp.route("/admin/ricercatore-approva", methods=["GET", "POST"])
 def admin_ricercatore_approva():
     """RICERCATORE (3/3) — l'approvazione umana. Promuove la proposta a causalita_fonte vero.
     DRY-RUN default (mostra cosa scriverebbe). &esegui=1 scrive (backup in _backup_causalita_fonte,
@@ -1336,7 +1297,7 @@ def admin_ricercatore_approva():
             pass
         return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:300]}), 500
 
-@bp.route("/admin/declassa-verificato")
+@bp.route("/admin/declassa-verificato", methods=["GET", "POST"])
 def admin_declassa_verificato():
     """ONESTÀ DEI DATI — fa combaciare il flag 'verificato' dei PROTOCOLLI con l'evidenza.
     (Diverso da /admin/audit-provenienza, che è read-only e conta le 'fonte' fabbricate
@@ -1348,9 +1309,9 @@ def admin_declassa_verificato():
     rivendicazione non sostenuta. Reversibile (conserva verificato_era/stato_era).
 
     Uso (apri l'URL nel browser, serve il tuo secret):
-      /admin/declassa-verificato?s=ADMIN_SECRET            -> DRY-RUN: conta e mostra, NON scrive
-      /admin/declassa-verificato?s=ADMIN_SECRET&esegui=1   -> APPLICA il declassamento
-      /admin/declassa-verificato?s=ADMIN_SECRET&ripristina=1 -> ANNULLA (ripristina verificato_era)
+      /admin/declassa-verificato            -> DRY-RUN: conta e mostra, NON scrive
+      /admin/declassa-verificato?esegui=1   -> APPLICA il declassamento
+      /admin/declassa-verificato?ripristina=1 -> ANNULLA (ripristina verificato_era)
     """
     if not _admin_ok(request):
         return jsonify({"errore": "auth"}), 403
@@ -1432,7 +1393,7 @@ def admin_declassa_verificato():
     })
 
 
-@bp.route("/admin/pulisci-fonti-ai")
+@bp.route("/admin/pulisci-fonti-ai", methods=["GET", "POST"])
 def admin_pulisci_fonti_ai():
     """ONESTA DEI DATI — CANCELLA le 'fonte' fabbricate dall'AI dai nodi del grafo.
     Stesso identico criterio di /admin/audit-provenienza (read-only), ma qui SCRIVE:
@@ -1442,9 +1403,9 @@ def admin_pulisci_fonti_ai():
     NON inventa nulla: puo' solo TOGLIERE una citazione non sostenuta. Backup completo
     in _backup_fonti_ai -> reversibile.
 
-      /admin/pulisci-fonti-ai?s=SECRET                -> DRY-RUN (conta tutto, NON scrive)
-      /admin/pulisci-fonti-ai?s=SECRET&esegui=1       -> CANCELLA (a lotti; &limite=N, default 1500)
-      /admin/pulisci-fonti-ai?s=SECRET&ripristina=1   -> ANNULLA (ripristina dal backup)
+      /admin/pulisci-fonti-ai                -> DRY-RUN (conta tutto, NON scrive)
+      /admin/pulisci-fonti-ai?esegui=1       -> CANCELLA (a lotti; &limite=N, default 1500)
+      /admin/pulisci-fonti-ai?ripristina=1   -> ANNULLA (ripristina dal backup)
     """
     if not _admin_ok(request):
         return jsonify({"errore": "auth"}), 403
@@ -1585,15 +1546,15 @@ def admin_pulisci_fonti_ai():
     return jsonify(out)
 
 
-@bp.route("/admin/benchmark-modelli")
+@bp.route("/admin/benchmark-modelli", methods=["GET", "POST"])
 def admin_benchmark_modelli():
     """BANCO DI PROVA DEI MODELLI (decisione D1: quale cervello per Galileo).
     Gira le stesse domande da fornaio sui modelli candidati e mette le risposte
     FIANCO A FIANCO con latenza reale e costo stimato. La qualità la giudica un
     umano leggendo (non la auto-certifica l'AI).
 
-    Uso:  /admin/benchmark-modelli?s=SECRET            -> DRY-RUN (lista domande+modelli, NON chiama, $0)
-          /admin/benchmark-modelli?s=SECRET&esegui=1   -> ESEGUE (chiamate reali, COSTA)
+    Uso:  /admin/benchmark-modelli            -> DRY-RUN (lista domande+modelli, NON chiama, $0)
+          /admin/benchmark-modelli?esegui=1   -> ESEGUE (chiamate reali, COSTA)
           &n=3                                         -> quante domande (default 3, per contenere il costo)
     """
     if not _admin_ok(request):
@@ -1708,7 +1669,7 @@ def admin_benchmark_modelli():
     })
 
 
-@bp.route("/admin/principi-cardine")
+@bp.route("/admin/principi-cardine", methods=["GET", "POST"])
 def admin_principi_cardine():
     """La Bibbia ha bisogno del suo tetto: i principi fisici fondamentali.
     Crea i principi mancanti e collega OGNI fenomeno al principio che lo governa (governato_da)."""
@@ -1806,7 +1767,7 @@ def admin_principi_cardine():
 
 
 
-@bp.route("/admin/coeff-farine")
+@bp.route("/admin/coeff-farine", methods=["GET", "POST"])
 def admin_coeff_farine():
     """Arricchisce i nodi-farina con i coefficienti di panificazione: W (forza), P/L (tenacita/estensibilita),
     proteine %, uso consigliato. Come i coefficienti POD/PAC per gli zuccheri."""
@@ -1859,7 +1820,7 @@ def admin_coeff_farine():
     finally:
         _release_conn(conn)
 
-@bp.route("/admin/tabella-temperature")
+@bp.route("/admin/tabella-temperature", methods=["GET", "POST"])
 def admin_tabella_temperature():
     """Crea la tabella delle temperature-cuore: quale grado per quale risultato, per proteina.
     Il cuore della cottura di precisione (roner/sous-vide). Dati verificati."""
@@ -1976,7 +1937,7 @@ def admin_audit_ricette():
     finally:
         _release_conn(conn)
 
-@bp.route("/admin/warmup-cache")
+@bp.route("/admin/warmup-cache", methods=["GET", "POST"])
 def admin_warmup_cache():
     """Scalda la cache AI di /nodo per un batch di nodi, così gli utenti non beccano mai
     la prima apertura lenta (5s). Chiama internamente la logica di nodo. Param: limite, skip, tipo."""
@@ -2225,7 +2186,7 @@ def _img_worker(solo_mancanti):
         _IMG_STATO["attivo"] = False
         _IMG_STATO["corrente"] = ""
 
-@bp.route("/admin/immagini-bg")
+@bp.route("/admin/immagini-bg", methods=["GET", "POST"])
 def admin_immagini_bg():
     """Rigenera le immagini in background (tracciato). ?mancanti=1 solo le mancanti, altrimenti TUTTE."""
     if not _admin_ok(request):
@@ -2245,7 +2206,7 @@ def admin_immagini_bg_stato():
         return "Forbidden", 403
     return jsonify(_IMG_STATO)
 
-@bp.route("/admin/diag-cloudinary")
+@bp.route("/admin/diag-cloudinary", methods=["GET", "POST"])
 def admin_diag_cloudinary():
     """Diagnostica: le variabili Cloudinary ci sono? quante foto vede l'app nell'archivio?"""
     if not _admin_ok(request):
@@ -2264,7 +2225,7 @@ def admin_diag_cloudinary():
     return jsonify({"variabili": has, "foto_usabili_dopo_filtro": len(urls),
                     "nomi_file": nomi})
 
-@bp.route("/admin/riempi-immagini-ricette")
+@bp.route("/admin/riempi-immagini-ricette", methods=["GET", "POST"])
 def admin_riempi_immagini():
     """Riempie le immagini mancanti delle ricette cercando su Pexels (API gratuita).
     Serve PEXELS_API_KEY nell'ambiente. Salva url+autore+fonte con credito.
@@ -2334,7 +2295,7 @@ def admin_colonne_ricette():
         _release_conn(conn)
 
 
-@bp.route("/admin/cancella-nodo")
+@bp.route("/admin/cancella-nodo", methods=["GET", "POST"])
 def admin_cancella_nodo():
     """Cancella un nodo per id (e i suoi archi). Per rimuovere contenuti sbagliati/inventati. ?id= obbligatorio."""
     if not _admin_ok(request):
@@ -2548,7 +2509,7 @@ def _esp_worker(repertorio):
     finally:
         _ESP_STATO["attivo"] = False; _ESP_STATO["corrente"] = ""
 
-@bp.route("/admin/espandi-bg")
+@bp.route("/admin/espandi-bg", methods=["GET", "POST"])
 def admin_espandi_bg():
     """Genera TUTTO il repertorio mancante in background (verso le migliaia). Risponde subito."""
     if not _admin_ok(request):
@@ -2570,7 +2531,7 @@ def admin_espandi_bg_stato():
         return "Forbidden", 403
     return jsonify(_ESP_STATO)
 
-@bp.route("/admin/espandi-ricette")
+@bp.route("/admin/espandi-ricette", methods=["GET", "POST"])
 def admin_espandi_ricette():
     """Espande il repertorio: genera ricette CLASSICHE del mestiere per una disciplina (verso la Bibbia),
     non legate ai buchi ma al repertorio che un pro DEVE conoscere. ?disc= obbligatorio, ?n=1 per timeout.
@@ -2797,7 +2758,7 @@ def _trad_worker():
         _TRAD_STATO["attivo"] = False
         _TRAD_STATO["corrente"] = ""
 
-@bp.route("/admin/traduci-bg")
+@bp.route("/admin/traduci-bg", methods=["GET", "POST"])
 def admin_traduci_bg():
     """Avvia la traduzione EN+ES in background (thread). Risponde subito. Stato: /admin/traduci-bg-stato."""
     if not _admin_ok(request):
@@ -2903,7 +2864,7 @@ def _trad_nodi_worker():
             pass
 
 
-@bp.route("/admin/traduci-nodi-bg")
+@bp.route("/admin/traduci-nodi-bg", methods=["GET", "POST"])
 def admin_traduci_nodi_bg():
     """Avvia in background la traduzione EN+ES delle SCHEDE dei nodi (fenomeni/tecniche/principi).
     Idempotente: salta i nodi gia' tradotti. Stato: /admin/traduci-nodi-stato."""
@@ -3004,7 +2965,7 @@ def _trad_nomi_worker():
             pass
 
 
-@bp.route("/admin/traduci-nomi-preview")
+@bp.route("/admin/traduci-nomi-preview", methods=["GET", "POST"])
 def admin_traduci_nomi_preview():
     """ANTEPRIMA sola-lettura: traduce ~15 nomi ingredienti a campione (EN+ES) e li
     restituisce, SENZA scrivere. Serve a vagliare la qualita' prima del giro completo."""
@@ -3037,7 +2998,7 @@ def admin_traduci_nomi_preview():
             pass
 
 
-@bp.route("/admin/traduci-nomi-ingredienti")
+@bp.route("/admin/traduci-nomi-ingredienti", methods=["GET", "POST"])
 def admin_traduci_nomi_ingredienti():
     """Avvia in background la traduzione EN+ES dei NOMI degli ingredienti.
     Non-distruttivo (aggiunge data['nome_i18n'], non tocca name). Idempotente.
@@ -3183,7 +3144,7 @@ def _trad_descr_worker():
             pass
 
 
-@bp.route("/admin/traduci-descr-preview")
+@bp.route("/admin/traduci-descr-preview", methods=["GET", "POST"])
 def admin_traduci_descr_preview():
     """ANTEPRIMA sola-lettura: traduce il descrittore (caratteristica) di ~12 ingredienti
     a campione in EN+ES e li restituisce, SENZA scrivere. Per vagliare la qualita'."""
@@ -3226,7 +3187,7 @@ def admin_traduci_descr_preview():
             pass
 
 
-@bp.route("/admin/traduci-descrittori")
+@bp.route("/admin/traduci-descrittori", methods=["GET", "POST"])
 def admin_traduci_descrittori():
     """Avvia in background la traduzione EN+ES dei DESCRITTORI (caratteristica + uso_tipico).
     Non-distruttivo (aggiunge *_i18n, non tocca i campi IT). Idempotente.
@@ -3334,7 +3295,7 @@ def _eval_opus_worker():
         _EVAL_OPUS_STATO["attivo"] = False
 
 
-@bp.route("/admin/eval-opus")
+@bp.route("/admin/eval-opus", methods=["GET", "POST"])
 def admin_eval_opus():
     """Avvia l'A/B Sonnet 5.5 vs Opus 5.5 sul gold set diagnostico (background).
     Stesso contesto per i due modelli. Stato+risultati: /admin/eval-opus-stato."""
@@ -3425,7 +3386,7 @@ def admin_quota_stato():
     return jsonify(quota.stato(request.args.get("account", "anon")))
 
 
-@bp.route("/admin/quota-selftest")
+@bp.route("/admin/quota-selftest", methods=["GET", "POST"])
 def admin_quota_selftest():
     """Collaudo del modulo quota sul Postgres reale (isolato, non tocca la chat):
     cap atomico del limite, idempotenza su turn_id, rimborso idempotente.
@@ -3478,7 +3439,7 @@ def admin_quota_selftest():
     return jsonify(esiti)
 
 
-@bp.route("/admin/classificatore-test")
+@bp.route("/admin/classificatore-test", methods=["GET", "POST"])
 def admin_classificatore_test():
     """Collaudo del classificatore d'intento (isolato, non tocca la chat):
     fast-path sui casi del revisore (deterministico) + ramo LLM sui casi colloquiali
@@ -3533,7 +3494,7 @@ def admin_classificatore_test():
     return jsonify(out)
 
 
-@bp.route("/admin/orchestratore-test")
+@bp.route("/admin/orchestratore-test", methods=["GET", "POST"])
 def admin_orchestratore_test():
     """Collaudo dell'orchestratore su quota+classificatore REALI (adattatori-stub, non
     chiama i motori veri): misto in sequenza, contesto per intento, degrado parziale."""
@@ -3590,7 +3551,7 @@ def admin_orchestratore_test():
     return jsonify(esiti)
 
 
-@bp.route("/admin/adattatori-test")
+@bp.route("/admin/adattatori-test", methods=["GET", "POST"])
 def admin_adattatori_test():
     """Collaudo in ISOLAMENTO degli adattatori reali (step 2). Equivalenza FUNZIONALE
     (funzione corretta, parametri, widget/errori/metadati) + checklist streaming Sonnet
@@ -3818,7 +3779,7 @@ def admin_adattatori_test():
     return jsonify(out)
 
 
-@bp.route("/admin/portab-test")
+@bp.route("/admin/portab-test", methods=["GET", "POST"])
 def admin_portab_test():
     """Collaudo in ISOLAMENTO del percorso orchestratore di Porta B (step 2). NON cabla il FAB
     live: il flag MATTER_ORCHESTRATORE_FAB resta quello che e'. Stream Sonnet FINTO (costo zero),
@@ -3982,7 +3943,7 @@ def admin_sicurezza_tcs_test():
     })
 
 
-@bp.route("/admin/traduci-ricette")
+@bp.route("/admin/traduci-ricette", methods=["GET", "POST"])
 def admin_traduci_ricette():
     """Traduce nome/procedimento/applicazioni/punto_critico delle ricette in EN e ES via Haiku.
     Ancorato: traduce il testo esistente, non rigenera. Batch con limite/skip."""
@@ -4055,7 +4016,7 @@ def admin_traduci_ricette():
     finally:
         _release_conn(conn)
 
-@bp.route("/admin/azzera-traduzioni-sbagliate")
+@bp.route("/admin/azzera-traduzioni-sbagliate", methods=["GET", "POST"])
 def admin_azzera_traduzioni_sbagliate():
     """Azzera le traduzioni dove nome_en/es e uguale all'italiano (salvate male dal metodo vecchio),
     cosi traduci-ricette le ripesca e rifa."""
@@ -4114,7 +4075,7 @@ def admin_costi_ai():
         import traceback
         return jsonify({"errore": str(e), "trace": traceback.format_exc()[-200:]}), 500
 
-@bp.route("/admin/classifica-flavor")
+@bp.route("/admin/classifica-flavor", methods=["GET", "POST"])
 def admin_classifica_flavor():
     """Classifica i nodi Ahn: kind (essential_oil/ingredient) + visibility (public/hidden).
     Gli oli essenziali diventano hidden (restano nel grafo per il calcolo, ma spariscono dall'UI),
@@ -4246,14 +4207,17 @@ def admin_stato_madri():
 @bp.route("/admin/build")
 def admin_build_page():
     if not _admin_ok(request):
-        return "<h2>Secret non valido</h2>", 403
+        import admin_auth as _aa
+        return _aa.vai_ad_accesso()
+    # audit 19/12: la pagina stava in static/ ed era pubblica (/static/build.html, pulsanti
+    # «Migrate DB»…). Ora sta fra i template, che Flask non serve da solo: si apre solo da qui.
     from flask import send_from_directory
-    return send_from_directory("static", "build.html")
+    from config import HERE
+    return send_from_directory(os.path.join(str(HERE), "templates"), "admin-build.html")
 
 @bp.route("/admin/build-archi", methods=["POST"])
 def admin_build_archi():
     """Crea archi abbinamento tra nodi Ingrediente già nel grafo."""
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     import threading
@@ -4270,7 +4234,6 @@ def admin_build_archi():
 @bp.route("/admin/build-targets", methods=["POST"])
 def admin_build_targets():
     """Popola target number nei nodi Ingrediente."""
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     import threading
@@ -4290,7 +4253,6 @@ def admin_build_cron():
     Railway può chiamarlo ogni 30 secondi via cron.
     Alternativa: chiamarlo in loop dal browser con setInterval.
     """
-    secret = request.args.get("s","") or request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-cron")
@@ -4354,7 +4316,6 @@ def admin_build_continuo():
     Gira finché non finisce — non dipende dal browser.
     Usa threading con loop interno che salva ogni ingrediente.
     """
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-continuo")
@@ -4436,7 +4397,6 @@ def admin_build_batch():
     Chiamare ripetutamente finché totale_generati non aumenta.
     Body: {"n": 20, "discipline": ["cucina"]}  # opzionali
     """
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-batch")
@@ -4518,7 +4478,6 @@ def admin_build_ingredienti():
     Risposta immediata — il build gira in background.
     Controlla lo stato con GET /admin/build-status
     """
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     
@@ -4546,7 +4505,6 @@ def admin_build_ingredienti():
 @bp.route("/admin/build-status")
 def admin_build_status():
     """Stato del dataset ingredienti."""
-    secret = request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("build-status")
@@ -4839,7 +4797,6 @@ def admin_assistenza_invia(user_id):
 def admin_verifica_errori():
     """Verifica quali errori (fallisce_come) sono collegati ai fenomeni.
     Usa carica_grafo() — funziona anche per fenomeni Pro senza login."""
-    secret = request.args.get("s","") or request.headers.get("X-Admin-Secret","")
     if not _admin_ok(request):
         return jsonify({"errore":"non autorizzato"}), 403
     db = carica_grafo()
@@ -4883,7 +4840,7 @@ def admin_verifica_errori():
 
 
 
-@bp.route("/admin/diag-trial")
+@bp.route("/admin/diag-trial", methods=["GET", "POST"])
 def admin_diag_trial():
     """Diagnostica il gate trial: mostra se _trial_consentito funziona o va in fail-open."""
     import os as _os
@@ -4927,9 +4884,8 @@ def admin_ip_client():
     non salva nulla. Segreto SOLO nell'header X-Admin-Secret (?s= nell'URL non vale qui).
     Metodo: docs/sprint2/VERIFICA-PROXY-PRODUZIONE.md."""
     from utils import ip_client_dettaglio
-    atteso = os.environ.get("ADMIN_SECRET") or ""
-    dato = request.headers.get("X-Admin-Secret", "")
-    if not atteso or not hmac.compare_digest(str(dato), str(atteso)):
+    import admin_auth as _aa
+    if not _aa.header_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     d = ip_client_dettaglio()
     r = jsonify({"ip_calcolato": d["ip"], "fonte": d["fonte"],
@@ -4968,7 +4924,7 @@ def admin_diag_ip():
 @bp.route("/admin/analizza-target")
 def admin_analizza_target():
     """Analizza tutti i target dei fenomeni: quali sono numeri puliti, quali frasi discorsive.
-    Uso: /admin/analizza-target?s=SECRET"""
+    Uso: /admin/analizza-target"""
     import os as _os, re as _re
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
@@ -5008,11 +4964,11 @@ def admin_analizza_target():
             _release_conn(conn)
 
 
-@bp.route("/admin/proponi-target")
+@bp.route("/admin/proponi-target", methods=["GET", "POST"])
 def admin_proponi_target():
     """Genera proposte di target pulito (eroe + condizioni) per i fenomeni con target discorsivo.
     NON salva: mostra le proposte per revisione. Aggiungi &salva=1 per salvare.
-    Uso: /admin/proponi-target?s=SECRET"""
+    Uso: /admin/proponi-target"""
     import os as _os, re as _re
     import ai_gateway as GW
     if not _admin_ok(request):
@@ -5082,10 +5038,10 @@ def admin_proponi_target():
             _release_conn(conn)
 
 
-@bp.route("/admin/set-target")
+@bp.route("/admin/set-target", methods=["GET", "POST"])
 def admin_set_target():
     """Imposta manualmente il target di un fenomeno.
-    Uso: /admin/set-target?s=SECRET&id=fen-x&target=...(url-encoded)"""
+    Uso: /admin/set-target?id=fen-x&target=...(url-encoded)"""
     import os as _os
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
@@ -5256,7 +5212,7 @@ def _revisione_worker(solo_n, usa_openai=False):
     finally:
         _REVISIONE_STATO["attivo"] = False
 
-@bp.route("/admin/revisiona-prosa")
+@bp.route("/admin/revisiona-prosa", methods=["GET", "POST"])
 def admin_revisiona_prosa():
     """Rilegge e pulisce la prosa dei testi ricetta (voce e numeri invariati). ?n=3 per provare su poche."""
     if not _admin_ok(request):
@@ -5434,7 +5390,7 @@ def admin_diag_fonti_legali():
 
 
 # ── APPLICA IL RISOLUTORE IMMAGINI A CASCATA (piatto -> ingrediente -> niente) ──
-@bp.route("/admin/applica-immagini-cascata")
+@bp.route("/admin/applica-immagini-cascata", methods=["GET", "POST"])
 def admin_applica_immagini_cascata():
     """Assegna a ogni ricetta l'immagine a cascata: foto-piatto se c'è su Cloudinary,
     altrimenti foto dell'ingrediente principale (dalla mappa piatti canonici), altrimenti niente.
@@ -5536,7 +5492,7 @@ def admin_diag_ingredienti_dominio():
 
 
 # ── INSERISCI NUOVA MATERIA PRIMA (bar, gelateria, caffè, pasticceria) come nodi Ingrediente ──
-@bp.route("/admin/inserisci-materia-prima")
+@bp.route("/admin/inserisci-materia-prima", methods=["GET", "POST"])
 def admin_inserisci_materia_prima():
     """Aggiunge la materia prima mancante (distillati, bitter, vermouth, sodati, tecnici gelato/pasticceria)
     come nodi Ingrediente con domini[] e scheda (aroma, profilo, applicazioni)."""
@@ -5646,7 +5602,7 @@ def admin_diag_ingredienti_mancanti():
 
 
 # ── ATTIVA INGREDIENTI AHN come nodi pieni (espansione con dati veri) ──
-@bp.route("/admin/attiva-ingredienti-ahn")
+@bp.route("/admin/attiva-ingredienti-ahn", methods=["GET", "POST"])
 def admin_attiva_ingredienti_ahn():
     """Attiva come nodi Ingrediente gli ahn_* che hanno abbinamenti nel flavour network
     ma non sono ancora materia prima consultabile. Nome IT dalla mappa, domini dal classificatore.
@@ -5783,7 +5739,7 @@ def admin_diag_overlap_composti():
 
 
 # ── RIEMPI FOTO DA PIXABAY (cascata piatto->ingrediente, verifica tag, upload Cloudinary) ──
-@bp.route("/admin/pixabay-riempi")
+@bp.route("/admin/pixabay-riempi", methods=["GET", "POST"])
 def admin_pixabay_riempi():
     """Riempie le ricette senza foto pescando da Pixabay. Cascata: prima il piatto, poi
     l'ingrediente principale. Verifica i tag (scarta i mismatch). Scarica e carica su Cloudinary.
@@ -5996,7 +5952,7 @@ def admin_test_retrieval():
 
 
 # ── TEST CHAT COMPLETO (retrieval + risposta, senza paywall) ──
-@bp.route("/admin/test-chat")
+@bp.route("/admin/test-chat", methods=["GET", "POST"])
 def admin_test_chat():
     """Testa la chat completa (retrieval + risposta generata) su una domanda, senza limite trial.
     ?domanda=... — per hardtest della qualità delle risposte."""
@@ -6030,7 +5986,7 @@ def admin_test_chat():
         return jsonify({"errore": str(e), "trace": traceback.format_exc()[:400]}), 500
 
 
-@bp.route("/admin/debug-chiedi")
+@bp.route("/admin/debug-chiedi", methods=["GET", "POST"])
 def admin_debug_chiedi():
     """Diagnostica: esegue il percorso di /chiedi e restituisce il traceback vero se crasha."""
     if not _admin_ok(request):
@@ -6153,7 +6109,7 @@ def admin_trova_nodo():
         _release_conn(conn)
 
 
-@bp.route("/admin/prova-immagine")
+@bp.route("/admin/prova-immagine", methods=["GET", "POST"])
 def admin_prova_immagine():
     """Mostra la query costruita e l'URL foto per un piatto (per verificare che non siano inquietanti)."""
     if not _admin_ok(request):
@@ -6253,7 +6209,7 @@ def admin_debug_proposte():
 def admin_audit_principi():
     """Audit della QUALITÀ dei principi: per ogni fenomeno, il primo principio (quello che
     l'utente legge in cima nella nuova scheda). Serve a trovare i fenomeni col primo-principio
-    sbagliato o mancante. ?s=SECRET."""
+    sbagliato o mancante. Auth: header X-Admin-Secret o sessione admin."""
     if not _admin_ok(request):
         return "Forbidden", 403
     from db import carica_grafo
@@ -6304,7 +6260,7 @@ _FENOMENI_AVANZATI = [
     'fen-tandoor','fen-texture-agents','fen-tissotropia','fen-wok-hei','fen-zona-pericolo',
 ]
 
-@bp.route("/admin/marca-avanzati")
+@bp.route("/admin/marca-avanzati", methods=["GET", "POST"])
 def admin_marca_avanzati():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
@@ -6347,7 +6303,7 @@ def admin_marca_avanzati():
 # ── BATCH API: genera quiz per i fenomeni ancora scoperti, a metà prezzo (asincrono) ──
 
 
-@bp.route("/admin/batch-quiz-raccogli")
+@bp.route("/admin/batch-quiz-raccogli", methods=["GET", "POST"])
 def admin_batch_quiz_raccogli():
     """Controlla lo stato del batch; se 'ended', salva i quiz risultanti nel DB."""
     if not _admin_ok(request):
@@ -6410,7 +6366,7 @@ def admin_batch_quiz_raccogli():
 
 
 # ── MODELLO MADRE/FIGLIA: schema + generazione varianti (briefing OpenAI) ──
-@bp.route("/admin/setup-madre-figlia")
+@bp.route("/admin/setup-madre-figlia", methods=["GET", "POST"])
 def admin_setup_madre_figlia():
     """Aggiunge le colonne per il modello madre/figlia. Le 454 esistenti diventano madri.
     Idempotente. Non rompe nulla (colonne nuove con default)."""
@@ -6474,7 +6430,7 @@ _ITALIAN_LAYER = [
     ("ing-it-provolone-valpadana", "Provolone Valpadana DOP", "cheese", "formaggio", "DOP"),
 ]
 
-@bp.route("/admin/setup-italian-layer")
+@bp.route("/admin/setup-italian-layer", methods=["GET", "POST"])
 def admin_setup_italian_layer():
     """Crea l'Italian Knowledge Layer: ingredienti italiani che ereditano il profilo molecolare
     dal padre Ahn. NON duplica composti: mappa nome_it -> padre_ahn_id."""
@@ -6518,7 +6474,7 @@ def admin_setup_italian_layer():
 
 
 # ── KNOWLEDGE LAYER MULTILINGUA (Opzione B): names {it,en,es} sui nodi ingrediente ──
-@bp.route("/admin/traduci-ingredienti")
+@bp.route("/admin/traduci-ingredienti", methods=["GET", "POST"])
 def admin_traduci_ingredienti():
     """Aggiunge names {it,en,es} agli ingredienti Ahn (l'EN è il nome originale). Batch da N.
     Opzione B: un nodo unico multilingua, display_name(locale) sceglie la lingua. ?offset=&limit="""
@@ -6608,7 +6564,7 @@ _ARCHETIPI_FAMIGLIA = [
     (("onion","cipolla","scalogno","porro"), "onion"),
 ]
 
-@bp.route("/admin/setup-confidence-layer")
+@bp.route("/admin/setup-confidence-layer", methods=["GET", "POST"])
 def admin_setup_confidence():
     """Assegna evidence_level a ogni ingrediente: A (ha composti Ahn), B (eredita da archetipo),
     C (nessun dato). Mappa gli orfani ai padri archetipo per famiglia. ?offset=&limit="""
@@ -6840,7 +6796,7 @@ def admin_worker_log():
 
 
 
-@bp.route("/admin/trova-foto-sospette")
+@bp.route("/admin/trova-foto-sospette", methods=["GET", "POST"])
 def admin_trova_foto_sospette():
     """TUTTO PERFETTO: stacca TUTTE le foto esterne (Pexels/stock non verificabili) e mette
     blueprint ovunque. Zero rischio di foto sbagliate/chirurgiche. Con ?fix=1 applica."""
@@ -6878,7 +6834,7 @@ def admin_trova_foto_sospette():
             conn.close()
 
 
-@bp.route("/admin/diag-openai")
+@bp.route("/admin/diag-openai", methods=["GET", "POST"])
 def admin_diag_openai():
     """Verifica se la chiave OpenAI è configurata e funziona (per la verifica foto con vision)."""
     from flask import request, jsonify
@@ -6908,7 +6864,7 @@ def admin_diag_openai():
     return jsonify(out)
 
 
-@bp.route("/admin/verifica-foto-vision")
+@bp.route("/admin/verifica-foto-vision", methods=["GET", "POST"])
 def admin_verifica_foto_vision():
     """FASE 1: GPT-4o vision GUARDA ogni foto e dice se corrisponde al piatto.
     Tiene le giuste, scarta le sbagliate (la chirurgica sparisce). ?n=quante ?fix=1 per applicare."""
@@ -7006,7 +6962,7 @@ def admin_diag_formato_foto():
             conn.close()
 
 
-@bp.route("/admin/verifica-foto-worker")
+@bp.route("/admin/verifica-foto-worker", methods=["GET", "POST"])
 def admin_verifica_foto_worker():
     """Worker in BACKGROUND: verifica TUTTE le foto con vision, scarta le sbagliate. Gira da solo."""
     from flask import request, jsonify
@@ -7062,7 +7018,7 @@ def admin_verifica_foto_worker():
     return jsonify({"avviato": True, "nota": "verifica foto in background - controlla worker-log per il risultato"})
 
 
-@bp.route("/admin/test-dalle")
+@bp.route("/admin/test-dalle", methods=["GET", "POST"])
 def admin_test_dalle():
     """Test generazione immagine con gpt-image-1 (verifica che funzioni)."""
     from flask import request, jsonify
@@ -7098,7 +7054,7 @@ def admin_test_dalle():
         return jsonify({"ok": False, "errore": str(e)[:200]})
 
 
-@bp.route("/admin/test-img-bg")
+@bp.route("/admin/test-img-bg", methods=["GET", "POST"])
 def admin_test_img_bg():
     """Genera immagine in BACKGROUND (evita timeout Railway). Salva esito in worker_log."""
     from flask import request, jsonify
@@ -7144,7 +7100,7 @@ def admin_test_img_bg():
 
 
 
-@bp.route("/admin/test-foto-una")
+@bp.route("/admin/test-foto-una", methods=["GET", "POST"])
 def admin_test_foto_una():
     """Genera UNA foto in background, logga ogni step nel worker-log (evita timeout Railway)."""
     from flask import request, jsonify
@@ -7225,7 +7181,7 @@ def admin_conta_punto_critico():
             conn.close()
 
 
-@bp.route("/admin/test-mistral")
+@bp.route("/admin/test-mistral", methods=["GET", "POST"])
 def admin_test_mistral():
     """Testa se chiedi_mistral funziona da solo (per capire perché il worker punto critico genera 0)."""
     from flask import request, jsonify
@@ -7245,7 +7201,7 @@ def admin_test_mistral():
         return jsonify({"errore": str(e)[:100], "tb": traceback.format_exc()[-200:]})
 
 
-@bp.route("/admin/test-builder-pc")
+@bp.route("/admin/test-builder-pc", methods=["GET", "POST"])
 def admin_test_builder_pc():
     """Testa se il builder (genera_ricetta) produce il punto_critico - così so se usarlo per completare le vecchie."""
     from flask import request, jsonify
@@ -7267,7 +7223,7 @@ def admin_test_builder_pc():
         return jsonify({"errore": str(e)[:100], "tb": traceback.format_exc()[-200:]})
 
 
-@bp.route("/admin/test-provider")
+@bp.route("/admin/test-provider", methods=["GET", "POST"])
 def admin_test_provider():
     """Testa ogni provider AI separatamente per trovare quale è morto (credito/errore)."""
     from flask import request, jsonify
@@ -7412,7 +7368,7 @@ def admin_conta_ricette_complete():
 
 
 
-@bp.route("/admin/worker-continuo")
+@bp.route("/admin/worker-continuo", methods=["GET", "POST"])
 def admin_worker_continuo():
     """Worker che processa ricette vuote + traduzioni in CICLO finché non finisce, auto-rilanciandosi.
     Un solo avvio, gira fino a completamento (rispettando i limiti)."""
@@ -7554,7 +7510,7 @@ def admin_trova_quiz_anisakis():
             conn.close()
 
 
-@bp.route("/admin/foto-definitiva")
+@bp.route("/admin/foto-definitiva", methods=["GET", "POST"])
 def admin_foto_definitiva():
     """Worker foto DEFINITIVO: per ogni ricetta senza foto vera, cerca su Pexels con query precisa,
     VERIFICA con vision (no insegne/persone/sbagliate), se fallisce genera con gpt-image-1. Salva su Cloudinary."""
@@ -7724,7 +7680,7 @@ def admin_stato_foto():
             conn.close()
 
 
-@bp.route("/admin/verifica-foto-esistenti")
+@bp.route("/admin/verifica-foto-esistenti", methods=["GET", "POST"])
 def admin_verifica_foto_esistenti():
     """Verifica con VISION le foto GIÀ assegnate (dal filtro vecchio): quelle sbagliate (insegne, piatti
     diversi) le rifà con Pexels+vision o AI. Ogni foto controllata visivamente."""
@@ -7834,7 +7790,7 @@ def admin_verifica_foto_esistenti():
 
 
 
-@bp.route("/admin/foto-pexels-diretta")
+@bp.route("/admin/foto-pexels-diretta", methods=["GET", "POST"])
 def admin_foto_pexels_diretta():
     """Worker SEMPLICE senza vision: cerca su Pexels col nome preciso del piatto, prende la foto migliore.
     Nessuna chiamata AI = nessun rate-limit. Query precisa = foto giuste. Rifà TUTTE le foto."""
@@ -7962,7 +7918,7 @@ def admin_conta_traduzioni():
             conn.close()
 
 
-@bp.route("/admin/categorizza-portate")
+@bp.route("/admin/categorizza-portate", methods=["GET", "POST"])
 def admin_categorizza_portate():
     """Categorizza le ricette per PORTATA (primo/secondo/contorno/dolce/antipasto/drink) con regole
     sul nome. Prima passata veloce senza AI (no rate-limit). I casi ambigui restano 'da_rivedere'."""
@@ -8056,7 +8012,7 @@ def admin_esempi_da_rivedere():
             conn.close()
 
 
-@bp.route("/admin/categorizza-ai")
+@bp.route("/admin/categorizza-ai", methods=["GET", "POST"])
 def admin_categorizza_ai():
     """Categorizza i da_rivedere (cucina ambigui) con AI, batch piccolo + pause anti rate-limit."""
     from flask import request, jsonify
@@ -8153,7 +8109,7 @@ def admin_conta_fonti_foto():
             conn.close()
 
 
-@bp.route("/admin/rifai-wikimedia")
+@bp.route("/admin/rifai-wikimedia", methods=["GET", "POST"])
 def admin_rifai_wikimedia():
     """Worker DEDICATO: rifà le foto Wikimedia con Pexels. Log dettagliato."""
     from flask import request, jsonify
@@ -8324,7 +8280,7 @@ def admin_diag_clausole():
             conn.close()
 
 
-@bp.route("/admin/surface-zero-foto")
+@bp.route("/admin/surface-zero-foto", methods=["GET", "POST"])
 def admin_surface_zero_foto():
     """SURFACE ZERO: toglie TUTTE le foto stock dal ricettario (meglio nessuna foto che una sbagliata).
     Founder Rule #122. Le foto Pexels/Wikimedia vanno via; restano solo eventuali AI verificate."""
@@ -8355,7 +8311,7 @@ def admin_surface_zero_foto():
             conn.close()
 
 
-@bp.route("/admin/surface-zero-pubblica")
+@bp.route("/admin/surface-zero-pubblica", methods=["GET", "POST"])
 def admin_surface_zero_pubblica():
     """SURFACE ZERO: aggiunge il campo 'pubblica' e lo imposta. Solo le ricette validate a mano
     (pubblica=true) si vedono nel ricettario pubblico. Le altre restano come dati (Creatore/Planner)."""
@@ -8433,7 +8389,7 @@ def admin_trova_refusi():
 
 
 
-@bp.route("/admin/amplia-contrasto")
+@bp.route("/admin/amplia-contrasto", methods=["GET", "POST"])
 def admin_amplia_contrasto():
     """Aggiunge i 4 vettori di contrasto nuovi (grasso/acido, piccante/dolce, umami, amaro/grasso)
     creando archi abbinamento_contrasto tra ingredienti che rispettano le clausole sensoriali."""
@@ -8584,7 +8540,7 @@ def admin_duplicati_anteprima():
             conn.close()
 
 
-@bp.route("/admin/unisci-duplicati")
+@bp.route("/admin/unisci-duplicati", methods=["GET", "POST"])
 def admin_unisci_duplicati():
     """Unisce i duplicati: per ogni nome doppio tiene il nodo con più archi (di solito Ahn),
     sposta gli archi delle copie su di lui, cancella le copie. Batch per non sovraccaricare."""
@@ -8738,7 +8694,7 @@ def admin_top_ingredienti_chiave():
             conn.close()
 
 
-@bp.route("/admin/mappa-proprieta-ai")
+@bp.route("/admin/mappa-proprieta-ai", methods=["GET", "POST"])
 def admin_mappa_proprieta_ai():
     """Assegna le 15 proprieta ai top ingredienti (Anello 1) con AI, batch + pause. Valutazione
     sensoriale nota (caffe amaro, lime acido...), non dati inventati. Sonnet, JSON rigido."""
@@ -8838,7 +8794,7 @@ def admin_vedi_proprieta():
             conn.close()
 
 
-@bp.route("/admin/proprieta-eredita-varianti")
+@bp.route("/admin/proprieta-eredita-varianti", methods=["GET", "POST"])
 def admin_proprieta_eredita_varianti():
     """Anello 2: le varianti senza proprieta ereditano dal genitore che le ha (limone di X -> limone).
     Match per parola-madre contenuta nel nome. No AI, gratis."""
@@ -8925,7 +8881,7 @@ def admin_rivedi_varieta():
 
 
 
-@bp.route("/admin/attributi-operativi")
+@bp.route("/admin/attributi-operativi", methods=["GET", "POST"])
 def admin_attributi_operativi():
     """Aggiunge attributi OPERATIVI (yield/resa, scarto, shelf life, conservazione, allergeni) agli
     ingredienti dei 5 domini profondi. Grounding su valori standard (CREA/settore). Carburante per Cifra."""
@@ -9020,7 +8976,7 @@ def admin_vedi_data_raw():
 
 
 
-@bp.route("/admin/operativo-per-categoria-ahn")
+@bp.route("/admin/operativo-per-categoria-ahn", methods=["GET", "POST"])
 def admin_operativo_per_categoria_ahn():
     """Assegna attributi operativi di default agli ingredienti-tipo che ancora non ne hanno, in base
     alla famiglia (ingredient_family/domini). Copertura larga per Cifra, valori standard orientativi."""
@@ -9103,7 +9059,7 @@ def admin_anteprima_doppioni_ai():
             conn.close()
 
 
-@bp.route("/admin/unisci-doppioni-ai")
+@bp.route("/admin/unisci-doppioni-ai", methods=["GET", "POST"])
 def admin_unisci_doppioni_ai():
     """Unisce i doppioni ai_: sposta gli archi del nodo ai_ vuoto sul mio ing- dettagliato, poi cancella
     l'ai_. Solo i casi dell'anteprima (pochi, sicuri)."""
@@ -9231,11 +9187,12 @@ def admin_hq_stato_ecosistema():
 @bp.route("/hq")
 def hq_panel():
     """Serve la pagina del pannello Galileo-HQ (monitoraggio ecosistema).
-    Gate server-side ?s=ADMIN_SECRET (oltre al gate client-side sugli endpoint /admin/hq/*)."""
+    Gate server-side: controllo admin centrale (header X-Admin-Secret o sessione admin); senza, rimanda a /admin/accesso."""
     import os as _os, hmac as _hmac
     from flask import render_template, make_response
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
+        return _aa.vai_ad_accesso()
     try:
         resp = make_response(render_template("hq.html"))
         resp.headers["Cache-Control"] = "no-store"
@@ -9283,7 +9240,7 @@ def admin_debug_analogia():
             conn.close()
 
 
-@bp.route("/admin/grafo-gerarchia")
+@bp.route("/admin/grafo-gerarchia", methods=["GET", "POST"])
 def admin_grafo_gerarchia():
     """LIVELLO 1 teoria dei grafi: la GERARCHIA dei nodi. Assegna a ogni ingrediente un 'tipo_base'
     (il nodo-tipo di cui e' variante) cosi' il grafo puo' escludere i parenti dagli abbinamenti.
@@ -9453,7 +9410,7 @@ def admin_vedi_fenomeno_completo():
 
 
 
-@bp.route("/admin/marca-preparazioni")
+@bp.route("/admin/marca-preparazioni", methods=["GET", "POST"])
 def admin_marca_preparazioni():
     """Separa le PREPARAZIONI/derivati (concentrato, passata, pelato, secco) dalle VARIETA/cultivar vere.
     Marca i derivati con e_preparazione=true cosi la lista varieta mostra solo le cultivar (ontologia #192)."""
@@ -9489,7 +9446,7 @@ def admin_marca_preparazioni():
             conn.close()
 
 
-@bp.route("/admin/prezzi-bar")
+@bp.route("/admin/prezzi-bar", methods=["GET", "POST"])
 def admin_prezzi_bar():
     """Completa i prezzi dei distillati/liquori/bar mancanti (il food cost dei cocktail usciva a zero
     perche' l'ingrediente principale - il distillato - non aveva prezzo). EUR/L all'ingrosso."""
@@ -9534,7 +9491,7 @@ def admin_prezzi_bar():
             conn.close()
 
 
-@bp.route("/admin/target-type-fenomeni")
+@bp.route("/admin/target-type-fenomeni", methods=["GET", "POST"])
 def admin_target_type_fenomeni():
     """Board #46: assegna a ogni fenomeno tipo_bersaglio (numero/multiplo/concetto), header_bersaglio
     (il parametro DOMINANTE) e target_chips (secondari). Il backend espone il significato (#218A)."""
@@ -9616,7 +9573,7 @@ def admin_target_type_fenomeni():
 
 
 
-@bp.route("/admin/calcola-maturita-schede")
+@bp.route("/admin/calcola-maturita-schede", methods=["GET", "POST"])
 def admin_calcola_maturita_schede():
     """Board #53: assegna a ogni fenomeno uno STATO DI MATURITA' (#283) basato su quanti campi sono pieni.
     3 strati (#285): Fondamenta (definizione/principio), Operativita' (punto critico/errori), Esperienza (casi/collegamenti).
@@ -9663,7 +9620,7 @@ def admin_calcola_maturita_schede():
             conn.close()
 
 
-@bp.route("/admin/coverage-score")
+@bp.route("/admin/coverage-score", methods=["GET", "POST"])
 def admin_coverage_score():
     """Board #54: Knowledge Coverage Score 0-100 (#293A) + struttura provenienza strato 0 (#294A).
     Lo score pesa i 3 strati; la provenienza traccia fonti/autore/revisione (metadati invisibili)."""
@@ -9757,11 +9714,12 @@ def admin_atlas_coda():
 
 @bp.route("/atlas-studio")
 def atlas_studio():
-    """Atlas Studio (#300): il laboratorio editoriale interno. Gate server-side ?s=ADMIN_SECRET."""
+    """Atlas Studio (#300): il laboratorio editoriale interno. Gate server-side: controllo admin centrale (header X-Admin-Secret o sessione admin); senza, rimanda a /admin/accesso."""
     import os as _os, hmac as _hmac
     from flask import make_response
-    if not _hmac.compare_digest(str(request.args.get("s", "")), str(_os.environ.get("ADMIN_SECRET") or "")):
-        return jsonify({"errore": "non autorizzato"}), 403
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
+        return _aa.vai_ad_accesso()
     resp = make_response(render_template("atlas-studio.html"))
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -10019,7 +9977,7 @@ def admin_compiler_versiona():
             conn.close()
 
 
-@bp.route("/admin/knowledge-density")
+@bp.route("/admin/knowledge-density", methods=["GET", "POST"])
 def admin_knowledge_density():
     """Board #57 (#322A): Knowledge Density Index per ingrediente = quante RELAZIONI genera nel grafo.
     Prima i collegamenti, poi i composti (#322): un ingrediente vale per le sue relazioni, non i dati isolati."""
@@ -10172,7 +10130,7 @@ def admin_atlas_batch():
             conn.close()
 
 
-@bp.route("/admin/marca-nodi-grezzi")
+@bp.route("/admin/marca-nodi-grezzi", methods=["GET", "POST"])
 def admin_marca_nodi_grezzi():
     """Pulizia: marca i nodi con nomi grezzi (ahn: 'barosma_pulchella_oil') come nascosti dall'utente.
     Restano nel grafo per i composti, ma non appaiono in ricerca/abbinamenti (qualita' percepita)."""
@@ -10206,7 +10164,7 @@ def admin_marca_nodi_grezzi():
 
 
 
-@bp.route("/admin/categorizza-schede")
+@bp.route("/admin/categorizza-schede", methods=["GET", "POST"])
 def admin_categorizza_schede():
     """Board #64 #376: nessuna scheda vive in 'Altro'. Assegna una categoria a tutte le schede senza."""
     from flask import request, jsonify
@@ -10276,7 +10234,7 @@ def _riconosci_evidence(testo_fonte):
         if chiave in t: return chiave
     return None
 
-@bp.route("/admin/evidence/costruisci")
+@bp.route("/admin/evidence/costruisci", methods=["GET", "POST"])
 def admin_evidence_costruisci():
     """Costituzione Art.3: costruisce l'EVIDENCE LAYER. Crea i nodi Evidence canonici e collega ogni scheda
     (che cita quella fonte in modo caotico) al nodo pulito. McGee scritto in 6 modi -> 1 nodo condiviso."""
@@ -10764,7 +10722,7 @@ def _riempitore_worker(max_ondate):
     except Exception as e:
         _RIEMPITORE_STATO["fase"] = "errore: " + str(e)[:100]; _RIEMPITORE_STATO["attivo"] = False
 
-@bp.route("/admin/riempitore/avvia")
+@bp.route("/admin/riempitore/avvia", methods=["GET", "POST"])
 def admin_riempitore_avvia():
     from flask import request, jsonify
     import os, threading
@@ -10785,7 +10743,7 @@ def admin_riempitore_stato():
         return jsonify({"errore":"non autorizzato"}), 403
     return jsonify(_RIEMPITORE_STATO)
 
-@bp.route("/admin/riempitore/stop")
+@bp.route("/admin/riempitore/stop", methods=["GET", "POST"])
 def admin_riempitore_stop():
     from flask import request, jsonify
     import os
@@ -10856,7 +10814,7 @@ def get_varieta(ingrediente):
             conn.close()
 
 
-@bp.route("/admin/onesta-dati")
+@bp.route("/admin/onesta-dati", methods=["GET", "POST"])
 def admin_onesta_dati():
     """A3 — rende onesti i dati vecchi che l'AI aveva marcato verificato:true.
     DEFAULT = DRY RUN: conta + campione, NON scrive niente.
@@ -10865,8 +10823,8 @@ def admin_onesta_dati():
     Idempotente: dopo la correzione le righe hanno 'fonte' e non rientrano piu' nel filtro."""
     from flask import request, jsonify
     import os, psycopg2
-    _sec = os.environ.get("ADMIN_SECRET")
-    if not _sec or request.args.get("s") != _sec:
+    import admin_auth as _aa
+    if not _aa.admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403
     esegui = request.args.get("esegui") == "1"
     W_VAR = "type='Varieta' AND data->>'verificato'='true' AND (data->>'fonte') IS NULL"
@@ -10920,7 +10878,7 @@ def admin_onesta_dati():
 
 
 
-@bp.route("/admin/tradizione-da-ricette")
+@bp.route("/admin/tradizione-da-ricette", methods=["GET", "POST"])
 def admin_tradizione_da_ricette():
     """GRATIS (no AI): estrae abbinamenti tradizionali dai CO-INGREDIENTI delle ricette esistenti.
     Se caffe e cioccolato appaiono insieme in N ricette, e' un abbinamento documentato. Riempie i buchi
@@ -10988,7 +10946,7 @@ def admin_tradizione_da_ricette():
             conn.close()
 
 
-@bp.route("/admin/fenomeni/marca-madre")
+@bp.route("/admin/fenomeni/marca-madre", methods=["GET", "POST"])
 def admin_marca_fenomeni_madre():
     """P2 - ATLANTE: marca i ~15-20 FENOMENI MADRE come trasversali e collega le MANIFESTAZIONI.
     Il fenomeno madre e' uno; le manifestazioni (dry shake, ganache...) puntano ad esso. La disciplina = filtro.
@@ -11071,7 +11029,7 @@ def admin_marca_fenomeni_madre():
 
 
 
-@bp.route("/admin/fenomeni/marca-madre-extra")
+@bp.route("/admin/fenomeni/marca-madre-extra", methods=["GET", "POST"])
 def admin_marca_madre_extra():
     """Marca come madre i fenomeni fondamentali gia esistenti ma non marcati (maillard, gelatinizzazione)."""
     from flask import request, jsonify
@@ -11202,7 +11160,7 @@ def admin_ricuratela_dry_run():
 
 
 
-@bp.route("/admin/ricura-ricette-scienza")
+@bp.route("/admin/ricura-ricette-scienza", methods=["GET", "POST"])
 def admin_ricura_ricette_scienza():
     """Ri-cura i campi scienza delle RICETTE (punto_critico, perche_funziona) che hanno 'scienza sopra'.
     L'AI legge la ricetta VERA (ingredienti+procedimento) e riscrive il punto critico e la spiegazione in modo
@@ -11283,7 +11241,7 @@ def admin_ricura_ricette_scienza():
 
 
 
-@bp.route("/admin/dedup-ricette")
+@bp.route("/admin/dedup-ricette", methods=["GET", "POST"])
 def admin_dedup_ricette():
     """Elimina i duplicati ESATTI (stesso nome) nella tabella ricette, tiene il piu completo.
     Default DRY-RUN. ?applica=1 elimina."""
@@ -11324,7 +11282,7 @@ def admin_dedup_ricette():
 
 
 
-@bp.route("/admin/test-import-uno")
+@bp.route("/admin/test-import-uno", methods=["GET", "POST"])
 def admin_test_import_uno():
     """Test: importa UN canonico semplice per isolare l'errore 500."""
     from flask import request, jsonify
@@ -11353,7 +11311,7 @@ def admin_test_import_uno():
 
 
 
-@bp.route("/admin/classifica-modo-punto")
+@bp.route("/admin/classifica-modo-punto", methods=["GET", "POST"])
 def admin_classifica_modo_punto():
     """Aggiunge il_punto.modo: target (raggiungi X) / limite (non superare X) / range (tra X e Y).
     L'AI giudica dal mestiere (la maionese 60C = limite, non target). Default DRY-RUN. ?applica=1. ?n=N."""
@@ -11428,7 +11386,7 @@ def _tabella_revisione(cur):
         sospetto TEXT, priorita INT DEFAULT 5,
         giudizio TEXT, nota_michele TEXT, giudicato_il TIMESTAMP)""")
 
-@bp.route("/admin/revisione/prepara")
+@bp.route("/admin/revisione/prepara", methods=["GET", "POST"])
 def admin_revisione_prepara():
     """L'AI PREPARA la coda di revisione: raccoglie i contenuti generati-non-verificati, li pre-classifica per
     SOSPETTO (segnale vago, punto senza fonte, variante generata) e PRIORITA. NON giudica 'e' vero'.
@@ -11499,7 +11457,8 @@ def admin_revisione_pagina():
     from flask import request, Response
     import os
     if not _admin_ok(request):
-        return Response("non autorizzato", status=403)
+        import admin_auth as _aa
+        return _aa.vai_ad_accesso()
     html = """<!DOCTYPE html><html lang=it><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Revisione Patrimonio Matter</title><style>
@@ -11525,11 +11484,11 @@ button{padding:18px;font-size:16px;font-weight:700;border:none;border-radius:4px
 </style></head><body>
 <div class=prog id=prog>Carico...</div>
 <div id=app></div>
+<script src="/static/admin-sessione.js"></script>
 <script>
-const S=new URLSearchParams(location.search).get('s');
 let caso=null;
 async function carica(){
-  const r=await fetch('/admin/revisione/prossimo?s='+encodeURIComponent(S));
+  const r=await fetch('/admin/revisione/prossimo');
   const d=await r.json();
   if(d.finito){document.getElementById('app').innerHTML='<div class=fine>Finito! '+d.fatti+' casi giudicati. Grazie.</div>';document.getElementById('prog').innerHTML='';return;}
   caso=d;
@@ -11555,7 +11514,7 @@ function mostraNota(){document.getElementById('nota').style.display='block';}
 async function giudica(g){
   let nota=document.getElementById('nota')?document.getElementById('nota').value:'';
   if(g==='correggi'&&!nota){alert('scrivi la correzione nella nota');return;}
-  await fetch('/admin/revisione/giudica?s='+encodeURIComponent(S),{method:'POST',
+  await adminFetch('/admin/revisione/giudica',{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({id:caso.id,giudizio:g,nota:nota})});
   carica();
 }
@@ -11659,7 +11618,7 @@ def admin_conta_ingredienti_stato():
             conn.close()
 
 
-@bp.route("/admin/traduci-ingredienti-inglesi")
+@bp.route("/admin/traduci-ingredienti-inglesi", methods=["GET", "POST"])
 def admin_traduci_ingredienti_inglesi():
     """Traduce i nomi degli ingredienti inglesi (sesame_oil->olio di sesamo) e li rende consultabili
     (toglie solo_motore). Se il nome e' una pianta latina senza nome comune italiano -> resta solo_motore.
@@ -12093,7 +12052,7 @@ def _trad_schede_i18n_worker():
             pass
 
 
-@bp.route("/admin/traduci-schede-scienza")
+@bp.route("/admin/traduci-schede-scienza", methods=["GET", "POST"])
 def admin_traduci_schede_scienza():
     """Traduce i campi IT-piatti dei nodi Fenomeno/Tecnica in EN/ES -> data['i18n']['en'|'es'].
     ADDITIVO: i campi italiani NON si toccano; si aggiunge solo 'i18n'. `scheda` e' gia' trilingue
@@ -12231,7 +12190,7 @@ def _trad_protocolli_i18n_worker():
             pass
 
 
-@bp.route("/admin/traduci-protocolli")
+@bp.route("/admin/traduci-protocolli", methods=["GET", "POST"])
 def admin_traduci_protocolli():
     """Traduce i campi testuali dei protocolli in EN/ES -> data['i18n']['en'|'es']. ADDITIVO: i
     campi italiani NON si toccano. SENZA parametri = DRY-RUN (traduce <limite=3> e MOSTRA, non

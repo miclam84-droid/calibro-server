@@ -81,6 +81,10 @@ class FakeCursor:
         params = list(params or ())
         if re.match(r"(CREATE|ALTER) ", q):
             return
+        if q.startswith("SELECT 1 FROM utenti WHERE id = %s") and q.endswith("FOR KEY SHARE"):
+            # auth.blocca_account (revisore 19/12 sera): gli account di prova esistono
+            self.risultato = [(1,)]
+            return
         if "proprietario" in q and not self.db.con_colonna:
             raise ColonnaMancante('column "proprietario" does not exist')
         m = re.fullmatch(r"INSERT INTO menu \((.+?)\) VALUES \((.+)\)", q)

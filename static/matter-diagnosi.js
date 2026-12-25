@@ -21,7 +21,8 @@ window._diagVai=function(){ var i=document.getElementById('diag-input'); var q=i
 
 function _diagCerca(sintomo){
   var box=document.getElementById('diag-esito'); if(box) box.innerHTML='<div class="vista-loading"></div>';
-  var _dev=(localStorage.getItem('matter_device_id')||localStorage.getItem('matter_token')||'anon');
+  // device_id da matter.js (_deviceId). MAI il token di sessione (revisore 19/12).
+  var _dev=(typeof _deviceId==='function') ? _deviceId() : (localStorage.getItem('matter_device_id')||'anon');
   fetch('/v1/diagnosi',{method:'POST',headers:{'Content-Type':'application/json','X-Device-Id':_dev},body:JSON.stringify({sintomo:sintomo})})
     .then(function(r){return r.json();}).then(function(d){ _diagRender(d, sintomo); })
     .catch(function(){ var b=document.getElementById('diag-esito'); if(b) b.innerHTML='<div class="vista-empty">Errore. Riprova.</div>'; });
@@ -29,6 +30,8 @@ function _diagCerca(sintomo){
 
 function _diagRender(d, sintomo){
   var e=_escV, box=document.getElementById('diag-esito'); if(!box) return;
+  // 429 (limite di frequenza): il messaggio del server, non «non ho trovato una causa»
+  if(d && d.errore==='troppe_richieste'){ box.innerHTML='<div class="diag-vuoto">'+e(d.messaggio)+'</div>'; return; }
   var cause=(d.cause||[]);
   if(!cause.length){ box.innerHTML='<div class="diag-vuoto">Non ho trovato una causa per "'+e(sintomo)+'". Prova a descrivere il sintomo in modo diverso, o chiedi a Matter.</div>'; return; }
 

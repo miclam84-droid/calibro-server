@@ -2,7 +2,8 @@
 # PLANNER NUOVO — ricollega il modulo Planner (static/matter-planner.js), già costruito
 # e col backend vivo (/v1/planner/genera, /v1/planner/lista-ordini), dentro il nuovo
 # frontend. Pagina autonoma, isolata (strangler-fig): fornisce solo gli shim minimi che
-# il modulo si aspetta (_escV, _apriVista, _chatConContesto) e la CSS pl-* via matter.css.
+# il modulo si aspetta (_escV, _apriVista, _chatConContesto, _t). Le classi pl-* sono definite
+# nel template coi token di matter3.css (audit design 19/12: niente piu' matter.css).
 # NON tocca nessuna pagina esistente.
 from flask import Blueprint, render_template, make_response
 

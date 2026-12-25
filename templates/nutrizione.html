@@ -4,9 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nutrizionale · Matter Bench</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
      Automatico per ora (nessun toggle manuale). Prima del CSS, niente sfarfallio. */
@@ -170,11 +168,13 @@ function render(d){
   const all = (d.allergeni && d.allergeni.length)
     ? '<div class="all-wrap">' + d.allergeni.map(function(a){ return '<span class="all-chip">' + esc(_alg(a.nome)) + '</span>'; }).join('') + '</div>'
     : '<div class="fonte"><span class="mancante">' + _L({it:"Nessun allergene dedotto dal nome. Verifica sempre al banco.", en:"No allergen derived from the name. Always verify at the bench.", es:"Ningún alérgeno deducido del nombre. Verifica siempre en el banco."}) + '</span></div>';
+  // solo i certi: l'avvertenza c'è sempre (revisore 19/12 sera)
+  const allAvv = '<div class="fonte all-avvertenza">' + _L({it:"Qui compaiono solo gli allergeni certi dedotti dal nome: non è una verifica completa dell'assenza di allergeni. Controllare sempre l'etichetta del prodotto usato.", en:"Only the certain allergens inferred from the name are shown here: this is not a complete check that allergens are absent. Always check the label of the product used.", es:"Aquí solo aparecen los alérgenos seguros deducidos del nombre: no es una verificación completa de la ausencia de alérgenos. Comprobar siempre la etiqueta del producto utilizado."}) + '</div>';
 
   $corpo.innerHTML =
     pann +
     '<div class="card"><div class="sez-tit">' + _L({it:"Valori compositivi del gusto", en:"Taste composition values", es:"Valores compositivos del gusto"}) + '</div>' + valori + '</div>' +
-    '<div class="card"><div class="sez-tit">' + _L({it:"Allergeni (dedotti dal nome · Reg. UE 1169/2011)", en:"Allergens (derived from the name · EU Reg. 1169/2011)", es:"Alérgenos (deducidos del nombre · Reg. UE 1169/2011)"}) + '</div>' + all + '</div>' +
+    '<div class="card"><div class="sez-tit">' + _L({it:"Allergeni (dedotti dal nome · Reg. UE 1169/2011)", en:"Allergens (derived from the name · EU Reg. 1169/2011)", es:"Alérgenos (deducidos del nombre · Reg. UE 1169/2011)"}) + '</div>' + all + allAvv + '</div>' +
     (d.note_onesta ? '<div class="nota">' + esc(d.note_onesta) + '</div>' : '');
 }
 

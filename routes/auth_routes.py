@@ -6,11 +6,10 @@ import os, json, secrets, logging
 from flask import Blueprint, request, jsonify
 
 from db import _get_conn, _release_conn
-from routes.stato import merge_device_su_utente
 from auth import (_hash_pw, _verifica_pw, _genera_token, _utente_da_token,
                   _init_account_tables, _e_hash_legacy)
-from notifiche import _invia_email_resend
-from utils import _err, _check_rate_limit
+from notifiche import _invia_email_resend, _invia_email_resend_esito, _solo_sigla
+from utils import _err, _check_rate_limit, ip_client
 from config import DATABASE_URL
 
 bp = Blueprint("auth_routes", __name__)
@@ -36,7 +35,7 @@ def _matter_base_url():
 def registra():
     """AC2 — Registrazione: crea utente attivo=FALSE → email verifica → utente clicca → attivo=TRUE."""
     body = request.json or {}
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    ip = ip_client()   # IP solo dal proxy fidato, mai X-Forwarded-For a sinistra (revisore 19/12)
     if not _check_rate_limit(ip):
         return jsonify({"errore":_err("troppi_tentativi", body.get("lang","it"))}), 429
     email = (body.get("email","")).strip().lower()
@@ -123,6 +122,21 @@ def registra():
             return jsonify({"errore":_err("email_gia_registrata", lang_reg_fallback)}), 409
         return jsonify({"errore":str(e)}), 500
 
+_MSG_VERIFICA_NON_DISPONIBILE = {
+    "it": "Conferma dell'email momentaneamente non disponibile. Il link resta valido: riprova più tardi.",
+    "en": "Email confirmation is temporarily unavailable. Your link is still valid: please try again later.",
+    "es": "La confirmación del email no está disponible por ahora. El enlace sigue siendo válido: inténtalo más tarde.",
+}
+
+
+def _colonna_bloccato_mancante(exc):
+    """True se l'errore del db è 'colonna bloccato_il inesistente' (Postgres 42703)."""
+    if getattr(exc, "pgcode", None) == "42703":
+        return True
+    t = str(exc).lower()
+    return "bloccato_il" in t and "does not exist" in t
+
+
 @bp.route("/v1/auth/verifica-email", methods=["POST"])
 def verifica_email_route():
     """AC2b — Attiva account dal token email. Ritorna token sessione."""
@@ -134,25 +148,49 @@ def verifica_email_route():
         import psycopg2
         conn = _get_conn()
         cur = conn.cursor()
+        # Consumo ATOMICO del link (revisore 19/12): un solo UPDATE ... WHERE usato=FALSE RETURNING.
+        # Due richieste con lo stesso link: la seconda aspetta il lucchetto sulla riga, la ritrova
+        # usata e riceve 400. Nella stessa transazione dell'attivazione: se poi si annulla (503),
+        # il link torna valido.
         cur.execute(
-            "SELECT email FROM verifica_email WHERE token=%s AND scade>NOW() AND usato=FALSE", (tok,)
+            "UPDATE verifica_email SET usato=TRUE WHERE token=%s AND scade>NOW() AND usato=FALSE "
+            "RETURNING email", (tok,)
         )
         row = cur.fetchone()
         if not row:
             cur.close(); _release_conn(conn)
             return jsonify({"errore":"Link non valido o scaduto. Registrati di nuovo."}), 400
         email = row[0]
-        cur.execute("UPDATE utenti SET attivo=TRUE WHERE email=%s", (email,))
-        cur.execute("UPDATE verifica_email SET usato=TRUE WHERE token=%s", (tok,))
-        cur.execute("SELECT id, piano FROM utenti WHERE email=%s", (email,))
-        user_id, piano = cur.fetchone()
+        # Attiva SOLO un account non bloccato (utenti.bloccato_il, sql/B1_utenti_bloccato.sql).
+        # attivo=FALSE vuol dire sia «email da verificare» sia «bloccato»: senza la colonna non
+        # si distinguono, quindi se manca non si attiva nessuno (503) e il link resta valido.
+        try:
+            cur.execute("UPDATE utenti SET attivo=TRUE WHERE email=%s AND bloccato_il IS NULL "
+                        "RETURNING id, piano", (email,))
+        except Exception as e_col:
+            if not _colonna_bloccato_mancante(e_col):
+                raise
+            try: conn.rollback()
+            except Exception: pass
+            cur.close(); _release_conn(conn)
+            _log.error("verifica-email: colonna utenti.bloccato_il mancante (sql/B1_utenti_bloccato.sql "
+                       "non eseguito): nessun account attivato.")
+            _lang_503 = body.get("lang") or request.args.get("lang") or "it"
+            return jsonify({"errore": _MSG_VERIFICA_NON_DISPONIBILE.get(
+                _lang_503, _MSG_VERIFICA_NON_DISPONIBILE["it"])}), 503
+        attivato = cur.fetchone()
+        if not attivato:
+            # account bloccato o non più esistente: link consumato, nessuna sessione, stesso
+            # messaggio di un link non valido (non si rivela che l'account è bloccato).
+            conn.commit(); cur.close(); _release_conn(conn)
+            _log.warning("verifica-email: link valido ma account bloccato o inesistente, nessuna attivazione.")
+            return jsonify({"errore":"Link non valido o scaduto. Registrati di nuovo."}), 400
+        user_id, piano = attivato
         token_sess = _genera_token()
         cur.execute("INSERT INTO sessioni (token, user_id) VALUES (%s,%s)", (token_sess, user_id))
-        _dev = request.headers.get("X-Device-Id","").strip()
-        if _dev:
-            try: merge_device_su_utente(_dev, user_id)
-            except Exception: pass
         conn.commit(); cur.close(); _release_conn(conn)
+        # Nessuna unione automatica dei dati anonimi di questo telefono: passano sull'account
+        # solo con il sì dell'utente (routes/quaderno_unico.py, PR misure-consenso).
         # Invia email di benvenuto
         lang_w = request.args.get("lang","it")
         base_w = _matter_base_url()  # accessoria: se manca, loggato e saltata (vedi sotto)
@@ -206,7 +244,7 @@ def verifica_email_route():
 def login():
     """AC2 — Login con email + password, restituisce token sessione."""
     body = request.json or {}
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    ip = ip_client()   # IP solo dal proxy fidato, mai X-Forwarded-For a sinistra (revisore 19/12)
     if not _check_rate_limit(ip):
         return jsonify({"errore":_err("troppi_tentativi", body.get("lang","it"))}), 429
     email = (body.get("email","")).strip().lower()
@@ -236,12 +274,8 @@ def login():
                 pass
         token = _genera_token()
         cur.execute("INSERT INTO sessioni (token, user_id) VALUES (%s,%s)", (token, user_id))
-        # merge stato-fenomeno dal device anonimo all'account
-        _dev = request.headers.get("X-Device-Id","").strip()
-        if _dev:
-            try: merge_device_su_utente(_dev, user_id)
-            except Exception: pass
         conn.commit(); cur.close(); _release_conn(conn)
+        # niente unione automatica dal telefono: solo col sì (routes/quaderno_unico.py)
         return jsonify({"token":token,"piano":piano})
     except Exception as e:
         return jsonify({"errore":str(e)}), 500
@@ -251,7 +285,7 @@ def reset_richiesta():
     """Passo 1: genera token e manda link via Resend.
     Risponde sempre uguale (non rivela se l'email esiste)."""
     body = request.json or {}
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    ip = ip_client()   # IP solo dal proxy fidato, mai X-Forwarded-For a sinistra (revisore 19/12)
     if not _check_rate_limit(ip):
         return jsonify({"errore":"Troppi tentativi. Aspetta un minuto."}), 429
     email = (body.get("email","")).strip().lower()
@@ -267,19 +301,22 @@ def reset_richiesta():
         import psycopg2, secrets as _sec
         conn = _get_conn()
         cur = conn.cursor()
-        cur.execute("""CREATE TABLE IF NOT EXISTS reset_token (
-            token TEXT PRIMARY KEY,
-            email TEXT NOT NULL,
-            ts    TIMESTAMPTZ DEFAULT NOW(),
-            scade TIMESTAMPTZ DEFAULT NOW() + INTERVAL '1 hour',
-            usato BOOLEAN DEFAULT FALSE)""")
-        cur.execute("SELECT id FROM utenti WHERE email=%s AND attivo=TRUE", (email,))
+        # Prima istruzione, con lucchetto fino al commit (verifica finale #790): con la
+        # cancellazione dell'account in corso si aspetta e poi la riga non c'è → nessun
+        # reset_token con l'email dell'account cancellato, nessun link inviato.
+        cur.execute("SELECT id FROM utenti WHERE email=%s AND attivo=TRUE FOR KEY SHARE", (email,))
         if cur.fetchone():
+            cur.execute("""CREATE TABLE IF NOT EXISTS reset_token (
+                token TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                ts    TIMESTAMPTZ DEFAULT NOW(),
+                scade TIMESTAMPTZ DEFAULT NOW() + INTERVAL '1 hour',
+                usato BOOLEAN DEFAULT FALSE)""")
             tok = _sec.token_urlsafe(32)
             cur.execute("INSERT INTO reset_token (token,email) VALUES (%s,%s)", (tok, email))
             conn.commit()
             link = f"{base}/account?reset={tok}"  # /account (FE nuovo) sa gestire ?reset= ; /app (FE vecchio) no
-            _invia_email_resend(
+            esito = _invia_email_resend_esito(
                 to=email,
                 subject="Reimposta la tua password — Matter",
                 body_html=(f"<p>Hai richiesto il reset della password di Matter.</p>"
@@ -287,10 +324,39 @@ def reset_richiesta():
                            f"<p>Il link scade tra 1 ora.</p>"),
                 body_text=f"Reset password Matter:\n{link}\n\nIl link scade tra 1 ora."
             )
+        else:
+            esito = {"esito": "nessun_utente"}  # email non registrata o account non attivo
         cur.close(); _release_conn(conn)
-    except Exception:
-        pass
+    except Exception as e:
+        # solo il TIPO d'errore: il messaggio potrebbe contenere l'email (es. errori del DB)
+        esito = {"esito": "errore_interno", "categoria": type(e).__name__}
+    _registra_esito_reset(esito)
     return jsonify({"ok":True,"messaggio":"Se l'email è registrata riceverai un link."})
+
+
+def _registra_esito_reset(esito):
+    """Una riga di log per ogni richiesta di reset: in app_logs (/admin/logs) e nel log
+    del processo. Solo campi tecnici scelti qui (mai email, token, link, testo del
+    provider, id utente) + un identificativo casuale per collegare le due righe.
+    inviata / nessun_utente = INFO; tutto il resto = ERROR (finisce tra gli errori
+    del pannello: una mail di reset che non parte va vista)."""
+    rid = secrets.token_hex(6)
+    parti = ["reset_richiesta"]
+    for campo in ("esito", "provider", "codice", "categoria", "errore_provider"):
+        if esito.get(campo) not in (None, ""):
+            parti.append(f"{campo}={_solo_sigla(esito[campo])}")
+    parti.append(f"rid={rid}")
+    msg = " ".join(parti)
+    livello = "INFO" if esito.get("esito") in ("inviata", "nessun_utente") else "ERROR"
+    if livello == "INFO":
+        _log.info(msg)
+    else:
+        _log.error(msg)
+    try:
+        import oss
+        oss.log_write(livello, "/v1/auth/reset-richiesta", None, msg, None, None)
+    except Exception:
+        _log.error("reset_richiesta log_write non riuscito rid=%s", rid)
 
 @bp.route("/v1/auth/reset-conferma", methods=["POST"])
 def reset_conferma():
@@ -324,32 +390,45 @@ def reset_conferma():
 
 @bp.route("/v1/auth/cancella-account", methods=["DELETE"])
 def cancella_account():
-    """Self-service GDPR: anonimizza email e hash, invalida sessioni.
-    Richiede token attivo + conferma password."""
+    """Self-service GDPR: cancella o anonimizza le righe legate all'account
+    (cancellazione_account.cancella_dati_account), in una sola transazione; la riga in utenti
+    si cancella. Richiede token attivo + conferma password. L'utente è solo quello del token:
+    id, email o device_id nel corpo della richiesta vengono ignorati. `lang` (it|en|es) sceglie
+    la lingua dei testi. Specifica: docs/sprint5/SPEC-CANCELLAZIONE-ACCOUNT.md."""
+    from cancellazione_account import cancella_dati_account, testo
+    body = request.get_json(silent=True) or {}
+    lang = body.get("lang")
     token = request.headers.get("Authorization","").replace("Bearer ","")
     user_id = _utente_da_token(token)
     if not user_id:
-        return jsonify({"errore":"autenticazione richiesta"}), 401
-    body = request.json or {}
+        return jsonify({"errore": testo("autenticazione", lang)}), 401
     password = body.get("password","")
     if not password:
-        return jsonify({"errore":"inserisci la password per confermare"}), 400
+        return jsonify({"errore": testo("password_mancante", lang)}), 400
     if not DATABASE_URL:
-        return jsonify({"errore":"database non disponibile"}), 503
+        return jsonify({"errore": testo("db", lang)}), 503
+    conn = None
     try:
-        import psycopg2, secrets as _sec
         conn = _get_conn()
+        conn.rollback()   # transazione pulita: tutto quello che segue si conferma o si annulla insieme
         cur = conn.cursor()
         cur.execute("SELECT password_h FROM utenti WHERE id=%s AND attivo=TRUE", (user_id,))
         row = cur.fetchone()
         if not row or not _verifica_pw(password, row[0]):
-            cur.close(); _release_conn(conn)
-            return jsonify({"errore":"password non corretta"}), 401
-        anon = f"deleted_{_sec.token_hex(8)}@matter.deleted"
-        cur.execute("UPDATE utenti SET email=%s, password_h='DELETED', attivo=FALSE WHERE id=%s",
-                    (anon, user_id))
-        cur.execute("DELETE FROM sessioni WHERE user_id=%s", (user_id,))
-        conn.commit(); cur.close(); _release_conn(conn)
-        return jsonify({"ok":True,"messaggio":"Account cancellato. I tuoi dati sono stati rimossi."})
-    except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+            conn.rollback(); cur.close()
+            return jsonify({"errore": testo("password_errata", lang)}), 401
+        conti = cancella_dati_account(cur, user_id)
+        conn.commit(); cur.close()
+        _log.info("cancella-account: righe toccate per tabella %s", conti)
+        return jsonify({"ok": True, "messaggio": testo("ok", lang)})
+    except Exception:
+        _log.exception("cancella-account: errore, annullo tutto")
+        try:
+            if conn is not None:
+                conn.rollback()
+        except Exception:
+            pass
+        return jsonify({"errore": testo("errore", lang)}), 500
+    finally:
+        if conn is not None:
+            _release_conn(conn)

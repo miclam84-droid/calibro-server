@@ -34,14 +34,14 @@
     {
       "id": "banco_cocktail",
       "label": "Banco — Cocktail",
-      "cosa_fa": "Calcolatore cocktail: diluizione e gradazione finale col metodo Dave Arnold, pre-batch inclusi.",
+      "cosa_fa": "Calcolatore cocktail: diluizione e gradazione finale, pre-batch inclusi. La diluizione per tecnica è un riferimento orientativo.",
       "quando_e_rilevante": ["cocktail", "diluizione", "gradazione", "pre-batch"],
       "quando_e_rilevante_en": ["cocktail", "dilution", "abv", "pre-batch"],
       "quando_e_rilevante_es": ["cóctel", "coctel", "dilución", "graduación"],
       "deep_link": "/banco/cocktail",
-      "assistente": "Per i cocktail: Banco -> Cocktail. Calcoli diluizione e gradazione finale col metodo Dave Arnold, utile anche per i pre-batch.",
-      "assistente_en": "For cocktails: Banco -> Cocktail. You calculate dilution and final ABV with the Dave Arnold method, also useful for pre-batches.",
-      "assistente_es": "Para los cócteles: Banco -> Cocktail. Calculas dilución y graduación final con el método Dave Arnold, útil también para los pre-batch."
+      "assistente": "Per i cocktail: Banco -> Cocktail. Calcoli diluizione e gradazione finale (diluizione per tecnica orientativa), utile anche per i pre-batch.",
+      "assistente_en": "For cocktails: Banco -> Cocktail. You calculate dilution and final ABV (rough dilution per technique), also useful for pre-batches.",
+      "assistente_es": "Para los cócteles: Banco -> Cocktail. Calculas dilución y graduación final (dilución por técnica orientativa), útil también para los pre-batch."
     },
     {
       "id": "banco_panificazione",

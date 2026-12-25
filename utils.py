@@ -2,7 +2,34 @@
 # utils.py — piccoli helper trasversali: messaggi di errore localizzati,
 # rate limiting per IP. Usati da auth-routes, lezione, chat.
 # ============================================================
+import re as _re
 import time as _time
+
+
+# ─── device_id: MAI il token di sessione (corsia veloce sicurezza, revisore 19/12) ───
+# Il token di sessione è secrets.token_urlsafe(32) (auth._genera_token): 43 caratteri
+# [A-Za-z0-9_-]. Alcune pagine lo usavano come device_id quando mancava matter_device_id,
+# e il feed pubblico della community restituiva il device_id dell'autore: un token vivo
+# poteva finire in pubblico. Ogni lettura di un device_id dalla richiesta (header
+# X-Device-Id, corpo, query) passa da qui.
+_RE_FORMATO_TOKEN_SESSIONE = _re.compile(r"[A-Za-z0-9_-]{43}")
+_RE_UUID_36 = _re.compile(r"[0-9a-fA-F-]{36}")   # stessa regola di sempre di routes/stato.py
+
+
+def device_id_valido(valore, uuid=False, max_len=None):
+    """device_id ripulito dagli spazi, oppure "" = da trattare come ASSENTE.
+    - "" se non è testo o se ha il formato di un token di sessione (mai un identificativo
+      del dispositivo);
+    - uuid=True: "" se non è un UUID da 36 caratteri (solo dove la rotta lo chiedeva già);
+    - max_len: taglia alla lunghezza che la rotta usava già (es. 80)."""
+    if not isinstance(valore, str):
+        return ""
+    v = valore.strip()
+    if not v or _RE_FORMATO_TOKEN_SESSIONE.fullmatch(v):
+        return ""
+    if uuid and not _RE_UUID_36.fullmatch(v):
+        return ""
+    return v[:max_len] if max_len else v
 
 
 def _err(codice, lang="it"):
@@ -421,19 +448,35 @@ def entro_limite_ai_pubblico(prefisso=""):
     lim = limite_ai_per_processo()
     if not _check_rate_limit_ai(f"{prefisso}ip:{_chiave_ip(ip_client())}", lim):
         return False
-    dev = (_rq.headers.get("X-Device-Id") or "").strip()[:80]
+    dev = device_id_valido(_rq.headers.get("X-Device-Id"), max_len=80)
     if dev and not _check_rate_limit_ai(f"{prefisso}dev:{dev}", lim):
         return False
     return True
+
+
+MSG_TROPPE_RICHIESTE_AI = "Troppe richieste in poco tempo. Aspetta un minuto e riprova."
+
+
+def limite_ai_rotta(rotta, **extra):
+    """Limitatore AI delle pagine pubbliche (lo stesso di abbina/quiz/supporto) con budget
+    SEPARATO per rotta (prefisso '<rotta>:'). None = entro il limite; altrimenti la risposta
+    429 pronta da restituire, PRIMA di qualunque chiamata AI. extra = campi in più nel corpo."""
+    if entro_limite_ai_pubblico(f"{rotta}:"):
+        return None
+    from flask import jsonify as _js
+    corpo = {"errore": "troppe_richieste", "messaggio": MSG_TROPPE_RICHIESTE_AI}
+    corpo.update(extra)
+    return _js(corpo), 429
 
 def _chiave_rate():
     """Chiave per il rate limit: device_id se presente, altrimenti IP. Più equo dell'IP puro
     (dietro NAT più utenti condividono l'IP; il device_id li distingue)."""
     from flask import request as _rq
-    dev = _rq.headers.get("X-Device-Id","").strip()
+    dev = device_id_valido(_rq.headers.get("X-Device-Id"))
     if dev:
         return f"dev:{dev}"
-    return "ip:" + _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
+    # IP solo dal proxy fidato (ip_client), mai il primo elemento di X-Forwarded-For (revisore 19/12)
+    return "ip:" + ip_client()
 
 def _ai_giu_response():
     """Risposta pulita quando l'AI non è disponibile (credito finito / provider giù).

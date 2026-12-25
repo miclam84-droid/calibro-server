@@ -8,10 +8,10 @@
 # un lotto e l'altro per rispettare il rate USDA (1000/h). Tutta la sicurezza
 # (fill-only, backup, alta confidenza) resta nell'endpoint: qui si guida, non si forza.
 #
-# Secret: letto da `?s=` dell'URL della pagina stessa, così si apre con
-#   /admin/gusti-search-runner?s=ADMIN_SECRET
-# e il JS lo gira all'endpoint. Path RELATIVI: eredita l'host della pagina, quindi
-# funziona identico su staging e su prod senza modifiche.
+# Chiave: MAI nell'indirizzo (criterio C7). Si entra prima da /admin/accesso; poi la pagina
+#   /admin/gusti-search-runner
+# chiama l'endpoint con la sessione admin del browser (cookie). Path RELATIVI: eredita l'host
+# della pagina, quindi funziona identico su staging e su prod senza modifiche.
 # ============================================================
 from flask import Blueprint, Response
 
@@ -92,13 +92,13 @@ _PAGINA = r"""<!doctype html>
   <div id="log"></div>
   <p class="avviso">Pausa ~4s tra un lotto e l'altro per rispettare il limite USDA (1000 ricerche/ora). Lotti da 12 ricerche. Se un lotto fallisce, il runner si ferma e mostra l'errore — niente loop infinito.</p>
 
+<script src="/static/admin-sessione.js"></script>
 <script>
 (function () {
   "use strict";
 
-  // Secret dall'URL della pagina stessa (?s=...). Path relativi: eredita l'host,
-  // così funziona identico su staging e su prod.
-  var SEC = new URLSearchParams(location.search).get("s") || "";
+  // Nessuna chiave nella pagina né nell'indirizzo (criterio C7): le chiamate partono con la
+  // sessione admin del browser (cookie da /admin/accesso). Path relativi: eredita l'host.
 
   var LIMITE = 5;         // ricerche USDA per lotto: basso per stare dentro il timeout worker (120s) anche con piu' chiamate USDA lente (era 8, abbassato dopo un 502 su lotto pesante)
   var PAUSA_MS = 4000;    // pausa anti-rate tra un lotto e l'altro
@@ -140,9 +140,8 @@ _PAGINA = r"""<!doctype html>
   }
 
   async function unLotto(offset) {
-    var url = "/admin/deriva-gusti-search?s=" + encodeURIComponent(SEC) +
-              "&limite=" + LIMITE + "&offset=" + offset + "&esegui=1";
-    var resp = await fetch(url, { headers: { "Accept": "application/json" } });
+    var url = "/admin/deriva-gusti-search?limite=" + LIMITE + "&offset=" + offset + "&esegui=1";
+    var resp = await adminFetch(url, { method: "POST", headers: { "Accept": "application/json" } });
     var testo = await resp.text();
     var dati;
     try { dati = JSON.parse(testo); }
@@ -175,7 +174,6 @@ _PAGINA = r"""<!doctype html>
 
   async function avvia() {
     if (inCorso) return;
-    if (!SEC) { stato("Manca il secret: apri la pagina con ?s=ADMIN_SECRET nell'URL.", "errore"); return; }
 
     inCorso = true; fermato = false;
     cumRicerche = 0; cumScritti = 0; cumSenzaEn = 0; lotti = 0;
@@ -247,20 +245,19 @@ _PAGINA = r"""<!doctype html>
   elAvvia.addEventListener("click", avvia);
   elFerma.addEventListener("click", ferma);
 
-  // ── Cita Atlante: chiama /admin/cita-atlante col secret già in pagina ──
+  // ── Cita Atlante: chiama /admin/cita-atlante con la sessione admin del browser ──
   var cAnt = document.getElementById("cita-anteprima");
   var cScr = document.getElementById("cita-scrivi");
   var cStato = document.getElementById("cita-stato");
   var cLog = document.getElementById("cita-log");
 
   async function citaAtlante(scrivi) {
-    if (!SEC) { cStato.textContent = "Manca il secret nell'URL (?s=...)."; cStato.style.color = "#b5452f"; return; }
     cAnt.disabled = true; cScr.disabled = true;
     cStato.style.color = ""; cStato.textContent = scrivi ? "Scrivo le fonti…" : "Anteprima in corso…";
     cLog.innerHTML = "";
     try {
-      var url = "/admin/cita-atlante?s=" + encodeURIComponent(SEC) + (scrivi ? "&esegui=1" : "");
-      var resp = await fetch(url, { headers: { "Accept": "application/json" } });
+      var url = "/admin/cita-atlante" + (scrivi ? "?esegui=1" : "");
+      var resp = await adminFetch(url, { method: "POST", headers: { "Accept": "application/json" } });
       var d = await resp.json();
       if (!resp.ok || d.errore) throw new Error(d.errore || ("HTTP " + resp.status));
       var scritte = (d.scritte !== undefined) ? d.scritte : d.da_scrivere;
@@ -291,7 +288,7 @@ _PAGINA = r"""<!doctype html>
 @bp_gusti_runner.route("/admin/gusti-search-runner")
 def gusti_search_runner():
     """Serve la pagina HTML del runner (nessuna logica USDA qui, nessuna scrittura,
-    nessun dato né segreto nella pagina). Il secret arriva via ?s= ed è usato solo
-    lato browser per chiamare l'endpoint /admin/deriva-gusti-search, che fa il vero
-    controllo di autorizzazione. La pagina in sé è inerte: resta servibile."""
+    nessun dato né segreto nella pagina). Le chiamate partono dal browser con la sessione
+    admin (cookie da /admin/accesso, mai ?s=) verso /admin/deriva-gusti-search e
+    /admin/cita-atlante, che fanno il vero controllo. La pagina in sé è inerte: resta servibile."""
     return Response(_PAGINA, mimetype="text/html; charset=utf-8")

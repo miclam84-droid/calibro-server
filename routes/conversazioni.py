@@ -7,7 +7,7 @@ import uuid
 from flask import Blueprint, request, jsonify
 
 from db import _get_conn, _release_conn
-from auth import _utente_da_token
+from auth import _utente_da_token, blocca_account
 
 bp_conv = Blueprint("conversazioni", __name__)
 
@@ -25,11 +25,18 @@ CREATE INDEX IF NOT EXISTS idx_conv_user ON conversazioni (user_id, aggiornato_i
 
 
 def _user():
-    """user_id dal token (X-Token o body.token). None = anonimo → non si salva."""
+    """user_id dal token (X-Token o body.token), come TESTO. None = anonimo → non si salva.
+
+    Come testo perché conversazioni.user_id è TEXT e _utente_da_token restituisce l'intero di
+    utenti.id: con l'intero, Postgres rifiuta «user_id = 1» (text = integer). L'INSERT passava
+    (conversione implicita in assegnazione), ma elenco, riapertura, eliminazione e il secondo
+    scambio di una conversazione (UPDATE … WHERE user_id = …) finivano in errore 500: lo storico
+    di Chiedi non si rileggeva mai (verifica da utente C9, 23/12)."""
     tok = (request.headers.get("X-Token", "")
            or (request.get_json(silent=True) or {}).get("token", "")
            or request.args.get("token", "")).strip()
-    return _utente_da_token(tok) if tok else None
+    uid = _utente_da_token(tok) if tok else None
+    return str(uid) if uid is not None else None
 
 
 def _titolo_da(domanda):
@@ -60,6 +67,11 @@ def salva():
     try:
         conn = _get_conn()
         cur = conn.cursor()
+        # prima istruzione: l'account esiste ancora? Se è stato cancellato dopo la verifica
+        # del token, non si scrive nulla (corsa con la cancellazione, revisore 19/12 sera).
+        if not blocca_account(cur, uid):
+            conn.rollback()
+            return jsonify({"saltato": True, "motivo": "account non attivo"}), 200
         cur.execute(_DDL)
         if cid:
             # append solo se la conversazione è dell'utente (sicurezza: niente scrittura altrui)

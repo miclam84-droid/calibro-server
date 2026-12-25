@@ -55,7 +55,8 @@ def test_handler_pool_rilascia_connessione_su_errore(monkeypatch):
     monkeypatch.setattr(admin, "_get_conn", lambda: finta)
     monkeypatch.setattr(admin, "_release_conn", lambda c: rilasci.append(c))
 
-    resp = _client().get("/admin/stato-madri?s=segreto-test&ids=fen-x")
+    resp = _client().get("/admin/stato-madri?ids=fen-x",
+                         headers={"X-Admin-Secret": "segreto-test"})   # C7: chiave nell'header
 
     assert resp.status_code == 500          # l'errore resta un errore onesto
     assert finta in rilasci                 # ...ma la connessione è tornata al pool
@@ -68,7 +69,7 @@ def test_handler_psycopg2_chiude_connessione_su_errore(monkeypatch):
     finta = _ConnFinta()
     monkeypatch.setattr(psycopg2, "connect", lambda *a, **k: finta)
 
-    resp = _client().get("/admin/conta-portate?s=segreto-test")
+    resp = _client().get("/admin/conta-portate", headers={"X-Admin-Secret": "segreto-test"})
 
     assert "errore" in resp.get_json()      # errore gestito
     assert finta.chiusa is True             # ...e la connessione è stata chiusa (niente leak)

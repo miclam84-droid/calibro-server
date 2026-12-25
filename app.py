@@ -5,7 +5,11 @@
 # Flask + grafo (Postgres su Railway / SQLite in locale) + Mistral via HTTP.
 # ============================================================
 import os, json, sqlite3, pathlib, difflib, uuid
+import mimetypes as _mimetypes
 from flask import Flask, request, jsonify, render_template
+# I font sono serviti da static/fonts/ (criterio C6): tipo MIME corretto anche dove il
+# Python dell'immagine non conosce ancora .woff2.
+_mimetypes.add_type("font/woff2", ".woff2")
 import motore as Motore
 
 # ── Sentry (monitoraggio errori) — init PRIMA di tutto il resto ──
@@ -51,9 +55,16 @@ from auth import (_init_account_tables, _hash_pw, _e_hash_legacy, _verifica_pw,
 
 app = Flask(__name__)
 
+# ── Chiave admin MAI nell'indirizzo (criterio C7): ?s= rifiutato su ogni rotta, prima di tutto
+#    il resto. Si entra con l'header X-Admin-Secret o dal modulo di /admin/accesso (admin_auth.py).
+import admin_auth as _admin_auth
+app.before_request(_admin_auth.rifiuta_segreto_in_url)
+app.after_request(_admin_auth.spiega_serve_post)   # GET con effetti + sessione -> 405 con conferma POST
+from routes.admin_accesso import bp_admin_accesso; app.register_blueprint(bp_admin_accesso)
+
 # ── Rotta di test Sentry: genera un errore apposta per verificare che Sentry lo catturi.
-#    Protetta da admin secret (nessun utente la trova). Uso: /admin/test-sentry?s=SECRET
-@app.route("/admin/test-sentry")
+#    Protetta dal controllo admin centrale (header X-Admin-Secret o sessione admin).
+@app.route("/admin/test-sentry", methods=["GET", "POST"])
 def _test_sentry():
     if not _admin_autenticato():
         return "Forbidden", 403
@@ -93,6 +104,7 @@ from routes.admin import bp as admin_bp; app.register_blueprint(admin_bp)
 from routes.backup import bp as backup_bp; app.register_blueprint(backup_bp)
 from routes.genera_file import bp_genera_file; app.register_blueprint(bp_genera_file)
 from routes.verifica_selezione import bp_verifica; app.register_blueprint(bp_verifica)  # Q1: verifica selezione fenomeno, solo lettura
+from routes.collaudo_esteso import bp_collaudo_esteso; app.register_blueprint(bp_collaudo_esteso)  # Q3+Q4: collaudo esteso admin, solo lettura
 # Migrazioni one-shot (popola-*/genera-*/migra-*/ripara-*): gia eseguite, NON caricate in
 # produzione. Per rilanciarne una: ABILITA_MIGRAZIONI=1 nelle variabili d'ambiente.
 if os.environ.get("ABILITA_MIGRAZIONI") == "1":
@@ -157,7 +169,7 @@ from routes.audit_fonti import bp_audit_fonti; app.register_blueprint(bp_audit_f
 from routes.scheda_gusto import bp_scheda; app.register_blueprint(bp_scheda)
 from routes.ponte_aromatico import bp_ponte; app.register_blueprint(bp_ponte)  # Ondata 3: ponte aromatico per ingredienti senza gusti (sola lettura)
 from routes.nutrizionale import bp_nutri; app.register_blueprint(bp_nutri)
-from routes.community import bp_community; app.register_blueprint(bp_community)
+from routes.community import bp_community; app.register_blueprint(bp_community)  # Vetrina RIMOSSA (Michele 22/12): le API /v1/community/* e /admin/popola-feed rispondono 410, nessun accesso al DB
 from routes.home_nuova import bp_home_nuova; app.register_blueprint(bp_home_nuova)  # FRONTEND R1: Home ricomposta /nuovo (sistema design A, isolata)
 from routes.scopri_nuovo import bp_scopri_nuovo; app.register_blueprint(bp_scopri_nuovo)  # FRONTEND R2: grafo vero in Scopri /scopri-nuovo (spessore = composti condivisi, isolata)
 from routes.componi_nuovo import bp_componi_nuovo; app.register_blueprint(bp_componi_nuovo)  # FRONTEND R3: Componi /componi-nuovo (profilo vivo combinato, derivato/stimato per asse, isolata)
@@ -171,7 +183,7 @@ from routes.planner_nuovo import bp_planner_nuovo; app.register_blueprint(bp_pla
 from routes.menu_builder_nuovo import bp_menu_builder_nuovo; app.register_blueprint(bp_menu_builder_nuovo)  # FRONTEND: Menu Builder ricco /menu-builder-nuovo (ricollega matter-menubuilder.js, diventa IL Menu, isolata)
 from routes.protocolli_nuovo import bp_protocolli_nuovo; app.register_blueprint(bp_protocolli_nuovo)  # FRONTEND: Libreria Protocolli /protocolli-nuovo (ricollega ~600 schede sorgentate, badge provenienza onesto, stampa banco, isolata)
 from routes.pagina_quaderno import bp_pag_quaderno; app.register_blueprint(bp_pag_quaderno)  # Ondata 4: schermo Quaderno (archivio unico)  # Ondata 4: schermo Quaderno (archivio unico)
-from routes.pagina_community import bp_pag_community; app.register_blueprint(bp_pag_community)  # pagina /vetrina: espone la Vetrina del Banco (feed community + clona + profilo)
+from routes.pagina_community import bp_pag_community; app.register_blueprint(bp_pag_community)  # /vetrina RIMOSSA (Michele 22/12): rimanda 302 alla home /nuovo
 from routes.menu_builder import bp_menu as menu_builder_bp; app.register_blueprint(menu_builder_bp)
 from routes.stato import bp as stato_bp; app.register_blueprint(stato_bp)
 from routes.audit_provenienza import bp_audit_prov; app.register_blueprint(bp_audit_prov)
@@ -206,9 +218,9 @@ def _oss_after(resp):
     try:
         dur=int((_time.time()-getattr(request,'_t0',_time.time()))*1000)
         if resp.status_code>=500: oss.log_write('ERROR',request.path,None,f'HTTP {resp.status_code}',None,dur)
-        # Lo strumento di verifica Q1 è lento per natura (chiamate al modello) e deve restare in sola lettura:
-        # le sue richieste lente non si registrano. Gli errori 5xx sì.
-        elif dur>2000 and not request.path.startswith('/admin/verifica-selezione'): oss.log_write('WARN',request.path,None,f'lento {dur}ms',None,dur)
+        # Gli strumenti di verifica Q1 e di collaudo esteso sono lenti per natura (chiamate al modello) e devono
+        # restare in sola lettura: le loro richieste lente non si registrano. Gli errori 5xx sì.
+        elif dur>2000 and not request.path.startswith(('/admin/verifica-selezione', '/admin/collaudo-esteso')): oss.log_write('WARN',request.path,None,f'lento {dur}ms',None,dur)
     except Exception: pass
     # CORS ristretto: solo origini fidate (il dominio di produzione + sviluppo locale).
     # Le richieste same-origin dalla PWA non passano di qui; questo blocca solo
@@ -228,8 +240,9 @@ def _oss_after(resp):
                 resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Admin-Secret'
     except Exception: pass
     # Header di sicurezza: prudenti, applicati a tutte le risposte, senza mai far fallire
-    # la risposta. NIENTE Content-Security-Policy bloccante (script inline, font Google,
-    # immagini Pexels/Pixabay/Cloudinary/Wikimedia romperebbero). Microfono e fotocamera
+    # la risposta. NIENTE Content-Security-Policy bloccante (script inline e immagini
+    # Pexels/Pixabay/Cloudinary/Wikimedia romperebbero). I font non c'entrano piu': dal
+    # 22/12 sono serviti da static/fonts/ (criterio C6), nessuna richiesta a Google Fonts. Microfono e fotocamera
     # restano a 'self' perche' STT vocale e Vision li usano.
     try:
         _sec = {
@@ -320,7 +333,12 @@ def _handle_404(e):
         p = ""
     if p.startswith("/v1/") or p.startswith("/api/") or p in ("/chiedi", "/calcola", "/nodo"):
         return jsonify({"errore": "Risorsa non trovata."}), 404
-    return _PAGINA_404, 404
+    # audit 19/12: la 404 usa il design dell'app (templates/errore-404.html).
+    # _PAGINA_404 resta solo come riserva se il template non si carica.
+    try:
+        return render_template("errore-404.html"), 404
+    except Exception:
+        return _PAGINA_404, 404
 
 
 # ── Correzione ortografica deterministica schede (accenti + apostrofi) ──

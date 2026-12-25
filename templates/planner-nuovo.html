@@ -5,84 +5,166 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Planner Menu — Matter Bench</title>
 <meta name="description" content="Progetta il calendario dei menu per 30-60 giorni: portate, regola no-ripeti, stagionalità del mese, food cost. Il motore già costruito di Matter.">
-<link rel="stylesheet" href="/static/matter.css">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<script>
+  /* TEMA ADATTIVO: identico alle altre pagine matter3 (carta chiara di giorno, scuro 19->7). */
+  (function(){try{
+    function _mtTema(){var hh=new Date().getHours();document.documentElement.setAttribute('data-theme',(hh>=19||hh<7)?'dark':'light');}
+    _mtTema();
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)_mtTema();});
+    window.addEventListener('pageshow',_mtTema);
+    window.addEventListener('focus',_mtTema);
+    setInterval(_mtTema,60000);
+  }catch(e){}})();
+</script>
+<link rel="stylesheet" href="/static/matter3.css?v=5">
 <style>
-  /* shell minimo per ospitare la "vista" del modulo planner (matter-planner.js) */
-  :root{ --pl-bg:#0f1a14; --pl-ink:#e8f0ea; --pl-riga:rgba(255,255,255,.12); }
-  html,body{ margin:0; background:var(--pl-bg); color:var(--pl-ink);
-             font-family:"Hanken Grotesk",system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
-  #vista-head{ display:flex; align-items:center; gap:12px; padding:14px 16px;
-               border-bottom:1px solid var(--pl-riga); position:sticky; top:0; background:var(--pl-bg); z-index:5; }
-  #vista-head a{ color:inherit; text-decoration:none; font-weight:800; font-size:15px; }
-  #vista-head .vt{ font-size:13px; opacity:.7; }
-  #vista-body{ padding:16px; max-width:720px; margin:0 auto; }
-  #vista-head a{ color:#e8f0ea; } #vista-head .vt{ color:#9fb0a6; }
-
-  /* RIALLINEAMENTO AL TEMA SCURO (Fase 2, 16/11): le classi pl-* vivono in matter.css
-     col tema crema/arancio (sfondo bianco, accento #c77b3f). Qui le sovrascrivo col
-     tema scuro/verde delle pagine nuove, senza toccare matter-planner.js. Caricato dopo
-     matter.css, quindi vince per ordine. Reversibile (solo CSS). */
-  .pl-head{ background:#1e1b15; }
-  .pl-num,.pl-eyebrow,.pl-lab-sub{ color:#35c07f; }
-  .pl-lab{ color:#9fb0a6; }
-  .pl-h,.pl-giorno-n,.pl-h3,.pl-progetta-tit{ color:#e8f0ea; }
-  .pl-btn{ background:#1e1b15; border-color:rgba(255,255,255,.22); color:#e8f0ea; }
-  .pl-btn.sel{ background:#0E5A4F; border-color:#0E5A4F; color:#fff; }
-  .pl-portata{ background:#1e1b15; border-color:rgba(255,255,255,.22); color:#e8f0ea; }
-  .pl-portata.sel{ background:#0E5A4F; color:#fff; }
-  .pl-select,.pl-inp,.pl-inp-u{ background:#1e1b15; border-color:rgba(255,255,255,.22);
-      color:#e8f0ea; -webkit-text-fill-color:#e8f0ea; }
-  .pl-select option{ background:#1e1b15; color:#e8f0ea; }
-  .pl-inp-u input{ color:#e8f0ea; -webkit-text-fill-color:#e8f0ea; }
-  .pl-inp-u span{ color:#9fb0a6; }
-  .pl-range{ accent-color:#0E5A4F; }
-  .pl-avanti,.pl-progetta,.pl-genera-btn,.pl-analisi-btn{ background:#0E5A4F; color:#fff; }
-  .pl-piatto-nome{ color:#e8f0ea; }
-  .pl-piatto-fc,.pl-piatto-portata{ color:#9fb0a6; }
-  /* step 3 CALENDARIO + step 4 ANALISI: erano rimasti col tema crema (card bianche,
-     label scure). Qui le superfici e i testi passano al tema scuro. */
-  .pl-giorno{ background:#1e1b15; border-color:rgba(255,255,255,.14); }
-  .pl-giorno-top{ border-bottom-color:rgba(255,255,255,.14); }
-  .pl-giorno-fc{ color:#d4ddd6; }
-  .pl-cal-sommario{ color:#9fb0a6; }
-  .pl-varieta{ background:#1e1b15; }
-  .pl-analisi-box{ border-color:rgba(255,255,255,.14); }
-  .pl-an-row{ border-bottom-color:rgba(255,255,255,.14); }
-  .pl-an-k,.pl-an-v{ color:#e8f0ea; }
-  .pl-an-v.evid{ color:#e8935a; }
-  .skel-card{ background:#1e1b15; }
+  /* PLANNER — il modulo static/matter-planner.js genera HTML con classi pl-*.
+     Prima queste classi venivano da matter.css (vecchio tema, ~320 KB, caratteri a spaziatura fissa, angoli vivi)
+     più una pezza scura. Ora sono definite QUI, solo coi token di matter3.css.
+     */
+  #vista-body{padding-top:18px}
+  .pl-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 14px}
+  .pl-num{font-family:var(--display); font-weight:700; font-size:14px; color:var(--verde-testo); font-variant-numeric:tabular-nums}
+  .pl-eyebrow,.pl-ricetta-lab{font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-soft); font-weight:600}
+  .pl-h{font-family:var(--display); font-weight:800; font-size:28px; line-height:1.1; letter-spacing:-.01em; color:var(--ink); margin:0 0 22px}
+  .pl-lab{font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-soft); font-weight:600; margin:0 0 8px}
+  .pl-lab-sub{color:var(--verde-testo); letter-spacing:.04em}
+  .pl-btn-row{display:flex; gap:8px; margin:0 0 20px}
+  .pl-btn,.pl-portata{font-family:var(--sans); font-weight:600; font-size:14px; color:var(--ink); background:var(--surface);
+      border:1px solid var(--riga); border-radius:var(--r-sm); box-shadow:var(--shadow-sm); cursor:pointer; line-height:1.2}
+  .pl-btn{flex:1; padding:12px}
+  .pl-portata{padding:9px 14px; font-size:13.5px; text-transform:capitalize; border-radius:var(--r-pill)}
+  .pl-btn:hover,.pl-portata:hover{border-color:var(--verde-testo)}
+  .pl-btn.sel,.pl-portata.sel{background:var(--verde); border-color:var(--verde); color:#fff}
+  .pl-btn:focus-visible,.pl-portata:focus-visible{outline:2px solid var(--verde); outline-offset:2px}
+  .pl-portate-grid{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 20px}
+  .pl-select,.pl-inp{display:block; width:100%; min-height:48px; margin:0 0 20px; padding:0 14px; font-family:var(--sans); font-size:16px;
+      color:var(--ink); -webkit-text-fill-color:var(--ink); background:var(--surface); border:1px solid var(--riga);
+      border-radius:12px; box-shadow:var(--shadow-sm)}
+  .pl-select option{background:var(--surface); color:var(--ink)}
+  .pl-select:focus,.pl-inp:focus{outline:2px solid var(--verde); outline-offset:1px; border-color:transparent}
+  .pl-inp::placeholder{color:var(--ink-soft); -webkit-text-fill-color:var(--ink-soft)}
+  .pl-range{display:block; width:100%; margin:4px 0 22px; accent-color:var(--verde)}
+  .pl-inp-u{display:flex; align-items:center; gap:8px; margin:0 0 20px; padding:0 14px; background:var(--surface);
+      border:1px solid var(--riga); border-radius:12px; box-shadow:var(--shadow-sm)}
+  .pl-inp-u:focus-within{outline:2px solid var(--verde); outline-offset:1px; border-color:transparent}
+  .pl-inp-u input{flex:1; min-width:0; border:0; background:none; min-height:48px; font-family:var(--sans); font-size:18px;
+      font-weight:600; font-variant-numeric:tabular-nums; color:var(--ink); -webkit-text-fill-color:var(--ink); outline:0}
+  .pl-inp-u span{font-size:15px; color:var(--ink-soft); font-weight:600}
+  /* azioni: stesso bottone .btn di matter3 */
+  .pl-avanti,.pl-progetta,.pl-genera-btn,.pl-analisi-btn,.pl-ottimizza-btn{
+      display:flex; align-items:center; justify-content:center; width:100%; min-height:50px; margin:6px 0 10px;
+      font-family:var(--sans); font-weight:600; font-size:15px; color:#fff; background:var(--verde);
+      border:1px solid var(--verde); border-radius:var(--r-sm); cursor:pointer; line-height:1.2}
+  .pl-avanti:hover,.pl-progetta:hover,.pl-genera-btn:hover,.pl-analisi-btn:hover,.pl-ottimizza-btn:hover{filter:brightness(1.06)}
+  .pl-genera-btn,.pl-ottimizza-btn{background:transparent; color:var(--verde-testo)}
+  .pl-genera-btn:hover,.pl-ottimizza-btn:hover{background:var(--tint); filter:none}
+  .pl-avanti:focus-visible,.pl-progetta:focus-visible,.pl-genera-btn:focus-visible,.pl-analisi-btn:focus-visible,.pl-ottimizza-btn:focus-visible{outline:2px solid var(--ink); outline-offset:2px}
+  /* calendario */
+  .pl-cal-sommario{font-size:13px; color:var(--ink-soft); margin:0 0 12px}
+  .pl-cal-allergeni{font-size:13px; line-height:1.45; color:var(--ink); background:var(--panel); border:1px solid var(--riga);
+      border-radius:12px; padding:9px 12px; margin:0 0 12px}
+  .pl-all-titolo{font-weight:600}
+  .pl-all-certi,.pl-all-nv{margin-top:2px}
+  .pl-all-nota{font-size:12.5px; color:var(--ink-soft); margin-top:6px}
+  /* non verificato (revisore 23/12): il piatto resta, ma si vede e si legge il perché */
+  .pl-piatto{flex-wrap:wrap}
+  .pl-piatto-nv{padding-bottom:6px}
+  .pl-nv-motivo{overflow-wrap:anywhere}
+  .pl-nv{flex:1 0 100%; padding-left:72px; font-size:12px; line-height:1.4; color:var(--ocra-testo)}
+  .pl-nv-segno{display:inline-block; border:1px solid var(--ocra); border-radius:var(--r-pill); padding:0 7px;
+      font-weight:600; font-size:11px; letter-spacing:.02em}
+  .pl-rigorosa{display:flex; gap:10px; align-items:flex-start; margin:0 0 20px; padding:10px 12px; min-height:48px;
+      background:var(--panel); border:1px solid var(--riga); border-radius:var(--r-sm); cursor:pointer;
+      -webkit-tap-highlight-color:transparent}
+  .pl-rigorosa input{flex:0 0 auto; width:22px; height:22px; margin:2px 0 0; accent-color:var(--verde)}
+  .pl-rigorosa-t{display:block; font-size:14px; font-weight:600; color:var(--ink)}
+  .pl-rigorosa-sub{display:block; font-size:12.5px; line-height:1.4; color:var(--ink-soft); margin-top:2px}
+  .pl-cal{display:flex; flex-direction:column; gap:8px; margin:0 0 12px}
+  .pl-giorno{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r); box-shadow:var(--shadow-sm); padding:12px 14px}
+  .pl-giorno.sfora{border-color:var(--oxblood)}
+  .pl-giorno-top{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid var(--riga)}
+  .pl-giorno-n{font-family:var(--display); font-weight:700; font-size:14.5px; color:var(--ink)}
+  .pl-giorno-fc{font-weight:700; font-size:14px; color:var(--verde-testo); font-variant-numeric:tabular-nums}
+  .pl-giorno-fc.sfora{color:var(--oxblood)}
+  .pl-piatto{display:flex; align-items:baseline; gap:8px; padding:4px 0}
+  .pl-piatto-portata{flex:0 0 64px; font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:var(--ink-soft); font-weight:600}
+  .pl-piatto-nome{flex:1; min-width:0; font-size:13.5px; color:var(--ink); overflow-wrap:anywhere}
+  .pl-piatto-fc{font-size:12.5px; color:var(--ink-soft); font-variant-numeric:tabular-nums; white-space:nowrap}
+  .pl-cal-nota,.pl-an-fonte{color:var(--ink-soft)}
+  /* analisi */
+  .pl-varieta{background:var(--panel); border:1px solid var(--riga); border-radius:var(--r); padding:18px; margin:0 0 16px; text-align:center}
+  .pl-varieta-n{font-family:var(--display); font-weight:800; font-size:42px; line-height:1; color:var(--verde-testo); font-variant-numeric:tabular-nums}
+  .pl-varieta-lab{font-size:12.5px; color:var(--ink-soft); margin-top:8px}
+  .pl-analisi-box{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r); box-shadow:var(--shadow-sm); margin:0 0 16px; overflow:hidden}
+  .pl-an-row{display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 15px; border-bottom:1px solid var(--riga)}
+  .pl-an-row:last-child{border-bottom:0}
+  .pl-an-k{font-weight:600; font-size:14px; color:var(--ink)}
+  .pl-an-v{font-weight:700; font-size:15px; color:var(--ink); font-variant-numeric:tabular-nums; text-align:right}
+  .pl-an-v.evid{color:var(--verde-testo)}
+  /* stati del modulo */
+  .vista-empty{margin-top:14px; background:var(--panel); border:1px dashed var(--riga); border-radius:var(--r);
+      padding:22px 16px; font-size:14px; color:var(--ink-soft); text-align:center; line-height:1.5}
+  .vista-empty .pl-btn{display:block; margin:12px auto 0; flex:none}
+  .skel-card{background:var(--panel); border:1px solid var(--riga); border-radius:var(--r); margin:0 0 12px!important}
+  .skeleton{animation:pl-pulse 1.2s ease-in-out infinite}
+  @keyframes pl-pulse{50%{opacity:.55}}
+  @media (prefers-reduced-motion:reduce){ .skeleton{animation:none} }
 </style>
 </head>
 <body>
-  <header id="vista-head">
-    <a href="/nuovo" aria-label="Matter — torna alla home">← Matter</a>
-    <span class="vt" id="vista-title">Planner Menu</span>
-  </header>
-  <main id="vista-body"></main>
 
-  <script>
-    // Shim minimi che matter-planner.js si aspetta dal vecchio frontend.
-    // (Il modulo è stato scritto per il vecchio shell; qui gli diamo solo cosa gli serve.)
-    window._escV = function(s){
-      return String(s==null?'':s).replace(/[&<>"']/g, function(c){
-        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
-      });
-    };
-    window._apriVista = function(title, html){
-      var t = document.getElementById('vista-title'); if(t) t.textContent = title || '';
-      var b = document.getElementById('vista-body'); if(b){ b.innerHTML = html; b.scrollTop = 0; }
-    };
-    // _chatConContesto è opzionale: il modulo lo chiama solo se esiste (guardato con typeof).
-    // Qui "Ottimizza con Matter" porta alla chat col menu come contesto (via querystring leggera).
-    window._chatConContesto = function(tipo, ctx){
-      try{ sessionStorage.setItem('matter_ctx', JSON.stringify({tipo:tipo, ctx:ctx})); }catch(e){}
-      location.href = '/chiedi-nuovo';
-    };
-  </script>
-  <script src="/static/matter-planner.js"></script>
-  <script>
-    // avvio il wizard appena carica il modulo
-    if (typeof window.apriPlanner === 'function') window.apriPlanner();
-  </script>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="MatterBench, home"><span>Matter</span><span class="bench">Bench</span></a>
+    <span class="eyebrow" id="vista-title">Planner Menu</span>
+  </div>
+</header>
+
+<main class="wrap" id="vista-body"></main>
+
+<script>
+  // Shim minimi che matter-planner.js si aspetta dal vecchio frontend.
+  // (Il modulo è stato scritto per il vecchio shell; qui gli diamo solo cosa gli serve.)
+  window._escV = function(s){
+    return String(s==null?'':s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  };
+  window._apriVista = function(title, html){
+    var t = document.getElementById('vista-title'); if(t) t.textContent = title || '';
+    var b = document.getElementById('vista-body'); if(b){ b.innerHTML = html; b.scrollTop = 0; }
+  };
+  // _t: il modulo lo usa per il segnaposto del passo 2 ("ingredienti da escludere").
+  // Mancava in questa pagina: «Avanti · Regole» dava "_t is not defined" e il planner si fermava al passo 1.
+  // Testi in italiano; per una chiave sconosciuta restituisce stringa vuota (mai la chiave grezza).
+  window._t = window._t || function(k){
+    return ({ph_escludi:'es. arachidi, crostacei, maiale'})[k] || '';
+  };
+  // _chatConContesto è opzionale: il modulo lo chiama solo se esiste (guardato con typeof).
+  // "Ottimizza con Matter" (collaudo 22/12, P-4): prima scriveva sessionStorage.matter_ctx, che la
+  // chat non legge mai, e la chat si apriva vuota. Ora usa il ponte già esistente (chiedi-ponte.js):
+  // il testo del menu compare nel campo, modificabile, e parte SOLO quando l'utente preme Chiedi.
+  window._chatConContesto = function(tipo, ctx){
+    if(window.MatterPonte && ctx && ctx.testo){ MatterPonte.vai(ctx.testo, false); return; }
+    location.href = '/chiedi-nuovo';
+  };
+</script>
+<script src="/static/chiedi-ponte.js?v=1"></script>
+<script src="/static/matter-planner.js"></script>
+<script>
+  // avvio il wizard appena carica il modulo
+  if (typeof window.apriPlanner === 'function') window.apriPlanner();
+</script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
 </body>
 </html>

@@ -10,14 +10,14 @@
 # così la pagina scheda (via /biblioteca → _pulisci_fonti) le risolve pulite.
 #
 # Sicurezza:
-#   - auth ADMIN_SECRET (_admin_ok): header X-Admin-Secret o ?s=
+#   - auth ADMIN_SECRET (_admin_ok): header X-Admin-Secret o sessione admin
 #   - FILL-ONLY: scrive solo dove `fonti` è vuoto; non sovrascrive mai → idempotente
 #   - DRY-RUN di default: mostra cosa farebbe. Scrive solo con &esegui=1
 #   - una sola transazione, commit alla fine
 #
 # Uso:
-#   anteprima:  /admin/cita-atlante?s=ADMIN_SECRET
-#   scrivi:     /admin/cita-atlante?s=ADMIN_SECRET&esegui=1
+#   anteprima:  /admin/cita-atlante
+#   scrivi:     /admin/cita-atlante?esegui=1
 # ============================================================
 import json as _json, traceback
 from flask import Blueprint, request, jsonify
@@ -96,7 +96,7 @@ def _fonti_per(slug, nome, categoria):
     return out[:4]
 
 
-@bp_cita_atlante.route("/admin/cita-atlante")
+@bp_cita_atlante.route("/admin/cita-atlante", methods=["GET", "POST"])
 def cita_atlante():
     if not _admin_ok(request):
         return jsonify({"errore": "non autorizzato"}), 403

@@ -1,245 +1,59 @@
-"""Community 'Vetrina del Banco' — modello a bassa manutenzione:
-- feed di sola lettura di ricette rese pubbliche (niente commenti, niente like → zero moderazione)
-- solo due azioni: CLONA (copia nel proprio quaderno) e CONNETTI (profilo leggero)
-- il contatto avviene FUORI dall'app: il profilo mostra un link esterno (WhatsApp/Telegram/LinkedIn)
-  scelto dall'utente. L'app non gestisce chat interna → nessun costo di messaggistica/moderazione.
+"""Community «Vetrina del Banco» — RIMOSSA (decisione di Michele, 22/12).
+
+La Vetrina era il feed pubblico delle ricette pubblicate dagli utenti, con «Clona» e un
+profilo pubblico con contatto esterno (telefono WhatsApp o handle Telegram/LinkedIn/Instagram).
+Michele ha deciso di toglierla dall'app.
+
+Cosa fa adesso questo file:
+- ogni API della Vetrina risponde 410 («funzione rimossa») con un JSON chiaro;
+- nessuna rotta legge o scrive il database: qui non si importa nemmeno db.py
+  (prima ogni chiamata faceva anche CREATE TABLE IF NOT EXISTS: non più);
+- anche /admin/popola-feed (serviva solo a riempire il feed della Vetrina) risponde 410.
+
+I DATI NON SI CANCELLANO qui. Le righe già scritte restano nel database, nelle tabelle:
+- ricette_pubbliche (id, device_id, autore_nome, autore_postazione, ricetta_id, nome,
+  dati JSONB, lingua, dal_team, creato_il);
+- profili (device_id, nome, postazione, contatto_tipo, contatto_valore, creato_il).
+Se e quando cancellarle lo decidono Michele e il revisore, con un comando separato e un
+dry-run. La cancellazione dell'account (cancellazione_account.py) continua a pulire
+queste due tabelle per l'utente che si cancella.
 """
-import json
-from flask import Blueprint, request, jsonify
-from db import _get_conn, _release_conn
+from flask import Blueprint, jsonify
 
 bp_community = Blueprint("community", __name__)
 
-
-def _ensure_tabelle():
-    conn = _get_conn(); cur = conn.cursor()
-    try:
-        # ricette pubblicate nel feed
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS ricette_pubbliche (
-                id SERIAL PRIMARY KEY,
-                device_id TEXT NOT NULL,
-                autore_nome TEXT,
-                autore_postazione TEXT,
-                ricetta_id TEXT,
-                nome TEXT,
-                dati JSONB,
-                lingua TEXT DEFAULT 'it',
-                dal_team BOOLEAN DEFAULT FALSE,
-                creato_il TIMESTAMP DEFAULT NOW()
-            )
-        """)
-        cur.execute("CREATE INDEX IF NOT EXISTS idx_pub_lingua ON ricette_pubbliche(lingua, creato_il DESC)")
-        # profilo leggero dell'utente (solo nome, postazione, contatto esterno)
-        cur.execute("""
-            CREATE TABLE IF NOT EXISTS profili (
-                device_id TEXT PRIMARY KEY,
-                nome TEXT,
-                postazione TEXT,
-                contatto_tipo TEXT,          -- 'whatsapp' | 'telegram' | 'linkedin' | 'instagram'
-                contatto_valore TEXT,        -- numero o handle
-                creato_il TIMESTAMP DEFAULT NOW()
-            )
-        """)
-        conn.commit()
-    finally:
-        _release_conn(conn)
+MESSAGGIO_RIMOSSA = ("La Vetrina del Banco è stata rimossa da Matter. "
+                     "I tuoi appunti restano nel Quaderno.")
 
 
-def _device():
-    dev = request.headers.get("X-Device-Id")
-    if dev:
-        return dev
-    body = request.json if request.is_json else None
-    if body and body.get("device_id"):
-        return body["device_id"]
-    return request.args.get("device_id", "")
+def risposta_rimossa():
+    """410 Gone, senza toccare il database."""
+    return jsonify({"ok": False, "errore": "funzione rimossa", "funzione": "vetrina",
+                    "messaggio": MESSAGGIO_RIMOSSA}), 410
 
 
-def _link_esterno(tipo, valore):
-    """Costruisce il link di contatto esterno. L'app non gestisce la chat: rimanda fuori."""
-    if not tipo or not valore:
-        return None
-    v = valore.strip()
-    if tipo == "whatsapp":
-        num = "".join(c for c in v if c.isdigit())
-        return f"https://wa.me/{num}" if num else None
-    if tipo == "telegram":
-        return f"https://t.me/{v.lstrip('@')}"
-    if tipo == "linkedin":
-        return v if v.startswith("http") else f"https://www.linkedin.com/in/{v}"
-    if tipo == "instagram":
-        return f"https://instagram.com/{v.lstrip('@')}"
-    return None
-
-
-@bp_community.route("/v1/community/pubblica", methods=["POST"])
+@bp_community.route("/v1/community/pubblica", methods=["GET", "POST"])
 def pubblica_ricetta():
-    """Rende pubblica una ricetta nel feed. Body: {ricetta_id, nome, dati, autore_nome, autore_postazione, lingua}"""
-    _ensure_tabelle()
-    dev = _device()
-    if not dev:
-        return jsonify({"errore": "device mancante"}), 400
-    body = request.json or {}
-    nome = (body.get("nome") or "").strip()
-    dati = body.get("dati") or {}
-    if not nome:
-        return jsonify({"errore": "nome ricetta mancante"}), 400
-    conn = _get_conn(); cur = conn.cursor()
-    try:
-        cur.execute("""
-            INSERT INTO ricette_pubbliche (device_id, autore_nome, autore_postazione, ricetta_id, nome, dati, lingua)
-            VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id
-        """, (dev, body.get("autore_nome", "Anonimo"), body.get("autore_postazione", ""),
-              body.get("ricetta_id", ""), nome, json.dumps(dati, ensure_ascii=False), body.get("lingua", "it")))
-        pid = cur.fetchone()[0]
-        conn.commit()
-        return jsonify({"ok": True, "id": pid, "messaggio": "Ricetta pubblicata nella Vetrina del Banco."})
-    finally:
-        _release_conn(conn)
+    return risposta_rimossa()
 
 
-@bp_community.route("/v1/community/feed", methods=["GET"])
+@bp_community.route("/v1/community/feed", methods=["GET", "POST"])
 def feed():
-    """Feed di sola lettura delle ricette pubbliche. ?lingua=it&offset=0"""
-    _ensure_tabelle()
-    lingua = request.args.get("lingua", "it")
-    try:
-        offset = int(request.args.get("offset", 0))
-    except Exception:
-        offset = 0
-    conn = _get_conn(); cur = conn.cursor()
-    try:
-        cur.execute("""
-            SELECT id, autore_nome, autore_postazione, nome, dati, dal_team, creato_il, device_id
-            FROM ricette_pubbliche WHERE lingua=%s
-            ORDER BY creato_il DESC LIMIT 20 OFFSET %s
-        """, (lingua, offset))
-        ricette = []
-        for r in cur.fetchall():
-            d = r[4] if isinstance(r[4], dict) else (json.loads(r[4]) if r[4] else {})
-            ricette.append({
-                "id": r[0], "autore": r[1], "postazione": r[2], "nome": r[3],
-                "dati": d, "dal_team": r[5], "creato_il": str(r[6]),
-                "autore_device": r[7],
-            })
-        return jsonify({"ricette": ricette, "totale": len(ricette)})
-    finally:
-        _release_conn(conn)
+    return risposta_rimossa()
 
 
 @bp_community.route("/v1/community/profilo", methods=["GET", "POST"])
 def profilo():
-    """GET ?device_id=... → profilo leggero + link esterno. POST → salva il proprio profilo."""
-    _ensure_tabelle()
-    conn = _get_conn(); cur = conn.cursor()
-    try:
-        if request.method == "POST":
-            dev = _device()
-            if not dev:
-                return jsonify({"errore": "device mancante"}), 400
-            body = request.json or {}
-            cur.execute("""
-                INSERT INTO profili (device_id, nome, postazione, contatto_tipo, contatto_valore)
-                VALUES (%s,%s,%s,%s,%s)
-                ON CONFLICT (device_id) DO UPDATE SET
-                  nome=EXCLUDED.nome, postazione=EXCLUDED.postazione,
-                  contatto_tipo=EXCLUDED.contatto_tipo, contatto_valore=EXCLUDED.contatto_valore
-            """, (dev, body.get("nome", ""), body.get("postazione", ""),
-                  body.get("contatto_tipo", ""), body.get("contatto_valore", "")))
-            conn.commit()
-            return jsonify({"ok": True})
-        # GET
-        dev = request.args.get("device_id", "")
-        cur.execute("SELECT nome, postazione, contatto_tipo, contatto_valore FROM profili WHERE device_id=%s", (dev,))
-        r = cur.fetchone()
-        if not r:
-            return jsonify({"trovato": False})
-        return jsonify({
-            "trovato": True, "nome": r[0], "postazione": r[1],
-            "contatto_link": _link_esterno(r[2], r[3]),  # il ponte FUORI dall'app
-            "contatto_tipo": r[2],
-        })
-    finally:
-        _release_conn(conn)
+    return risposta_rimossa()
 
 
-@bp_community.route("/v1/community/clona", methods=["POST"])
+@bp_community.route("/v1/community/clona", methods=["GET", "POST"])
 def clona():
-    """Clona una ricetta pubblica nel proprio quaderno. Body: {id_pubblica}"""
-    _ensure_tabelle()
-    dev = _device()
-    if not dev:
-        return jsonify({"errore": "device mancante"}), 400
-    body = request.json or {}
-    id_pub = body.get("id_pubblica")
-    conn = _get_conn(); cur = conn.cursor()
-    try:
-        cur.execute("SELECT nome, dati, ricetta_id FROM ricette_pubbliche WHERE id=%s", (id_pub,))
-        r = cur.fetchone()
-        if not r:
-            return jsonify({"errore": "ricetta non trovata"}), 404
-        # salvo nel quaderno personale (tabella ricette_salvate)
-        d = r[1] if isinstance(r[1], dict) else (json.loads(r[1]) if r[1] else {})
-        cur.execute("""
-            INSERT INTO ricette_salvate (device_id, ricetta_id, nome, dati)
-            VALUES (%s,%s,%s,%s) ON CONFLICT (device_id, ricetta_id) DO NOTHING
-        """, (dev, f"clone-{id_pub}", r[0], json.dumps(d, ensure_ascii=False)))
-        conn.commit()
-        return jsonify({"ok": True, "messaggio": "Ricetta clonata nel tuo Quaderno."})
-    finally:
-        _release_conn(conn)
+    return risposta_rimossa()
 
 
-@bp_community.route("/admin/popola-feed")
+@bp_community.route("/admin/popola-feed", methods=["GET", "POST"])
 def admin_popola_feed():
-    """Popola il feed con ricette canoniche 'dal Team di Matter Lab' (per non averlo vuoto al lancio)."""
-    import os, hmac
-    secret = request.args.get("s", "")
-    if not hmac.compare_digest(str(secret), str(os.environ.get("ADMIN_SECRET") or "")):
-        return "Forbidden", 403
-    _ensure_tabelle()
-    conn = _get_conn(); cur = conn.cursor()
-    try:
-        # se ?reset=1, cancello le vecchie ricette team (monche) prima di ripopolare con
-        # quelle complete. Necessario: il check anti-doppione salta i nomi già presenti.
-        if request.args.get("reset") == "1":
-            cur.execute("DELETE FROM ricette_pubbliche WHERE dal_team=TRUE")
-            conn.commit()
-        # pesco le ricette canoniche COMPLETE dalle colonne vere (procedimento, descrizione,
-        # esperimento, numeri, tecniche...). Prima il popola-feed copiava solo 4 campi
-        # buttando via il procedimento → ricette monche in Vetrina.
-        cur.execute("""SELECT id, nome, disciplina, ingredienti, punto_critico, procedimento,
-                              descrizione, numeri, esperimento, tecniche, fenomeni, difficolta,
-                              porzioni, tempo_prep, tempo_cottura
-                       FROM ricette LIMIT 40""")
-        righe = cur.fetchall()
-        def _j(v):
-            if v is None: return None
-            return v if isinstance(v, (list, dict)) else (json.loads(v) if isinstance(v, str) and v.strip().startswith(('[','{')) else v)
-        n = 0
-        for r in righe:
-            nome = r[1]
-            if not nome:
-                continue
-            dati = {
-                "nome": nome, "disciplina": r[2],
-                "ingredienti": _j(r[3]) or [], "punto_critico": r[4],
-                "procedimento": _j(r[5]) or [], "descrizione": r[6],
-                "numeri": _j(r[7]) or {}, "esperimento": r[8],
-                "tecniche": _j(r[9]) or [], "fenomeni": _j(r[10]) or [],
-                "difficolta": r[11], "porzioni": r[12],
-                "tempo_prep": r[13], "tempo_cottura": r[14],
-            }
-            cur.execute("SELECT 1 FROM ricette_pubbliche WHERE nome=%s AND dal_team=TRUE LIMIT 1", (nome,))
-            if cur.fetchone():
-                continue
-            cur.execute("""
-                INSERT INTO ricette_pubbliche (device_id, autore_nome, autore_postazione, ricetta_id, nome, dati, lingua, dal_team)
-                VALUES ('team','Team Matter Lab',%s,%s,%s,%s,'it',TRUE)
-            """, (r[2] or "", r[0], nome, json.dumps(dati, ensure_ascii=False)))
-            n += 1
-        conn.commit()
-        return jsonify({"ok": True, "pubblicate": n})
-    finally:
-        _release_conn(conn)
+    """Serviva solo a riempire il feed della Vetrina con ricette «dal Team»: disattivata.
+    Nessun controllo del segreto: la risposta è la stessa per tutti e non tocca nulla."""
+    return risposta_rimossa()

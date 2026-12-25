@@ -32,18 +32,28 @@
   .temi{display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 2px}
   .tema-chip{font-family:var(--sans); font-weight:600; font-size:13px; color:var(--soft); background:var(--panel); border:1px solid var(--rule); border-radius:999px; padding:7px 14px; cursor:pointer}
   .tema-chip[aria-pressed="true"]{color:#fff; background:var(--verde); border-color:var(--verde-testo)}
-  .cat-index{display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:16px 0 2px}
-  .ci-lab{font-size:12px; font-weight:600; color:var(--faint); margin-right:2px}
-  .cat-index a{font-family:var(--sans); font-weight:600; font-size:12.5px; color:var(--ink); background:var(--panel); border:1px solid var(--rule); border-radius:999px; padding:6px 12px; text-decoration:none; text-transform:capitalize; white-space:nowrap}
-  .cat-index a:hover{border-color:var(--ink)}
-  .cat-index .ci-n{color:var(--faint); font-variant-numeric:tabular-nums; margin-left:3px}
+  .filtri-lab{font-size:12px; font-weight:600; color:var(--faint); margin:14px 0 6px}
+  .cat-index{display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:0 0 2px}
+  .cat-chip{font-family:var(--sans); font-weight:600; font-size:12.5px; color:var(--ink); background:var(--panel); border:1px solid var(--rule); border-radius:999px; padding:7px 12px; cursor:pointer; text-transform:capitalize; white-space:nowrap}
+  .cat-chip:hover{border-color:var(--ink)}
+  .cat-chip[aria-pressed="true"]{color:var(--paper); background:var(--ink); border-color:var(--ink)}
+  .cat-index .ci-n{color:var(--faint); font-variant-numeric:tabular-nums; margin-left:5px}
+  .cat-chip[aria-pressed="true"] .ci-n{color:inherit; opacity:.75}
+  .conteggio{margin:18px 0 0; font-size:13px; color:var(--faint); font-variant-numeric:tabular-nums}
+  .vuoto{margin-top:22px; font-size:15px; color:var(--soft); line-height:1.5}
+  .link-btn{font:inherit; font-weight:600; color:var(--verde-testo); background:none; border:0; padding:0; cursor:pointer; text-decoration:underline}
+  .altre-wrap{margin-top:22px; text-align:center}
+  .altre-wrap .altre{white-space:normal}
   .cat-blocco{padding:0 0 2px; margin-top:22px; border-top:1px solid var(--rule); scroll-margin-top:0}
   .cat-blocco:first-of-type{border-top:0}
   .cat-h{position:sticky; top:0; z-index:5; background:var(--paper); font-family:var(--display); font-weight:700; font-size:20px; color:var(--ink); margin:0; padding:12px 0 8px; text-transform:capitalize; box-shadow:0 1px 0 var(--rule-2)}
   .cat-n{font-size:13px; color:var(--faint); font-weight:600; font-variant-numeric:tabular-nums}
   .sc-list{display:flex; flex-direction:column; gap:0; margin-top:8px}
-  .sc-item{display:block; background:none; border:0; border-top:1px solid var(--rule-2); border-radius:0; padding:15px 0; text-decoration:none; color:var(--ink); transition:padding-left .12s}
-  .sc-item:first-child{border-top:0}
+  .sc-riga{border-top:1px solid var(--rule-2)}
+  .sc-riga:first-child{border-top:0}
+  .sc-item{display:block; overflow-wrap:anywhere; background:none; border:0; border-top:0; border-radius:0; padding:15px 0; text-decoration:none; color:var(--ink); transition:padding-left .12s}
+  .sc-alt{font-size:12.5px; color:var(--faint); margin:-8px 0 14px; overflow-wrap:anywhere}
+  .sc-alt a{color:var(--soft)}
   .sc-item:hover{padding-left:6px}
   .sc-item .nome{font-family:var(--display); font-weight:700; font-size:17px; color:var(--ink)}
   .sc-item .princ{font-size:14px; color:var(--soft); margin-top:4px; line-height:1.45; max-width:46em}
@@ -51,6 +61,10 @@
   /* --- dettaglio --- */
   .back{display:inline-block; margin:32px 0 0; font-size:14px; color:var(--soft); text-decoration:none}
   .back:hover{color:var(--ink)}
+  .nf-cerca{display:flex; gap:10px; align-items:center; margin-top:8px}
+  .nf-cerca .cerca{margin:0; flex:1; min-width:0}
+  .nf-link{display:flex; gap:18px; flex-wrap:wrap; margin-top:18px; font-size:15px; font-weight:600}
+  .nf-link a{color:var(--verde-testo); text-decoration:none}
   .d-cat{font-size:14px; color:var(--soft); letter-spacing:0; text-transform:capitalize; font-weight:400}
   .d-nome{font-family:var(--display); font-weight:800; font-size:clamp(34px,7vw,56px); color:var(--ink); line-height:.96; letter-spacing:-.02em; margin:6px 0 0}
   .d-gancio{font-size:19px; color:var(--ink); font-style:italic; font-family:var(--display); font-weight:500; margin:18px 0 0; line-height:1.5; max-width:30em}
@@ -87,6 +101,9 @@
   .mir-pattern.hidden{display:none}
   .mir-pattern .pre{display:block; font-size:11.5px; text-transform:none; letter-spacing:0; color:#86c268; font-weight:600; margin-bottom:4px}
   .mir-link{display:inline-block; margin-top:14px; font-size:14px; color:#86c268; text-decoration:none}
+  .ns-ul{list-style:none; padding:0; margin:18px 0 0}
+  .ns-ul li{border-top:1px solid var(--rule-2); padding:11px 0; overflow-wrap:anywhere}
+  .ns-ul a{color:var(--ink); text-decoration:none; font-weight:600}
   @media(max-width:560px){ #wrap{padding:0 20px 90px} }
 </style>
 </head>
@@ -101,6 +118,11 @@
 
 <div class="m-wrap" id="wrap">
   <div class="state" id="state" data-i18n="state_load">Carico…</div>
+  {% if elenco_noscript %}<noscript><style>#state{display:none}</style>
+  <section class="ns-lista"><header class="hero"><div class="kind">Scienza</div><h1>Le schede scienza</h1>
+  <p class="regola">{{ elenco_noscript|length }} schede, in ordine alfabetico. Con JavaScript attivo puoi cercarle e filtrarle.</p></header>
+  <ul class="ns-ul">{% for s in elenco_noscript %}<li><a href="/scienza/{{ s.slug|urlencode }}">{{ s.nome }}</a></li>{% endfor %}</ul></section>
+  </noscript>{% endif %}
 </div>
 
 <script>
@@ -120,36 +142,123 @@ window.I18N_DICT = {
 var _L = window._L || function(o){ return o && o.it; };
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
 function cap(s){ return s? s.charAt(0).toUpperCase()+s.slice(1) : s; }
+// «Scheda non trovata» (audit 19/12): prima una riga sola; ora titolo, ricerca già riempita e link.
+function schedaNonTrovata(slug){
+  var q=String(slug||'').replace(/^(fen|tec|tecn)-/,'').replace(/[-_]+/g,' ').trim();
+  return '<header class="hero" style="padding-top:12px; border-bottom:0"><div class="d-cat">'+_L({it:'Scienza',en:'Science',es:'Ciencia'})+'</div>'+
+    '<h1 class="d-nome">'+_L({it:'Questa scheda non c\u2019è.',en:'This sheet does not exist.',es:'Esta ficha no existe.'})+'</h1>'+
+    '<p class="regola">'+_L({it:'Forse il nome è cambiato o c\u2019è un refuso. Non invento una scheda che non esiste: cercala fra tutte.',en:'Maybe the name changed or there is a typo. I don\u2019t invent a sheet that doesn\u2019t exist: look for it among all of them.',es:'Quizá el nombre ha cambiado o hay una errata. No invento una ficha que no existe: búscala entre todas.'})+'</p></header>'+
+    '<form class="nf-cerca" action="/scienza" method="get"><input class="cerca" name="q" value="'+esc(q)+'" aria-label="'+_L({it:'Cerca una scheda',en:'Search a sheet',es:'Busca una ficha'})+'" placeholder="'+_L({it:'Cerca un fenomeno o una tecnica…',en:'Search for a phenomenon or a technique…',es:'Busca un fenómeno o una técnica…'})+'">'+
+    '<button type="submit" class="m-btn">'+_L({it:'Cerca',en:'Search',es:'Buscar'})+'</button></form>'+
+    '<p class="nf-link"><a href="/scienza">'+_L({it:'Tutte le schede →',en:'All sheets →',es:'Todas las fichas →'})+'</a><a href="/impara">'+_L({it:'Impara →',en:'Learn →',es:'Aprende →'})+'</a></p>';
+}
 function L(v){ if(v&&typeof v==='object'){ var k=window._lang||'it'; return v[k]||v.it||v.en||v.es||Object.values(v)[0]||''; } return v||''; }
 var $wrap=document.getElementById('wrap');
 
 var m = location.pathname.match(/\/scienza\/(.+)$/);
 if(m && m[1]){ caricaDettaglio(decodeURIComponent(m[1])); } else { caricaLista(); }
 
+/* ===== Elenco /scienza (audit design 19/12, punto 12): ricerca, filtro, «mostra altre».
+   Tutto qui è SOLO visualizzazione: le schede e le loro categorie nel DB non cambiano. ===== */
+
+// Categorie unite in visualizzazione, mappa esplicita (audit: «Caffe 23» e «Caffetteria 1»).
+function catScienza(c){
+  var ALIAS = {'caffe':'caffetteria', 'caffè':'caffetteria', 'caffetteria':'caffetteria', 'caffeteria':'caffetteria'};
+  var k = String(c==null?'':c).trim().toLowerCase();
+  if(!k) return 'altro';
+  return ALIAS[k] || k;
+}
+
+// Titolo normalizzato: senza accenti, minuscolo, solo lettere e cifre separate da uno spazio.
+function normTitolo(t){
+  return String(t==null?'':t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+    .replace(/[^a-z0-9]+/g,' ').trim();
+}
+
+// Una voce per titolo. Regola rigida: due schede finiscono nella stessa voce SOLO se il titolo
+// normalizzato è identico. La voce porta alla scheda «più completa»: stato editoriale presente,
+// poi anteprima del principio più lunga, poi slug in ordine alfabetico. Le altre restano
+// raggiungibili dal link «altra versione»: nessuna scheda sparisce.
+function vociScienza(schede){
+  var perTitolo = {}, ordine = [];
+  (schede||[]).forEach(function(s){
+    var k = normTitolo(s.nome) || ('slug:'+s.slug);
+    if(!perTitolo[k]){ perTitolo[k] = []; ordine.push(k); }
+    perTitolo[k].push(s);
+  });
+  function punti(s){ return [s.stato_editoriale ? 1 : 0, String(s.principio||'').length]; }
+  return ordine.map(function(k){
+    var g = perTitolo[k].slice().sort(function(a,b){
+      var pa = punti(a), pb = punti(b);
+      if(pa[0]!==pb[0]) return pb[0]-pa[0];
+      if(pa[1]!==pb[1]) return pb[1]-pa[1];
+      return String(a.slug).localeCompare(String(b.slug));
+    });
+    return vocePer(g, g[0]);
+  });
+}
+
+// Voce con un rappresentante scelto fra le schede del gruppo (g è ordinato dalla più completa).
+// cats: le discipline di TUTTE le schede del gruppo, così il filtro per disciplina trova la voce
+// anche se il rappresentante predefinito sta in un'altra disciplina (revisore 20/12).
+function vocePer(g, s){
+  var cats = [];
+  g.forEach(function(m){ var c = catScienza(m.categoria); if(cats.indexOf(c) < 0) cats.push(c); });
+  return {s:s, altre:g.filter(function(m){ return m !== s; }), membri:g, cats:cats,
+          cat:catScienza(s.categoria), titolo:normTitolo(s.nome),
+          chiave:((s.nome||'')+' '+(s.principio||'')+' '+(s.slug||'')).toLowerCase()};
+}
+
+// Filtro: titolo (senza accenti; ogni parola cercata deve comparire nel titolo) E categoria E tema.
+// Ordine: prima si sceglie, dentro ogni voce, la scheda della disciplina filtrata (la più completa
+// di QUELLA disciplina), poi si applicano tema e ricerca. Una scheda non sparisce perché il
+// raggruppamento aveva scelto come rappresentante la scheda di un'altra disciplina.
+// Nessun filtro = tutte.
+function filtraVoci(voci, q, cat, kw){
+  var parole = normTitolo(q).split(' ').filter(Boolean);
+  var out = [];
+  voci.forEach(function(v){
+    if(cat){
+      if(v.cats.indexOf(cat) < 0) return;
+      if(v.cat !== cat){
+        var m = v.membri.filter(function(x){ return catScienza(x.categoria) === cat; })[0];
+        v = vocePer(v.membri, m);
+      }
+    }
+    if(parole.length && !parole.every(function(p){ return v.titolo.indexOf(p) >= 0; })) return;
+    if(kw && !kw.some(function(k){ return v.chiave.indexOf(k) >= 0; })) return;
+    out.push(v);
+  });
+  return out;
+}
+
+var PASSO_LISTA = 30;
+
 function caricaLista(){
   fetch('/v1/schede-scienza', {headers:{'Accept':'application/json'}})
     .then(function(r){ return r.ok?r.json():{schede:[]}; })
     .then(function(d){
       var schede=d.schede||[];
-      var gruppi={};
-      schede.forEach(function(s){ var c=s.categoria||'altro'; (gruppi[c]=gruppi[c]||[]).push(s); });
-      var cats=Object.keys(gruppi).sort(function(a,b){ return gruppi[b].length-gruppi[a].length; });
-      var catIndexHtml = cats.map(function(c){ return '<a href="#cat-'+esc(c)+'" data-cat="'+esc(c)+'">'+esc(cap(c))+'<span class="ci-n">'+gruppi[c].length+'</span></a>'; }).join('');
+      var voci=vociScienza(schede);
+      var nPerCat={};
+      voci.forEach(function(v){ v.cats.forEach(function(c){ nPerCat[c]=(nPerCat[c]||0)+1; }); });  // voci per disciplina
+      var cats=Object.keys(nPerCat).sort(function(a,b){ return (nPerCat[b]-nPerCat[a]) || a.localeCompare(b); });
+      var posCat={}; cats.forEach(function(c,i){ posCat[c]=i; });
+      voci.sort(function(a,b){ return (posCat[a.cat]-posCat[b.cat]) || String(a.s.nome||'').localeCompare(String(b.s.nome||'')); });
+
+      var chip=function(val, lab, n){ return '<button type="button" class="cat-chip" data-cat="'+esc(val)+'" aria-pressed="false">'+esc(lab)+'<span class="ci-n">'+n+'</span></button>'; };
       var html='<header class="hero"><div class="kind">'+_L({it:'Scienza',en:'Science',es:'Ciencia'})+'</div><h1>'+_L({it:'Le schede scienza',en:'The science sheets',es:'Las fichas de ciencia'})+'</h1>'+
-        '<p class="regola">'+_L({it:'I fenomeni e le tecniche del mestiere, spiegati col loro principio e la loro fonte. ',en:'The phenomena and techniques of the craft, explained with their principle and their source. ',es:'Los fenómenos y las técnicas del oficio, explicados con su principio y su fuente. '})+schede.length+_L({it:' schede. Cerca un fenomeno, o sfoglia per tema o disciplina.',en:' sheets. Search for a phenomenon, or browse by theme or discipline.',es:' fichas. Busca un fenómeno, o explora por tema o disciplina.'})+'</p></header>'+
-        '<input class="cerca" id="q" placeholder="'+_L({it:'Cerca un fenomeno o una tecnica…',en:'Search for a phenomenon or a technique…',es:'Busca un fenómeno o una técnica…'})+'" autocomplete="off">'+
-        '<div class="temi" id="temi"></div>'+
-        '<nav class="cat-index" id="cat-index" aria-label="'+_L({it:'Vai a una disciplina',en:'Jump to a discipline',es:'Ir a una disciplina'})+'"><span class="ci-lab">'+_L({it:'Salta a',en:'Jump to',es:'Ir a'})+'</span>'+catIndexHtml+'</nav>';
-      cats.forEach(function(c){
-        var items=gruppi[c].slice().sort(function(a,b){ return (a.nome||'').localeCompare(b.nome||''); });
-        html+='<div class="cat-blocco" id="cat-'+esc(c)+'" data-cat="'+esc(c)+'"><div class="cat-h">'+esc(cap(c))+' <span class="cat-n">('+items.length+')</span></div><div class="sc-list">'+
-          items.map(function(s){
-            var pr=s.provabile?'<span class="prova">'+_L({it:'provabile',en:'testable',es:'experimentable'})+'</span>':'';
-            var princ=s.principio?'<div class="princ">'+esc(s.principio)+'</div>':'';
-            var _key=((s.nome||'')+' '+(s.principio||'')+' '+(s.slug||'')).toLowerCase();
-            return '<a class="sc-item" data-nome="'+esc((s.nome||'').toLowerCase())+'" data-key="'+esc(_key)+'" href="/scienza/'+encodeURIComponent(s.slug)+'"><span class="nome">'+esc(s.nome)+'</span>'+princ+pr+'</a>';
-          }).join('')+'</div></div>';
-      });
+        '<p class="regola">'+_L({it:'I fenomeni e le tecniche del mestiere, spiegati col loro principio e la loro fonte. ',en:'The phenomena and techniques of the craft, explained with their principle and their source. ',es:'Los fenómenos y las técnicas del oficio, explicados con su principio y su fuente. '})+schede.length+_L({it:' schede',en:' sheets',es:' fichas'})+
+          (voci.length!==schede.length ? _L({it:' in '+voci.length+' voci (le schede con titolo identico stanno in una voce sola)',en:' in '+voci.length+' entries (sheets with an identical title share one entry)',es:' en '+voci.length+' entradas (las fichas con título idéntico comparten una entrada)'}) : '')+
+          _L({it:'. Cerca un fenomeno, o sfoglia per tema o disciplina.',en:'. Search for a phenomenon, or browse by theme or discipline.',es:'. Busca un fenómeno, o explora por tema o disciplina.'})+'</p></header>'+
+        '<input class="cerca" id="q" type="search" placeholder="'+_L({it:'Cerca un fenomeno o una tecnica…',en:'Search for a phenomenon or a technique…',es:'Busca un fenómeno o una técnica…'})+'" aria-label="'+_L({it:'Cerca per titolo',en:'Search by title',es:'Buscar por título'})+'" autocomplete="off">'+
+        '<div class="filtri-lab">'+_L({it:'Tema',en:'Theme',es:'Tema'})+'</div><div class="temi" id="temi"></div>'+
+        '<div class="filtri-lab">'+_L({it:'Disciplina',en:'Discipline',es:'Disciplina'})+'</div>'+
+        '<div class="cat-index" id="cat-index" role="group" aria-label="'+_L({it:'Filtra per disciplina',en:'Filter by discipline',es:'Filtrar por disciplina'})+'">'+
+          chip('', _L({it:'Tutte',en:'All',es:'Todas'}), voci.length)+cats.map(function(c){ return chip(c, cap(c), nPerCat[c]); }).join('')+'</div>'+
+        '<div class="conteggio" id="conteggio" aria-live="polite"></div>'+
+        '<div id="risultati"></div>'+
+        '<div class="altre-wrap"><button type="button" class="m-btn altre" id="altre" hidden></button></div>';
       $wrap.innerHTML=html;
 
       // Temi trasversali: raggruppano schede sparse fra le discipline.
@@ -159,39 +268,91 @@ function caricaLista(){
         {id:'temperatura', nome:_L({it:'Temperatura & cottura',en:'Temperature & cooking',es:'Temperatura y cocción'}), kw:['temperatur','cottura','maillard','caramell','gelatinizz','coagul','denatur','frittur','sottovuoto','affumicat','azoto']},
         {id:'acidita', nome:_L({it:'Acidità & pH',en:'Acidity & pH',es:'Acidez y pH'}), kw:[' ph','acidit','acido','tampone','solfor']}
       ];
-      var temaAttivo = null;
-      var $temi=document.getElementById('temi');
+      var stato = {tema:null, cat:'', limite:PASSO_LISTA};
+      var $temi=document.getElementById('temi'), $q=document.getElementById('q'), $ris=document.getElementById('risultati'),
+          $altre=document.getElementById('altre'), $cont=document.getElementById('conteggio'), $cats=document.getElementById('cat-index');
       $temi.innerHTML = TEMI.map(function(t){ return '<button type="button" class="tema-chip" data-tema="'+t.id+'" aria-pressed="false">'+esc(t.nome)+'</button>'; }).join('');
 
-      function applica(){
-        var t=(document.getElementById('q').value||'').trim().toLowerCase();
-        var kw = temaAttivo ? (TEMI.filter(function(x){return x.id===temaAttivo;})[0]||{}).kw : null;
-        document.querySelectorAll('.sc-item').forEach(function(el){
-          var okText = !t || el.getAttribute('data-nome').indexOf(t)>=0;
-          var okTema = !kw || kw.some(function(k){ return el.getAttribute('data-key').indexOf(k)>=0; });
-          el.style.display = (okText && okTema) ? '' : 'none';
-        });
-        document.querySelectorAll('.cat-blocco').forEach(function(bl){ var vis=bl.querySelectorAll('.sc-item:not([style*="none"])').length; bl.style.display=vis?'':'none'; });
-        document.querySelectorAll('#cat-index a').forEach(function(a){ var bl=document.getElementById('cat-'+a.getAttribute('data-cat')); a.style.display=(bl && bl.style.display!=='none')?'':'none'; });
+      function riga(v){
+        var s=v.s;
+        var pr=s.provabile?'<span class="prova">'+_L({it:'provabile',en:'testable',es:'experimentable'})+'</span>':'';
+        var princ=s.principio?'<div class="princ">'+esc(s.principio)+'</div>':'';
+        var alt = v.altre.length ? '<div class="sc-alt">'+_L({it:'Stesso titolo, altra versione: ',en:'Same title, other version: ',es:'Mismo título, otra versión: '})+
+          v.altre.map(function(a){ return '<a href="/scienza/'+encodeURIComponent(a.slug)+'">'+esc(a.slug)+'</a>'; }).join(' · ')+'</div>' : '';
+        return '<div class="sc-riga"><a class="sc-item" href="/scienza/'+encodeURIComponent(s.slug)+'"><span class="nome">'+esc(s.nome)+'</span>'+princ+pr+'</a>'+alt+'</div>';
       }
-      document.getElementById('q').addEventListener('input', applica);
+      function disegna(){
+        var kw = stato.tema ? (TEMI.filter(function(x){return x.id===stato.tema;})[0]||{}).kw : null;
+        var tutte = filtraVoci(voci, $q.value, stato.cat, kw);
+        var mostra = tutte.slice(0, stato.limite);
+        var h='', catCorr=null, aperto=false;
+        mostra.forEach(function(v){
+          if(v.cat!==catCorr){
+            if(aperto) h+='</div></section>';
+            catCorr=v.cat; aperto=true;
+            var nTot=tutte.filter(function(x){ return x.cat===catCorr; }).length;
+            h+='<section class="cat-blocco" data-cat="'+esc(catCorr)+'"><div class="cat-h">'+esc(cap(catCorr))+' <span class="cat-n">('+nTot+')</span></div><div class="sc-list">';
+          }
+          h+=riga(v);
+        });
+        if(aperto) h+='</div></section>';
+        if(!tutte.length){
+          h='<div class="vuoto">'+_L({it:'Nessuna scheda con questo titolo e questi filtri.',en:'No sheet matches this title and these filters.',es:'Ninguna ficha coincide con este título y estos filtros.'})+
+            ' <button type="button" class="link-btn" id="azzera">'+_L({it:'Azzera i filtri',en:'Clear filters',es:'Borrar filtros'})+'</button></div>';
+        }
+        $ris.innerHTML=h;
+        var az=document.getElementById('azzera');
+        if(az) az.addEventListener('click', function(){ $q.value=''; stato.tema=null; stato.cat=''; stato.limite=PASSO_LISTA; segna(); disegna(); $q.focus(); });
+        $cont.textContent = tutte.length ? (_L({it:'Mostro ',en:'Showing ',es:'Muestro '})+mostra.length+_L({it:' di ',en:' of ',es:' de '})+tutte.length+_L({it:' voci',en:' entries',es:' entradas'})) : '';
+        var resto = tutte.length - mostra.length;
+        $altre.hidden = resto <= 0;
+        if(resto > 0){
+          var n=Math.min(PASSO_LISTA, resto);
+          $altre.textContent = _L({it:'Mostra altre '+n+' (ne restano '+resto+')', en:'Show '+n+' more ('+resto+' left)', es:'Mostrar '+n+' más (quedan '+resto+')'});
+        }
+      }
+      function segna(){
+        $temi.querySelectorAll('.tema-chip').forEach(function(c){ c.setAttribute('aria-pressed', c.getAttribute('data-tema')===stato.tema ? 'true':'false'); });
+        $cats.querySelectorAll('.cat-chip').forEach(function(c){ c.setAttribute('aria-pressed', c.getAttribute('data-cat')===stato.cat ? 'true':'false'); });
+      }
+      $q.addEventListener('input', function(){ stato.limite=PASSO_LISTA; disegna(); });
+      $altre.addEventListener('click', function(){ stato.limite+=PASSO_LISTA; disegna(); });
       $temi.querySelectorAll('.tema-chip').forEach(function(ch){
         ch.addEventListener('click', function(){
           var id=this.getAttribute('data-tema');
-          temaAttivo = (temaAttivo===id) ? null : id;
-          $temi.querySelectorAll('.tema-chip').forEach(function(c){ c.setAttribute('aria-pressed', c.getAttribute('data-tema')===temaAttivo ? 'true':'false'); });
-          applica();
+          stato.tema = (stato.tema===id) ? null : id; stato.limite=PASSO_LISTA; segna(); disegna();
         });
       });
+      $cats.querySelectorAll('.cat-chip').forEach(function(ch){
+        ch.addEventListener('click', function(){
+          var c=this.getAttribute('data-cat');
+          stato.cat = (stato.cat===c && c!=='') ? '' : c; stato.limite=PASSO_LISTA; segna(); disegna();
+        });
+      });
+      // arrivo da «Scheda non trovata»: la ricerca parte già riempita
+      var _q0=new URLSearchParams(location.search).get('q');
+      if(_q0){ $q.value=_q0; }
+      segna(); disegna();
     }).catch(function(){ $wrap.innerHTML='<div class="state">'+_L({it:'Non riesco a caricare le schede adesso.',en:"I can't load the sheets right now.",es:'No puedo cargar las fichas ahora mismo.'})+'</div>'; });
 }
 
+// «Cosa sapere» spesso è l'inizio de «Il principio» accorciato (audit 19/12: 20 schede su 25).
+// Se lo ripete, la sezione non si mostra. Confronto solo qui, sul testo: il dato non cambia.
+function cosaSapereRipete(cosa, principio){
+  function n(x){ return String(x==null?'':x).replace(/\u2026\s*$/,'').replace(/\s+/g,' ').trim().toLowerCase(); }
+  var c=n(cosa), p=n(principio);
+  if(!c || !p) return false;
+  return p.indexOf(c)===0 || c.indexOf(p)===0;
+}
 function secP(titolo, testo){ return testo ? '<div class="d-sec"><h3>'+esc(titolo)+'</h3><p>'+esc(testo).replace(/\n+/g,'</p><p>')+'</p></div>' : ''; }
 
 function _uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c=='x'?r:(r&0x3|0x8);return v.toString(16);}); }
 function deviceId(){ try{ var d=localStorage.getItem('matter_device_id'); if(!d||!/^[0-9a-fA-F-]{36}$/.test(d)){d=_uuid();localStorage.setItem('matter_device_id',d);} return d; }catch(e){ if(!window._vid)window._vid=_uuid(); return window._vid; } }
-function H(){ return {'X-Device-Id':deviceId(),'Content-Type':'application/json','Accept':'application/json'}; }
+// Misure del banco: con un account stanno sull'account (come in /banco/profilo, verifica C9 23/12).
+function H(){ var h={'X-Device-Id':deviceId(),'Content-Type':'application/json','Accept':'application/json'};
+  try{ var t=localStorage.getItem('matter_token'); if(t) h['X-Token']=t; }catch(e){}
+  return h; }
 var _curFen = null;
 
 function mostraPattern(p){
@@ -225,14 +386,14 @@ function caricaDettaglio(slug){
     .then(function(r){ return r.ok?r.json():null; })
     .then(function(d){
       var _back='<a class="back" href="/scienza">'+_L({it:'← Tutte le schede',en:'← All sheets',es:'← Todas las fichas'})+'</a>';
-      if(!d || d.errore){ $wrap.innerHTML=_back+'<div class="state">'+_L({it:'Scheda non trovata.',en:'Sheet not found.',es:'Ficha no encontrada.'})+'</div>'; return; }
+      if(!d || d.errore){ $wrap.innerHTML=_back+schedaNonTrovata(slug); return; }
       var html=_back+
         '<header class="hero" style="padding-top:12px; border-bottom:0"><div class="d-cat">'+esc(d.categoria||'')+'</div><h1 class="d-nome">'+esc(d.nome||'')+'</h1>';
       if(d.gancio) html+='<p class="d-gancio">'+esc(d.gancio)+'</p>';
       html+='</header>';
       var bers = d.numero_bersaglio || d.header_bersaglio;
       if(bers && bers!==d.nome) html+='<div class="d-bersaglio"><span class="lbl">'+_L({it:'Numero-bersaglio',en:'Target number',es:'Número objetivo'})+'</span>'+esc(bers)+'</div>';
-      html+=secP(_L({it:'Cosa sapere',en:'What to know',es:'Qué saber'}), d.cosa_sapere);
+      if(!cosaSapereRipete(d.cosa_sapere, L(d.principio))) html+=secP(_L({it:'Cosa sapere',en:'What to know',es:'Qué saber'}), d.cosa_sapere);
       html+=secP(_L({it:'Il principio',en:'The principle',es:'El principio'}), L(d.principio));
       html+=secP(_L({it:"L'esperienza",en:'The experience',es:'La experiencia'}), d.esperienza);
       html+=secP(_L({it:'Esecuzione',en:'Execution',es:'Ejecución'}), d.esecuzione);

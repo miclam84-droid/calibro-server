@@ -6,10 +6,25 @@
 # ============================================================
 from flask import Blueprint, request, jsonify
 import os, json, re
+from utils import device_id_valido
 from db import _get_conn, _release_conn
-from auth import _utente_da_token
+from auth import _utente_da_token, blocca_account
 
 bp = Blueprint("stato", __name__)
+
+# Risposta quando l'account è stato cancellato (o disattivato) DOPO la verifica del token e
+# prima della scrittura: nessuna riga viene scritta (revisore 19/12 sera, corsa con la
+# cancellazione dell'account).
+ACCOUNT_NON_ATTIVO = {"errore": "sessione non più valida: rifai l'accesso", "codice": "account_non_attivo"}
+
+
+def puo_scrivere(cur, tipo, chiave):
+    """PRIMA istruzione della transazione di una scrittura legata a (tipo, chiave).
+    tipo 'user': True solo se l'account esiste ancora, e lo tiene bloccato contro la
+    cancellazione fino al commit (auth.blocca_account). tipo 'device': True."""
+    if tipo != "user":
+        return True
+    return blocca_account(cur, chiave)
 
 def _chiave_utente():
     """Identità: user_id se loggato (X-Token valido), altrimenti device_id (X-Device-Id).
@@ -23,9 +38,9 @@ def _chiave_utente():
         uid = _utente_da_token(token)
         if uid:
             return ("user", str(uid))
-    dev = request.headers.get("X-Device-Id","").strip()
-    # valido: UUID v4 puro, 36 char
-    if dev and re.fullmatch(r"[0-9a-fA-F-]{36}", dev):
+    # valido: UUID v4 puro, 36 char (regola di sempre) e mai il token di sessione
+    dev = device_id_valido(request.headers.get("X-Device-Id"), uuid=True)
+    if dev:
         return ("device", dev)
     return (None, None)
 
@@ -66,6 +81,9 @@ def misura():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
         _init_tabella(cur)
         # upsert: se esiste già uno stato per (chiave, fenomeno), aggiorna a 'misurato'
         cur.execute("""
@@ -120,6 +138,9 @@ def segna_studiato(fenomeno_id):
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return None
         _init_tabella(cur)
         cur.execute("""
             INSERT INTO stato_fenomeni (chiave_tipo, chiave, fenomeno, stato, quando)
@@ -137,34 +158,13 @@ def segna_studiato(fenomeno_id):
     finally:
         _release_conn(conn)
 
-def merge_device_su_utente(device_id, user_id):
-    """Al login/registrazione: fonde lo stato del device nell'account. Misura più recente vince."""
-    if not device_id or not user_id:
-        return
-    conn = _get_conn()
-    try:
-        cur = conn.cursor()
-        _init_tabella(cur)
-        # per ogni fenomeno del device, sposta su user se non esiste o se è più recente
-        cur.execute("""
-            INSERT INTO stato_fenomeni (chiave_tipo, chiave, fenomeno, stato, valore, unita, grezzo, in_finestra, quando)
-            SELECT 'user', %s, fenomeno, stato, valore, unita, grezzo, in_finestra, quando
-            FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s
-            ON CONFLICT (chiave_tipo, chiave, fenomeno)
-            DO UPDATE SET stato=EXCLUDED.stato, valore=EXCLUDED.valore, unita=EXCLUDED.unita,
-                          grezzo=EXCLUDED.grezzo, quando=EXCLUDED.quando
-            WHERE stato_fenomeni.quando < EXCLUDED.quando
-        """, (str(user_id), device_id))
-        # merge anche lo STORICO del banco (append, nessun conflitto: sposto le righe device su user)
-        cur.execute("""UPDATE misure_banco SET chiave_tipo='user', chiave=%s
-                       WHERE chiave_tipo='device' AND chiave=%s""", (str(user_id), device_id))
-        # rimuovo le righe del device (ora fuse nell'account)
-        cur.execute("DELETE FROM stato_fenomeni WHERE chiave_tipo='device' AND chiave=%s", (device_id,))
-        conn.commit()
-    except Exception:
-        conn.rollback()
-    finally:
-        _release_conn(conn)
+# Nessuna unione automatica dispositivo → account (PR misure-consenso, revisore 23/12).
+# Prima, al login e alla conferma dell'email, merge_device_su_utente spostava sull'account di chi
+# accedeva lo stato dei fenomeni (stato_fenomeni) e lo storico della Memoria del banco
+# (misure_banco) scritti da anonimo su quel telefono: su un telefono condiviso finivano
+# nell'account di un'altra persona. Ora restano sul telefono finché l'utente non dice sì alla
+# stessa domanda del Quaderno: GET /v1/quaderno2/dispositivo + POST /v1/quaderno2/dispositivo/sposta
+# (routes/quaderno_unico.py), con gli id esatti dell'anteprima.
 
 
 # ============================================================
@@ -211,6 +211,9 @@ def banco_salva():
     conn = _get_conn()
     try:
         cur = conn.cursor()
+        if not puo_scrivere(cur, tipo, chiave):
+            conn.rollback()
+            return jsonify(ACCOUNT_NON_ATTIVO), 401
         _init_banco(cur)
         _init_tabella(cur)
         # 1) append allo storico

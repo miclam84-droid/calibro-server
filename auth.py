@@ -10,12 +10,10 @@ from db import _get_conn, _release_conn
 
 
 def _admin_autenticato():
-    """True se la request porta un ADMIN_SECRET valido (header o query param ?s=).
-    Confronto timing-safe (hmac.compare_digest) per non esporre il segreto via timing."""
-    import hmac
-    atteso = os.environ.get("ADMIN_SECRET") or ""
-    secret = request.headers.get("X-Admin-Secret", "") or request.args.get("s", "")
-    return bool(atteso) and hmac.compare_digest(str(secret), str(atteso))
+    """True se la request è admin: delega al controllo centrale (admin_auth.admin_ok:
+    header X-Admin-Secret o sessione admin, mai ?s=)."""
+    import admin_auth
+    return admin_auth.admin_ok(request)
 
 
 def _init_account_tables():
@@ -82,7 +80,8 @@ def _genera_token():
     return secrets.token_urlsafe(32)
 
 def _utente_da_token(token):
-    """Restituisce user_id se il token è valido e non scaduto."""
+    """Restituisce user_id se il token è valido, non scaduto e l'account esiste ed è attivo.
+    Account disattivato (attivo FALSE o NULL) o cancellato → None, come un token non valido."""
     if not DATABASE_URL or not token:
         return None
     try:
@@ -90,10 +89,44 @@ def _utente_da_token(token):
         conn = _get_conn()
         cur = conn.cursor()
         cur.execute(
-            "SELECT user_id FROM sessioni WHERE token=%s AND scade > NOW()",
+            "SELECT s.user_id FROM sessioni s JOIN utenti u ON u.id = s.user_id "
+            "WHERE s.token=%s AND s.scade > NOW() AND u.attivo = TRUE",
             (token,))
         row = cur.fetchone()
         cur.close(); _release_conn(conn)
         return row[0] if row else None
     except Exception:
         return None
+
+
+def blocca_account(cur, user_id):
+    """True se l'account `user_id` esiste ed è attivo ADESSO, dentro la transazione di `cur`.
+
+    Corsa con la cancellazione dell'account (revisore 19/12 sera): una richiesta valida il
+    token, poi scrive in un'altra transazione; se nel frattempo la cancellazione ha fatto
+    commit, la riga scritta resterebbe con l'id di un account che non esiste più.
+    Rimedio: chi scrive chiama questa funzione come PRIMA istruzione della transazione della
+    scrittura (prima anche di CREATE ... IF NOT EXISTS) e scrive solo se restituisce True.
+    Prende un lucchetto condiviso (FOR KEY SHARE) sulla riga utenti, tenuto fino al commit:
+     - cancellazione già in corso (cancellazione_account prende la riga FOR UPDATE): si aspetta
+       il suo commit, poi la riga non c'è più → False → nessuna scrittura;
+     - scrittura arrivata prima: la cancellazione aspetta il commit della scrittura e poi
+       cancella anche la riga appena scritta.
+    FOR KEY SHARE non blocca le altre scritture sulla riga utenti (piano, profilo, …): blocca
+    solo la cancellazione. Un id non numerico conta come inesistente."""
+    try:
+        uid = int(str(user_id).strip())
+    except (TypeError, ValueError):
+        return False
+    cur.execute("SELECT 1 FROM utenti WHERE id = %s AND attivo = TRUE FOR KEY SHARE", (uid,))
+    return cur.fetchone() is not None
+
+
+def id_per_registro(cur, user_id):
+    """Per i registri (app_logs, funnel, contatori di prova): l'id utente da scrivere, oppure
+    None se l'account non esiste più. Come blocca_account va chiamata come PRIMA istruzione
+    della transazione della scrittura: la riga si scrive lo stesso, ma senza l'id di un
+    account cancellato (stessa regola della cancellazione: si tengono i numeri, non chi)."""
+    if user_id is None or str(user_id).strip() == "":
+        return None
+    return user_id if blocca_account(cur, user_id) else None

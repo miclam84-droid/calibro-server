@@ -1,0 +1,84 @@
+{
+ "privacy": {
+  "testo": "Privacy Policy — Matter Ultimo aggiornamento: luglio 2026 Chi siamo Matter è uno strumento scientifico per professionisti F&B. Il titolare del trattamento è il soggetto che gestisce il servizio. Dati raccolti Domande al grafo: testo delle domande, fenomeni trovati, tipo di risposta. Conservati per migliorare il servizio. Account: email e password (in hash). Conservati fino alla cancellazione dell'account. Cookie tecnici: necessari per il funzionamento. Nessun cookie di profilazione. Trasferimento dati Le domande sono processate da Anthropic (USA) e Mistral (FR) tramite API. Entrambi dispongono di garanzie adeguate per il trasferimento extra-UE. I tuoi diritti Hai diritto di accesso, rettifica, cancellazione, portabilità e opposizione. Contatta il titolare per esercitarli. Cookie Usiamo solo cookie tecnici essenziali. Puoi rifiutare i cookie non essenziali dal banner. ← Torna a Matter",
+  "href": [
+   "/"
+  ]
+ },
+ "termini": {
+  "testo": "Termini di Servizio — Matter Ultimo aggiornamento: luglio 2026 Cosa è Matter Matter è uno strumento informativo di supporto per professionisti F&B. Le risposte sono generate da modelli AI (Anthropic/Mistral) sulla base di un grafo di conoscenza scientifica verificata. Limitazioni di responsabilità Le informazioni fornite da Matter hanno scopo esclusivamente informativo e didattico. Non sostituiscono la competenza professionale, la consulenza di esperti alimentari o le normative vigenti in materia di sicurezza alimentare (HACCP). L'utente è l'unico responsabile delle decisioni operative prese sulla base delle informazioni ricevute. Flavor network Gli abbinamenti suggeriti dal flavor network sono ipotesi basate su composti volatili condivisi (dataset scientifico Ahn 2011). Non costituiscono garanzie nutrizionali, mediche o di sicurezza alimentare. Account e abbonamento Il piano Free è gratuito e include funzionalità limitate. Il piano Pro è a pagamento (€19,99/mese) e include l'accesso completo al grafo, alla chat AI e al flavor network. L'abbonamento è rinnovabile mensilmente e cancellabile in qualsiasi momento. Proprietà intellettuale Il grafo di conoscenza, il codice e il design di Matter sono proprietà del titolare. I dati scientifici provengono da fonti pubbliche citate (dataset Ahn CC BY, PubChem NCBI). ← Torna a Matter",
+  "href": [
+   "/"
+  ]
+ },
+ "trust?lang=it": {
+  "testo": "← Matter Lab Trust Center Matter Lab è costruito sulla trasparenza. Questa pagina spiega chi siamo, quali dati raccogliamo, quali sistemi AI utilizziamo e come proteggiamo le tue informazioni. Chi siamo Matter Lab è uno strumento educativo per professionisti F&B sviluppato da Michele Lamagna, Napoli, Italia. P.IVA: in fase di registrazione. Sistemi AI utilizzati Claude Sonnet (Anthropic) — risposte chat principali Claude Haiku (Anthropic) — generazione quiz, task veloci Whisper (OpenAI) — trascrizione vocale (solo Pro) GPT-4o Vision (OpenAI) — analisi foto schede tecniche (solo Pro) Mistral Small — fallback per task veloci OpenAI Embeddings — ricerca semantica nel flavor network Dati che raccogliamo Indirizzo email — solo per autenticazione Domande poste in chat — conservate in forma anonima per migliorare il servizio Voci del Quaderno — salvate dall'utente, visibili solo all'utente Dati di utilizzo — contatore chat, stato trial Dati che NON raccogliamo Dati di pagamento (gestiti da Stripe, non conservati da noi) Dati di geolocalizzazione Device fingerprinting Tracking pubblicitario Conservazione dati I dati dell'account vengono conservati fino alla cancellazione. I log anonimi delle domande vengono conservati per 12 mesi. Puoi richiedere la cancellazione in qualsiasi momento: privacy@matterlab.app Disclaimer risposte AI Le risposte AI di Matter Lab sono generate da modelli linguistici e possono contenere errori. Non sostituiscono il parere di tecnici alimentari o consulenti HACCP qualificati. I valori di shelf life sono stime orientative. Sub-responsabili del trattamento (GDPR Art. 28) Matter Lab si avvale dei seguenti fornitori AI come sub-responsabili del trattamento. Ciascuno dispone di un Data Processing Agreement (DPA) attivo, automaticamente incorporato nei propri termini commerciali di servizio. Anthropic PBC (San Francisco, USA) — Claude Sonnet, Claude Haiku. DPA: anthropic.com/legal/dpa OpenAI OpCo LLC (San Francisco, USA) — Whisper STT, GPT-4o Vision, text-embedding-3-small. DPA: openai.com/policies/dpa Mistral AI SAS (Parigi, Francia) — Mistral Small fallback. DPA: legal.mistral.ai/dpa Railway Corp (San Francisco, USA) — hosting e infrastruttura database. Resend Inc (San Francisco, USA) — email transazionali (verifica account, reset password). I dati trasmessi a questi sub-responsabili consistono esclusivamente in: domande chat anonimizzate e risposte AI. Nessun identificatore personale (email, nome) viene inviato ai provider AI. Contatti Per domande su privacy, dati o AI: privacy@matterlab.app Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app",
+   "mailto:privacy@matterlab.app",
+   "https://www.anthropic.com/legal/data-processing-addendum",
+   "https://openai.com/policies/data-processing-addendum/",
+   "https://legal.mistral.ai/terms/data-processing-addendum",
+   "mailto:privacy@matterlab.app"
+  ]
+ },
+ "trust?lang=en": {
+  "testo": "← Matter Lab Trust Center Matter Lab is built on transparency. This page explains who we are, what data we collect, which AI systems we use, and how we protect your information. Who we are Matter Lab is an educational tool for F&B professionals developed by Michele Lamagna, Naples, Italy. P.IVA: pending registration. AI systems used Claude Sonnet (Anthropic) — main chat responses Claude Haiku (Anthropic) — quiz generation, fast tasks Whisper (OpenAI) — voice transcription (Pro only) GPT-4o Vision (OpenAI) — image analysis (Pro only) Mistral Small — fallback for fast tasks OpenAI Embeddings — semantic search in flavor network Data we collect Email address — for authentication only Questions asked in chat — stored anonymously to improve the service Notebook entries — saved by the user, visible only to the user Usage data — chat count, trial status Data we do NOT collect Payment data (handled by Stripe, not stored by us) Location data Device fingerprinting Advertising tracking Data retention Account data is retained until you delete your account. Anonymous question logs are retained for 12 months. You can request deletion at any time: privacy@matterlab.app AI response disclaimer Matter Lab AI responses are generated by language models and may contain errors. They do not replace advice from qualified food technologists or HACCP consultants. Shelf life values are indicative estimates only. Sub-processors (GDPR Art. 28) Matter Lab uses the following third-party AI providers as sub-processors. Each has an active Data Processing Agreement (DPA) automatically incorporated into their commercial terms of service. Anthropic PBC (San Francisco, USA) — Claude Sonnet, Claude Haiku. DPA: anthropic.com/legal/dpa OpenAI OpCo LLC (San Francisco, USA) — Whisper STT, GPT-4o Vision, text-embedding-3-small. DPA: openai.com/policies/dpa Mistral AI SAS (Paris, France) — Mistral Small fallback. DPA: legal.mistral.ai/dpa Railway Corp (San Francisco, USA) — hosting and database infrastructure. Resend Inc (San Francisco, USA) — transactional email (verification, password reset). Data processed by these sub-processors consists only of: anonymised chat questions and AI responses. No personal identifiers (email, name) are sent to AI providers. Contact For privacy, data, or AI-related questions: privacy@matterlab.app Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app",
+   "mailto:privacy@matterlab.app",
+   "https://www.anthropic.com/legal/data-processing-addendum",
+   "https://openai.com/policies/data-processing-addendum/",
+   "https://legal.mistral.ai/terms/data-processing-addendum",
+   "mailto:privacy@matterlab.app"
+  ]
+ },
+ "trust?lang=es": {
+  "testo": "← Matter Lab Centro de Confianza Matter Lab se construye sobre la transparencia. Esta página explica quiénes somos, qué datos recopilamos, qué sistemas de IA utilizamos y cómo protegemos tu información. Quiénes somos Matter Lab es una herramienta educativa para profesionales F&B desarrollada por Michele Lamagna, Nápoles, Italia. Sistemas de IA utilizados Claude Sonnet (Anthropic) — respuestas del chat principal Claude Haiku (Anthropic) — generación de quiz, tareas rápidas Whisper (OpenAI) — transcripción de voz (solo Pro) GPT-4o Vision (OpenAI) — análisis de imágenes (solo Pro) Mistral Small — fallback para tareas rápidas OpenAI Embeddings — búsqueda semántica en la red de sabores Datos que recopilamos Dirección de email — solo para autenticación Preguntas del chat — almacenadas anónimamente para mejorar el servicio Entradas del cuaderno — guardadas por el usuario, visibles solo para el usuario Datos de uso — contador de chats, estado del trial Sub-procesadores (RGPD Art. 28) Matter Lab utiliza los siguientes proveedores de IA como sub-procesadores. Cada uno tiene un Acuerdo de Procesamiento de Datos (DPA) activo incorporado en sus términos comerciales de servicio. Anthropic PBC (San Francisco, EE.UU.) — Claude Sonnet, Claude Haiku. DPA: anthropic.com/legal/dpa OpenAI OpCo LLC (San Francisco, EE.UU.) — Whisper STT, GPT-4o Vision, text-embedding-3-small. DPA: openai.com/policies/dpa Mistral AI SAS (París, Francia) — Mistral Small fallback. DPA: legal.mistral.ai/dpa Railway Corp (San Francisco, EE.UU.) — hosting e infraestructura de base de datos. Resend Inc (San Francisco, EE.UU.) — email transaccional (verificación, recuperación de contraseña). Los datos procesados por estos sub-procesadores consisten únicamente en: preguntas de chat anonimizadas y respuestas de IA. Ningún identificador personal (email, nombre) se envía a los proveedores de IA. Contacto Para preguntas sobre privacidad o IA: privacy@matterlab.app Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app",
+   "https://www.anthropic.com/legal/data-processing-addendum",
+   "https://openai.com/policies/data-processing-addendum/",
+   "https://legal.mistral.ai/terms/data-processing-addendum",
+   "mailto:privacy@matterlab.app"
+  ]
+ },
+ "cookie-policy?lang=it": {
+  "testo": "← Matter Lab Cookie Policy Matter Lab utilizza esclusivamente cookie tecnici necessari al funzionamento del servizio. Non vengono utilizzati cookie di profilazione né pubblicitari. Cookie utilizzati matter_token — token di autenticazione, memorizzato in localStorage. Durata: sessione. ml_lang — preferenza lingua. Durata: persistente. matter_disc — disciplina selezionata. Durata: persistente. Nessun cookie di terze parti. Nessun dato condiviso con piattaforme pubblicitarie. Per informazioni: privacy@matterlab.app Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app",
+   "mailto:privacy@matterlab.app"
+  ]
+ },
+ "cookie-policy?lang=en": {
+  "testo": "← Matter Lab Cookie Policy Matter Lab uses only technical cookies necessary for the service to function. No profiling or advertising cookies are used. Cookies used matter_token — authentication token, stored in localStorage. Duration: session. ml_lang — language preference. Duration: persistent. matter_disc — selected discipline. Duration: persistent. No third-party cookies. No data shared with advertising platforms. For information: privacy@matterlab.app Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app",
+   "mailto:privacy@matterlab.app"
+  ]
+ },
+ "cookie-policy?lang=es": {
+  "testo": "← Matter Lab Política de Cookies Matter Lab utiliza únicamente cookies técnicas necesarias para el funcionamiento del servicio. No se utilizan cookies de perfilado ni publicitarias. Cookies utilizadas matter_token — token de autenticación, almacenado en localStorage. Duración: sesión. ml_lang — preferencia de idioma. Duración: persistente. matter_disc — disciplina seleccionada. Duración: persistente. Sin cookies de terceros. Sin datos compartidos con plataformas publicitarias. Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app"
+  ]
+ },
+ "come-funziona-ai?lang=it": {
+  "testo": "← Matter Lab Come funziona l'AI di Matter Lab Matter Lab utilizza modelli linguistici AI per rispondere alle tue domande sulla scienza degli alimenti. Modelli utilizzati Claude (Anthropic) — chat principale. Risponde alle domande sui fenomeni fisici e chimici. Haiku (Anthropic) — generazione quiz e traduzioni rapide. Whisper (OpenAI) — trascrizione vocale (solo Pro). GPT-4o Vision (OpenAI) — analisi foto schede tecniche (solo Pro). Cosa fa e non fa l'AI L'AI risponde basandosi sul grafo di conoscenza di Matter Lab (fenomeni fisici, numeri bersaglio, principi scientifici). L'AI non sostituisce un tecnologo alimentare né un consulente HACCP. I valori di shelf life sono stime orientative, non certificazioni. Ogni risposta AI include un disclaimer. I tuoi dati Le domande vengono registrate in forma anonima per migliorare il servizio. Nessun dato personale viene condiviso con i provider AI oltre a quanto necessario per generare la risposta. EU AI Act: Matter Lab è uno strumento AI a uso generale per la formazione professionale. Non prende decisioni autonome che riguardano le persone. Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app"
+  ]
+ },
+ "come-funziona-ai?lang=en": {
+  "testo": "← Matter Lab How Matter Lab AI works Matter Lab uses AI language models to answer your questions about food science. Models used Claude (Anthropic) — main chat. Answers questions about physical and chemical phenomena. Haiku (Anthropic) — quiz generation and fast translations. Whisper (OpenAI) — voice transcription (Pro only). GPT-4o Vision (OpenAI) — image analysis of technical sheets (Pro only). What AI does and does not do AI answers based on the Matter Lab knowledge graph (physical phenomena, target numbers, scientific principles). AI does not replace a food technologist or HACCP consultant. Shelf life values are indicative estimates, not certifications. Every AI response includes a disclaimer. Your data Questions are logged anonymously to improve the service. No personal data is shared with AI providers beyond what is necessary to generate the response. EU AI Act: Matter Lab is a general-purpose AI tool for professional education. It does not make autonomous decisions affecting people. Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app"
+  ]
+ },
+ "come-funziona-ai?lang=es": {
+  "testo": "← Matter Lab Cómo funciona la IA de Matter Lab Matter Lab utiliza modelos de lenguaje IA para responder tus preguntas sobre ciencia gastronómica. Modelos utilizados Claude (Anthropic) — chat principal. Responde sobre fenómenos físicos y químicos. Haiku (Anthropic) — generación de quiz y traducciones rápidas. Whisper (OpenAI) — transcripción de voz (solo Pro). GPT-4o Vision (OpenAI) — análisis de fotos de fichas técnicas (solo Pro). Qué hace y no hace la IA La IA responde basándose en el grafo de conocimiento de Matter Lab (fenómenos físicos, números objetivo). La IA no reemplaza a un tecnólogo alimentario ni a un consultor HACCP. Los valores de vida útil son estimaciones orientativas, no certificaciones. Cada respuesta de IA incluye un aviso legal. Tus datos Las preguntas se registran de forma anónima para mejorar el servicio. Ningún dato personal se comparte con los proveedores de IA más allá de lo necesario para generar la respuesta. EU AI Act: Matter Lab es una herramienta de IA de uso general para formación profesional. Ultimo aggiornamento: luglio 2026",
+  "href": [
+   "/app"
+  ]
+ }
+}

@@ -5,140 +5,174 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Protocolli — Matter Bench</title>
 <meta name="description" content="La libreria dei protocolli di Matter: bersaglio, variabile critica, sensori, fenomeni con la loro causalità e diagnosi. Ogni scheda dichiara la sua provenienza e si stampa per il banco.">
-<link rel="stylesheet" href="/static/matter.css">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<script>
+  /* TEMA ADATTIVO: identico alle altre pagine matter3 (impara, causa, calcolatori):
+     carta chiara di giorno, pelle scura dalle 19 alle 7. Prima del CSS, niente sfarfallio. */
+  (function(){try{
+    function _mtTema(){var hh=new Date().getHours();document.documentElement.setAttribute('data-theme',(hh>=19||hh<7)?'dark':'light');}
+    _mtTema();
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)_mtTema();});
+    window.addEventListener('pageshow',_mtTema);
+    window.addEventListener('focus',_mtTema);
+    setInterval(_mtTema,60000);
+  }catch(e){}})();
+</script>
+<link rel="stylesheet" href="/static/matter3.css?v=5">
 <style>
-  /* RIALLINEAMENTO AL TEMA SCURO (Fase 2, 16/11): era tema crema (#f4f1ea).
-     Rimappo le variabili al tema scuro/verde delle pagine nuove. Reversibile (solo CSS). */
-  :root{
-    --pl-bg:#0f1a14; --pl-ink:#e8f0ea; --pl-riga:rgba(255,255,255,.14); --pl-mut:#9fb0a6;
-    --pl-card:#1e1b15; --pl-verde:#35c07f; --pl-giallo:#d9b24a; --pl-giallo-bg:rgba(217,178,74,.14);
-    --pl-ok:#35c07f; --pl-ok-bg:rgba(53,192,127,.14); --pl-todo:#d9b24a; --pl-todo-bg:rgba(217,178,74,.14);
-    --pl-rame:#e0875a;
-  }
-  html,body{ margin:0; background:var(--pl-bg); color:var(--pl-ink);
-             font-family:"Hanken Grotesk",system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
-  *{ box-sizing:border-box; }
-  #vh{ display:flex; align-items:center; gap:12px; padding:14px 16px;
-       border-bottom:1px solid var(--pl-riga); position:sticky; top:0; background:var(--pl-bg); z-index:5; }
-  #vh a.back{ color:inherit; text-decoration:none; font-weight:800; font-size:15px; }
-  #vh .vt{ font-size:13px; opacity:.7; }
-  main{ padding:16px; max-width:760px; margin:0 auto; }
-  .lead{ font-size:13.5px; color:var(--pl-mut); line-height:1.5; margin:0 0 14px; }
-  /* controlli */
-  .ctrl{ position:sticky; top:49px; background:var(--pl-bg); z-index:4; padding-bottom:10px; }
-  #q{ width:100%; padding:11px 13px; border:1px solid var(--pl-riga); border-radius:11px;
-      font-size:15px; background:var(--pl-card); color:inherit; }
-  .chips{ display:flex; gap:7px; overflow-x:auto; padding:11px 0 2px; -webkit-overflow-scrolling:touch; }
-  .chip{ flex:0 0 auto; padding:6px 12px; border:1px solid var(--pl-riga); border-radius:999px;
-         background:var(--pl-card); font-size:12.5px; cursor:pointer; white-space:nowrap; }
-  .chip.on{ background:#0E5A4F; color:#fff; border-color:#0E5A4F; }
-  .chip .n{ opacity:.6; margin-left:5px; font-variant-numeric:tabular-nums; }
+  /* --- PROTOCOLLI: solo lo stretto necessario oltre matter3.css (audit design 19/12, punto 3).
+     Prima: matter.css (vecchio tema scuro, ~320 KB) + variabili --pl-* scure. Ora solo i token di matter3. --- */
+  .testa{margin-top:22px}
+  .testa h1{font-size:26px}
+  .lead{font-size:13.5px; color:var(--ink-soft); line-height:1.5; margin:8px 0 0}
+  .lead b{color:var(--ink); font-weight:600}
+
+  /* controlli: ricerca + filtri (i filtri scorrono di lato APPOSTA, la pagina no) */
+  .ctrl{position:sticky; top:var(--alt-topbar,56px); z-index:20; background:var(--bg); background-attachment:fixed;
+        margin:16px calc(-1 * max(16px,env(safe-area-inset-left,0px))) 0;
+        padding:10px max(16px,env(safe-area-inset-left,0px)) 8px;}
+  .ctrl input{width:100%; min-width:0; font-family:var(--sans); font-size:16px; color:var(--ink);
+       background:var(--surface); border:1px solid var(--riga); border-radius:12px;
+       padding:11px 14px; box-shadow:var(--shadow-sm)}
+  .ctrl input::placeholder{color:var(--ink-soft)}
+  .ctrl input:focus{outline:2px solid var(--verde); outline-offset:1px; border-color:transparent}
+  .chips{display:flex; gap:7px; overflow-x:auto; padding:10px 0 2px; -webkit-overflow-scrolling:touch;
+         scrollbar-width:none; max-width:100%}
+  .chips::-webkit-scrollbar{display:none}
+  @media (min-width:720px){ .chips{flex-wrap:wrap; overflow-x:visible} }
+  .chip{flex:0 0 auto; font-family:var(--sans); font-size:13px; font-weight:600; color:var(--ink);
+        background:var(--surface); border:1px solid var(--riga); border-radius:var(--r-pill);
+        padding:7px 13px; cursor:pointer; white-space:nowrap; line-height:1.2}
+  .chip:hover{border-color:var(--verde-testo)}
+  .chip:focus-visible{outline:2px solid var(--verde); outline-offset:2px}
+  .chip.on{background:var(--verde); border-color:var(--verde); color:#fff}
+  .chip .n{color:var(--ink-soft); margin-left:6px; font-variant-numeric:tabular-nums; font-weight:500}
+  .chip.on .n{color:#fff; opacity:.85}
+
   /* lista */
-  #conta{ font-size:12px; color:var(--pl-mut); margin:4px 2px 10px; }
-  .card{ display:block; width:100%; text-align:left; background:var(--pl-card);
-         border:1px solid var(--pl-riga); border-radius:13px; padding:13px 14px; margin:0 0 10px;
-         cursor:pointer; color:inherit; font:inherit; }
-  .card:hover{ border-color:rgba(255,255,255,.35); }
-  .c-top{ display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
-  .c-nome{ font-weight:800; font-size:15.5px; line-height:1.25; }
-  .c-disc{ font-size:11px; color:var(--pl-mut); text-transform:uppercase; letter-spacing:.04em; margin-top:3px; }
-  .c-vuoi{ font-size:13px; color:#c4d0c8; line-height:1.45; margin-top:7px; }
-  .c-meta{ display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
-  .pill{ font-size:11.5px; padding:3px 9px; border-radius:999px; background:rgba(255,255,255,.08); color:#c4d0c8; }
-  .pill.bers{ background:rgba(255,255,255,.1); font-variant-numeric:tabular-nums; }
-  /* badge provenienza */
-  .prov{ font-size:11px; padding:3px 9px; border-radius:999px; font-weight:700; white-space:nowrap; }
-  .prov.ok{ color:var(--pl-ok); background:var(--pl-ok-bg); }
-  .prov.warn{ color:var(--pl-giallo); background:var(--pl-giallo-bg); }
-  .prov.todo{ color:var(--pl-todo); background:var(--pl-todo-bg); }
+  #conta{font-size:12.5px; color:var(--ink-soft); margin:10px 2px 12px; line-height:1.45}
+  #conta b{color:var(--ink); font-weight:600}
+  .pcard{display:block; width:100%; text-align:left; background:var(--surface); color:var(--ink);
+         border:1px solid var(--riga); border-radius:var(--r); box-shadow:var(--shadow-sm);
+         padding:14px 15px; margin:0 0 10px; cursor:pointer; font:inherit}
+  .pcard:hover{border-color:var(--verde-testo); box-shadow:var(--shadow)}
+  .pcard:focus-visible{outline:2px solid var(--verde); outline-offset:2px}
+  .c-top{display:flex; justify-content:space-between; align-items:flex-start; gap:10px}
+  .c-top > div{min-width:0}
+  .c-nome{font-family:var(--display); font-weight:700; font-size:16px; line-height:1.25; overflow-wrap:anywhere}
+  .c-disc{font-size:11px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.08em; font-weight:600; margin-top:3px}
+  .c-vuoi{font-size:13.5px; color:var(--ink-soft); line-height:1.45; margin-top:7px; overflow-wrap:anywhere}
+  .c-meta{display:flex; flex-wrap:wrap; gap:6px; margin-top:10px}
+  .pill{font-size:12px; padding:3px 10px; border-radius:var(--r-pill); background:var(--panel);
+        color:var(--ink); border:1px solid var(--riga); max-width:100%; overflow-wrap:anywhere}
+  .pill.bers{font-variant-numeric:tabular-nums; font-weight:600}
+  .pcard .prov{flex:0 0 auto}
+  @media (max-width:420px){ .c-top{flex-direction:column; gap:6px} }
+
   /* stato */
-  .stato{ padding:28px 6px; text-align:center; color:var(--pl-mut); font-size:14px; }
-  .spin{ width:22px;height:22px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--pl-ink);
-         border-radius:50%;animation:sp .7s linear infinite;margin:0 auto 10px;}
+  .stato{margin-top:14px; background:var(--panel); border:1px dashed var(--riga); border-radius:var(--r);
+         padding:22px 16px; font-size:13.5px; color:var(--ink-soft); text-align:center; line-height:1.5}
+  .spin{width:22px; height:22px; border:2px solid var(--riga); border-top-color:var(--verde-testo);
+        border-radius:50%; animation:sp .7s linear infinite; margin:0 auto 10px}
   @keyframes sp{to{transform:rotate(360deg)}}
-  /* dettaglio (overlay a tutta pagina) */
-  #det{ display:none; position:fixed; inset:0; background:var(--pl-bg); z-index:20; overflow:auto; }
-  #det.on{ display:block; }
-  .d-head{ display:flex; align-items:center; gap:12px; padding:13px 16px;
-           border-bottom:1px solid var(--pl-riga); position:sticky; top:0; background:var(--pl-bg); z-index:2; }
-  .d-head button{ background:none;border:none;color:inherit;font:inherit;font-weight:800;font-size:15px;cursor:pointer;padding:0; }
-  .d-head .sp{ flex:1; }
-  .d-stampa{ border:1px solid var(--pl-riga)!important; border-radius:9px; padding:7px 13px!important;
-             font-size:13px!important; background:var(--pl-card)!important; }
-  .d-body{ padding:18px 16px 60px; max-width:720px; margin:0 auto; }
-  .d-nome{ font-size:23px; font-weight:800; line-height:1.15; letter-spacing:-.01em; }
-  .d-disc{ font-size:11.5px; color:var(--pl-mut); text-transform:uppercase; letter-spacing:.05em; margin-top:5px; }
-  .d-prov-riga{ margin:12px 0 2px; }
-  .d-vuoi{ font-size:15px; line-height:1.5; margin:16px 0 0; color:#d4ddd6; }
-  .sez{ margin-top:24px; }
-  .sez-t{ font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em;
-          color:var(--pl-rame); margin:0 0 9px; }
-  .riq{ background:var(--pl-card); border:1px solid var(--pl-riga); border-radius:12px; padding:13px 15px; }
-  .bers-big{ font-size:26px; font-weight:800; font-variant-numeric:tabular-nums; }
-  .bers-var{ font-size:13px; color:var(--pl-mut); margin-top:2px; }
-  .bers-nota{ font-size:12px; color:var(--pl-giallo); margin-top:8px; }
-  .sens{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:9px; }
-  .sens div{ background:var(--pl-card); border:1px solid var(--pl-riga); border-radius:11px; padding:11px 13px; }
-  .sens b{ display:block; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--pl-mut); margin-bottom:4px; }
-  .sens span{ font-size:13.5px; line-height:1.4; }
-  .fen{ background:var(--pl-card); border:1px solid var(--pl-riga); border-radius:12px; padding:13px 15px; margin-bottom:11px; }
-  .fen-nome{ font-weight:800; font-size:15px; }
-  .caus{ margin-top:9px; }
-  .caus-lab{ font-size:11px; font-weight:700; color:var(--pl-mut); text-transform:uppercase; letter-spacing:.03em; margin:8px 0 4px; }
-  .fatt{ display:flex; flex-wrap:wrap; gap:6px; }
-  .fatt span{ font-size:12.5px; padding:3px 9px; border-radius:8px; background:rgba(255,255,255,.08); }
-  .fatt .su{ color:#35c07f; } .fatt .giu{ color:#e0875a; }
-  .conseg{ font-size:13px; line-height:1.5; margin:6px 0 0; padding-left:14px; }
-  .conseg li{ margin:3px 0; }
-  .diag{ background:var(--pl-card); border:1px solid var(--pl-riga); border-radius:11px; padding:11px 13px; margin-bottom:9px; }
-  .diag .s{ font-weight:700; font-size:14px; }
-  .diag .c{ font-size:13px; color:#c4d0c8; margin-top:4px; }
-  .diag .fix{ font-size:13px; color:var(--pl-verde); margin-top:4px; }
-  .ingr{ display:flex; flex-wrap:wrap; gap:7px; }
-  .ingr span{ font-size:13px; padding:5px 11px; border-radius:9px; background:var(--pl-card); border:1px solid var(--pl-riga); font-variant-numeric:tabular-nums; }
-  .ev{ font-size:13px; line-height:1.5; }
-  .ev a{ color:var(--pl-rame); }
-  .nota-fondo{ font-size:12px; color:var(--pl-mut); line-height:1.5; margin-top:26px;
-               border-top:1px solid var(--pl-riga); padding-top:14px; }
-  /* stampa: solo la scheda, pulita */
+
+  /* dettaglio (a tutta pagina) */
+  #det{display:none; position:fixed; inset:0; background:var(--bg); z-index:40; overflow:auto}
+  #det.on{display:block}
+  .d-head{position:sticky; top:0; z-index:2; border-bottom:1px solid var(--riga);
+          background:linear-gradient(to bottom, rgba(246,246,241,.97), rgba(246,246,241,.90));
+          -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px)}
+  :root[data-theme="dark"] .d-head{background:linear-gradient(to bottom, rgba(21,19,15,.97), rgba(21,19,15,.90))}
+  .d-head-in{max-width:var(--maxw); margin:0 auto; display:flex; align-items:center; gap:12px;
+             padding:12px max(16px,env(safe-area-inset-left,0px))}
+  .d-head .sp{flex:1}
+  .d-indietro{background:none; border:0; padding:0; cursor:pointer; font-family:var(--sans); font-weight:600;
+              font-size:15px; color:var(--verde-testo)}
+  .d-stampa{font-size:13px; padding:8px 13px}
+  .d-body{max-width:var(--maxw); margin:0 auto; padding:20px max(16px,env(safe-area-inset-left,0px)) 60px}
+  .d-nome{font-family:var(--display); font-size:24px; font-weight:800; line-height:1.15; letter-spacing:-.01em; overflow-wrap:anywhere}
+  .d-disc{font-size:11.5px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.08em; font-weight:600; margin-top:5px}
+  .d-prov-riga{margin:12px 0 2px}
+  .d-vuoi{font-size:15px; line-height:1.5; margin:16px 0 0; color:var(--ink)}
+  .sez{margin-top:26px}
+  .sez-t{font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.14em; color:var(--ink-soft); margin:0 0 10px}
+  .riq{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r); box-shadow:var(--shadow-sm); padding:14px 16px}
+  .bers-big{font-family:var(--display); font-size:26px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.15; overflow-wrap:anywhere}
+  .bers-var{font-size:13px; color:var(--ink-soft); margin-top:4px}
+  .bers-nota{font-size:12.5px; color:var(--ocra-testo); margin-top:8px; line-height:1.45}
+  .bers-nota.ok{color:var(--verde-testo)}
+  .sens{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:9px}
+  .sens div{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r-sm); padding:11px 13px}
+  .sens b{display:block; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-soft); margin-bottom:4px; font-weight:600}
+  .sens span{font-size:13.5px; line-height:1.4}
+  .fen{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r); padding:13px 15px; margin-bottom:10px}
+  .fen-nome{font-family:var(--display); font-weight:700; font-size:15px}
+  .caus{margin-top:9px}
+  .caus-lab{font-size:11px; font-weight:600; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.06em; margin:8px 0 4px}
+  .fatt{display:flex; flex-wrap:wrap; gap:6px}
+  .fatt span{font-size:12.5px; padding:3px 9px; border-radius:8px; background:var(--panel)}
+  .fatt .su{color:var(--verde-testo)} .fatt .giu{color:var(--oxblood)}
+  :root[data-theme="dark"] .fatt .giu{color:#e3958f}
+  .conseg{font-size:13px; line-height:1.5; margin:6px 0 0; padding-left:16px}
+  .conseg li{margin:3px 0}
+  .diag{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r-sm); padding:11px 13px; margin-bottom:9px}
+  .diag .s{font-weight:600; font-size:14px}
+  .diag .c{font-size:13px; color:var(--ink-soft); margin-top:4px}
+  .diag .fix{font-size:13px; color:var(--verde-testo); margin-top:4px}
+  .ingr{display:flex; flex-wrap:wrap; gap:7px}
+  .ingr span{font-size:13px; padding:5px 11px; border-radius:var(--r-sm); background:var(--surface); border:1px solid var(--riga); font-variant-numeric:tabular-nums}
+  .ev{font-size:13px; line-height:1.5}
+  .ev div + div{margin-top:4px}
+  .ev .ev-claim{color:var(--ink-soft)}
+  .nota-fondo{font-size:12.5px; color:var(--ink-soft); line-height:1.5; margin-top:26px; border-top:1px solid var(--riga); padding-top:14px}
+  .nota-fondo b{color:var(--ink)}
+
+  /* stampa: solo la scheda, pulita, in chiaro */
   @media print{
-    #vh, main, .d-head{ display:none!important; }
-    #det{ position:static; overflow:visible; background:#fff; }
-    #det.on{ display:block; }
-    .d-body{ padding:0; max-width:none; }
-    .riq,.fen,.diag,.sens div,.ingr span,.card{ border-color:#bbb; }
-    .sez{ break-inside:avoid; }
-    body{ background:#fff; }
+    .topbar, main, .d-head, footer.mt-footer-legale{display:none!important}
+    #det{position:static; overflow:visible; background:#fff}
+    #det.on{display:block}
+    .d-body{padding:0; max-width:none}
+    .riq,.fen,.diag,.sens div,.ingr span{border-color:#bbb; box-shadow:none}
+    .sez{break-inside:avoid}
+    body{background:#fff}
   }
 </style>
 </head>
 <body>
-  <header id="vh">
-    <a class="back" href="/nuovo" aria-label="Torna alla home">← Matter</a>
-    <span class="vt">Protocolli</span>
-  </header>
 
-  <main>
-    <p class="lead">La libreria del mestiere. Ogni protocollo porta il suo <b>bersaglio</b>, la variabile critica, cosa sentono i sensi, i fenomeni in gioco con la loro causalità e come si corregge. <b>Ogni scheda dichiara la sua provenienza</b>: un bersaglio senza fonte si misura e si corregge al banco.</p>
-
-    <div class="ctrl">
-      <input id="q" type="search" placeholder="Cerca un protocollo…" autocomplete="off">
-      <div class="chips" id="chips"></div>
-    </div>
-
-    <div id="conta"></div>
-    <div id="lista"><div class="stato"><div class="spin"></div>Carico la libreria…</div></div>
-  </main>
-
-  <!-- DETTAGLIO -->
-  <div id="det">
-    <div class="d-head">
-      <button onclick="chiudiDet()">← Libreria</button>
-      <span class="sp"></span>
-      <button class="d-stampa" onclick="window.print()">⎙ Stampa per il banco</button>
-    </div>
-    <div class="d-body" id="det-body"></div>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="MatterBench, home"><span>Matter</span><span class="bench">Bench</span></a>
+    <span class="eyebrow">protocolli</span>
   </div>
+</header>
+
+<main class="wrap">
+  <section class="testa">
+    <span class="eyebrow">Libreria</span>
+    <h1>Protocolli</h1>
+    <p class="lead">La libreria del mestiere. Ogni protocollo porta il suo <b>bersaglio</b>, la variabile critica, cosa sentono i sensi, i fenomeni in gioco con la loro causalità e come si corregge. <b>Ogni scheda dichiara la sua provenienza</b>: un bersaglio senza fonte si misura e si corregge al banco.</p>
+  </section>
+
+  <div class="ctrl">
+    <input id="q" type="search" placeholder="Cerca un protocollo per nome…" autocomplete="off" aria-label="Cerca un protocollo per nome">
+    <div class="chips" id="chips" role="group" aria-label="Filtra per disciplina"></div>
+  </div>
+
+  <div id="conta" aria-live="polite"></div>
+  <div id="lista"><div class="stato"><div class="spin"></div>Carico la libreria…</div></div>
+</main>
+
+<!-- DETTAGLIO -->
+<div id="det" role="dialog" aria-modal="true" aria-label="Scheda del protocollo">
+  <div class="d-head"><div class="d-head-in">
+    <button class="d-indietro" onclick="chiudiDet()">← Libreria</button>
+    <span class="sp"></span>
+    <button class="btn btn--ghost d-stampa" onclick="window.print()">⎙ Stampa per il banco</button>
+  </div></div>
+  <div class="d-body" id="det-body"></div>
+</div>
 
 <script>
 (function(){
@@ -147,15 +181,82 @@
   var discAttiva = '';
   var qv = '';
   var tmr = null;
+  var LIMITE = 200;   // tetto dell'API /v1/protocolli (min(limit, 200) lato server)
 
-  // ── badge di provenienza ONESTO: deriva dall'evidenza, non dal flag ──
-  function prov(d){
+  // ── NOTE INTERNE DI CORREZIONE DATI: non si mostrano all'utente ──
+  // Regola STRETTA e dichiarata (solo visualizzazione, il dato nel DB resta com'è):
+  // è nota interna un testo che contiene «classificat* per errore», «classificazione errata»
+  // oppure «spostare in …». Caso noto (19/12): Altbier, variabile critica
+  // «temperatura di fermentazione (è una BIRRA, classificata per errore in panificazione)»
+  // e riferimento «classificazione errata: spostare in 'birra'».
+  //  - dentro un testo: si toglie SOLO la parentesi che la contiene;
+  //  - se non è tra parentesi, il campo non si mostra;
+  //  - un riferimento (evidence) che la contiene si scarta e non conta come fonte.
+  var NOTA_INTERNA = /classificat[aoie]\s+per\s+errore|classificazione\s+errata|spostare\s+in\s/i;
+  function senzaNoteInterne(s){
+    if(s==null) return '';
+    s = String(s);
+    if(!NOTA_INTERNA.test(s)) return s;
+    var t = s.replace(/\s*\([^()]*\)/g, function(par){ return NOTA_INTERNA.test(par) ? '' : par; }).trim();
+    return NOTA_INTERNA.test(t) ? '' : t;
+  }
+  // ── obiettivi: solo la maiuscola iniziale («ottenere…» -> «Ottenere…»), il resto invariato ──
+  function maiuscola(s){
+    s = String(s==null?'':s).replace(/^\s+/, '');
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+  }
+  function obiettivo(d){ return maiuscola(senzaNoteInterne(d.cosa_voglio_ottenere)); }
+  function varCritica(d){ return senzaNoteInterne(d.variabile_critica); }
+
+  // riferimenti leggibili: stringhe o oggetti {source|fonte|testo|citazione|titolo, url|link, claim}
+  function riferimenti(d){
     var ip = d.il_punto || {};
-    var ev = (ip.evidence || []);
-    var fonte = (d.bersaglio_fonte && String(d.bersaglio_fonte).trim());
-    if (ev.length || fonte) return {cls:'ok', txt:'Verificato · con fonte'};
-    if (d.verificato) return {cls:'warn', txt:'Verificato · senza riferimento'};
-    return {cls:'todo', txt:'Da validare al banco'};
+    return (ip.evidence || []).map(function(x){
+      if(typeof x === 'string') return {testo:x, url:/^https?:\/\//.test(x)?x:'', claim:''};
+      if(!x || typeof x !== 'object') return null;
+      var url = x.url || x.link || '';
+      var testo = x.source || x.fonte || x.testo || x.citazione || x.titolo || url || '';
+      return {testo:String(testo), url:String(url), claim:String(x.claim||'')};
+    }).filter(function(r){
+      return r && r.testo.trim() && !NOTA_INTERNA.test(r.testo);
+    });
+  }
+  // conta come fonte un riferimento con testo leggibile e che non sia una nota interna.
+  // (Regola di prima invariata, salvo le note interne: prima Altbier risultava «con fonte»
+  //  grazie al riferimento «classificazione errata: spostare in 'birra'».)
+  function fontiVere(d){ return riferimenti(d); }
+
+  // ── badge di provenienza ONESTO (revisore 22/12) ──
+  // «Verificato · con fonte» solo se c'è ENTRAMBE le cose: il protocollo è segnato verificato
+  // (verificato === true) E porta almeno un riferimento effettivo, cioè una fonte che si può
+  // identificare e che non dichiara di essere ancora da validare.
+  // Un riferimento che dice «da validare», o che è solo un'etichetta generica
+  // («spec standard», «classico», «sicurezza alimentare»), resta un riferimento ma non una verifica:
+  // il badge diventa «Riferimento presente · da validare».
+  // Nessuna RegExp globale condivisa: quella con il flag g viene creata a ogni chiamata
+  // (niente lastIndex che passa da una chiamata all'altra).
+  var DA_VALIDARE = /da\s+validare/i;
+  function etichetteGeneriche(){
+    return /spec(ifica)?\s+standard(\s+di\s+stile)?|sicurezza\s+alimentare|ricetta\s+classica|classic[oa]|verificat[oa]/gi;
+  }
+  function testiRiferimento(d){
+    var t = riferimenti(d).map(function(r){ return r.testo; });
+    var bf = d.bersaglio_fonte && senzaNoteInterne(d.bersaglio_fonte).trim();
+    if (bf) t.push(bf);
+    return t;
+  }
+  function riferimentoEffettivo(t){
+    if (DA_VALIDARE.test(t)) return false;
+    var resto = String(t).replace(etichetteGeneriche(), '').replace(/[\s\-—–·:;,.\/()\[\]'"]+/g, '');
+    return resto.length > 0;
+  }
+  function prov(d){
+    var tutti = testiRiferimento(d);
+    var effettivi = tutti.filter(riferimentoEffettivo);
+    if (d.verificato === true && effettivi.length) return {cls:'prov-fonte', txt:'Verificato · con fonte', liv:'ok'};
+    if (tutti.length) return {cls:'prov-proposta', txt:'Riferimento presente · da validare', liv:'ref'};
+    if (d.verificato === true) return {cls:'prov-stimato', txt:'Verificato · senza riferimento', liv:'warn'};
+    return {cls:'prov-proposta', txt:'Da validare al banco', liv:'todo'};
   }
 
   function bersStr(b){
@@ -164,50 +265,74 @@
   }
 
   // ── chips disciplina ──
-  function renderChips(perDisc){
+  var _perDisc = {};
+  function totale(){
+    if(discAttiva) return _perDisc[discAttiva];
+    var t = 0, ok = false;
+    Object.keys(_perDisc).forEach(function(k){ t += _perDisc[k]; ok = true; });
+    return ok ? t : undefined;
+  }
+  function renderChips(){
     var box = document.getElementById('chips'); if(!box) return;
-    var tot = 0; Object.keys(perDisc).forEach(function(k){ tot += perDisc[k]; });
+    var tot = 0; Object.keys(_perDisc).forEach(function(k){ tot += _perDisc[k]; });
     var items = [['', 'Tutte', tot]];
-    Object.keys(perDisc).sort(function(a,b){ return perDisc[b]-perDisc[a]; }).forEach(function(k){
-      if(k && k!=='senza') items.push([k, k.charAt(0).toUpperCase()+k.slice(1), perDisc[k]]);
+    Object.keys(_perDisc).sort(function(a,b){ return _perDisc[b]-_perDisc[a]; }).forEach(function(k){
+      if(k && k!=='senza') items.push([k, k.charAt(0).toUpperCase()+k.slice(1), _perDisc[k]]);
     });
     box.innerHTML = items.map(function(it){
-      return '<button class="chip'+(it[0]===discAttiva?' on':'')+'" data-d="'+e(it[0])+'">'
+      var on = it[0]===discAttiva;
+      return '<button class="chip'+(on?' on':'')+'" aria-pressed="'+(on?'true':'false')+'" data-d="'+e(it[0])+'">'
         + e(it[1]) + '<span class="n">'+it[2]+'</span></button>';
     }).join('');
     Array.prototype.forEach.call(box.querySelectorAll('.chip'), function(c){
-      c.onclick = function(){ discAttiva = c.getAttribute('data-d'); renderChips(_perDisc); carica(); };
+      c.onclick = function(){ discAttiva = c.getAttribute('data-d'); renderChips(); carica(); };
     });
   }
 
-  var _perDisc = {};
+  // ── conteggio ONESTO: dice quanti ne mostra e, se sono meno del totale, perché ──
+  function testoConta(n){
+    var filtro = (discAttiva?(' · '+e(discAttiva)):'') + (qv?(' · «'+e(qv)+'»'):'');
+    var tot = totale();
+    var parola = (n===1?' protocollo':' protocolli');
+    if(!qv && tot!=null && n < tot){
+      return 'Mostro <b>'+n+' di '+tot+'</b> protocolli'+filtro
+        + ', in ordine alfabetico. Gli altri si trovano cercando per nome o scegliendo una disciplina.';
+    }
+    if(qv && n >= LIMITE){
+      return 'Mostro i <b>primi '+n+'</b> risultati'+filtro+'. Restringi la ricerca per vedere gli altri.';
+    }
+    return '<b>'+n+'</b>'+parola+filtro;
+  }
+
   function carica(){
     var lista = document.getElementById('lista');
     lista.innerHTML = '<div class="stato"><div class="spin"></div>Carico…</div>';
-    var url = '/v1/protocolli?limit=200'
+    var url = '/v1/protocolli?limit='+LIMITE
       + (discAttiva ? '&disc='+encodeURIComponent(discAttiva) : '')
       + (qv ? '&q='+encodeURIComponent(qv) : '');
     fetch(url).then(function(r){ return r.json(); }).then(function(j){
-      if(j && j.per_disciplina && !Object.keys(_perDisc).length){ _perDisc = j.per_disciplina; renderChips(_perDisc); }
+      if(j && j.per_disciplina && !Object.keys(_perDisc).length){ _perDisc = j.per_disciplina; renderChips(); }
       var ps = (j && j.protocolli) || [];
       var conta = document.getElementById('conta');
-      if(conta) conta.textContent = ps.length + (ps.length===1?' protocollo':' protocolli') + (discAttiva?(' · '+discAttiva):'') + (qv?(' · «'+qv+'»'):'');
+      if(conta) conta.innerHTML = ps.length ? testoConta(ps.length) : '';
       if(!ps.length){ lista.innerHTML = '<div class="stato">Nessun protocollo per questo filtro.</div>'; return; }
       lista.innerHTML = ps.map(function(p){
         var pv = prov(p);
         var b = bersStr(p.bersaglio);
-        var vc = p.variabile_critica ? '<span class="pill">'+e(p.variabile_critica)+'</span>' : '';
+        var vcTxt = varCritica(p);
+        var vc = vcTxt ? '<span class="pill">'+e(vcTxt)+'</span>' : '';
         var nf = (p.fenomeni && p.fenomeni.length) ? '<span class="pill">'+p.fenomeni.length+(p.fenomeni.length===1?' fenomeno':' fenomeni')+'</span>' : '';
-        return '<button class="card" data-id="'+e(p.id)+'">'
+        var ob = obiettivo(p);
+        return '<button class="pcard" data-id="'+e(p.id)+'">'
           + '<div class="c-top"><div><div class="c-nome">'+e(p.nome)+'</div>'
           + '<div class="c-disc">'+e(p.disciplina||'')+'</div></div>'
           + '<span class="prov '+pv.cls+'">'+pv.txt+'</span></div>'
-          + (p.cosa_voglio_ottenere ? '<div class="c-vuoi">'+e(p.cosa_voglio_ottenere)+'</div>' : '')
+          + (ob ? '<div class="c-vuoi">'+e(ob)+'</div>' : '')
           + '<div class="c-meta">'
           + (b ? '<span class="pill bers">◎ '+b+'</span>' : '')
           + vc + nf + '</div></button>';
       }).join('');
-      Array.prototype.forEach.call(lista.querySelectorAll('.card'), function(c){
+      Array.prototype.forEach.call(lista.querySelectorAll('.pcard'), function(c){
         c.onclick = function(){ apri(c.getAttribute('data-id')); };
       });
     }).catch(function(){
@@ -224,7 +349,7 @@
   function apri(id){
     var det = document.getElementById('det'), body = document.getElementById('det-body');
     body.innerHTML = '<div class="stato"><div class="spin"></div>Apro la scheda…</div>';
-    det.classList.add('on'); document.body.style.overflow = 'hidden'; window.scrollTo(0,0);
+    det.classList.add('on'); det.scrollTop = 0; document.body.style.overflow = 'hidden';
     fetch('/v1/protocollo/'+encodeURIComponent(id)).then(function(r){ return r.json(); })
       .then(function(d){ body.innerHTML = renderDet(d); })
       .catch(function(){ body.innerHTML = '<div class="stato">Non riesco ad aprire questa scheda.</div>'; });
@@ -236,17 +361,23 @@
     h += '<div class="d-nome">'+e(d.nome||'Protocollo')+'</div>';
     h += '<div class="d-disc">'+e(d.disciplina||'')+'</div>';
     h += '<div class="d-prov-riga"><span class="prov '+pv.cls+'">'+pv.txt+'</span></div>';
-    if(d.cosa_voglio_ottenere) h += '<div class="d-vuoi">'+e(d.cosa_voglio_ottenere)+'</div>';
+    var ob = obiettivo(d);
+    if(ob) h += '<div class="d-vuoi">'+e(ob)+'</div>';
 
     // BERSAGLIO
     var b = bersStr(d.bersaglio);
     if(b){
-      var fonte = (d.bersaglio_fonte && String(d.bersaglio_fonte).trim());
+      var fonte = (d.bersaglio_fonte && senzaNoteInterne(d.bersaglio_fonte).trim());
+      if(!fonte){
+        var fb = fontiVere(d).filter(function(r){ return !r.claim || r.claim==='bersaglio'; });
+        if(fb.length) fonte = fb[0].testo;
+      }
+      var vcTxt = varCritica(d);
       h += '<div class="sez"><div class="sez-t">Il bersaglio</div><div class="riq">'
         + '<div class="bers-big">'+b+'</div>'
-        + (d.variabile_critica ? '<div class="bers-var">'+e(d.variabile_critica)+'</div>' : '')
+        + (vcTxt ? '<div class="bers-var">'+e(vcTxt)+'</div>' : '')
         + (fonte
-            ? '<div class="bers-nota" style="color:var(--pl-verde)">Fonte: '+e(fonte)+'</div>'
+            ? '<div class="bers-nota ok">Fonte: '+e(fonte)+'</div>'
             : '<div class="bers-nota">Valore indicativo — misuralo e correggilo al banco. Non ha una fonte citata.</div>')
         + '</div></div>';
     }
@@ -314,28 +445,25 @@
         + '</div></div>';
     }
 
-    // EVIDENZE (se presenti)
-    var ip = d.il_punto || {};
-    var ev = ip.evidence || [];
+    // RIFERIMENTI (solo se c'è qualcosa di leggibile: niente riquadro vuoto)
+    var ev = riferimenti(d);
     if(ev.length){
       h += '<div class="sez"><div class="sez-t">Riferimenti</div><div class="riq ev">'
-        + ev.map(function(x){
-            if(typeof x === 'string'){
-              return /^https?:\/\//.test(x) ? '<div><a href="'+e(x)+'" target="_blank" rel="noopener">'+e(x)+'</a></div>' : '<div>'+e(x)+'</div>';
-            }
-            var url = x.url || x.link || '';
-            var txt = x.fonte || x.testo || x.citazione || x.titolo || url || '';
-            return '<div>'+(url ? '<a href="'+e(url)+'" target="_blank" rel="noopener">'+e(txt)+'</a>' : e(txt))+'</div>';
+        + ev.map(function(r){
+            var etichetta = r.claim ? '<span class="ev-claim">'+e(r.claim)+': </span>' : '';
+            var corpo = r.url ? '<a href="'+e(r.url)+'" target="_blank" rel="noopener">'+e(r.testo)+'</a>' : e(r.testo);
+            return '<div>'+etichetta+corpo+'</div>';
           }).join('')
         + '</div></div>';
     }
 
     // nota di fondo onesta
-    var pv2 = prov(d);
     h += '<div class="nota-fondo">';
-    if(pv2.cls === 'ok'){
+    if(pv.liv === 'ok'){
       h += 'Questo protocollo porta un riferimento verificabile. Resta comunque da tarare sul tuo banco: ingredienti, ambiente e attrezzatura cambiano i numeri.';
-    } else if(pv2.cls === 'warn'){
+    } else if(pv.liv === 'ref'){
+      h += 'Questo protocollo porta un riferimento, ma <b>la verifica non è ancora avvenuta</b>. Trattalo come un\'ipotesi di lavoro e convalidalo con le tue misure al banco.';
+    } else if(pv.liv === 'warn'){
       h += 'Questo protocollo è segnato come verificato ma <b>non porta un riferimento citato</b>. Usalo come punto di partenza e convalidalo con le tue misure al banco.';
     } else {
       h += 'Questo protocollo è <b>ancora da validare al banco</b>. Trattalo come un\'ipotesi di lavoro, da validare con le tue misure al banco.';
@@ -344,16 +472,36 @@
     return h;
   }
 
+  // i controlli restano agganciati SOTTO l'intestazione comune (altezza misurata, niente fessure)
+  function altTopbar(){
+    var tb = document.querySelector('.topbar');
+    if(tb) document.documentElement.style.setProperty('--alt-topbar', tb.offsetHeight+'px');
+  }
+  altTopbar(); window.addEventListener('resize', altTopbar);
+
   // ricerca
   var q = document.getElementById('q');
   if(q) q.addEventListener('input', function(){
     qv = q.value.trim(); clearTimeout(tmr); tmr = setTimeout(carica, 260);
   });
-  // chiudi dettaglio con back del browser
+  // chiudi dettaglio con back del browser o Esc
   window.addEventListener('popstate', function(){ var d=document.getElementById('det'); if(d&&d.classList.contains('on')) chiudiDet(); });
+  document.addEventListener('keydown', function(ev){ var d=document.getElementById('det'); if(ev.key==='Escape' && d && d.classList.contains('on')) chiudiDet(); });
+
+  // esposte SOLO per i test (funzioni pure di visualizzazione)
+  window._protVista = {senzaNoteInterne:senzaNoteInterne, maiuscola:maiuscola, prov:prov, riferimenti:riferimenti, riferimentoEffettivo:riferimentoEffettivo, testoConta:testoConta};
 
   carica();
 })();
 </script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
 </body>
 </html>

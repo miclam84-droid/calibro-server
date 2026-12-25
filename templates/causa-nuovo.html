@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Causa — Matter Bench</title>
 <meta name="description" content="Percorso diagnostico: parti dal problema, restringi le ipotesi. Non una causa certa — verifica al banco.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Schibsted+Grotesk:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
   /* TEMA ADATTIVO: scuro di sera (19->7), chiaro di giorno. Come Cifra.
      Automatico per ora (nessun toggle manuale). Prima del CSS, niente sfarfallio. */
@@ -33,6 +31,9 @@
   .causa-testa{margin-top:22px}
   .causa-testa h1{font-size:24px; font-family:var(--display); font-weight:800; letter-spacing:-.01em}
   .causa-sub{font-size:13px; color:var(--ink-soft); margin-top:6px; line-height:1.45}
+  /* C9: attesa dichiarata (sotto il pulsante) e secondi trascorsi nello stato di lavoro */
+  .causa-attesa{font-size:12.5px; color:var(--ink-soft); margin:8px 0 0; line-height:1.45}
+  .stato .attesa-sec{display:block; margin-top:4px; font-size:12.5px; color:var(--ink-soft); font-variant-numeric:tabular-nums}
 
   /* form del problema */
   .campo{display:block; margin-top:18px}
@@ -242,6 +243,10 @@
       </select>
     </label>
     <button class="btn btn--block" id="btn-diagnosi" type="submit" style="margin-top:16px" data-i18n="btn_diagnosi">Restringi le ipotesi</button>
+    <!-- C9 (23/12): attesa dichiarata prima di premere. 40 s = timeout della chiamata AI di
+         POST /v1/diagnosi (routes/api.py, urlopen timeout=40); il resto (ricerca nel patrimonio)
+         sta sotto il secondo. Il test tests/test_causa_attesa_dichiarata.py tiene i due numeri allineati. -->
+    <p class="causa-attesa" id="causa-attesa" data-i18n="attesa">La risposta può richiedere fino a 40 secondi.</p>
   </form>
   </div><!-- /.pagina-iniziale -->
 
@@ -309,6 +314,7 @@ window.I18N_DICT = {
   disc_vino: {it:"Vino", en:"Wine", es:"Vino"},
   disc_birra: {it:"Birra", en:"Beer", es:"Cerveza"},
   btn_diagnosi: {it:"Restringi le ipotesi", en:"Narrow the hypotheses", es:"Acota las hipótesis"},
+  attesa: {it:"La risposta può richiedere fino a 40 secondi.", en:"The answer can take up to 40 seconds.", es:"La respuesta puede tardar hasta 40 segundos."},
   banner: {it:"<strong>Percorso diagnostico: restringe le ipotesi, NON dà una causa certa.</strong> Verifica al banco.", en:"<strong>A diagnostic path: it narrows the hypotheses, it does NOT give a certain cause.</strong> Verify at the bench.", es:"<strong>Ruta diagnóstica: acota las hipótesis, NO da una causa segura.</strong> Verifica en la mesa de trabajo."},
   h_ipotesi: {it:"Piste da verificare al banco", en:"Leads to check at the bench", es:"Pistas por verificar en la mesa"},
   h_sensori: {it:"Cosa controllare", en:"What to check", es:"Qué comprobar"},
@@ -328,11 +334,12 @@ window.I18N_DICT = {
   "use strict";
 
   // ─── identità del dispositivo — stesso pattern di componi-nuovo / matter-quaderno2.js ───
-  // localStorage 'matter_device_id' || 'matter_token'; se assente genera un UUID valido
+  // localStorage 'matter_device_id'; se assente genera un UUID valido
   // (36 char: il backend accetta SOLO UUID da 36 char) e lo salva. Header X-Device-Id.
+  // MAI il token di sessione come device_id (revisore 19/12).
   function devId(){
     try{
-      var d = localStorage.getItem("matter_device_id") || localStorage.getItem("matter_token");
+      var d = localStorage.getItem("matter_device_id");
       if (!d){
         d = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()
@@ -579,6 +586,32 @@ window.I18N_DICT = {
     risultati.hidden = false;
   }
 
+  // ─── ATTESA DICHIARATA (C9, 23/12) ───
+  // ATTESA_MAX_S: il tetto che la pagina dichiara = timeout della chiamata AI di /v1/diagnosi (40 s).
+  // LIMITE_CLIENT_S: oltre questo la pagina smette di aspettare e lo dice (prima restava in attesa
+  // senza fine, pulsante disattivato). Margine di 20 s sul tetto per rete lenta e ricerca nel patrimonio.
+  var ATTESA_MAX_S = 40, LIMITE_CLIENT_S = 60;
+  var _timerAttesa = null;
+  function avviaAttesa(sintomo){
+    var t0 = Date.now();
+    function disegna(){
+      var sec = Math.floor((Date.now() - t0) / 1000);
+      stato.hidden = false;
+      stato.className = "stato";
+      stato.textContent = _L({it:"Cerco le ipotesi per ", en:"Looking for hypotheses for ", es:"Buscando hipótesis para "}) + "“" + sintomo + "”…";
+      var riga = document.createElement("span");
+      riga.className = "attesa-sec";
+      riga.id = "attesa-sec";
+      riga.textContent = sec + " s · " + _L({it:"può richiedere fino a " + ATTESA_MAX_S + " secondi",
+                                             en:"it can take up to " + ATTESA_MAX_S + " seconds",
+                                             es:"puede tardar hasta " + ATTESA_MAX_S + " segundos"});
+      stato.appendChild(riga);
+    }
+    disegna();
+    _timerAttesa = setInterval(disegna, 1000);
+  }
+  function fermaAttesa(){ if (_timerAttesa){ clearInterval(_timerAttesa); _timerAttesa = null; } }
+
   // ─── DIAGNOSI ───
   var inCorso = false;
   form.addEventListener("submit", function(e){
@@ -598,10 +631,13 @@ window.I18N_DICT = {
     var testoOrig = btn.textContent;
     btn.textContent = _L({it:"Restringo…", en:"Narrowing…", es:"Acotando…"});
     risultati.hidden = true;
-    mostraStato(_L({it:"Cerco le ipotesi per ", en:"Looking for hypotheses for ", es:"Buscando hipótesis para "}) + "“" + sintomo + "”…", false);
+    avviaAttesa(sintomo);
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    var limite = ctrl ? setTimeout(function(){ ctrl.abort(); }, LIMITE_CLIENT_S * 1000) : null;
 
     fetch("/v1/diagnosi", {
       method: "POST",
+      signal: ctrl ? ctrl.signal : undefined,
       headers: { "Content-Type": "application/json", "Accept": "application/json", "X-Device-Id": devId() },
       body: JSON.stringify(body)
     })
@@ -609,7 +645,12 @@ window.I18N_DICT = {
       return r.json().catch(function(){ return {}; }).then(function(d){ return { status: r.status, body: d }; });
     })
     .then(function(res){
+      fermaAttesa();
       var d = res.body || {};
+      if (res.status === 429){
+        mostraStato(_L({it:"Troppe richieste in poco tempo. Aspetta un minuto e riprova.", en:"Too many requests in a short time. Wait a minute and try again.", es:"Demasiadas solicitudes en poco tiempo. Espera un minuto y vuelve a intentarlo."}), true);
+        return;
+      }
       if (res.status < 200 || res.status >= 300 || d.errore){
         mostraStato(d.errore ? (_L({it:"Diagnosi non riuscita: ", en:"Diagnosis failed: ", es:"Diagnóstico fallido: "}) + d.errore)
                              : _L({it:"La diagnosi non è riuscita. Riprova tra poco.", en:"The diagnosis didn't go through. Try again shortly.", es:"El diagnóstico no funcionó. Inténtalo de nuevo en un momento."}), true);
@@ -619,10 +660,19 @@ window.I18N_DICT = {
       _ultima = { sintomo: sintomo, d: d };
       mostraRisultati(sintomo, d);
     })
-    .catch(function(){
+    .catch(function(err){
+      fermaAttesa();
+      if (err && err.name === "AbortError"){
+        mostraStato(_L({it:"Nessuna risposta dopo " + LIMITE_CLIENT_S + " secondi: ho smesso di aspettare. Riprova tra poco.",
+                        en:"No answer after " + LIMITE_CLIENT_S + " seconds: I stopped waiting. Try again shortly.",
+                        es:"Sin respuesta tras " + LIMITE_CLIENT_S + " segundos: he dejado de esperar. Inténtalo en un momento."}), true);
+        return;
+      }
       mostraStato(_L({it:"Il server non è raggiungibile ora. Riprova tra poco.", en:"The server is unreachable now. Try again shortly.", es:"El servidor no está disponible ahora. Inténtalo en un momento."}), true);
     })
     .then(function(){
+      fermaAttesa();
+      if (limite) clearTimeout(limite);
       inCorso = false;
       btn.disabled = false;
       btn.textContent = testoOrig;
@@ -662,9 +712,10 @@ window.I18N_DICT = {
   function isPro(){ return !!getTok() && getPiano() === "pro"; }
 
   // device id: stesso pattern delle altre pagine nuove (serve al merge anonimo->account)
+  // mai il token di sessione come device_id (revisore 19/12)
   function devId(){
     try{
-      var d = localStorage.getItem("matter_device_id") || localStorage.getItem("matter_token");
+      var d = localStorage.getItem("matter_device_id");
       if(!d){
         d = (window.crypto && crypto.randomUUID)
           ? crypto.randomUUID()
@@ -971,5 +1022,14 @@ window.I18N_DICT = {
   else { wire(); }
 })();
 </script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
 </body>
 </html>

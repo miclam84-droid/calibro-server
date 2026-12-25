@@ -1195,7 +1195,7 @@ def criteri_eredita_gusto():
     sul padre quell'asse ha una fonte SOLIDA (misurato/verificato/derivato/banco: lo
     'stimato' NON si eredita, altrimenti il figlio sembrerebbe piu' certo del padre).
     Scrive stato 'derivato-da-generico', fonte 'da «padre» (stato_padre)'. DRY-RUN di
-    default: NON scrive. Scrive solo con ?conferma=applica&s=... (admin).
+    default: NON scrive. Scrive solo con ?conferma=applica e l'auth admin (header X-Admin-Secret o sessione).
     Principio Matter: un valore ereditato falso e' peggio di un nodo vuoto.
     Param: ?blocco=N&dim=M (fette, no timeout) · ?stati=a,b (override stati fidati) ·
     ?limite=N (quante proposte nel campione, default 1000)."""
@@ -1327,7 +1327,7 @@ def criteri_eredita_gusto():
             "proposte_campione": proposte[:max(0, limite)],
             "nota": (("APPLICATO: scritte " + str(scritti) + " eredita' su proprieta_meta.")
                      if applica else
-                     "DRY-RUN: nessuna scrittura. Applica con ?conferma=applica&s=...")
+                     "DRY-RUN: nessuna scrittura. Applica con ?conferma=applica e l'auth admin (header X-Admin-Secret o sessione da /admin/accesso)")
                     + " Eredita su proprieta_meta (grezzo+fonte) solo assi gia' solidi sul "
                       "padre; varieta' incluse, preparazioni escluse.",
         })
@@ -1457,12 +1457,10 @@ def criteri_link_fenomeni():
 
 
 def _admin_ok():
-    """Auth scritture: stesso standard del resto (admin.py _admin_ok) — hmac a tempo costante,
-    secret da header X-Admin-Secret (preferito) o ?s=. Nessun endpoint di scrittura senza questo."""
-    import hmac
-    atteso = os.environ.get("ADMIN_SECRET") or ""
-    dato = request.headers.get("X-Admin-Secret", "") or request.args.get("s", "")
-    return bool(atteso) and hmac.compare_digest(str(dato), str(atteso))
+    """Auth scritture: controllo admin centrale (admin_auth.admin_ok: header X-Admin-Secret o
+    sessione admin con CSRF; mai ?s=). Nessun endpoint di scrittura senza questo."""
+    import admin_auth
+    return admin_auth.admin_ok(request)
 
 
 @bp.route("/v1/criteri/link-fenomeni/applica", methods=["GET", "POST"])

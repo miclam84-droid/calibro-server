@@ -8,7 +8,7 @@ from ai import (cerca_contesto, costruisci_prompt, chiedi_mistral, estrai_entita
                _scheda_tradotta, _traduci_nome, _numero_bersaglio as _nb,
                cerca_fuzzy, fenomeni_suggeriti, log_evento)
 from contenuto import _scheda_lang, _numero_bersaglio
-from utils import _err, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response
+from utils import _err, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response, ip_client, device_id_valido
 from auth import _utente_da_token
 from config import DATABASE_URL
 import os, json
@@ -231,7 +231,9 @@ def _contesto_memoria_utente(device_id):
 # chat era generica. Testo compatto, da collega esperto, con i numeri chiave del mestiere.
 _KNOWLEDGE_MODULES = {
     "bar": (
-        "GUIDA BAR (usa se pertinente): diluizione mescolato ~22-25%, shakerato ~25-30%; "
+        "GUIDA BAR (usa se pertinente): non esiste una diluizione ideale unica, dipende dalla "
+        "gradazione di partenza e dalla tecnica (i riferimenti orientativi per tecnica sono nel "
+        "calcolatore Cocktail, senza fonte verificata: non presentarli come regola); "
         "un sour equilibrato sta su 2:1:1 (distillato:acido:dolce) da tarare sul pH reale del "
         "lime (varia lotto per lotto); la carbonatazione regge meglio a freddo (0-4°C) e sotto "
         "pressione; il fat-washing lega gli aromi liposolubili e si separa in congelatore; "
@@ -240,7 +242,9 @@ _KNOWLEDGE_MODULES = {
     "panificazione": (
         "GUIDA PANE (usa se pertinente): la maglia glutinica si sviluppa con idratazione+lavoro, "
         "test del velo; la forza della farina (W) decide tempi e idratazione (W180-260 uso comune); "
-        "la temperatura finale impasto conta più dell'orologio (mira 24-26°C); il sale rallenta la "
+        "la temperatura dell'impasto a fine impastamento conta più dell'orologio: 24-26°C negli "
+        "impasti diretti (non è la temperatura da raggiungere dopo il frigo e non vale per sfoglia "
+        "e croissant, che si lavorano freddi); il sale rallenta la "
         "fermentazione e rafforza la maglia (~2% sul peso farina); lievito madre vs biga/poolish "
         "cambia acidità e conservabilità; la crosta è Maillard+vapore in forno."
     ),
@@ -273,7 +277,18 @@ def _dominio_domanda(domanda, contesto):
     # 1) keyword esplicite forti nella domanda (segnale più affidabile)
     if any(k in d for k in ("cocktail", "drink", "negroni", "sour", "gin", "vermouth", "shake", "distillato", "mixology", " bar", "spritz", "americano")):
         return "bar"
-    if any(k in d for k in ("pane", "impasto", "lievit", "farina", "glutin", "pizza", "biga", "poolish", "lievito madre", "focaccia")):
+    # Q2 (revisore 19/12): «mollica di pane» in una ricetta (polpette, ripieni, gratin) è un
+    # ingrediente di cucina, non una domanda sul pane: non conta come parola «pane».
+    import re
+    dp = d.replace("mollica di pane", "mollica")
+    if any(k in dp for k in ("pane", "impasto", "lievit", "farina", "glutin", "pizza", "biga", "poolish", "lievito madre", "focaccia",
+                             # Q2: la guida pane entra solo per parole (vedi punto 2), quindi servono
+                             # anche le parole del pane che non contengono le precedenti.
+                             # «mollica» da sola no: polpette, panature, gratin, ripieni.
+                             "pagnott", "alveol", "ciabatta", "baguette", "appretto")) \
+            or ("idratazion" in dp and re.search(r"\d\s*%", dp)):
+        # «idratazione» da sola no (legumi, colla di pesce, chia, riso, funghi secchi):
+        # conta solo con una percentuale («idratazione al 70%»), la misura del fornaio
         return "panificazione"
     if any(k in d for k in ("cioccolat", "ganache", "meringa", "temperagg", "pasticc", "crema pasticc", "pan di spagna")):
         return "pasticceria"
@@ -281,12 +296,16 @@ def _dominio_domanda(domanda, contesto):
         return "caffetteria"
     if any(k in d for k in ("maionese", "maillard", "brasato", "sous vide", "frittura", "brodo", "cottura carne")):
         return "cucina"
-    # 2) fallback: dal dominio dei fenomeni trovati nel contesto
+    # 2) fallback: dal dominio dei fenomeni trovati nel contesto — mai «panificazione» (Q2):
+    #    i fenomeni «…nell'impasto» hanno settore panificazione ma vengono scelti anche per
+    #    sciroppo, biscotti, riso, patatine, croissant. La GUIDA PANE entra solo per le parole
+    #    della domanda (punto 1). Se il primo settore utile è panificazione, nessuna guida:
+    #    così le altre guide entrano esattamente come prima.
     try:
         for f in contesto.get("fenomeni", []):
             dom = (f.get("domain") or "").lower()
             if dom in _KNOWLEDGE_MODULES:
-                return dom
+                return "" if dom == "panificazione" else dom
     except Exception:
         pass
     return ""
@@ -329,24 +348,49 @@ def _contesto_manifest(domanda):
     return "\n\n" + _APP_MANIFEST if _serve_manifest(domanda) else ""
 
 
+# Trial chat: domande gratis al giorno. Costanti: si cambiano qui, nessuna variabile d'ambiente.
+_TRIAL_LIMITE = 3        # per device (X-Device-Id), per utente registrato, o per IP se manca il device
+# Tetto per RETE degli anonimi (revisore 19/12 sera): X-Device-Id lo sceglie il client e
+# cambiarlo a ogni domanda azzerava il conto. Vale per tutta la rete (stesso IP): colleghi
+# sullo stesso wifi si sommano, e così i clienti di un operatore mobile dietro un IP condiviso.
+# 10 = tre colleghi con le loro 3 domande, più un margine. Scelta da confermare (PR #804).
+_TRIAL_LIMITE_IP = 10
+
+
+def _impronta_ip_trial():
+    """IP del client per il trial: solo dal proxy fidato (utils.ip_client, IPv6 per rete /64),
+    salvato come impronta SHA-256 ('h:' + 16 caratteri), MAI in chiaro. Dato pseudonimo."""
+    import hashlib as _hl
+    from utils import ip_client, _chiave_ip
+    return "h:" + _hl.sha256(_chiave_ip(ip_client()).encode()).hexdigest()[:16]
+
+
 def _gate_trial_chat(token_sess, device_id, ip):
     """Gate trial/paywall condiviso tra /chiedi e /chiedi/stream (prima lo stream non
     aveva gate: Sonnet gratis illimitato agli anonimi). Ritorna (blocco, status, trial_info):
     blocco = dict da restituire al client se bloccato, altrimenti None. Fail-CLOSED: se non
-    si puo' verificare, blocca (503) invece di servire AI gratis. 5 assaggi per device/utente."""
+    si puo' verificare, blocca (503) invece di servire AI gratis. _TRIAL_LIMITE domande al
+    giorno per device/utente; anonimi anche _TRIAL_LIMITE_IP per rete.
+    ip: NON più usato per contare né salvare (resta nella firma per i chiamanti): il gate
+    calcola da sé l'impronta dell'IP vero con utils.ip_client()."""
     if not DATABASE_URL:
         return None, 200, {}
     conn_t = None; cur_t = None
     try:
         conn_t = _get_conn()
         cur_t = conn_t.cursor()
+        user_id_t = _utente_da_token(token_sess) if token_sess else None
+        # prima istruzione della transazione (prima di CREATE/ALTER): account cancellato dopo
+        # la verifica del token → come anonimo, nessuna riga col suo id (revisore 19/12 sera)
+        if user_id_t:
+            from auth import id_per_registro
+            user_id_t = id_per_registro(cur_t, user_id_t)
         cur_t.execute("""CREATE TABLE IF NOT EXISTS trial_chat (
             id SERIAL PRIMARY KEY, ip TEXT, user_id INTEGER, ts TIMESTAMPTZ DEFAULT NOW())""")
         try:
             cur_t.execute("ALTER TABLE trial_chat ADD COLUMN IF NOT EXISTS device_id TEXT")
         except Exception:
             pass
-        user_id_t = _utente_da_token(token_sess) if token_sess else None
         piano_t = "free"
         if user_id_t:
             cur_t.execute("SELECT piano FROM utenti WHERE id=%s", (user_id_t,))
@@ -357,33 +401,58 @@ def _gate_trial_chat(token_sess, device_id, ip):
             return None, 200, {"piano": "pro"}
         # conteggio SOLO di oggi (giorno di calendario, ora di Roma): 3 domande/giorno, reset a mezzanotte
         _oggi = "ts >= date_trunc('day', now() AT TIME ZONE 'Europe/Rome') AT TIME ZONE 'Europe/Rome'"
+        _ip_h = _impronta_ip_trial()
+
+        def _conta(sql, valore):
+            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE {sql} AND {_oggi}", (valore,))
+            rt = cur_t.fetchone()
+            return int(rt[0]) if rt and rt[0] else 0
+
+        motivo = None
         if user_id_t:
-            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE user_id=%s AND {_oggi}", (user_id_t,))
+            n_chat = _conta("user_id=%s", user_id_t)
+            if n_chat >= _TRIAL_LIMITE:
+                motivo = "utente"
         elif device_id:
-            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE device_id=%s AND {_oggi}", (device_id,))
+            n_chat = _conta("device_id=%s", device_id)
+            if n_chat >= _TRIAL_LIMITE:
+                motivo = "device"
+            else:
+                # anche per rete: cambiare X-Device-Id non basta più (solo righe anonime)
+                n_rete = _conta("ip=%s AND user_id IS NULL", _ip_h)
+                if n_rete >= _TRIAL_LIMITE_IP:
+                    motivo = "rete"
         else:
-            cur_t.execute(f"SELECT COUNT(*) FROM trial_chat WHERE ip=%s AND {_oggi}", (ip,))
-        rt = cur_t.fetchone()
-        n_chat = int(rt[0]) if rt and rt[0] else 0
-        if n_chat >= 3:
+            n_chat = _conta("ip=%s AND user_id IS NULL", _ip_h)
+            if n_chat >= _TRIAL_LIMITE:
+                motivo = "ip"
+        if motivo:
             cur_t.close(); _release_conn(conn_t)
             try:
                 import oss; oss.funnel_write("paywall_hit", user_id=user_id_t, email=None)
             except Exception:
                 pass
-            return ({"errore": "trial_esaurito", "n_chat": n_chat, "limite": 3, "periodo": "giorno",
-                "messaggio": "Hai usato le 3 domande di oggi.",
+            if motivo == "rete":
+                _tit = "Da questa rete sono già state usate le domande gratuite di oggi."
+                _sot = ("Il piano gratuito ha un limite giornaliero anche per rete (stesso wifi). "
+                        "Torna domani — oppure passa a Matter Pro e lavora senza limiti:")
+            else:
+                _tit = "Hai usato le 3 domande di oggi."
+                _sot = "Il piano gratuito dà 3 domande al giorno. Torna domani — oppure passa a Matter Pro e lavora senza limiti:"
+            return ({"errore": "trial_esaurito", "n_chat": n_chat, "limite": _TRIAL_LIMITE, "periodo": "giorno",
+                "motivo": motivo,
+                "messaggio": _tit,
                 "paywall": {
-                    "titolo": "Hai usato le 3 domande di oggi.",
-                    "sottotitolo": "Il piano gratuito dà 3 domande al giorno. Torna domani — oppure passa a Matter Pro e lavora senza limiti:",
+                    "titolo": _tit,
+                    "sottotitolo": _sot,
                     "vantaggi": ["Domande illimitate al banco", "Analisi delle tue preparazioni", "Foto di impasti e ingredienti", "Risposte a voce, mani libere", "Ragionamento sui tuoi valori"],
                     "prezzo": "€19,99 / mese", "cta": "Passa a Matter Pro →",
                     "nota": "L'Atlante, il Mirino e i Calcolatori restano sempre gratuiti."},
                 "trial_esaurito": True}, 402, {})
         if user_id_t:
-            cur_t.execute("INSERT INTO trial_chat (user_id,ip,device_id) VALUES (%s,%s,%s) RETURNING id", (user_id_t, ip, device_id or None))
+            cur_t.execute("INSERT INTO trial_chat (user_id,ip,device_id) VALUES (%s,%s,%s) RETURNING id", (user_id_t, _ip_h, device_id or None))
         else:
-            cur_t.execute("INSERT INTO trial_chat (ip,device_id) VALUES (%s,%s) RETURNING id", (ip, device_id or None))
+            cur_t.execute("INSERT INTO trial_chat (ip,device_id) VALUES (%s,%s) RETURNING id", (_ip_h, device_id or None))
         _rid = cur_t.fetchone()
         _trial_row_id = _rid[0] if _rid else None
         conn_t.commit()
@@ -429,11 +498,12 @@ def _rimborsa_trial(row_id):
 
 @bp.route("/chiedi", methods=["POST"])
 def chiedi():
-    # IN4: rate limiting per IP
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    # IN4: rate limiting per IP. IP solo dal proxy fidato (utils.ip_client), mai il primo
+    # elemento di X-Forwarded-For che scrive il client (revisore 19/12)
+    ip = ip_client()
     # device-id stabile dal frontend (localStorage UUID): più affidabile dell'IP per il trial.
     # Due baristi sullo stesso wifi hanno IP uguale ma device-id diversi → non si bruciano le chat a vicenda.
-    device_id = (request.headers.get("X-Device-Id", "") or "").strip()[:80]
+    device_id = device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
     if not _check_rate_limit(ip):
         return jsonify({"errore":"Troppe richieste. Aspetta un minuto e riprova."}), 429
     # rate limit AI severo: /chiedi chiama l'AI, protegge il credito da loop
@@ -834,7 +904,8 @@ def chiedi():
 
     return jsonify({
         "trovato": [f["name"] for f in contesto["fenomeni"]],
-        "prompt_costruito": prompt,
+        # Il prompt interno (regole, contesto del grafo, memoria) NON va mai nella risposta
+        # pubblica: nessuna pagina lo legge (A-3, collaudo 22/12).
         "risposta": risposta,
         "connessi": connessi,
         "log_id": log_id,
@@ -884,7 +955,7 @@ def chiedi_stream():
     _hist = payload.get("history", []) or []   # coppie {q, r} dal client: memoria di conversazione
     if _collaudo:
         _hist = []   # ogni domanda del collaudo parte senza storia, qualunque cosa mandi il client
-    device_id = (request.headers.get("X-Device-Id", "") or "").strip()[:80]
+    device_id = device_id_valido(request.headers.get("X-Device-Id"), max_len=80)
     lang = request.args.get("lang", "it")
     # rate-limit: lo streaming usa Sonnet (costoso). Stesso limite di /chiedi.
     if not _check_rate_limit_ai(_chiave_rate()):
@@ -903,7 +974,7 @@ def chiedi_stream():
                         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
     # GATE TRIAL/PAYWALL: lo stream prima NON lo aveva -> Sonnet gratis illimitato agli anonimi.
     # Stesso gate di /chiedi (5 assaggi per device, fail-closed), prima di aprire lo streaming.
-    _ip_s = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    _ip_s = ip_client()   # IP solo dal proxy fidato, come /chiedi (revisore 19/12)
     _tok_s = (payload.get("token", "") or request.headers.get("X-Token", "")).strip()
     if _collaudo:
         _tinfo = {"piano": "pro" if _collaudo == "sonnet" else "free", "collaudo": True}
@@ -1327,6 +1398,17 @@ def chiedi_stream():
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+# Lingue della scheda di un nodo (revisore 19/12 notte). La risposta AI è salvata nel nodo con la
+# chiave risposta_cache_<lang>: con lang libero, un ?lang= sempre diverso era sempre «senza cache»
+# (una chiamata AI e una scrittura nel nodo a ogni richiesta). Ora solo it, en, es; il resto vale it.
+_LINGUE_NODO = ("it", "en", "es")
+
+
+def _lang_nodo():
+    lang = (request.args.get("lang") or "").strip().lower()
+    return lang if lang in _LINGUE_NODO else "it"
+
+
 @bp.route("/nodo", methods=["POST"])
 def nodo():
     """Click su un nodo dalla scheda: interroga il grafo PER ID (non per testo).
@@ -1337,24 +1419,17 @@ def nodo():
     db = carica_grafo()
     n = db.execute("SELECT * FROM nodes WHERE id=?", (nid,)).fetchone()
     if not n:
-        # FALLBACK: il nodo non esiste (es. suggerimento senza nodo). Mai vicolo cieco:
-        # tratto il termine come una domanda e do una risposta utile via la pipeline chat.
-        lang = request.args.get('lang', 'it')
-        # ricostruisco un nome leggibile dall'id (fen-besciamella → besciamella)
-        termine = nid.replace("fen-", "").replace("-", " ").replace("_", " ").strip()
-        try:
-            contesto_fb = cerca_contesto(db, termine)
-            prompt_fb = costruisci_prompt(f"Spiegami {termine} dal punto di vista scientifico", contesto_fb, lang=lang)
-            risposta_fb = chiedi_mistral(prompt_fb)
-            return jsonify({"risposta": risposta_fb, "titolo": termine.capitalize(),
-                            "trovato": [], "fallback": True})
-        except Exception:
-            return jsonify({"risposta": None, "nota": "Contenuto non disponibile per questo elemento."})
+        # Il nodo non esiste nel grafo: 404 SENZA chiamare l'AI. Prima qui c'era un ripiego che
+        # chiamava l'AI per qualsiasi id, anche inventato (spesa senza freno, spec tetto AI §2.2).
+        # "risposta": None + "nota": il frontend (renderRisp → renderNota) mostra la nota.
+        _msg = "Questo elemento non è nel grafo di Matter. Puoi chiederlo nella chat."
+        return jsonify({"errore": "nodo_non_trovato", "risposta": None,
+                        "nota": _msg, "messaggio": _msg}), 404
     # uso il nome del nodo come termine: ricostruisce il contesto profondo attorno ad esso
     contesto = cerca_contesto(db, n["name"].split()[0])
     if not contesto or not contesto.get("fenomeni"):
         return jsonify({"risposta": None, "nota": "Nessun fenomeno collegato."})
-    lang = request.args.get('lang','it')
+    lang = _lang_nodo()
     domanda = f"Spiegami {n['name']} e i fenomeni che lo governano."
     prompt = costruisci_prompt(domanda, contesto, lang=lang)
     # traccia "studiato" se richiesto (?traccia=1) — feature stato-fenomeno
@@ -1369,6 +1444,12 @@ def nodo():
     _ndata = n["data"] if isinstance(n["data"],dict) else (_cjson.loads(n["data"]) if n["data"] else {})
     risposta = _ndata.get(cache_key) if isinstance(_ndata,dict) else None
     if not risposta:
+        # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "nodo:".
+        # Solo qui, quando l'AI sta per partire: le schede già in cache non consumano nulla.
+        from utils import limite_ai_rotta, MSG_TROPPE_RICHIESTE_AI
+        _bloccata = limite_ai_rotta("nodo", risposta=None, nota=MSG_TROPPE_RICHIESTE_AI)
+        if _bloccata is not None:
+            return _bloccata
         risposta = chiedi_mistral(prompt)
         if risposta:
             try:
@@ -1508,7 +1589,7 @@ def nodo():
         "titolo": n["name"],
         "pro_locked": _pro_locked,
         "trovato": [f["name"] for f in contesto["fenomeni"]],
-        "prompt_costruito": prompt,
+        # niente prompt interno nella risposta pubblica (A-3, collaudo 22/12)
         "risposta": risposta,
         "connessi": connessi,
         "errori": errori,
@@ -1532,16 +1613,21 @@ def nodo():
 @bp.route("/calcola", methods=["POST"])
 def calcola():
     """Endpoint del motore di calcolo deterministico.
-    Riceve {calcolo: str, parametri: dict}, restituisce il risultato esatto.
-    Nessuna AI — numeri calcolati da formule fisiche/chimiche verificate.
-    Usato sia dal frontend (calcolatori) che potenzialmente da tool-calling di Sonnet."""
+    Riceve {calcolo: str, parametri: dict, lang}, restituisce il risultato.
+    Nessuna AI: il conto lo fa una formula; ogni regola dichiara da dove viene (fonte, modello o stima
+    di mestiere) in regole_uniche.py (CAL18: niente più «formule verificate» come etichetta generica).
+    I testi escono nella lingua chiesta dal motore stesso (tabella fissa, niente AI); la traduzione dal
+    vivo resta solo come riserva per un risultato che non dichiara la sua lingua."""
     body = request.json or {}
     nome = body.get("calcolo", "").strip()
     parametri = body.get("parametri", {})
     lang = (body.get("lang") or request.args.get("lang") or "it").strip().lower()
     if not nome:
         return jsonify({"errore": "campo 'calcolo' obbligatorio"}), 400
-    risultato = Motore.esegui(nome, parametri)
+    if lang not in ("it", "en", "es"):
+        lang = "it"
+    with Motore.con_lingua(lang):
+        risultato = Motore.esegui(nome, parametri)
     # logging strutturato se il calcolo fallisce (osservabilità produzione)
     if isinstance(risultato, dict) and "errore" in risultato:
         try:
@@ -1550,11 +1636,14 @@ def calcola():
                                     {"calcolo": nome, "parametri": list(parametri.keys()) if isinstance(parametri, dict) else parametri})
         except Exception:
             pass
-    # trilingue: traduco i campi utente-facing (i numeri restano invariati)
-    if lang in ("en", "es") and isinstance(risultato, dict) and "errore" not in risultato:
+    # trilingue: traduco i campi utente-facing (i numeri restano invariati).
+    # Chiusura bypass B4: si traduce il modello di frase senza i numeri dell'utente, dalla cache
+    # quando c'è, e le traduzioni nuove passano dal limitatore (traduzioni.traduci_dict_dal_vivo).
+    if (lang in ("en", "es") and isinstance(risultato, dict) and "errore" not in risultato
+            and risultato.get("lingua") != lang):
         try:
-            from traduzioni import traduci_dict
-            risultato = traduci_dict(risultato, lang, campi=["interpretazione", "leva_azione", "spiegazione"])
+            from traduzioni import traduci_dict_dal_vivo
+            risultato = traduci_dict_dal_vivo(risultato, lang, campi=["interpretazione", "leva_azione", "spiegazione"])
         except Exception:
             pass
     log_evento("calcolo", nome, esito="ok" if "errore" not in risultato else "errore")

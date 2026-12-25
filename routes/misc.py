@@ -108,6 +108,14 @@ def stripe_webhook():
     user_id = obj.get("metadata", {}).get("user_id")
     if not user_id or not DATABASE_URL:
         return jsonify({"ok": True, "nota": "nessun user_id o db"})
+    # Account cancellati (revisore 19/12 notte, secondo giro): l'utente si riconosce SOLO
+    # dall'id di una riga `utenti` che esiste ADESSO, mai dall'email, mai creandone una.
+    # La cancellazione toglie la riga e gli id SERIAL non si riusano: un evento tardivo per
+    # un account cancellato non trova nessuno. Un id non numerico conta come inesistente.
+    try:
+        uid = int(str(user_id).strip())
+    except (TypeError, ValueError):
+        uid = None
 
     # 2. Idempotenza + 3. gestione errori corretta.
     # Se il DB fallisce, restituiamo 500: Stripe riprova (non perdiamo il pagamento).
@@ -130,13 +138,25 @@ def stripe_webhook():
             if cur.fetchone():
                 cur.close(); _release_conn(conn)
                 return jsonify({"ok": True, "gia_processato": event_id})
-        # attiva Pro + registra l'evento nella stessa transazione (atomico)
-        cur.execute("UPDATE utenti SET piano='pro' WHERE id=%s", (user_id,))
+        # attiva Pro + registra l'evento nella stessa transazione (atomico).
+        # RETURNING dice se la riga esiste; l'UPDATE prende il lucchetto della riga, quindi se
+        # una cancellazione è in corso aspetta il suo commit e poi non trova più nessuno.
+        esiste = False
+        if uid is not None:
+            cur.execute("UPDATE utenti SET piano='pro' WHERE id=%s RETURNING id", (uid,))
+            esiste = cur.fetchone() is not None
         if event_id:
+            # account inesistente: l'evento si registra lo stesso (non si elabora due volte),
+            # ma con user_id NULL → nessuna associazione personale ricreata.
             cur.execute(
                 "INSERT INTO stripe_events (event_id, event_type, user_id) VALUES (%s,%s,%s) ON CONFLICT (event_id) DO NOTHING",
-                (event_id, event_type, str(user_id)))
+                (event_id, event_type, str(uid) if esiste else None))
         conn.commit(); cur.close(); _release_conn(conn)
+        if not esiste:
+            # Nel log solo il tipo di evento: niente id, email, cliente Stripe.
+            print(f"[stripe webhook] evento per account inesistente ({event_type[:60]}): "
+                  "registrato senza utente, nessun piano cambiato")
+            return jsonify({"ok": True, "account_inesistente": True})
         # evento funnel: paid (pagamento confermato). Difensivo, fuori dalla transazione critica.
         try:
             import oss
@@ -225,7 +245,9 @@ def supporto():
         "SEZIONI: Scopri (fenomeni), Lezione (percorso guidato), Mappa (atlante), Chiedi (assistente AI). "
         "Piano Pro a 19,99€/mese, con prova gratuita. "
         "Aiuta l'utente a usare l'app. NON inventare funzioni inesistenti. Se non sai o è un problema "
-        "tecnico, di' che il team risponde via email entro 24 ore. Massimo 4 frasi, tono diretto e caldo."
+        "tecnico, dillo con semplicità: cosa succede al messaggio lo scrive il sistema sotto la tua "
+        "risposta. Non promettere tempi di risposta e non promettere risposte via email. "
+        "Massimo 4 frasi, tono diretto e caldo."
     )
     # costruisci il contesto multi-turno
     conversazione = ""
@@ -243,11 +265,14 @@ def supporto():
         pass
     if salvato:
         if user_id:
-            conferma = "Il tuo messaggio è stato registrato — ti risponderemo via email entro 24 ore."
+            # revisore 19/12: nessuna promessa di tempi (l'account ha sempre un'email)
+            conferma = ("Il tuo messaggio è stato registrato. Ti risponderemo all'indirizzo email "
+                        "del tuo account appena possibile.")
         else:
-            # anonimo: nessuna email a cui rispondere, non lo promettiamo
+            # anonimo: nessuna email a cui rispondere, non promettiamo risposte
             conferma = ("Il tuo messaggio è stato registrato. Non hai effettuato l'accesso, "
-                        "quindi non possiamo risponderti via email.")
+                        "quindi non abbiamo un tuo indirizzo email: puoi scriverlo in un nuovo "
+                        "messaggio oppure accedere al tuo account e scriverci da lì.")
         if not risposta:
             risposta = "Non riesco a rispondere in questo momento. " + conferma
         else:
@@ -289,6 +314,13 @@ def _salva_richiesta_supporto(testo, user_id):
     try:
         conn = _get_conn()
         cur = conn.cursor()
+        # prima istruzione: se l'account è stato cancellato dopo la verifica del token, il
+        # testo (libero, personale) non si salva (revisore 19/12 sera).
+        if user_id:
+            from auth import id_per_registro
+            if id_per_registro(cur, user_id) is None:
+                conn.rollback(); cur.close()
+                return False
         cur.execute(
             "INSERT INTO log_domande (tipo, domanda, esito, user_id) VALUES (%s,%s,%s,%s)",
             ("supporto", testo[:1000], "ricevuto", str(user_id) if user_id else None))
@@ -574,7 +606,8 @@ def cerca_universale():
 
 
 def _abbina_verificati(ingrediente):
-    """VERIFICATI: motore IDF base_aromatica sul nodo canonico (scienza, col perche). Nessuna AI."""
+    """VERIFICATI (chiave storica) = affinita' aromatiche: motore IDF base_aromatica sul nodo
+    canonico (molecole in comune, col perche). Non sono abbinamenti provati in cucina. Nessuna AI."""
     try:
         from routes.criteri import _base_aromatica, _risolvi_nodo
         from db import connessione as _conn_idf
@@ -625,16 +658,20 @@ def _abbina_esplorativi(ingrediente, genera):
             _release_conn(conn)
 
 
-_AVVISO_ABBINA = "Verificati: scienza (Ahn). Esplorativi: stima AI, da provare al banco."
+_AVVISO_ABBINA = ("esplorativi = abbinamenti d'uso indicati dall'AI, da provare al banco. "
+                  "verificati = affinità aromatiche (molecole in comune, rete Ahn et al. 2011 "
+                  "integrata), non abbinamenti provati in cucina.")
 
 
 @bp.route("/v1/abbina-esteso/<ingrediente>", methods=["GET"])
 def abbina_esteso(ingrediente):
-    """Abbinamenti VERIFICATI (Ahn) + ESPLORATIVI gia' in cache. Il Flavour esteso.
+    """esplorativi = abbinamenti d'uso indicati dall'AI (gia' in cache), da provare al banco.
+    verificati = affinita' aromatiche (molecole in comune, rete Ahn et al. 2011 integrata),
+    non abbinamenti provati in cucina. Le chiavi JSON restano queste (compatibilita').
     Pagina pubblica: una semplice apertura (GET) NON chiama mai l'AI. Se gli esplorativi
     non sono ancora in cache, esplorativi_generabili=True e il frontend offre un pulsante
     che fa POST sullo stesso percorso (generazione esplicita, con limite di frequenza).
-    I due livelli restano DISTINTI: verificati = scienza, esplorativi = da provare."""
+    I due livelli restano DISTINTI."""
     from flask import jsonify
     risultato = {"ingrediente": ingrediente, "verificati": _abbina_verificati(ingrediente), "esplorativi": []}
     esp, nota = _abbina_esplorativi(ingrediente, genera=False)
@@ -669,7 +706,7 @@ def abbina_esteso_genera(ingrediente):
     return jsonify(risultato)
 
 
-@bp.route("/admin/aggiungi-ingrediente/<ingrediente>", methods=["GET"])
+@bp.route("/admin/aggiungi-ingrediente/<ingrediente>", methods=["GET", "POST"])
 def admin_aggiungi_ingrediente(ingrediente):
     """Aggiunge un ingrediente NUOVO al grafo generando i suoi COMPOSTI aromatici (via AI, fatti
     chimici). Poi il grafo trova gli abbinamenti DA SOLO dai composti condivisi. Il modo GIUSTO."""
@@ -845,8 +882,8 @@ def admin_diag_grafo_conta():
 
 @bp.route("/v1/libro-affiliato", methods=["GET"])
 def libro_affiliato():
-    """Ritorna il libro di riferimento (link affiliato Amazon) per una disciplina o fenomeno.
-    Il frontend lo mostra nelle schede fenomeno/ricetta come 'Approfondisci'."""
+    """Ritorna il libro di riferimento per una disciplina o fenomeno ('Approfondisci').
+    Campi libro.link e libro.url: null se non c'e' un link affiliato valido (vedi affiliati.py)."""
     from flask import request, jsonify
     disciplina = request.args.get("disciplina", "")
     fenomeno = request.args.get("fenomeno", "")
@@ -858,25 +895,27 @@ def libro_affiliato():
             libro = libro_per_disciplina(disciplina)
         if not libro:
             return jsonify({"libro": None})
-        # aggiungo il link Amazon affiliato (dall'asin, o ricerca per titolo se manca l'asin)
-        import os as _os
-        _tag = _os.environ.get("AMAZON_TAG", "").strip()
-        if not libro.get("url") and libro.get("titolo"):
-            from urllib.parse import quote_plus as _qp
-            # Ricerca per titolo+autore: punta SEMPRE al libro giusto. Gli ASIN sono placeholder,
-            # un dp/ASIN sbagliato porterebbe al prodotto sbagliato (= fiducia distrutta). Il tag
-            # affiliato si aggiunge SOLO quando e' configurato (account approvato): fino ad allora
-            # e' un link onesto e utile, non un'affiliazione millantata.
-            _q = _qp((libro.get("titolo", "") + " " + libro.get("autore", "")).strip())
-            libro["url"] = f"https://www.amazon.it/s?k={_q}" + (f"&tag={_tag}" if _tag else "")
+        # I link li costruisce SOLO affiliati.py: "link" (dp/ASIN) solo per ASIN verificati e
+        # con AMAZON_TAG; "url" (ricerca) solo con AMAZON_TAG e AMAZON_LINK_RICERCA_ATTIVI=1.
+        # Senza link entrambi i campi sono null e la risposta non porta testo di trasparenza.
         out = {"libro": libro}
-        if _tag:
-            out["disclosure"] = "Link affiliato Amazon: acquistando tramite questo supporti Matter, senza costi aggiuntivi."
+        if libro.get("link") or libro.get("url"):
+            import affiliati
+            out.update(affiliati.campi_trasparenza(request.args.get("lang", "it")))
         return jsonify(out)
     except Exception as e:
         # Onestà dei dati: errore -> 500, non un 200 con libro:None
         # (indistinguibile dal "nessun libro per questa disciplina" valido qui sopra).
         return jsonify({"libro": None, "_err": str(e)[:80]}), 500
+
+
+@bp.route("/v1/regole-calcolo", methods=["GET"])
+def regole_calcolo_endpoint():
+    """C3: le regole dei calcolatori in chiaro, con la fonte, prese dall'unico modulo regole_uniche.
+    Le pagine le mostrano da qui: nessun numero di regola riscritto a mano nell'HTML. Niente AI, niente DB."""
+    from flask import jsonify
+    import regole_uniche
+    return jsonify(regole_uniche.descrizione_pubblica())
 
 
 @bp.route("/v1/motore/panificazione", methods=["POST"])
@@ -889,19 +928,27 @@ def motore_panificazione_endpoint():
         from motore_panificazione import progetta
         r = progetta(
             tipo=d.get("tipo", "pizza_napoletana"),
-            n_panetti=int(d.get("n_panetti", 6)),
-            peso_panetto=int(d.get("peso_panetto", 280)),
+            # CAL10: niente int()/float() qui (int troncava 6,5 panetti in 6): li controlla il motore.
+            n_panetti=d.get("n_panetti", 6),
+            peso_panetto=d.get("peso_panetto", 280),
             metodo=d.get("metodo", "diretto"),
             idratazione=d.get("idratazione"),
-            temp_ambiente=float(d.get("temp_ambiente", 22)),
-            temp_farina=float(d.get("temp_farina", 20)),
-            ore_lievitazione=float(d.get("ore_lievitazione", 8)),
+            temp_ambiente=d.get("temp_ambiente", 22),
+            temp_farina=d.get("temp_farina", 20),
+            ore_lievitazione=d.get("ore_lievitazione", 8),
             ora_sfornata=d.get("ora_sfornata", "20:00"),
             temp_finale_voluta=d.get("temp_finale_voluta"),
             lang=d.get("lang", "it"),
             adesso=d.get("adesso"),   # ora locale del telefono (PR planner, CAL03)
         )
-        return jsonify(r)
+        # un valore fuori limite o non numerico (CAL10) è un errore di chi chiama, non del server
+        return jsonify(r), (400 if r.get("errore") else 200)
+    except (TypeError, ValueError):
+        # giro 2: un dato non numerico non è un errore del server
+        _m = {"it": "Valori non numerici: controlla panetti, peso, temperature e ore.",
+              "en": "Non-numeric values: check dough balls, weight, temperatures and hours.",
+              "es": "Valores no numéricos: revisa bollos, peso, temperaturas y horas."}
+        return jsonify({"errore": _m.get((d or {}).get("lang"), _m["it"])}), 400
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 
@@ -914,11 +961,9 @@ def motore_sbalzo_endpoint():
     try:
         d = request.get_json(force=True) or {}
         from motore_panificazione import ricalcola_sbalzo
-        return jsonify(ricalcola_sbalzo(
-            float(d.get("temp_originale", 22)),
-            float(d.get("temp_nuova", 22)),
-            float(d.get("ore_rimanenti", 8))
-        ))
+        # giro 2: i valori passano al motore così come arrivano; un dato non numerico -> 400 con messaggio
+        r = ricalcola_sbalzo(d.get("temp_originale", 22), d.get("temp_nuova", 22), d.get("ore_rimanenti", 8))
+        return jsonify(r), (400 if r.get("errore") else 200)
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 
@@ -940,9 +985,10 @@ def motore_cocktail_endpoint():
     try:
         d = request.get_json(force=True) or {}
         from motore_cocktail import progetta_cocktail
-        return jsonify(progetta_cocktail(int(d.get("volume_finale_ml",90)), float(d.get("gradazione_voluta",22)),
-                                         d.get("tecnica","stirred"), float(d.get("gradazione_ingredienti",40)),
-                                         lang=d.get("lang","it")))
+        # CAL10: i valori passano com'erano (niente int() che tronca 90,5 in 90): li controlla il motore.
+        return jsonify(progetta_cocktail(d.get("volume_finale_ml", 90), d.get("gradazione_voluta", 22),
+                                         d.get("tecnica", "stirred"), d.get("gradazione_ingredienti", 40),
+                                         lang=d.get("lang", "it")))
     except Exception as e:
         return jsonify({"errore": str(e)[:150]}), 500
 
@@ -1048,6 +1094,11 @@ def scheda_ingrediente(ingrediente_id):
             return jsonify({"errore": "ingrediente non trovato"}), 404
         nid = _c(r,"id",0); nome = _c(r,"name",1); data = _c(r,"data",2)
         dd = data if isinstance(data, dict) else (_j.loads(data) if data else {})
+        try:   # categoria di cucina pulita per la riga sotto il nome (la grezza resta in "categoria")
+            from categorie_cucina import categoria_cucina_info
+            cat_cucina = categoria_cucina_info((nome, dd))
+        except Exception:
+            cat_cucina = None
         prop = dd.get("proprieta", {})
         # varieta' figlie (stesso genitore o categoria)
         cat = dd.get("categoria")
@@ -1148,6 +1199,7 @@ def scheda_ingrediente(ingrediente_id):
             "caratteristica": car_out,
             "uso_tipico": uso_out,
             "categoria": cat,
+            "categoria_cucina": cat_cucina,
             "origine": dd.get("origine",""),
             "proprieta_principali": prop_alte,
             "dialoga_con": dialoga,
@@ -1397,6 +1449,7 @@ def _pick_lang(v, lang="it"):
 
 
 def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
+    from testo_breve import taglia   # taglio a fine frase/parola, mai a metà parola (audit 19/12)
     cs = dd.get("contenuto_strutturato") or {}
     if isinstance(cs, str):
         import json as _j
@@ -1434,7 +1487,7 @@ def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
         "target_chips": dd.get("target_chips") or [],
         "scheda": p(dd.get("scheda"), cs.get("spiegazione"), cs.get("principio"), dd.get("risposta_cache_it")),
         "principio": pf("principio", cs.get("principio"), dd.get("principio"), dd.get("scheda")),
-        "cosa_sapere": pf("spiegazione", cs.get("spiegazione"), dd.get("scheda"), cs.get("principio"), dd.get("risposta_cache_it"))[:280],
+        "cosa_sapere": taglia(pf("spiegazione", cs.get("spiegazione"), dd.get("scheda"), cs.get("principio"), dd.get("risposta_cache_it")), 280),
         "punto_critico": p(cs.get("punto_critico"), dd.get("punto_critico"), cs.get("errore_critico")),
         "errori_comuni": pf("errori_comuni", dd.get("errori_comuni"), cs.get("errori_comuni")),
         "esecuzione": pf("esecuzione", dd.get("esecuzione"), cs.get("esecuzione")),
@@ -1457,7 +1510,7 @@ def _fenomeno_a_scheda(dd, nome, nid, lang="it"):
             },
             "capisco": {
                 "principio": pf("principio", cs.get("principio"), dd.get("principio")),
-                "perche": pf("spiegazione", cs.get("spiegazione"), dd.get("scheda"))[:300],
+                "perche": taglia(pf("spiegazione", cs.get("spiegazione"), dd.get("scheda")), 300),
                 "errori_comuni": pf("errori_comuni", dd.get("errori_comuni"), cs.get("errori_comuni")),
             },
             "approfondisco": {
@@ -1492,6 +1545,7 @@ def scheda_scienza(slug):
 @bp.route("/v1/schede-scienza", methods=["GET"])
 def schede_scienza_lista():
     """Lista schede scienza = i fenomeni/tecniche reali del grafo."""
+    from testo_breve import taglia   # anteprima a fine frase/parola (audit 19/12)
     from flask import jsonify, request
     import json as _j
     _lang = (request.args.get("lang") or "it").strip().lower()
@@ -1515,7 +1569,7 @@ def schede_scienza_lista():
             schede.append({"slug": _c(r,"id",0), "nome": _c(r,"name",1),
                            "categoria": dd.get("categoria") or dd.get("disciplina") or dd.get("dominio") or "trasversale",
                            "stato_editoriale": dd.get("stato_editoriale") or "",
-                           "principio": (princ[:160] if princ else ""),
+                           "principio": taglia(princ, 160),
                            "livello_accesso": dd.get("livello_accesso") or "",
                            "provabile": dd.get("provabile", False),
                            "is_fenomeno_madre": dd.get("is_fenomeno_madre", False)})
@@ -1790,15 +1844,20 @@ def context_package():
 
 
 # Biblioteca Matter: registro libri con Amazon (#317A, #335A)
+# "verificato": False per tutti finche' Michele non conferma titolo, edizione e ASIN sulla
+# pagina amazon.it. Il link dp/ASIN esce solo con verificato True + AMAZON_TAG (affiliati.py).
 _BIBLIO_LIBRI = {
-    "on food and cooking": {"autore":"Harold McGee","titolo":"On Food and Cooking","anno":2004,"tier":1,"asin":"0684800012"},
-    "il cibo e la cucina": {"autore":"Harold McGee","titolo":"Il cibo e la cucina","anno":2019,"tier":1,"asin":"8865207108"},
-    "modernist bread": {"autore":"Nathan Myhrvold","titolo":"Modernist Bread","anno":2017,"tier":1,"asin":"0982761015"},
-    "modernist cuisine": {"autore":"Nathan Myhrvold","titolo":"Modernist Cuisine","anno":2011,"tier":1,"asin":"0982761007"},
-    "hamelman": {"autore":"Jeffrey Hamelman","titolo":"Bread","anno":2004,"tier":2,"asin":"1118132718"},
-    "advanced bread and pastry": {"autore":"Michel Suas","titolo":"Advanced Bread and Pastry","anno":2008,"tier":2,"asin":"1418011694"},
-    "liquid intelligence": {"autore":"Dave Arnold","titolo":"Liquid Intelligence","anno":2014,"tier":2,"asin":"0393089037"},
-    "the professional chef": {"autore":"CIA","titolo":"The Professional Chef","anno":2011,"tier":2,"asin":"0470421355"},
+    "on food and cooking": {"autore":"Harold McGee","titolo":"On Food and Cooking","anno":2004,"tier":1,"asin":"0684800012","verificato":False},
+    "il cibo e la cucina": {"autore":"Harold McGee","titolo":"Il cibo e la cucina","anno":2019,"tier":1,"asin":"8865207108","verificato":False,
+                            "nota_verifica":"CONFLITTO: affiliati_libri.py usa 8865207981 per lo stesso libro; almeno uno e' sbagliato"},
+    "modernist bread": {"autore":"Nathan Myhrvold","titolo":"Modernist Bread","anno":2017,"tier":1,"asin":"0982761015","verificato":False},
+    "modernist cuisine": {"autore":"Nathan Myhrvold","titolo":"Modernist Cuisine","anno":2011,"tier":1,"asin":"0982761007","verificato":False},
+    "hamelman": {"autore":"Jeffrey Hamelman","titolo":"Bread","anno":2004,"tier":2,"asin":"1118132718","verificato":False,
+                 "nota_verifica":"ISBN Wiley 2012 (2a ed.), ma l'anno qui e' 2004"},
+    "advanced bread and pastry": {"autore":"Michel Suas","titolo":"Advanced Bread and Pastry","anno":2008,"tier":2,"asin":"1418011694","verificato":False,
+                                  "nota_verifica":"SBAGLIATO: cifra di controllo ISBN-10 errata; affiliati.py lo rifiuta comunque"},
+    "liquid intelligence": {"autore":"Dave Arnold","titolo":"Liquid Intelligence","anno":2014,"tier":2,"asin":"0393089037","verificato":False},
+    "the professional chef": {"autore":"CIA","titolo":"The Professional Chef","anno":2011,"tier":2,"asin":"0470421355","verificato":False},
     # Riferimenti canonici di dominio (aggiunti per completare la provenienza dell'Atlante).
     # ASIN omesso dove non verificato: la citazione resta completa, manca solo il link Amazon.
     "fennema": {"autore":"Damodaran & Parkin","titolo":"Fennema's Food Chemistry","anno":2017,"tier":1,"asin":""},
@@ -1812,8 +1871,7 @@ _BIBLIO_LIBRI = {
 
 def _pulisci_fonti(fonti_raw):
     """Tiene solo i libri autorevoli, scarta blog/URL/utm. Ritorna oggetti puliti."""
-    import os as _os, re as _re
-    tag = _os.environ.get("AMAZON_TAG", "")
+    import affiliati
     puliti = []; visti = set()
     for f in (fonti_raw or []):
         ft = str(f).lower()
@@ -1822,7 +1880,8 @@ def _pulisci_fonti(fonti_raw):
         for chiave, info in _BIBLIO_LIBRI.items():
             if chiave in ft and info["titolo"] not in visti:
                 visti.add(info["titolo"])
-                link = f"https://www.amazon.it/dp/{info['asin']}?tag={tag}" if info.get("asin") else ""
+                # null se: AMAZON_TAG assente, ASIN mancante, non verificato o formato errato
+                link = affiliati.amazon_dp_url(info.get("asin", ""), info.get("verificato"))
                 puliti.append({"autore":info["autore"],"titolo":info["titolo"],"anno":info["anno"],
                                "tier":info["tier"],"amazon":link})
     return puliti
@@ -1843,8 +1902,13 @@ def scheda_biblioteca_pub(slug):
         dd = _c(rows[0],"data",0); dd = dd if isinstance(dd,dict) else (_j.loads(dd) if dd else {})
         fonti = dd.get("provenienza",{}).get("fonti",[])
         libri = _pulisci_fonti(fonti)
-        return jsonify({"slug": slug, "libri": libri,
-                        "nota": "Fonti di questa scheda. Approfondisci nella Biblioteca Matter."})
+        out = {"slug": slug, "libri": libri,
+               "nota": "Fonti di questa scheda. Approfondisci nella Biblioteca Matter."}
+        if any(l.get("amazon") for l in libri):
+            import affiliati
+            from flask import request as _rq
+            out.update(affiliati.campi_trasparenza(_rq.args.get("lang", "it")))
+        return jsonify(out)
     except Exception as e:
         return jsonify({"errore": str(e)[:120], "libri": []}), 500
 
