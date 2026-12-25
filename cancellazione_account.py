@@ -52,6 +52,12 @@ _RE_COPIA_QUADERNO = re.compile(r"_backup_mig_quaderno_record_\d{8}_\d{6}")
 # dell'utente.
 TABELLE_ACCOUNT = ("assistente_uso", "quota_account", "quota_turni")
 
+# Collegamenti Matter–Cifra (D0 M2, collegamento.py): nessuna chiave esterna verso utenti, quindi
+# vanno cancellati qui. Prima il lucchetto sui collegamenti dell'account in ordine di id (lo stesso
+# ordine di revoca e rinnovo: niente stallo con un rinnovo in corso).
+TABELLE_COLLEGAMENTO = ("collegamento", "collegamento_token", "collegamento_richiesta",
+                        "collegamento_accessi", "collegamento_limiti")
+
 # Promemoria leggibile (va nel corpo della PR e nei test): cosa succede a ogni tabella.
 ELENCO_DECISIONI = {
     "log_domande": "supporto → CANCELLA (testo libero); altri tipi → ANONIMIZZA "
@@ -74,6 +80,12 @@ ELENCO_DECISIONI = {
     "assistente_uso/quota_account/quota_turni (account = token)": "CANCELLA",
     "stripe_events": "ANONIMIZZA (user_id = NULL; restano event_id, event_type, ts per non "
                      "elaborare due volte lo stesso evento Stripe)",
+    "collegamento": "CANCELLA i collegamenti dell'account con Cifra (D0 M2); i token muoiono con loro",
+    "collegamento_token": "CANCELLA (token dei collegamenti dell'account: Cifra riceve 401 alla chiamata dopo)",
+    "collegamento_richiesta": "CANCELLA (confermate dall'account o legate ai suoi collegamenti)",
+    "collegamento_accessi": "ANONIMIZZA (collegamento_id, impronta, risorsa_id, ip_hmac = NULL; restano "
+                            "data, categoria, endpoint, esito, codice, durata)",
+    "collegamento_limiti": "CANCELLA i contatori dei collegamenti dell'account",
     "sessioni": "CANCELLA",
     "utenti": "CANCELLA la riga (per ultima, dopo sessioni)",
 }
@@ -217,6 +229,7 @@ def cancella_dati_account(cur, user_id):
     tutte = (["utenti", "sessioni", "log_domande", "conversazioni", "esperimenti", "menu",
               "trial_chat", "trial_uso", "app_logs", "funnel_eventi", "ai_usage_log",
               "verifica_email", "reset_token", "sso_tokens", "stripe_events"]
+             + list(TABELLE_COLLEGAMENTO)
              + list(TABELLE_CHIAVE_UTENTE) + list(TABELLE_DISPOSITIVO) + list(TABELLE_ACCOUNT))
     col = _colonne_presenti(cur, tutte)
 
@@ -326,7 +339,27 @@ def cancella_dati_account(cur, user_id):
             if ha(t, "account"):
                 esegui(t, f"DELETE FROM {t} WHERE account = ANY(%s)", (token,))
 
-    # 7) Sessioni (dopo aver usato i token) e infine l'account.
+    # 7) Collegamenti con Cifra (D0 M2): registro anonimizzato, il resto cancellato.
+    if ha("collegamento", "id", "user_id"):
+        cur.execute("SELECT id FROM collegamento WHERE user_id = %s ORDER BY id FOR UPDATE", (int(uid),))
+        ids = [r[0] for r in (cur.fetchall() or [])]
+        if ids and ha("collegamento_accessi", "collegamento_id", "impronta", "risorsa_id", "ip_hmac"):
+            esegui("collegamento_accessi (anonimizzate)",
+                   "UPDATE collegamento_accessi SET collegamento_id = NULL, impronta = NULL, "
+                   "risorsa_id = NULL, ip_hmac = NULL WHERE collegamento_id = ANY(%s)", (ids,))
+        if ha("collegamento_richiesta", "confermata_da", "collegamento_id"):
+            esegui("collegamento_richiesta",
+                   "DELETE FROM collegamento_richiesta WHERE confermata_da = %s OR collegamento_id = ANY(%s)",
+                   (int(uid), ids))
+        if ids and ha("collegamento_token", "collegamento_id"):
+            esegui("collegamento_token", "DELETE FROM collegamento_token WHERE collegamento_id = ANY(%s)",
+                   (ids,))
+        if ids and ha("collegamento_limiti", "chiave"):
+            esegui("collegamento_limiti", "DELETE FROM collegamento_limiti WHERE chiave LIKE ANY(%s)",
+                   (["coll:%d:%%" % i for i in ids],))
+        esegui("collegamento", "DELETE FROM collegamento WHERE user_id = %s", (int(uid),))
+
+    # 8) Sessioni (dopo aver usato i token) e infine l'account.
     if ha("sessioni", "user_id"):
         esegui("sessioni", "DELETE FROM sessioni WHERE user_id = %s", (int(uid),))
     # utenti: la riga si CANCELLA (revisore 19/12 notte). Prima restava come segnaposto anonimo

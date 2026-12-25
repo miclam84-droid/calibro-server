@@ -4,8 +4,9 @@
 # Fonte: D0 v2 (§2.3–§2.11, §5, §10) approvata «per le PR» dal revisore il 25/12, e
 # l'addendum D0-v2-ADDENDUM-SEI-CORREZIONI, punti assegnati a M1: 1 (schema della matrice di
 # validità: colonne e indice della testa), 5 (IP solo da proxy attendibili), 6 (ordine dei
-# lucchetti). I valori numerici (90 giorni, 10 minuti, 120/600/10/200, 30 e 10 ogni 15 minuti,
-# 180 giorni) sono PROVVISORI, senza fonte, da misurare in esercizio (D0 v2 §7).
+# lucchetti). I valori numerici (90 giorni, 10 minuti, 120/600/10/200, 30 ogni 15 minuti,
+# 10/200/1000 ogni 15 minuti per avvia e scambia, 180 giorni) sono PROVVISORI, senza fonte, da
+# misurare in esercizio (D0 v2 §7).
 #
 # Cosa c'è (solo M1):
 #  - lo schema (5 tabelle) come migrazione idempotente, eseguita SOLO a mano col comando
@@ -63,7 +64,14 @@ LIMITE_ARTICOLI_MINUTO = 600           # per collegamento; /v1/sicurezza 1, il b
 LIMITE_BATCH_MINUTO = 10               # limite proprio del batch
 MAX_ARTICOLI_BATCH = 200               # oltre: 400 prima di qualunque lavoro
 LIMITE_401_IP = 30                     # rifiuti 401 ogni 15 minuti per IP (HMAC)
-LIMITE_AVVIO_IP = 10                   # avvia e scambia ogni 15 minuti per IP (rotte in M2)
+# Avvia e scambia (rotte in M2), tre livelli (revisore 25/12 su #857), ogni 15 minuti.
+# PROVVISORI, SENZA FONTE: scelti solo per l'ordine di grandezza (attività < IP < globale),
+# da misurare in esercizio. Un collegamento normale usa 2 chiamate (avvia + scambia).
+LIMITE_AVVIO_ATTIVITA = 10             # per attività Cifra, SOLO dopo il segreto client
+LIMITE_AVVIO_IP = 200                  # per IP (HMAC), prima di tutto: protezione generale, più
+                                       # ampia (tutte le attività arrivano dai server di Cifra)
+LIMITE_AVVIO_GLOBALE = 1000            # in tutto, freno di emergenza: alto, non il collo di
+                                       # bottiglia ordinario
 FINESTRA_IP_SECONDI = 900
 CONSERVAZIONE_REGISTRO_GIORNI = 180    # da confermare
 
@@ -74,8 +82,8 @@ CATEGORIE = ("servizio_cifra", "azione_titolare", "rinnovo_revoca", "non_autoriz
 
 # ── Schema (D0 v2 §2.3, §2.10; addendum punto 1) ─────────────────────────────────────────
 # Nessuna chiave esterna verso utenti(id): cancellazione_account.py annulla tutto se trova un
-# vincolo verso utenti che non gestisce. Le tabelle entrano nel registro della cancellazione
-# con M2 (D0 v2 §10), quando nasce la prima rotta che scrive un collegamento.
+# vincolo verso utenti che non gestisce. Da M2 le tabelle sono nel registro della cancellazione
+# (cancellazione_account.TABELLE_COLLEGAMENTO), con le rotte che scrivono i collegamenti.
 _LISTA_AMBITI_SQL = "ARRAY[%s]::text[]" % ", ".join("'%s'" % a for a in sorted(AMBITI_CONCEDIBILI))
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS collegamento (
@@ -526,8 +534,38 @@ def pulisci_limiti(cur):
 
 
 def consuma_limite_avvio(cur, ip_h):
-    """Avvia e scambia (rotte in M2): 10 ogni 15 minuti per IP (HMAC)."""
+    """Avvia e scambia, livello IP (HMAC): LIMITE_AVVIO_IP ogni 15 minuti. Si consuma PRIMA del
+    segreto client: conta anche le richieste non autenticate (protezione generale)."""
     return consuma(cur, "avvio:" + ip_h, 1, LIMITE_AVVIO_IP, FINESTRA_IP_SECONDI)
+
+
+CHIAVE_AVVIO_GLOBALE = "avvglob:tutti"
+
+
+def chiave_avvio_attivita(cifra_conto_id, cifra_attivita_id):
+    """Chiave del contatore per (conto, attività) di Cifra. Gli id hanno caratteri che il CHECK
+    di collegamento_limiti non ammette: si usa lo sha256 (con un'etichetta propria)."""
+    testo = "matter-avvio-attivita-v1\x00%s\x00%s" % (cifra_conto_id, cifra_attivita_id)
+    return "avvatt:" + sha256_hex(testo)
+
+
+def consuma_limite_avvio_attivita(cur, cifra_conto_id, cifra_attivita_id):
+    """Avvia e scambia, livelli per attività e globale, da chiamare SOLO dopo che il segreto
+    client ha autenticato Cifra: l'attività è quella che Cifra dichiara (avvia) o quella della
+    richiesta (scambia); Matter non può verificarla da sé, si fida del client autenticato.
+    Prima l'attività, poi il globale, tutti o nessuno (SAVEPOINT): un'attività oltre il suo
+    limite non consuma il globale, quindi non toglie posto alle altre.
+    Restituisce (ammesso, secondi_di_attesa, livello) con livello None, 'attivita' o 'globale'."""
+    cur.execute("SAVEPOINT limiti_avvio")
+    for livello, chiave, limite in (
+            ("attivita", chiave_avvio_attivita(cifra_conto_id, cifra_attivita_id), LIMITE_AVVIO_ATTIVITA),
+            ("globale", CHIAVE_AVVIO_GLOBALE, LIMITE_AVVIO_GLOBALE)):
+        ok, attesa = consuma(cur, chiave, 1, limite, FINESTRA_IP_SECONDI)
+        if not ok:
+            cur.execute("ROLLBACK TO SAVEPOINT limiti_avvio")
+            return False, attesa, livello
+    cur.execute("RELEASE SAVEPOINT limiti_avvio")
+    return True, None, None
 
 
 def conta_rifiuto_401(cur, ip_h):

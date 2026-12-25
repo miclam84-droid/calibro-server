@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Sicurezza — Matter Bench</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/matter3.css?v=5">
+<style>
+  /* D0 M2 — Account → Sicurezza: «Revoca tutti i collegamenti esterni» (D0-6). Senza password:
+     revocare è la direzione sicura. Il cambio password NON revoca (Q3): lo si dice qui. */
+  .si-titolo{font-family:var(--display);font-weight:800;font-size:22px;margin:8px 0 0;color:var(--ink)}
+  .si-p{font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0}
+  .si-box{margin-top:16px;background:var(--panel);border:1px solid var(--riga);border-radius:var(--r);padding:13px 14px}
+  .si-box.rosso{border-color:var(--oxblood)}
+  .si-box h2{font-family:var(--sans);font-weight:700;font-size:15px;margin:0;color:var(--ink)}
+  .si-az{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .si-az .btn{flex:1 1 150px;justify-content:center}
+  .si-rosso{background:var(--oxblood);border-color:var(--oxblood);color:#fff}
+  .si-msg{margin-top:14px;font-size:14px;line-height:1.5;color:var(--ink)}
+  .si-msg.err{color:var(--oxblood)}
+  .si-lista{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--ink);line-height:1.5}
+  .si-lista li{overflow-wrap:anywhere}
+  .si-link{display:inline-block;margin-top:18px;font-weight:600;font-size:14px;color:var(--verde-testo)}
+  [hidden]{display:none !important}
+</style>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0E5A4F">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="Matter Bench — home">Matter<span class="bench">Bench</span></a>
+    <span class="eyebrow" data-i18n="tagline">la scienza del mestiere</span>
+  </div>
+</header>
+<main class="wrap">
+  <section class="section" aria-labelledby="si-t">
+    <span class="eyebrow"><a href="/account" data-i18n="si_account">Account</a></span>
+    <h1 class="si-titolo" id="si-t" data-i18n="si_titolo">Sicurezza</h1>
+
+    <div class="si-box">
+      <h2 data-i18n="si_reset_t">Hai cambiato la password?</h2>
+      <p class="si-p" data-i18n="si_reset">Cambiare o reimpostare la password non scollega i servizi esterni. Se pensi che qualcuno abbia usato il tuo account, revoca qui tutti i collegamenti.</p>
+    </div>
+
+    <div class="si-box rosso">
+      <h2 data-i18n="si_tutti_t">Revoca tutti i collegamenti esterni</h2>
+      <p class="si-p" data-i18n="si_tutti">Scollega in un colpo solo tutti i servizi esterni (per esempio Cifra) da questo account. Vale subito. Per ricollegarli servirà un nuovo consenso.</p>
+      <p class="si-p" id="si-conta" aria-live="polite"></p>
+      <ul class="si-lista" id="si-lista"></ul>
+      <div class="si-az" id="si-passo1">
+        <button type="button" class="btn si-rosso" id="si-apri" data-i18n="si_tutti_t">Revoca tutti i collegamenti esterni</button>
+      </div>
+      <div class="si-az" id="si-passo2" hidden>
+        <p class="si-p" style="flex-basis:100%" data-i18n="si_sicuro">Confermi? Tutti i servizi esterni smettono subito di leggere i dati di questo account.</p>
+        <button type="button" class="btn btn--ghost" id="si-annulla" data-i18n="si_annulla">Annulla</button>
+        <button type="button" class="btn si-rosso" id="si-conferma" data-i18n="si_conferma">Sì, revoca tutto</button>
+      </div>
+    </div>
+    <div class="si-msg" id="si-msg" hidden role="status" aria-live="polite"></div>
+    <a class="si-link" href="/account/collegamenti" data-i18n="si_collegamenti">Vedi i collegamenti e il registro degli accessi</a>
+  </section>
+</main>
+<script>
+window.I18N_TITLE = {it:"Sicurezza — Matter Bench", en:"Security — Matter Bench", es:"Seguridad — Matter Bench"};
+window.I18N_DICT = {
+  tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
+  si_account: {it:"Account", en:"Account", es:"Cuenta"},
+  si_titolo: {it:"Sicurezza", en:"Security", es:"Seguridad"},
+  si_reset_t: {it:"Hai cambiato la password?", en:"Did you change your password?", es:"¿Has cambiado la contraseña?"},
+  si_reset: {it:"Cambiare o reimpostare la password non scollega i servizi esterni. Se pensi che qualcuno abbia usato il tuo account, revoca qui tutti i collegamenti.", en:"Changing or resetting your password does not disconnect external services. If you think someone used your account, revoke all connections here.", es:"Cambiar o restablecer la contraseña no desconecta los servicios externos. Si crees que alguien ha usado tu cuenta, revoca aquí todas las conexiones."},
+  si_tutti_t: {it:"Revoca tutti i collegamenti esterni", en:"Revoke all external connections", es:"Revocar todas las conexiones externas"},
+  si_tutti: {it:"Scollega in un colpo solo tutti i servizi esterni (per esempio Cifra) da questo account. Vale subito. Per ricollegarli servirà un nuovo consenso.", en:"Disconnects all external services (for example Cifra) from this account at once. It takes effect immediately. Reconnecting will need a new consent.", es:"Desconecta de una vez todos los servicios externos (por ejemplo Cifra) de esta cuenta. Tiene efecto inmediato. Para volver a conectarlos hará falta un nuevo consentimiento."},
+  si_sicuro: {it:"Confermi? Tutti i servizi esterni smettono subito di leggere i dati di questo account.", en:"Confirm? All external services immediately stop reading this account's data.", es:"¿Confirmas? Todos los servicios externos dejan de leer de inmediato los datos de esta cuenta."},
+  si_annulla: {it:"Annulla", en:"Cancel", es:"Cancelar"},
+  si_conferma: {it:"Sì, revoca tutto", en:"Yes, revoke everything", es:"Sí, revocar todo"},
+  si_collegamenti: {it:"Vedi i collegamenti e il registro degli accessi", en:"See connections and the access log", es:"Ver las conexiones y el registro de accesos"}
+};
+</script>
+<script src="/static/i18n-nuovo.js?v=2"></script>
+<script>
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function LL(o){ return (typeof window._L === "function") ? window._L(o) : o.it; }
+  function tok(){ try{ return localStorage.getItem("matter_token") || ""; }catch(e){ return ""; } }
+  function msg(t, err){ var m=$("si-msg"); m.hidden=!t; m.textContent=t||""; m.className="si-msg"+(err?" err":""); }
+  var ERR = {it:"Non è stato possibile completare l'operazione. Riprova tra poco.", en:"The operation could not be completed. Try again shortly.", es:"No se ha podido completar la operación. Inténtalo en breve."};
+  var ACCEDI = {it:"Accedi da Account per gestire la sicurezza.", en:"Sign in from Account to manage security.", es:"Inicia sesión desde Cuenta para gestionar la seguridad."};
+  var attivi = null;
+  // l'avviso «dopo un reset» della pagina Account (Q3) si spegne quando si arriva qui
+  try{ localStorage.removeItem("matter_avviso_reset"); }catch(e){}
+
+  function render(){
+    if(attivi === null) return;
+    $("si-conta").textContent = LL({it:"Collegamenti attivi: ", en:"Active connections: ", es:"Conexiones activas: "}) + attivi.length;
+    var ul = $("si-lista"); ul.textContent = "";
+    attivi.forEach(function(c){ var li=document.createElement("li"); li.textContent = c.attivita + " — " + c.conto; ul.appendChild(li); });
+  }
+  function carica(){
+    if(!tok()){ msg(LL(ACCEDI)); $("si-passo1").hidden = true; return; }
+    fetch("/v1/account/collegamenti", {headers:{"Authorization":"Bearer " + tok()}})
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; }); })
+    .then(function(res){
+      if(res.s===200){ attivi = (res.j.collegamenti||[]).filter(function(c){ return c.stato==="attivo"; }); render(); return; }
+      msg(res.s===401 ? LL(ACCEDI) : LL(ERR), res.s!==401);
+    }).catch(function(){ msg(LL(ERR), true); });
+  }
+  $("si-apri").addEventListener("click", function(){ $("si-passo1").hidden = true; $("si-passo2").hidden = false; });
+  $("si-annulla").addEventListener("click", function(){ $("si-passo2").hidden = true; $("si-passo1").hidden = false; });
+  $("si-conferma").addEventListener("click", function(){
+    var b = $("si-conferma"); if(b.disabled) return; b.disabled = true;
+    fetch("/v1/account/collegamenti/revoca-tutti", {method:"POST", headers:{"Content-Type":"application/json", "Authorization":"Bearer " + tok()}, body:"{}"})
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; }); })
+    .then(function(res){
+      b.disabled = false;
+      if(res.s!==200){ msg(LL(ERR), true); return; }
+      $("si-passo2").hidden = true; $("si-passo1").hidden = false;
+      msg(LL({it:"Fatto: collegamenti revocati: ", en:"Done: connections revoked: ", es:"Hecho: conexiones revocadas: "}) + (res.j.revocati||0) + ".");
+      carica();
+    }).catch(function(){ b.disabled = false; msg(LL(ERR), true); });
+  });
+  window.onI18nApply = function(){ render(); };
+  carica();
+})();
+</script>
+</body>
+</html>
