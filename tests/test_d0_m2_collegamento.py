@@ -26,7 +26,7 @@ import routes.collegamento_rotte as R
 from app import app as APP
 
 from test_cancella_account import pg  # noqa: F401  (fixture)
-from test_d0_m1_collegamento import chiamate, _chiama  # noqa: F401  (fixture e aiutante di M1)
+from test_d0_m1_collegamento import chiamate, _chiama, _lontano_dal_bordo  # noqa: F401  (fixture e aiutanti di M1)
 
 SEG = "segreto-finto-corrente-solo-test-m2-" + "c" * 12
 SEG_OLD = "segreto-finto-precedente-solo-test-m2-" + "p" * 10
@@ -608,6 +608,25 @@ def test_ca15_rinnovi_concorrenti_un_200_gli_altri_409(amb, chiamate):
         for t in (tok, nuovo):
             assert _chiama("cifra.ricette_per_cifra", t).status_code == 401
             assert _rinnova(t).status_code == 401
+
+
+@pytest.mark.parametrize("precontrollo", ["attivo", "neutralizzato"])
+def test_rinnovo_limite_401_atomico_sul_confine_29_30(amb, monkeypatch, precontrollo):
+    """Correzione del revisore 25/12 sera (stesso difetto del decoratore di M1): rinnovo e revoca
+    contano i 401 con il limite applicato dall'UPSERT atomico. Contatore a 29, 16 rinnovi
+    simultanei senza token: un solo 401 (29 + 1 = 30), gli altri 429 troppi_rifiuti, contatore
+    fermo a 30. «neutralizzato»: il controllo preventivo dice sempre 0 (caso peggiore)."""
+    ip = {"X-Real-IP": "10.251.0.%d" % (1 if precontrollo == "attivo" else 2)}
+    _lontano_dal_bordo(C.FINESTRA_IP_SECONDI)
+    for _ in range(C.LIMITE_401_IP - 1):
+        assert _cl().post("/v1/collegamento/rinnova", headers=ip).status_code == 401
+    if precontrollo == "neutralizzato":
+        monkeypatch.setattr(C, "conteggio", lambda *a, **k: 0)
+    esiti = _in_parallelo([lambda: _cl().post("/v1/collegamento/rinnova", headers=ip)] * 16)
+    assert sorted(e.status_code for e in esiti) == [401] + [429] * 15
+    assert all(e.get_json()["codice"] == "troppi_rifiuti" for e in esiti if e.status_code == 429)
+    assert _sql(amb, "SELECT conteggio FROM collegamento_limiti WHERE chiave LIKE 'rif401:%%'") == [
+        (C.LIMITE_401_IP,)]
 
 
 # ═══════════════════ 10. revoca contro rinnovo (addendum 6) ═══════════════════
