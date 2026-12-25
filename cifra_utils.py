@@ -44,16 +44,60 @@ def bearer_da_richiesta():
     return v.strip()
 
 
+# ── Rotazione della chiave di servizio (D0 M3, D0 v2 §3 «Rotazione di MATTER_SERVICE_KEY») ──
+# Due chiavi ammesse durante la rotazione, come il segreto client di M2 (addendum 4):
+#   MATTER_SERVICE_KEY                     la corrente;
+#   MATTER_SERVICE_KEY_PRECEDENTE          la vecchia, ammessa SOLO fino a
+#   MATTER_SERVICE_KEY_PRECEDENTE_FINO_AL  (data/ora ISO, UTC se senza fuso), al massimo
+#                                          MAX_GIORNI_CHIAVE_PRECEDENTE da adesso.
+# Data assente, illeggibile, passata o troppo lontana: la precedente è rifiutata (fail-closed).
+# Procedura: 1) la chiave nuova diventa MATTER_SERVICE_KEY, la vecchia va in _PRECEDENTE con la
+# data; 2) Cifra passa alla nuova; 3) si tolgono _PRECEDENTE e _PRECEDENTE_FINO_AL.
+MAX_GIORNI_CHIAVE_PRECEDENTE = 7       # provvisorio, come il segreto client (addendum 4)
+
+
+def _fino_al_chiave_precedente():
+    """Istante (UTC) fino a cui vale la chiave precedente, oppure None (fail-closed)."""
+    import datetime
+    grezzo = (os.environ.get("MATTER_SERVICE_KEY_PRECEDENTE_FINO_AL") or "").strip()
+    if not grezzo:
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(grezzo.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=datetime.timezone.utc)
+    adesso = datetime.datetime.now(datetime.timezone.utc)
+    if t <= adesso or t > adesso + datetime.timedelta(days=MAX_GIORNI_CHIAVE_PRECEDENTE):
+        return None
+    return t
+
+
+def chiavi_servizio_configurate():
+    """Le chiavi di servizio presenti nell'ambiente (corrente e precedente, anche scaduta): solo
+    per RICONOSCERLE dove non devono stare (filtro WSGI, scrubber di Sentry), mai per autenticare."""
+    return [k for k in (os.environ.get("MATTER_SERVICE_KEY", ""),
+                        os.environ.get("MATTER_SERVICE_KEY_PRECEDENTE", "")) if k and len(k) >= 8]
+
+
 def chiave_servizio_ok(valore=None):
     """Aiutante UNICO per la chiave di servizio di Cifra (D0 M0): confronto a tempo costante
     (hmac.compare_digest), mai «==». Chiave non configurata o valore vuoto = rifiuto.
-    `valore` None = la credenziale della richiesta in corso (intestazione Authorization)."""
+    `valore` None = la credenziale della richiesta in corso (intestazione Authorization).
+    D0 M3: due chiavi durante la rotazione. Il confronto si fa SEMPRE contro tutte e due (una
+    mancante è sostituita da un valore casuale), così il tempo non rivela quale combacia."""
+    import secrets
     chiave = os.environ.get("MATTER_SERVICE_KEY", "")
+    precedente = os.environ.get("MATTER_SERVICE_KEY_PRECEDENTE", "")
     if valore is None:
         valore = bearer_da_richiesta()
-    if not chiave or not valore:
-        return False
-    return hmac.compare_digest(valore.encode("utf-8"), chiave.encode("utf-8"))
+    v = (valore if isinstance(valore, str) else "").encode("utf-8")
+    finto = secrets.token_hex(32)
+    ok_c = hmac.compare_digest(v, (chiave or finto).encode("utf-8"))
+    ok_p = hmac.compare_digest(v, (precedente or finto).encode("utf-8"))
+    p_ammessa = bool(precedente) and _fino_al_chiave_precedente() is not None
+    return bool(v) and ((ok_c and bool(chiave)) or (ok_p and p_ammessa))
 
 
 _TESTI_RIFIUTO = {

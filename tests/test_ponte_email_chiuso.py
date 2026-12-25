@@ -12,13 +12,27 @@ con o senza account (il database non viene neppure interrogato), nessuna email i
 
 App Flask VERA (app.py, con il suo gestore globale degli errori); database finto (monkeypatch)
 che registra le query. Nessuna chiave vera, solo indirizzi example.com.
+
+D0 M3: le tre rotte stanno dietro il decoratore unico richiede_collegamento; la via vecchia vale
+solo col PONTE aperto (ponte_cifra, qui MATTER_PONTE_CIFRA_FINO_AL = PONTE_DATA_MASSIMA e data
+simulata prima della chiusura). Le regole della #850 restano identiche dentro il ponte e si
+provano qui sul codice VERO del decoratore; il database finto risponde anche alle query del
+decoratore (contatori dei limiti, registro accessi). «Database mai toccato» diventa: la tabella
+utenti e gli esperimenti non vengono mai letti (il registro accessi sì: è il registro del ponte).
+La sessione di un utente Matter non vale più su queste rotte (D0 v2 §2.5: solo token o ponte).
+Ponte chiuso, account già collegato e registro: tests/test_d0_m3_ponte_rotte.py (Postgres vero).
 """
+import datetime
 import os
 import re
 
 import pytest
 
 import cifra_utils
+import collegamento as C
+import config
+import db as dbmod
+import ponte_cifra
 import routes.cifra as cifra
 
 CHIAVE = "chiave-servizio-solo-test"
@@ -39,9 +53,16 @@ class _Cur:
 
     def execute(self, sql, par=()):
         self.sql, self.par = sql, par
-        self.log.append((sql, par))
+        if not _del_decoratore(sql):
+            self.log.append((sql, par))
 
     def fetchone(self):
+        if "collegamento_limiti" in self.sql:            # contatori del decoratore
+            return (1,) if "RETURNING" in self.sql else None
+        if "INSERT INTO collegamento_accessi" in self.sql:
+            return (1,)                                  # id della riga del registro
+        if "FROM collegamento WHERE user_id" in self.sql:
+            return None                                  # nessun collegamento attivo
         if "FROM utenti" in self.sql:
             uid = UTENTI.get(self.par[0])
             return (uid,) if uid else None
@@ -56,12 +77,24 @@ class _Cur:
         pass
 
 
+def _del_decoratore(sql):
+    """Query del decoratore (limiti, registro, savepoint): non contano come «database toccato»."""
+    return ("collegamento_limiti" in sql or "collegamento_accessi" in sql or sql.startswith("SAVEPOINT")
+            or sql.startswith("RELEASE") or sql.startswith("ROLLBACK TO"))
+
+
 class _Conn:
     def __init__(self, log):
         self.log = log
 
     def cursor(self):
         return _Cur(self.log)
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
 
 
 @pytest.fixture(scope="module")
@@ -76,10 +109,15 @@ def client(app_vera, monkeypatch):
     query = []
     monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)
     monkeypatch.delenv(VAR, raising=False)
-    for mod in (cifra_utils, cifra):
-        monkeypatch.setattr(mod, "DATABASE_URL", "postgres://finto")
+    for mod in (cifra_utils, cifra, dbmod):
+        monkeypatch.setattr(mod, "DATABASE_URL", "postgres://finto", raising=False)
         monkeypatch.setattr(mod, "_get_conn", lambda: _Conn(query))
         monkeypatch.setattr(mod, "_release_conn", lambda *a, **k: None)
+    monkeypatch.setattr(config, "DATABASE_URL", "postgres://finto")
+    # ponte aperto: data massima del codice, orologio simulato al giorno prima della chiusura
+    monkeypatch.setenv(ponte_cifra.VARIABILE, ponte_cifra.PONTE_DATA_MASSIMA.isoformat())
+    monkeypatch.setattr(ponte_cifra, "adesso", lambda: datetime.datetime.combine(
+        ponte_cifra.PONTE_DATA_MASSIMA, datetime.time(12), datetime.timezone.utc))
     c = app_vera.test_client()
     c.query = query
     return c
@@ -113,12 +151,16 @@ def _rifiuto_403(r, lang="it"):
 
 
 def test_le_rotte_che_usano_auth_cifra_sono_queste_tre(app_vera):
-    """Inventario: ogni rotta che chiama _auth_cifra è nei test qui sotto, e il path arriva
-    davvero alla funzione di routes/cifra.py (non a una rotta omonima di api.py)."""
+    """Inventario (D0 M3): nessuna rotta chiama più _auth_cifra; le tre rotte con X-User-Email
+    sono quelle con il decoratore e l'ambito ricette:leggi, e il path arriva davvero alla
+    funzione di routes/cifra.py (non a una rotta omonima di api.py)."""
     import inspect
-    chiamanti = {n for n, f in vars(app_vera).get("view_functions", {}).items()
-                 if "_auth_cifra()" in inspect.getsource(f)}
-    assert chiamanti == {"cifra.ricette_per_cifra", "cifra.ricetta_per_cifra", "cifra.ricetta_sicurezza"}
+    viste = vars(app_vera).get("view_functions", {})
+    chiamanti = {n for n, f in viste.items() if "_auth_cifra()" in inspect.getsource(f)}
+    assert chiamanti == set()
+    ricette = {n for n, f in viste.items()
+               if getattr(f, "_richiede_collegamento", (None, None))[1] == "ricette:leggi"}
+    assert ricette == {"cifra.ricette_per_cifra", "cifra.ricetta_per_cifra", "cifra.ricetta_sicurezza"}
     a = app_vera.url_map.bind("localhost")
     assert [a.match(p)[0] for p in ROTTE_AUTH_CIFRA] == [
         "cifra.ricette_per_cifra", "cifra.ricetta_per_cifra", "cifra.ricetta_sicurezza"]
@@ -206,11 +248,13 @@ def test_nessuna_email_nei_log(client, monkeypatch, caplog):
     assert "email_h=" + hashlib.sha256(ALTRO.encode()).hexdigest()[:8] in testo
 
 
-def test_token_utente_matter_non_toccato(client, monkeypatch):
-    """La sessione dell'utente Matter stesso (non la chiave di servizio) resta come prima."""
+def test_token_utente_matter_non_vale_piu(client, monkeypatch):
+    """D0 M3: la sessione dell'utente Matter non apre più le rotte di Cifra (solo il token del
+    collegamento o, durante il ponte, la chiave di servizio): 401 «collega Matter»."""
     monkeypatch.setattr(cifra_utils, "_utente_da_token", lambda t: "42" if t == "sessione-utente" else None)
     r = client.get("/v1/cifra/ricette", headers={"Authorization": "Bearer sessione-utente"})
-    assert r.status_code == 200
+    assert r.status_code == 401 and r.get_json()["azione"] == "collega_matter"
+    assert [q for q in client.query if "esperimenti" in q[0]] == []
 
 
 def test_chiave_sbagliata_resta_401(client):
