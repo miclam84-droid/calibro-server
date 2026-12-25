@@ -2,8 +2,8 @@
 # cifra_utils.py — helper per l'integrazione Matter→Cifra:
 # autenticazione service key, costo categoria, profilo sicurezza.
 # ============================================================
-import os, json
-from flask import request
+import os, json, hmac
+from flask import request, jsonify
 from db import _get_conn, _release_conn
 from auth import _utente_da_token
 from config import DATABASE_URL
@@ -34,6 +34,62 @@ def _stima_costo_categoria(categoria, nome=None):
     return 5.0  # default generico
 
 
+def bearer_da_richiesta():
+    """Valore della credenziale dall'intestazione Authorization (mai dall'indirizzo).
+    «Bearer <valore>» (prefisso senza distinzione di maiuscole) oppure il valore nudo, come
+    accettava il codice di prima (.replace("Bearer ", ""))."""
+    v = (request.headers.get("Authorization") or "").strip()
+    if v[:7].lower() == "bearer ":
+        v = v[7:]
+    return v.strip()
+
+
+def chiave_servizio_ok(valore=None):
+    """Aiutante UNICO per la chiave di servizio di Cifra (D0 M0): confronto a tempo costante
+    (hmac.compare_digest), mai «==». Chiave non configurata o valore vuoto = rifiuto.
+    `valore` None = la credenziale della richiesta in corso (intestazione Authorization)."""
+    chiave = os.environ.get("MATTER_SERVICE_KEY", "")
+    if valore is None:
+        valore = bearer_da_richiesta()
+    if not chiave or not valore:
+        return False
+    return hmac.compare_digest(valore.encode("utf-8"), chiave.encode("utf-8"))
+
+
+_TESTI_RIFIUTO = {
+    "autenticazione_richiesta": {"it": "Autenticazione richiesta.", "en": "Authentication required.",
+                                 "es": "Autenticación requerida."},
+    "non_autorizzato": {"it": "Accesso non consentito a questa risorsa.",
+                        "en": "Access to this resource is not allowed.",
+                        "es": "Acceso no permitido a este recurso."},
+}
+
+
+def rifiuto_servizio():
+    """Per le rotte riservate al SERVIZIO Cifra (chiave di servizio). None = chiave giusta.
+    Altrimenti la risposta di rifiuto, senza ripetere niente della richiesta:
+      - 401 autenticazione_richiesta: nessuna credenziale o credenziale sconosciuta;
+      - 403 non_autorizzato: credenziale valida di un UTENTE Matter, che non è il servizio.
+    In M1 la chiave di servizio lascia il posto all'ambito del collegamento (Q5 del revisore)."""
+    if chiave_servizio_ok():
+        return None
+    tok = bearer_da_richiesta()
+    codice, stato = "autenticazione_richiesta", 401
+    if tok:
+        try:
+            if _utente_da_token(tok):
+                codice, stato = "non_autorizzato", 403
+        except Exception:
+            pass
+    lang = (request.args.get("lang") or (request.headers.get("Accept-Language") or "")[:2]
+            or "it").strip().lower()[:2]
+    if lang not in ("it", "en", "es"):
+        lang = "it"
+    r = jsonify({"errore": _TESTI_RIFIUTO[codice][lang], "codice": codice})
+    r.status_code = stato
+    return r
+
+
 def _auth_cifra():
     """Risolve l'identità utente per le API Cifra.
     Accetta due modalità:
@@ -41,12 +97,12 @@ def _auth_cifra():
     - Integrazione Cifra: Authorization: Bearer {MATTER_SERVICE_KEY}
                           X-User-Email: {email_utente}
     Restituisce user_id (str) o None se non autenticato.
+    D0 M0: la chiave si confronta a tempo costante (chiave_servizio_ok), mai con «==».
     """
-    auth = request.headers.get("Authorization","").replace("Bearer ","").strip()
-    service_key = os.environ.get("MATTER_SERVICE_KEY","")
+    auth = bearer_da_richiesta()
 
     # Modalità Cifra: service key + email
-    if service_key and auth == service_key:
+    if chiave_servizio_ok(auth):
         email = request.headers.get("X-User-Email","").strip().lower()
         if not email or not DATABASE_URL:
             return None

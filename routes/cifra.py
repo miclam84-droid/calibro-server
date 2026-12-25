@@ -6,11 +6,12 @@ from flask import Blueprint, request, jsonify
 from db import carica_grafo, _dati, _get_conn, _release_conn
 from auth import _utente_da_token, _genera_token
 from cifra_utils import _auth_cifra, _stima_costo_categoria, _calcola_profilo_sicurezza
+from cifra_utils import chiave_servizio_ok, rifiuto_servizio, bearer_da_richiesta  # D0 M0
 from cifra_utils import (CONTRATTO_VERSIONE, normalizza_ingressi_sicurezza,  # contratto v0, #794
                          testo_ingresso)
 from contenuto import _scheda_lang, _numero_bersaglio
 from config import DATABASE_URL
-import os, json, secrets, uuid
+import os, json, secrets, hashlib
 bp = Blueprint("cifra", __name__)
 
 
@@ -402,9 +403,8 @@ def _errore_contratto(codice, testo=None, exc=None):
 
 
 def _service_key_ok():
-    auth = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    service_key = os.environ.get("MATTER_SERVICE_KEY", "")
-    return bool(service_key) and secrets.compare_digest(auth.encode("utf-8"), service_key.encode("utf-8"))
+    # D0 M0: un solo aiutante per la chiave di servizio (cifra_utils.chiave_servizio_ok).
+    return chiave_servizio_ok()
 
 
 @bp.route("/v1/sicurezza", methods=["POST", "GET"], strict_slashes=False)
@@ -558,22 +558,44 @@ def ricetta_sicurezza(exp_id):
     except Exception as e:
         return _errore_contratto("errore_interno", exc=e)
 
+# ── SSO Matter → Cifra (D0 M0, 25/12) ─────────────────────────────────────────────────────
+# Prima: token uuid4 salvato IN CHIARO con l'email; deep_link con matter_token e matter_email
+# nell'indirizzo (e il vecchio dominio di Cifra scritto nel codice); verify in GET con il token
+# nell'indirizzo, chiave confrontata con «!=», lettura e «brucia» in due passi (due verify
+# contemporanee potevano essere valide entrambe); verify restituiva l'email.
+# Ora:
+#   - token di 256 bit (secrets.token_urlsafe(32)); in database SOLO lo sha256 (colonna token);
+#   - nessun deep_link e nessuna email in nessuna risposta o indirizzo: il token si passa a
+#     Cifra nel corpo di una POST, mai in un URL (addendum D0, punto 2);
+#   - verify SOLO in POST, token nel corpo JSON; GET risponde 405 e, se l'indirizzo contiene un
+#     token, lo brucia (una credenziale finita in un URL si considera compromessa);
+#   - «brucia» atomico: UNA sola UPDATE … WHERE used=FALSE AND non scaduto … RETURNING;
+#   - chiave di servizio a tempo costante; 401 senza credenziale valida, 403 con la sessione
+#     di un utente Matter (autenticato ma non è il servizio).
+# La tabella sso_tokens resta com'è (nessuna modifica di schema): l'email rimane SOLO lì, lato
+# server, perché la cancellazione dell'account trova le righe per email. Fine con M4 (410).
+_SSO_DURATA_MINUTI = 15
+
+
+def _sha256(testo):
+    return hashlib.sha256(testo.encode("utf-8")).hexdigest()
+
+
 @bp.route("/v1/token/generate", methods=["POST"])
 def token_generate():
     """Genera un token monouso per SSO Matter → Cifra.
     Autenticato con token sessione Matter (utente loggato).
-    Body: {email, ricetta_id}
-    Returns: {token, expires_at}
+    Body: {ricetta_id} (facoltativo)
+    Returns: {token, expires_at} — niente email, niente deep_link (D0 M0).
     """
-    auth = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    user_id = _utente_da_token(auth)
+    user_id = _utente_da_token(bearer_da_richiesta())
     if not user_id:
         return jsonify({"errore": "non autenticato"}), 401
 
     data = request.get_json(silent=True) or {}
     ricetta_id = data.get("ricetta_id")
 
-    token = str(uuid.uuid4())
+    token = secrets.token_urlsafe(32)          # 256 bit
 
     conn = None
     try:
@@ -589,7 +611,7 @@ def token_generate():
         email = (_row_em[0] if _row_em and _row_em[0] else "").strip().lower()
         if not email:
             cur.close(); _release_conn(conn)
-            return jsonify({"errore": "email utente non disponibile"}), 409
+            return jsonify({"errore": "account non disponibile"}), 409
         # Crea tabella se non esiste
         cur.execute("""
             CREATE TABLE IF NOT EXISTS sso_tokens (
@@ -601,90 +623,88 @@ def token_generate():
                 created_at TIMESTAMP DEFAULT NOW()
             )
         """)
-        expires_at = datetime.datetime.utcnow() + datetime.timedelta(minutes=15)
+        expires_at = datetime.datetime.utcnow() + datetime.timedelta(minutes=_SSO_DURATA_MINUTI)
         cur.execute(
             "INSERT INTO sso_tokens (token, email, ricetta_id, expires_at) VALUES (%s, %s, %s, %s)",
-            (token, email, ricetta_id, expires_at)
+            (_sha256(token), email, ricetta_id, expires_at)     # D0 M0: solo lo sha256
         )
         conn.commit()
         cur.close()
         _release_conn(conn); conn = None
-        return jsonify({
-            "token": token,
-            "expires_at": expires_at.isoformat() + "Z",
-            "deep_link": f"https://cruscotto-production.up.railway.app/import?matter_token={token}&matter_email={email}" + (f"&ricetta_id={ricetta_id}" if ricetta_id else "")
-        })
+        r = jsonify({"token": token, "expires_at": expires_at.isoformat() + "Z"})
+        r.headers["Cache-Control"] = "no-store"
+        return r
     except Exception as e:
         if conn is not None:            # niente lucchetto lasciato preso (verifica finale #790)
             try: conn.rollback(); _release_conn(conn)
             except Exception: pass
         return jsonify({"errore": _testo_errore(e)}), 500
 
-@bp.route("/v1/token/verify")
-def token_verify():
-    """Verifica un token SSO monouso (burn after read).
-    Autenticato con MATTER_SERVICE_KEY.
-    Query param: ?token=...
-    Returns: {valid, email, ricetta_id}
-    """
-    service_key = os.environ.get("MATTER_SERVICE_KEY", "")
-    auth = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    if not service_key or auth != service_key:
-        return jsonify({"errore": "non autorizzato"}), 403
 
-    token = request.args.get("token", "").strip()
-    if not token:
-        return jsonify({"valid": False, "errore": "token mancante"}), 400
-
+def _brucia_sso(token_chiaro):
+    """«Brucia» atomico: una sola UPDATE. Restituisce (trovato, ricetta_id).
+    Due verify contemporanee dello stesso token: Postgres serializza le due UPDATE sulla riga,
+    la seconda rilegge used=TRUE e non aggiorna niente → una sola valida."""
+    import datetime
+    conn = _get_conn()
     try:
-        import datetime
-        conn = _get_conn()
         cur = conn.cursor()
         cur.execute(
-            "SELECT email, ricetta_id, expires_at, used FROM sso_tokens WHERE token=%s",
-            (token,)
-        )
+            "UPDATE sso_tokens SET used=TRUE "
+            "WHERE token=%s AND used=FALSE AND expires_at > %s RETURNING ricetta_id",
+            (_sha256(token_chiaro), datetime.datetime.utcnow()))
         row = cur.fetchone()
-
-        if not row:
-            cur.close(); _release_conn(conn)
-            return jsonify({"valid": False, "errore": "token non trovato"})
-
-        email, ricetta_id, expires_at, used = row["email"] if hasattr(row, "__getitem__") else row
-
-        # Gestisci sia dict che tuple
-        if isinstance(row, dict):
-            email = row["email"]
-            ricetta_id = row["ricetta_id"]
-            expires_at = row["expires_at"]
-            used = row["used"]
-        else:
-            email, ricetta_id, expires_at, used = row
-
-        if used:
-            cur.close(); _release_conn(conn)
-            return jsonify({"valid": False, "errore": "token già usato"})
-
-        now = datetime.datetime.utcnow()
-        if isinstance(expires_at, str):
-            expires_at = datetime.datetime.fromisoformat(expires_at.replace("Z", ""))
-        if expires_at.tzinfo is not None:
-            expires_at = expires_at.replace(tzinfo=None)
-
-        if now > expires_at:
-            cur.close(); _release_conn(conn)
-            return jsonify({"valid": False, "errore": "token scaduto"})
-
-        # Burn — marca come usato
-        cur.execute("UPDATE sso_tokens SET used=TRUE WHERE token=%s", (token,))
         conn.commit()
         cur.close()
-        _release_conn(conn)
+        _release_conn(conn); conn = None
+        if not row:
+            return False, None
+        return True, (row["ricetta_id"] if isinstance(row, dict) else row[0])
+    finally:
+        if conn is not None:
+            try: conn.rollback(); _release_conn(conn)
+            except Exception: pass
 
-        return jsonify({
-            "valid": True,
-            "email": email,
-            "ricetta_id": ricetta_id
-        })
+
+@bp.route("/v1/token/verify", methods=["GET", "POST"])
+def token_verify():
+    """Verifica un token SSO monouso (burn after read). D0 M0.
+    Autenticato con MATTER_SERVICE_KEY (Authorization: Bearer), confronto a tempo costante.
+    SOLO POST, corpo JSON: {"token": "..."}. Returns: {valid, ricetta_id} — mai l'email.
+    GET → 405: il token non si passa nell'indirizzo; se c'è, viene bruciato.
+    """
+    if request.method == "GET":
+        tok_url = (request.args.get("token") or "").strip()
+        if tok_url and DATABASE_URL:
+            try:
+                _brucia_sso(tok_url)        # finito in un URL = compromesso
+            except Exception:
+                pass
+        r = jsonify({"errore": "metodo non ammesso: usa POST con il token nel corpo",
+                     "codice": "metodo_non_ammesso"})
+        r.status_code = 405
+        r.headers["Allow"] = "POST"
+        return r
+
+    rifiuto = rifiuto_servizio()
+    if rifiuto is not None:
+        return rifiuto
+
+    data = request.get_json(silent=True)
+    token = data.get("token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token.strip():
+        return jsonify({"valid": False, "errore": "token mancante", "codice": "ingresso_non_valido"}), 400
+    if not DATABASE_URL:
+        return jsonify({"valid": False, "errore": "database non disponibile"}), 503
+    try:
+        ok, ricetta_id = _brucia_sso(token.strip())
+        if not ok:
+            # una sola risposta per sconosciuto, scaduto o già usato
+            r = jsonify({"valid": False, "errore": "token non valido, scaduto o già usato",
+                         "codice": "token_non_valido"})
+        else:
+            r = jsonify({"valid": True, "ricetta_id": ricetta_id})
+        r.headers["Cache-Control"] = "no-store"
+        return r
     except Exception as e:
         return jsonify({"valid": False, "errore": _testo_errore(e)}), 500
