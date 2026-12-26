@@ -92,6 +92,9 @@ window.I18N_DICT = {
       card.appendChild(el("span", "co-chip" + (attivo ? " attivo" : ""), attivo ? LL({it:"Attivo", en:"Active", es:"Activa"}) : LL({it:"Scollegato", en:"Disconnected", es:"Desconectada"})));
       card.appendChild(el("p", "co-riga", "Cifra: " + c.ambiti.map(function(a){ return AMBITI[a] ? LL(AMBITI[a]) : a; }).join("; ")));
       card.appendChild(el("p", "co-riga", LL({it:"Collegato il ", en:"Connected on ", es:"Conectada el "}) + data(c.creato_il) + " · " + LL({it:"ultimo uso: ", en:"last use: ", es:"último uso: "}) + data(c.ultimo_uso_il)));
+      // A1: «consenso dato il …» e se Cifra ha già accettato il collegamento
+      if(c.consenso_il) card.appendChild(el("p", "co-riga", LL({it:"Consenso dato il ", en:"Consent given on ", es:"Consentimiento dado el "}) + data(c.consenso_il)));
+      if(attivo && !c.accettato_il) card.appendChild(el("p", "co-riga", LL({it:"Da accettare in Cifra: finché non lo accetta, Cifra non legge niente.", en:"To be accepted in Cifra: until it is accepted, Cifra reads nothing.", es:"Pendiente de aceptar en Cifra: hasta entonces, Cifra no lee nada."})));
       if(!attivo) card.appendChild(el("p", "co-riga", LL({it:"Scollegato il ", en:"Disconnected on ", es:"Desconectada el "}) + data(c.revocato_il)));
       if(attivo){
         var az = el("div", "co-az"), b = el("button", "btn co-scollega", LL({it:"Scollega", en:"Disconnect", es:"Desconectar"}));

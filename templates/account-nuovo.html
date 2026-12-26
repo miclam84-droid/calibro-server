@@ -447,6 +447,25 @@ window.I18N_DICT = {
 
   // ── render stato loggato / ospite ──
   var accountCancellato = false;   // dopo una cancellazione riuscita resta visibile solo l'esito
+  // Avviso dopo il reset della password anche dal SERVER (riserva 2 del revisore su M2): compare
+  // al prossimo accesso da qualunque dispositivo, non solo nel browser del reset (localStorage).
+  // Si chiede una volta per sessione: si mostra se il server ha l'avviso e c'è un collegamento attivo.
+  var avvisoServer = false, avvisoChiestoPer = null;
+  function controllaAvvisoServer(){
+    var t = getTok();
+    if(!t || avvisoChiestoPer === t) return;
+    avvisoChiestoPer = t;
+    fetch("/v1/account/collegamenti", {headers:{"Authorization":"Bearer " + t}})
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){
+      if(!j) return;
+      var attivi = (j.collegamenti||[]).filter(function(c){ return c.stato === "attivo"; }).length;
+      avvisoServer = !!(j.avviso_reset && attivi > 0);
+      var el = $("acc-avviso-reset");
+      if(el && avvisoServer) el.hidden = false;
+    }).catch(function(){});
+  }
+
   function render(){
     var loggato = !!getTok();
     var stato = $("acc-stato");
@@ -482,7 +501,12 @@ window.I18N_DICT = {
     montaSposta();
 
     var avvisoReset = $("acc-avviso-reset");
-    if(avvisoReset){ try{ avvisoReset.hidden = localStorage.getItem("matter_avviso_reset") !== "1"; }catch(e){} }
+    if(avvisoReset){
+      var locale = false;
+      try{ locale = localStorage.getItem("matter_avviso_reset") === "1"; }catch(e){}
+      avvisoReset.hidden = !(locale || avvisoServer);
+      controllaAvvisoServer();
+    }
 
     // riga "Pro in arrivo" visibile solo se NON Pro (chi è già Pro non ha nulla da attendere)
     var proInfo = $("acc-pro-info");
