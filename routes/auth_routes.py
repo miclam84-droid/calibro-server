@@ -384,6 +384,11 @@ def reset_conferma():
         cur.execute("UPDATE utenti SET password_h=%s WHERE email=%s", (_hash_pw(nuova_pw), email))
         cur.execute("UPDATE reset_token SET usato=TRUE WHERE token=%s", (tok,))
         cur.execute("DELETE FROM sessioni WHERE user_id=(SELECT id FROM utenti WHERE email=%s)", (email,))
+        # D0 Q3: il reset NON revoca i collegamenti esterni; l'avviso con il pulsante di revoca
+        # totale resta sul server e compare al prossimo accesso da qualunque dispositivo
+        # (riserva 2 del revisore su M2). Se le tabelle non ci sono, il reset va avanti uguale.
+        import collegamento as _coll
+        _coll.segna_avviso_reset(cur, email)
         conn.commit(); cur.close(); _release_conn(conn)
         return jsonify({"ok":True,"messaggio":"Password aggiornata. Puoi fare login con la nuova password."})
     except Exception as e:
