@@ -15,6 +15,7 @@
 # Uso:  /admin/importa-ingredienti-cucina            (anteprima)
 #       /admin/importa-ingredienti-cucina?esegui=1   (scrive)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, re, unicodedata
 from flask import Blueprint, request, jsonify
 from db import _get_conn
@@ -40,7 +41,7 @@ def importa_ingredienti_cucina():
     try:
         voci = json.load(open(_PATH, encoding="utf-8"))
     except Exception as e:
-        return jsonify({"errore": "seed non leggibile: " + str(e)[:150]}), 500
+        return jsonify({"errore": "seed non leggibile: " + _testo_errore(e)}), 500
     if not isinstance(voci, list):
         return jsonify({"errore": "il seed deve essere una lista di voci"}), 400
 

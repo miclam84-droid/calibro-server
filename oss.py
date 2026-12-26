@@ -111,6 +111,14 @@ def log_write(level, endpoint, user_id, message, stack, duration_ms):
         # prima istruzione: niente id di un account cancellato (revisore 19/12 sera)
         from auth import id_per_registro
         user_id = id_per_registro(cur, user_id)
+        # PR errori-generici: messaggio e traceback ripuliti da email, token, chiavi e valori
+        # dei DETAIL di Postgres prima di finire in app_logs
+        try:
+            from errori_interni import ripulisci as _rip
+            message = _rip(message, 4000) if message is not None else None
+            stack = _rip(stack, 8000) if stack is not None else None
+        except Exception:
+            pass
         cur.execute(
             "INSERT INTO app_logs (level, endpoint, user_id, message, stack_trace, duration_ms) "
             "VALUES (%s, %s, %s, %s, %s, %s)",

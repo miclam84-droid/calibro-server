@@ -13,6 +13,7 @@ SOLO STRUMENTO DI COLLAUDO ADMIN: nessun modulo della chat pubblica lo importa (
 - Per ogni risposta segnala i numeri che non compaiono né nella domanda né nel prompt né nel
   risultato dello strumento «calcola». Segnala soltanto: il giudizio resta al revisore.
 """
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import hashlib
 import json
 import os
@@ -249,7 +250,7 @@ def estrai_entita_diretta(domanda, chiama, registro):
         registro["grezzo"] = testo[:200]
         return termini_da_testo(testo)
     except Exception as e:
-        registro["errore"] = str(e)[:200]
+        registro["errore"] = _testo_errore(e)
         return []
 
 
@@ -346,6 +347,9 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
         rec.update(esito="ok", risposta=testo, strumenti=strumenti, stop_reason=r1.get("stop_reason"),
                    controllo_numeri=controllo_numeri(testo, voce["q"], sistema + "\n\n" + messaggio, calcoli))
     except Exception as e:  # l'errore si riporta, non si nasconde
-        rec.update(esito="errore", errore=str(e)[:300])
+        # l'errore si riporta, non si nasconde: al registro il messaggio generico col codice
+        # (dettaglio nel log del server) più il SOLO codice HTTP del fornitore, se c'è (es. 529)
+        _st = __import__("re").search(r"API (\d{3})\b", str(e))
+        rec.update(esito="errore", errore=_testo_errore(e) + (f" [HTTP {_st.group(1)}]" if _st else ""))
     rec["secondi"] = round(time.time() - t0, 2)
     return rec

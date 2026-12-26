@@ -171,6 +171,7 @@
   .sost-rb--moderato{color:var(--soft)}
   .sost-rb--debole{color:var(--faint)}
   .sost-ev{font-size:13px; color:var(--soft); line-height:1.45; margin-top:6px}
+  .sost-ev.sost-orig{font-size:12px; margin-top:3px}
 
   /* ---- Twist dal canone: sostituisci un ingrediente, vedi cosa cambia ---- */
   .tw-sec{margin-top:14px}
@@ -310,6 +311,39 @@
     if(a.del==="del" && /^(s[^aeiouàèéìòù]|z|gn|ps|x|y)/.test(n)) return (forma==="il"?"Lo ":"dello ")+n;
     return (forma==="il"?a.il:a.del)+" "+n;
   }
+  // Nomi delle molecole (rifiniture da telefono 22/12): un nome scritto "grezzo", cioe' ricavato
+  // dall'identificativo tecnico (numeri di posizione staccati come "dl 3 amino 3 carboxypropyl…",
+  // "cis 3 hexenol", sigle come "p isopropylbenzyl alcohol", nomi troppo lunghi) non si mostra.
+  // Restano i nomi in forma corretta ("1-octen-3-olo", "beta ionone"). Nessuna traduzione, dati intatti.
+  function _molGrezza(n){
+    n=String(n||"").trim();
+    if(!n) return true;
+    if(n.length>32) return true;
+    if(/(^|\s)\d+(\s|$)/.test(n)) return true;
+    if(/^(dl|d|l|e|z|r|s|p|o|m|n|cis|trans)\s/i.test(n)) return true;
+    return n.split(/\s+/).length>3;
+  }
+  function _molLeggibili(lista){ return (lista||[]).filter(function(n){ return !_molGrezza(n); }); }
+  function _molInComune(n){
+    return n===1 ? _L({it:"1 molecola in comune",en:"1 shared molecule",es:"1 molécula en común"})
+                 : _L({it:n+" molecole in comune",en:n+" shared molecules",es:n+" moléculas en común"});
+  }
+  // Il "perche" delle affinita' arriva dal server come testo ("condivide composti caratterizzanti —
+  // a, b, c (e altri, N in tutto)"). Qui lo si riscrive per la lettura: numero di molecole in comune
+  // e solo i nomi leggibili. Un formato diverso passa com'e'.
+  function _percheLeggibile(perche){
+    var p=String(perche||"");
+    var m=p.match(/^condivide composti caratterizzanti\s*(?:\u2014\s*(.*))?$/);
+    if(!m) return p;
+    var resto=(m[1]||"").trim(), tot=null, mm;
+    if(!resto) return "";
+    if((mm=resto.match(/^(\d+) composti$/))) return _molInComune(+mm[1]);
+    if((mm=resto.match(/\s*\(e altri, (\d+) in tutto\)\s*$/))){ tot=+mm[1]; resto=resto.slice(0,mm.index); }
+    var nomi=resto.split(/,\s+/).filter(Boolean);
+    if(tot==null) tot=nomi.length;
+    var legg=_molLeggibili(nomi);
+    return _molInComune(tot)+(legg.length?(' · '+_L({it:"firma",en:"signature",es:"firma"})+': '+legg.join(", ")):'');
+  }
   // identità per-dispositivo (stessa chiave di Banco/Quaderno/Scheda: Mirino e Memoria la condividono)
   function _uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c=='x'?r:(r&0x3|0x8);return v.toString(16);}); }
@@ -445,7 +479,7 @@
     if(sti.length){ h+='<div class="m-ro-group"><div class="m-ro-grouplabel"><span class="mk stimato mk--sm"></span>'+_L({it:"Stima orientativa, da verificare al banco",en:"Rough estimate, to verify at the bench",es:"Estimación orientativa, por verificar en la mesa"})+'</div>'+sti.map(function(k){return riga(k,true);}).join('')+'</div>'; }
     h+='<div class="m-legend"><span class="m-leg"><span class="mk derivato mk--sm"></span><b>'+_L({it:"Derivato",en:"Derived",es:"Derivado"})+'</b></span>'+
        '<span class="m-leg"><span class="mk stimato mk--sm"></span><b>'+_L({it:"Stimato",en:"Estimated",es:"Estimado"})+'</b></span></div>';
-    h+='</div><p class="m-leg-note">'+_L({it:"Questi valori vengono dalla composizione o sono stime — non da un assaggio. Un dato <b>misurato al banco</b> (con autore, data, campione e metodo) sarebbe marcato a parte. Un dato che manca resta vuoto, mai inventato.",en:"These values come from composition or are estimates — not from a tasting. A value <b>measured at the bench</b> (with author, date, sample and method) would be marked separately. A missing value stays empty, never invented.",es:"Estos valores vienen de la composición o son estimaciones — no de una cata. Un valor <b>medido en la mesa</b> (con autor, fecha, muestra y método) se marcaría aparte. Un dato que falta queda vacío, nunca inventado."})+'</p></div>';
+    h+='</div><p class="m-leg-note">'+_L({it:"Questi valori vengono dalla composizione o sono stime, non da un assaggio. Un dato <b>misurato al banco</b> (con autore, data, campione e metodo) viene segnato a parte.",en:"These values come from composition or are estimates, not from a tasting. A value <b>measured at the bench</b> (with author, date, sample and method) is marked separately.",es:"Estos valores vienen de la composición o son estimaciones, no de una cata. Un valor <b>medido en la mesa</b> (con autor, fecha, muestra y método) se marca aparte."})+'</p></div>';
     return h;
   }
 
@@ -502,6 +536,9 @@
     gusto:  {it:"Profilo di gusto (0–10)",en:"Taste profile (0–10)",es:"Perfil de sabor (0–10)"},
     asse:   {it:"Gusto",en:"Taste",es:"Sabor"},
     noprof: {it:"Nessuno dei due ha ancora un profilo di gusto nei dati di Matter.",en:"Neither has a taste profile in Matter's data yet.",es:"Ninguno de los dos tiene aún un perfil de sabor en los datos de Matter."},
+    car:    {it:"Aroma caldo e fresco: la fascia del carattere ricavato dai composti (vedi «Che aromi ha»), non un numero; dove c'è il carattere la stima senza fonte non si usa.",
+             en:"Warm and fresh aroma: the band of the character derived from compounds (see «Its aromas»), not a number; where the character exists the unsourced estimate isn't used.",
+             es:"Aroma cálido y fresco: la franja del carácter derivado de los compuestos (ver «Qué aromas tiene»), no un número; donde hay carácter no se usa la estimación sin fuente."},
     stima:  {it:"In corsivo le stime (fascia, non numero): da verificare al banco. I numeri vengono dalla composizione.",en:"Estimates in italics (a band, not a number): to check at the bench. Numbers come from composition.",es:"En cursiva las estimaciones (franja, no número): por verificar en la mesa. Los números vienen de la composición."},
     aromi:  {it:"Molecole d'aroma",en:"Aroma molecules",es:"Moléculas de aroma"},
     comune: {it:"in comune",en:"shared",es:"en común"},
@@ -527,13 +564,31 @@
     var t = est ? _L(v>=7?_FASCIA.alto:(v>3?_FASCIA.medio:_FASCIA.basso)) : String(pr[k]);
     return {t:t, est:est, v:v};
   }
+  // LOTTO 13 (giro 23/12, decisione #44): se l'ingrediente ha il carattere ricavato dai composti
+  // (gusto.aroma.carattere), aroma caldo/fresco vengono da LÌ, come nel profilo qui sopra che già
+  // nasconde quegli assi. Prima il confronto leggeva proprieta.aroma_caldo = 2, una stima senza
+  // fonte, e scriveva «basso» accanto a «caldo e fresco insieme». Fascia del carattere, mai la stima.
+  var _CF_CAR = {aroma_caldo:"caldo", aroma_fresco:"fresco"};
+  var _CF_ORD = {basso:2, medio:5, alto:8};
+  function _cfCarattere(g){
+    var c = g && g.aroma && g.aroma.carattere;
+    return (c && (c.caldo || c.fresco)) ? c : null;
+  }
+  function _cfValoreAroma(car, k){
+    var f = car[_CF_CAR[k]];
+    if(!f || !_FASCIA[f]) return {t:"—", est:false, v:null};
+    return {t:_L(_FASCIA[f]), est:false, v:null, car:true, ord:_CF_ORD[f]};
+  }
+  function _cfOrd(x){ return x.v!=null ? x.v : (x.car ? x.ord : -99); }
   function _cfAssi(ga, gb){
     var pa=(ga&&ga.proprieta)||{}, pb=(gb&&gb.proprieta)||{}, ma=(ga&&ga.proprieta_meta)||{}, mb=(gb&&gb.proprieta_meta)||{};
+    var ca=_cfCarattere(ga), cb=_cfCarattere(gb);
     var righe=[];
     Object.keys(ASSE_LABEL).forEach(function(k){
-      var a=_cfValore(pa,ma,k), b=_cfValore(pb,mb,k);
-      if(a.v==null && b.v==null) return;
-      righe.push({asse:k, a:a, b:b, m:Math.max(a.v==null?-99:a.v, b.v==null?-99:b.v)});
+      var a=(ca && _CF_CAR[k]) ? _cfValoreAroma(ca,k) : _cfValore(pa,ma,k);
+      var b=(cb && _CF_CAR[k]) ? _cfValoreAroma(cb,k) : _cfValore(pb,mb,k);
+      if(a.v==null && b.v==null && !a.car && !b.car) return;
+      righe.push({asse:k, a:a, b:b, m:Math.max(_cfOrd(a), _cfOrd(b))});
     });
     righe.sort(function(x,y){ return y.m-x.m; });
     return righe;
@@ -595,10 +650,11 @@
     else {
       h+='<table class="cf-tab"><thead><tr><th>'+_L(_CF_T.asse)+'</th><th>'+esc(a)+'</th><th>'+esc(nb)+'</th></tr></thead><tbody>';
       righe.forEach(function(r){
-        h+='<tr><td>'+esc(_L(ASSE_LABEL[r.asse]))+'</td><td'+(r.a.est?' class="est"':'')+'>'+esc(r.a.t)+'</td><td'+(r.b.est?' class="est"':'')+'>'+esc(r.b.t)+'</td></tr>';
+        h+='<tr><td>'+esc(_L(ASSE_LABEL[r.asse]))+'</td><td'+(r.a.est?' class="est"':(r.a.car?' class="car"':''))+'>'+esc(r.a.t)+'</td><td'+(r.b.est?' class="est"':(r.b.car?' class="car"':''))+'>'+esc(r.b.t)+'</td></tr>';
       });
       h+='</tbody></table>';
       if(righe.some(function(r){ return r.a.est||r.b.est; })) h+='<p class="cf-nota">'+_L(_CF_T.stima)+'</p>';
+      if(righe.some(function(r){ return r.a.car||r.b.car; })) h+='<p class="cf-nota">'+_L(_CF_T.car)+'</p>';
     }
     // 2) molecole d'aroma
     h+='<div class="cf-h">'+_L(_CF_T.aromi)+'</div>';
@@ -634,7 +690,8 @@
       stato_input:{a:a, b:b},
       stato_output:{
         a:a, b:b,
-        profilo_sensoriale:righe.map(function(r){ return {asse:r.asse, a:r.a.v, b:r.b.v, a_stima:r.a.est, b_stima:r.b.est}; }),
+        profilo_sensoriale:righe.map(function(r){ var o={asse:r.asse, a:r.a.v, b:r.b.v, a_stima:r.a.est, b_stima:r.b.est};
+          if(r.a.car) o.a_carattere=r.a.t; if(r.b.car) o.b_carattere=r.b.t; return o; }),
         composti: c ? {condivisi:c.condivisi||0, condivisi_caratterizzanti:(c.condivisi_caratterizzanti||[]).slice(0,8),
                        solo_a:c.solo_a||0, solo_b:c.solo_b||0} : null
       },
@@ -678,13 +735,44 @@
         btn.textContent=_L({it:"Riprova",en:"Try again",es:"Reintentar"});
       });
   }
+  // ORIGINE (abbinamenti-origine 25/12): stesse etichette della Rete dei sapori. Il principio
+  // del revisore: distinguere sempre dato da fonte, dato ereditato, stima AI, dato non disponibile.
+  function _etichettaOrigine(k){
+    var T={
+      fonte:{it:"da fonte",en:"from a source",es:"de fuente"},
+      a_mano:{it:"scritto a mano da Matter, senza fonte citata",en:"hand-written by Matter, no source cited",es:"escrito a mano por Matter, sin fuente citada"},
+      stima_ai:{it:"stima AI",en:"AI estimate",es:"estimación de la IA"},
+      ereditato:{it:"ereditato da un altro ingrediente",en:"inherited from another ingredient",es:"heredado de otro ingrediente"},
+      stimato:{it:"stimato",en:"estimated",es:"estimado"},
+      non_registrata:{it:"origine non registrata",en:"origin not recorded",es:"origen no registrado"}
+    };
+    return _L(T[k]||T.non_registrata);
+  }
+  function _origineComposti(a){
+    var c=(a&&a.origine_composti)||{}, ord=["fonte","ereditato","stimato","stima_ai","non_registrata"], parti=[];
+    ord.forEach(function(k){ if(c[k]) parti.push(_etichettaOrigine(k)+": "+c[k]); });
+    if(!parti.length) return "";
+    var t=_L({it:"Origine delle molecole più rare in comune: ",en:"Origin of the rarest shared molecules: ",es:"Origen de las moléculas más raras en común: "})+parti.join(" · ");
+    if(a.composti_centro_ai) t+=" · "+_L({it:"i composti di questo ingrediente sono stimati dall'AI",en:"this ingredient's compounds are AI estimates",es:"los compuestos de este ingrediente son estimaciones de la IA"});
+    return t;
+  }
   function renderAbbinamenti(nome, d, slot){
         // Q6 (revisore 19/12): prima gli abbinamenti d'uso (esplorativi, indicati dall'AI),
         // poi le affinità aromatiche (verificati = molecole in comune). Chiavi JSON invariate.
         var ver=(d.verificati||[]), esp=(d.esplorativi||[]), gen=!!d.esplorativi_generabili;
         if(!ver.length && !esp.length && !gen) return; // niente sezione vuota
         var tit='<p class="sub" style="margin-top:16px; font-weight:600; color:var(--ink)">';
-        var h='<section class="lab-sec"><h2>'+_L({it:"Con cosa si abbina",en:"What it pairs with",es:"Con qué marida"})+'</h2>';
+        // Titolo onesto (abbinamenti-origine 25/12): le affinità sono soprattutto ingredienti
+        // SIMILI (aromi in comune), non compagni di piatto. «Con cosa si abbina» prometteva troppo.
+        var titSez = (ver.length && (esp.length || gen))
+          ? {it:"Abbinamenti d'uso e aromi in comune",en:"Common pairings and shared aromas",es:"Maridajes de uso y aromas en común"}
+          : ver.length ? {it:"Ingredienti con aromi in comune",en:"Ingredients with aromas in common",es:"Ingredientes con aromas en común"}
+          : {it:"Abbinamenti d'uso",en:"Common pairings",es:"Maridajes de uso"};
+        var h='<section class="lab-sec"><h2 id="abbina-titolo">'+_L(titSez)+'</h2>';
+        // I DUE MODI DI ABBINARE: frase fissa (stesso testo nella Rete dei sapori, /scopri-nuovo).
+        h+='<p class="sub due-modi" id="due-modi">'+_L({it:"<strong>Due modi di abbinare.</strong> Per <strong>analogia</strong>: ingredienti con aromi in comune — è ciò che misura la parentela molecolare. Per <strong>contrasto</strong>: sapori opposti che si bilanciano — acido/grasso, dolce/amaro, sapido/dolce, fresco/caldo, croccante/cremoso. L’affinità molecolare è un suggerimento, non una legge: secondo Ahn et al. (2011) le cucine nordamericane ed europee occidentali tendono a usare coppie con composti in comune, quelle dell’Asia orientale e dell’Europa meridionale (compresa l’italiana) tendono a evitarle.",
+            en:"<strong>Two ways to pair.</strong> By <strong>analogy</strong>: ingredients with aromas in common — what molecular kinship measures. By <strong>contrast</strong>: opposite tastes that balance each other — acid/fat, sweet/bitter, savoury/sweet, cool/warm, crunchy/creamy. Molecular affinity is a suggestion, not a law: according to Ahn et al. (2011), North American and Western European cuisines tend to use pairs that share compounds, while East Asian and Southern European cuisines (Italian included) tend to avoid them.",
+            es:"<strong>Dos maneras de combinar.</strong> Por <strong>analogía</strong>: ingredientes con aromas en común — es lo que mide el parentesco molecular. Por <strong>contraste</strong>: sabores opuestos que se equilibran — ácido/graso, dulce/amargo, salado/dulce, fresco/cálido, crujiente/cremoso. La afinidad molecular es una sugerencia, no una ley: según Ahn et al. (2011), las cocinas norteamericanas y de Europa occidental tienden a usar pares con compuestos en común; las de Asia oriental y del sur de Europa (incluida la italiana) tienden a evitarlos."})+'</p>';
         if(esp.length || gen){
           h+=tit+_L({it:"Abbinamenti d'uso — indicati dall'AI, da provare",en:"Common pairings — suggested by AI, to try",es:"Maridajes de uso — sugeridos por la IA, para probar"})+'</p>';
           h+='<p class="sub">'+_L({it:"Accostamenti comuni in cucina, al bar e in pasticceria, raccolti dall'AI. Matter non li ha verificati: provali al banco.",en:"Pairings commonly used in kitchens, bars and pastry, collected by AI. Matter hasn't verified them: try them at the bench.",es:"Combinaciones habituales en cocina, bar y pastelería, recopiladas por la IA. Matter no las ha verificado: pruébalas en tu mesa de trabajo."})+'</p>';
@@ -711,15 +799,18 @@
                       : _L({it:"affinità debole",en:"weak affinity",es:"afinidad débil"});
             h+='<a class="sost-card" href="/lab/'+encodeURIComponent(a.ingrediente)+'">';
             h+='<div class="sost-top"><span class="sost-nome">'+esc(a.ingrediente)+'</span><span class="sost-rb sost-rb--'+rb+'">'+rbLab+'</span></div>';
-            if(a.perche) h+='<div class="sost-ev">'+esc(a.perche)+'</div>';
+            var _pl=_percheLeggibile(a.perche);
+            if(_pl) h+='<div class="sost-ev">'+esc(_pl)+'</div>';
+            var _or=_origineComposti(a);
+            if(_or) h+='<div class="sost-ev sost-orig">'+esc(_or)+'</div>';
             h+='</a>';
           });
           h+='</div>';
         }
-        h+='<p class="sub" style="margin-top:14px; font-size:13px">'+_L({
-            it:"Le affinità aromatiche vengono dalla rete dei sapori (Ahn et al. 2011), integrata con altre fonti: misurano molecole in comune, non abbinamenti provati. Gli abbinamenti d'uso sono indicati dall'AI: confermali al banco.",
-            en:"Aroma affinities come from the flavour network (Ahn et al. 2011), integrated with other sources: they measure shared molecules, not tested pairings. Common pairings are suggested by AI: confirm them at the bench.",
-            es:"Las afinidades aromáticas vienen de la red de sabores (Ahn et al. 2011), integrada con otras fuentes: miden moléculas en común, no maridajes probados. Los maridajes de uso los sugiere la IA: confírmalos en tu mesa de trabajo."})+'</p>';
+        h+='<p class="sub" id="abbina-legenda" style="margin-top:14px; font-size:13px">'+_L({
+            it:"Le affinità aromatiche sono calcolate dalle molecole in comune: composti della rete di Ahn et al. (2011), del dataset Matter con la sua fonte e, per alcuni ingredienti, stimati dall'AI. L'origine dei composti è indicata su ogni voce. Misurano molecole in comune, non abbinamenti provati. Gli abbinamenti d'uso sono indicati dall'AI: confermali al banco.",
+            en:"Aroma affinities are calculated from shared molecules: compounds from the Ahn et al. (2011) network, from the Matter dataset with its source and, for some ingredients, estimated by AI. The origin of the compounds is shown on each entry. They measure shared molecules, not tested pairings. Common pairings are suggested by AI: confirm them at the bench.",
+            es:"Las afinidades aromáticas se calculan a partir de las moléculas en común: compuestos de la red de Ahn et al. (2011), del dataset Matter con su fuente y, para algunos ingredientes, estimados por la IA. El origen de los compuestos se indica en cada entrada. Miden moléculas en común, no maridajes probados. Los maridajes de uso los sugiere la IA: confírmalos en tu mesa de trabajo."})+'</p>';
         h+='<p class="sub" style="margin-top:10px"><a class="impara-link" style="margin-top:0" href="/scopri-nuovo/'+encodeURIComponent(nome)+'">'+_L({it:"Esplora la rete dei sapori →",en:"Explore the flavour network →",es:"Explora la red de sabores →"})+'</a></p>';
         h+='</section>';
         slot.innerHTML=h;
@@ -798,7 +889,7 @@
     h+='<button type="button" class="tw-go" id="mis-go">'+_L({it:"Registra la misura",en:"Record the measure",es:"Registra la medida"})+'</button>';
     h+='<div class="sub" id="mis-msg" style="flex-basis:100%;margin-top:4px"></div>';
     h+='</div>';
-    h+='<p class="sub" style="font-size:12px;margin-top:10px">'+_L({it:"Resta tua — non entra nei dati di Matter. Finché è un'osservazione iniziale (L1) non sostituisce il valore derivato: lo affianca.",en:"It stays yours — it doesn't enter Matter's data. While it's an initial observation (L1) it doesn't replace the derived value: it sits alongside it.",es:"Queda tuya — no entra en los datos de Matter. Mientras sea una observación inicial (L1) no sustituye el valor derivado: lo acompaña."})+'</p>';
+    h+='<p class="sub" style="font-size:12px;margin-top:10px">'+_L({it:"Resta tua: non entra nei dati di Matter. All'inizio affianca il valore ricavato dalla composizione, senza sostituirlo.",en:"It stays yours: it doesn't enter Matter's data. At first it sits alongside the value derived from composition, without replacing it.",es:"Queda tuya: no entra en los datos de Matter. Al principio acompaña al valor derivado de la composición, sin sustituirlo."})+'</p>';
     slot.innerHTML=h;
     var sel=el("mis-asse"), ancSlot=el("mis-anc-slot");
     function aggiornaAncore(){ if(ancSlot) ancSlot.innerHTML = sel&&sel.value ? _ancoreHTML(sel.value) : ''; }
@@ -830,11 +921,10 @@
       el("vista-lista").innerHTML=h; return;
     }
     var nome=(ingr&&ingr.nome)||NOME_VISTA, cat=(ingr&&ingr.categoria)||"";
+    // LOTTO 13 (giro 23/12): il sottotitolo NON si prende più dalla prima varietà con una
+    // «caratteristica» (sotto «Pomodoro» compariva la descrizione del Piennolo). Le varietà hanno
+    // la loro sezione; la caratteristica dell'ingrediente stesso sta in «Che cos'è».
     var vLinea="";
-    if(ingr&&ingr.varieta&&ingr.varieta.length){
-      var v0=null; for(var i=0;i<ingr.varieta.length;i++){ if((ingr.varieta[i].caratteristica||"").length){v0=ingr.varieta[i];break;} }
-      if(v0) vLinea=esc(v0.caratteristica);
-    }
     h+='<header class="lab-hero">';
     // «Laboratorio» in testa (pagina unica, 22/12) + categoria di cucina pulita (categorie_cucina.py), mai l'etichetta grezza
     h+='<p class="lab-cat">'+_L({it:"Laboratorio",en:"Lab",es:"Laboratorio"})+((ingr&&ingr.categoria_cucina)?' · '+esc(_L(ingr.categoria_cucina)):'')+'</p>';
@@ -876,7 +966,7 @@
     // aroma: note concrete prima, carattere caldo/fresco come orientamento (decisione #44)
     h+=renderAroma(gusto&&gusto.aroma);
 
-    // "Con cosa si abbina": riempito async da caricaAbbinamenti() — prima gli abbinamenti d'uso
+    // Abbinamenti d'uso e aromi in comune: riempito async da caricaAbbinamenti() — prima gli abbinamenti d'uso
     // (AI, da provare), poi le affinità aromatiche (molecole in comune, col composto-ponte).
     // Prima erano chip anonimi (solo nomi): ora ogni abbinamento porta la sua evidenza.
     h+='<div id="abbinamenti-slot"></div>';
@@ -894,10 +984,11 @@
         var _co = _comp[ic]; if(!_co) continue;
         var _cn = _co.nome || _co.name || ""; if(!_cn) continue;
         var _ar = _co.aroma || "";
+        if(_molGrezza(_cn)){ if(!_ar) continue; _cn=""; }   // nome grezzo: resta solo la nota (rifiniture 22/12)
         var _cid = _co.cid_verificato || "";
         h+='<div class="comp-row">';
         h+='<span class="comp-descr">'+esc(_ar||_cn)+'</span>';
-        if(_ar){
+        if(_ar && _cn){
           if(_cid) h+='<a class="comp-mol comp-link" href="https://pubchem.ncbi.nlm.nih.gov/compound/'+encodeURIComponent(_cid)+'" target="_blank" rel="noopener noreferrer">'+esc(_cn)+'</a>';
           else h+='<span class="comp-mol">'+esc(_cn)+'</span>';
         }
@@ -970,12 +1061,15 @@
     var _nlp=(nome||"").toLowerCase();
     h+=gruppo(_L({it:_conArt(nome,"il")+" è protagonista", en:cap(nome)+" is a protagonist", es:cap(nome)+" es protagonista"}), prota, false);
     h+=gruppoCollas(_L({it:"Ci entra anche",en:"Also goes into",es:"También entra en"}), comp, true, 3, 'g-comp');
+    // Rifiniture da telefono 22/12: il gruppo degli esperimenti senza il perché collegato non si
+    // presenta piu' come cantiere (titolo e nota da lavori in corso): stesse card, chiuse dietro un
+    // pulsante, con un titolo neutro. Nessuna card tolta, nessun dato toccato.
     if(cantiere.length){
-      h+='<div class="lab-grp comp">'+_L({it:"Ancora in costruzione",en:"Still in progress",es:"Aún en construcción"})+'</div>';
-      h+='<p class="sub cantiere-nota">'+_L({it:"Questi esperimenti ci sono, ma il perché non è ancora collegato. Quando arriva — con una prova dietro — lo trovi qui.",en:"These experiments are here, but the why isn't linked yet. When it arrives — with a proof behind it — you'll find it here.",es:"Estos experimentos están aquí, pero el porqué aún no está vinculado. Cuando llega — con una prueba detrás — lo encuentras aquí."})+'</p>';
+      var _soloCant=!prota.length && !comp.length;
+      h+='<div class="lab-grp comp">'+_L(_soloCant?{it:"Ricette",en:"Recipes",es:"Recetas"}:{it:"Altre ricette",en:"More recipes",es:"Más recetas"})+'</div>';
       h+='<div class="esp-list esp-extra" id="g-cant" hidden>'+cantiere.map(cardExp).join('')+'</div>';
       h+='<button type="button" class="mostra-tutti" data-tgt="g-cant">'
-        +_L({it:"Mostra gli esperimenti in costruzione",en:"Show the in-progress experiments",es:"Mostrar los experimentos en construcción"})+' ('+cantiere.length+') →</button>';
+        +_L(_soloCant?{it:"Mostra le ricette",en:"Show the recipes",es:"Mostrar las recetas"}:{it:"Mostra le altre ricette",en:"Show the other recipes",es:"Mostrar las otras recetas"})+' ('+cantiere.length+') →</button>';
     }
     h+='</section>';
     el("vista-lista").innerHTML=h;
@@ -1267,30 +1361,38 @@
   }
 
   // ---------- AVVIO ----------
-  getJSON("/v1/foto-ingrediente-nuovo/"+encodeURIComponent(NOME_VISTA)).then(function(f){ if(f&&f.url) FOTO=f; }, function(){}).then(function(){
-  getJSON("/v1/ingrediente/"+encodeURIComponent(ING)).then(function(ingr){
-    getJSON("/v1/composti/"+encodeURIComponent(ING)).then(function(comp){ COMPOSTI=comp; }, function(){}).then(function(){
-    getJSON("/v1/profilo-gusto/"+encodeURIComponent(ING)+"?lang="+(window._lang||"it")).then(function(gusto){
-      getJSON("/v1/ingrediente/"+encodeURIComponent(ING)+"/protocolli").then(function(prot){
-        var esps=(prot&&prot.esperimenti)||[];
-        Promise.all(esps.map(function(e){
-          return getJSON("/v1/protocollo/"+encodeURIComponent(e.id)).then(function(d){ DETT[e.id]=d; });
-        })).then(function(){
-          _STATO.ingr=ingr; _STATO.gusto=gusto; _STATO.esps=esps; _STATO.detId=null;
-          // Nessun esperimento: forse è una PREPARAZIONE (cocktail/piatto). Provo la ricetta vera.
-          if(!esps.length){
-            getJSON("/v1/preparazione/"+encodeURIComponent(ING)).then(function(prep){
-              if(prep && prep.trovato && prep.match==="esatto"){ _STATO.prep=prep; renderPreparazione(prep); }
-              else { renderLista(ingr, gusto, esps); }
-            }, function(){ renderLista(ingr, gusto, esps); });
-          } else {
-            renderLista(ingr, gusto, esps);
-          }
-        });
-      });
-    });
-    });
+  // Lab veloce (25/12): prima 5 chiamate in fila e poi 32 dettagli dei protocolli (3-4 s per il
+  // pomodoro). Ora le 5 partono insieme e i dettagli arrivano nella stessa risposta dei protocolli
+  // (?dettagli=1, stessa funzione del server della rotta singola). Un dettaglio che manca nel blocco
+  // (server vecchio, errore su quel protocollo) si chiede alla rotta singola come prima. La pagina
+  // si disegna quando c'e' tutto, come prima: stesso contenuto, stesso ordine, solo meno attesa.
+  function _caricaDettagli(prot, esps){
+    var blocco=(prot && prot.dettagli && typeof prot.dettagli==="object") ? prot.dettagli : {};
+    return Promise.all(esps.map(function(e){
+      if(Object.prototype.hasOwnProperty.call(blocco, e.id)){ DETT[e.id]=blocco[e.id]; return null; }
+      return getJSON("/v1/protocollo/"+encodeURIComponent(e.id)).then(function(d){ DETT[e.id]=d; });
+    }));
+  }
+  var _pFoto=getJSON("/v1/foto-ingrediente-nuovo/"+encodeURIComponent(NOME_VISTA)).then(function(f){ if(f&&f.url) FOTO=f; }, function(){});
+  var _pIngr=getJSON("/v1/ingrediente/"+encodeURIComponent(ING));
+  var _pComp=getJSON("/v1/composti/"+encodeURIComponent(ING)).then(function(comp){ COMPOSTI=comp; }, function(){});
+  var _pGusto=getJSON("/v1/profilo-gusto/"+encodeURIComponent(ING)+"?lang="+(window._lang||"it"));
+  var _pEsps=getJSON("/v1/ingrediente/"+encodeURIComponent(ING)+"/protocolli?dettagli=1").then(function(prot){
+    var esps=(prot&&prot.esperimenti)||[];
+    return _caricaDettagli(prot, esps).then(function(){ return esps; });
   });
+  Promise.all([_pFoto, _pIngr, _pComp, _pGusto, _pEsps]).then(function(v){
+    var ingr=v[1], gusto=v[3], esps=v[4];
+    _STATO.ingr=ingr; _STATO.gusto=gusto; _STATO.esps=esps; _STATO.detId=null;
+    // Nessun esperimento: forse è una PREPARAZIONE (cocktail/piatto). Provo la ricetta vera.
+    if(!esps.length){
+      getJSON("/v1/preparazione/"+encodeURIComponent(ING)).then(function(prep){
+        if(prep && prep.trovato && prep.match==="esatto"){ _STATO.prep=prep; renderPreparazione(prep); }
+        else { renderLista(ingr, gusto, esps); }
+      }, function(){ renderLista(ingr, gusto, esps); });
+    } else {
+      renderLista(ingr, gusto, esps);
+    }
   });
 })();
 </script>

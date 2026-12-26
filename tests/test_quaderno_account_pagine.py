@@ -39,6 +39,7 @@ AIUTI = {
     "static/quaderno-sposta.js": ("intestazioni(",),   # domanda e «sì» dello spostamento (giro 2)
     "static/menu-nuovo.js": ("hdrQuaderno(",),
     "static/matter-planner.js": ("_plIdentita(",),
+    "templates/banco-food-cost.html": ("H(",),          # PR food-cost-piatto: listino, salva, riapri
 }
 
 
@@ -131,7 +132,9 @@ def _casi():
     mn = leggi("static/menu-nuovo.js")
     pl = leggi("static/matter-planner.js")
     qs = leggi("static/quaderno-sposta.js")
+    fc = leggi("templates/banco-food-cost.html")
     return [
+        ("banco-food-cost#H", "\n".join(estrai_funzione(fc, x) for x in ("function _uuid(", "function devId(", "function token(", "function H(")), "H()"),
         ("quaderno-nuovo#_h", "\n".join(estrai_funzione(q, x) for x in ("function _uuid(", "function _dev(", "function _h(")), "_h()"),
         ("lab-esperimento#_idH", "\n".join(estrai_funzione(lab, x) for x in ("function _uuid(", "function _devId(", "function _idH(")), "_idH()"),
         ("componi-nuovo#idH", "\n".join(estrai_funzione(co, x) for x in ("function devId(", "function idH(")), "idH()"),
@@ -175,15 +178,24 @@ def test_spostamento_solo_col_si_nelle_pagine():
     assert qs.count("fetch(\"/v1/quaderno2/dispositivo/sposta\"") == 1
     i = qs.index('si.addEventListener("click"')
     assert qs.index("fetch(\"/v1/quaderno2/dispositivo/sposta\"") > i
-    # giro 3: il «sì» manda gli id esatti dell'anteprima, non la firma
-    assert "body: JSON.stringify({ ids: d.ids || [] })" in qs and "{ firma: d.firma }" not in qs
+    # giro 3: il «sì» manda gli id esatti dell'anteprima, non la firma (PR misure-consenso: anche
+    # quelli della Memoria del banco e dello stato dei fenomeni, ids_banco)
+    assert "body: JSON.stringify({ ids: (d.ids || []).concat(d.ids_banco || []) })" in qs
+    assert "{ firma: d.firma }" not in qs
+    # due «sì» insieme dallo stesso account: il 409 «riprova» ricarica l'anteprima e lo dice (IT/EN/ES)
+    assert 'res.status === 409 && res.j.codice === "riprova"' in qs
+    for testo in ("Riprova: un altro dispositivo sta spostando gli stessi dati.",
+                  "Try again: another device is moving the same data.",
+                  "Inténtalo de nuevo: otro dispositivo está pasando los mismos datos."):
+        assert testo in qs, testo
     no = estrai_funzione(qs[qs.index('no.addEventListener("click", function'):], "function")
     assert "fetch" not in no and "segnaRifiuto" in no
     assert "setItem(\"matter_device_id\"" not in qs and "setItem('matter_device_id'" not in qs   # non crea device_id
     for testo in ("Sì, sono mie: spostale", "No, lasciale su questo telefono", "Yes, they're mine: move them",
                   "No, leave them on this phone", "Sí, son mías: pásalas", "No, déjalas en este teléfono"):
         assert testo in qs, testo
-    for f, slot in (("templates/account-nuovo.html", "acc-quaderno-sposta"), ("templates/quaderno-nuovo.html", "qd-sposta")):
+    for f, slot in (("templates/account-nuovo.html", "acc-quaderno-sposta"), ("templates/quaderno-nuovo.html", "qd-sposta"),
+                    ("templates/banco-profilo.html", "banco-sposta")):
         t = leggi(f)
         assert '<script src="/static/quaderno-sposta.js' in t and 'id="%s"' % slot in t, f
         assert "MatterQuadernoSposta.monta(" in t, f

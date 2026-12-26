@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Collega Cifra — Matter Bench</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/matter3.css?v=5">
+<style>
+  /* D0 M2 — pagina di consenso (D0 v2 §2.2). Nessun dato nell'HTML: il testo arriva dal server
+     con la sessione e si mostra SOLO con textContent. Mobile-first a 390px. */
+  .cl-box{margin-top:18px;background:var(--panel);border:1px solid var(--riga);border-radius:var(--r);padding:14px 15px}
+  .cl-box[hidden],.cl-stato[hidden]{display:none}
+  .cl-titolo{font-family:var(--display);font-weight:800;font-size:22px;margin:8px 0 0;color:var(--ink);line-height:1.25}
+  .cl-righe{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:14px;line-height:1.45}
+  .cl-righe dt{color:var(--ink-soft);font-weight:600}
+  .cl-righe dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+  .cl-h{font-family:var(--sans);font-weight:700;font-size:14px;margin:0 0 6px;color:var(--ink)}
+  .cl-lista{margin:0;padding-left:18px;font-size:14px;line-height:1.5;color:var(--ink)}
+  .cl-lista li{margin:3px 0;overflow-wrap:anywhere}
+  .cl-avviso{border-color:var(--oxblood);color:var(--ink);font-size:14px;line-height:1.5;font-weight:600}
+  .cl-domanda{font-weight:700;font-size:15px;margin:18px 0 0;color:var(--ink)}
+  .cl-az{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .cl-az .btn{flex:1 1 150px;justify-content:center}
+  .cl-msg{margin-top:14px;font-size:14px;line-height:1.5;color:var(--ink)}
+  .cl-msg.err{color:var(--oxblood)}
+  .cl-stato{margin-top:18px;font-size:14px;line-height:1.5;color:var(--ink)}
+</style>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0E5A4F">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="Matter Bench — home">Matter<span class="bench">Bench</span></a>
+    <span class="eyebrow" data-i18n="tagline">la scienza del mestiere</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="section" aria-labelledby="cl-h">
+    <span class="eyebrow" id="cl-h" data-i18n="cl_eyebrow">Collegamento esterno</span>
+
+    <p class="cl-stato" id="cl-carico" data-i18n="cl_carico">Carico la richiesta…</p>
+
+    <div class="cl-stato" id="cl-accedi" hidden>
+      <p data-i18n="cl_accedi">Per collegare un servizio esterno devi prima accedere al tuo account Matter. Accedi, poi torna su questa pagina.</p>
+      <a class="btn btn--block" href="/account" data-i18n="cl_vai_account">Vai ad Account</a>
+    </div>
+
+    <div id="cl-consenso" hidden>
+      <h1 class="cl-titolo" id="cl-titolo"></h1>
+      <div class="cl-box"><dl class="cl-righe" id="cl-righe"></dl></div>
+      <div class="cl-box"><p class="cl-h" id="cl-permessi-t"></p><ul class="cl-lista" id="cl-permessi"></ul></div>
+      <div class="cl-box"><p class="cl-h" id="cl-conseguenze-t"></p><ul class="cl-lista" id="cl-conseguenze"></ul></div>
+      <div class="cl-box cl-avviso" id="cl-avviso" role="note"></div>
+      <div class="cl-box"><p class="cl-h" id="cl-gia-t"></p><ul class="cl-lista" id="cl-gia"></ul></div>
+      <p class="cl-domanda" id="cl-domanda"></p>
+      <div class="cl-az">
+        <button type="button" class="btn btn--ghost" id="cl-no"></button>
+        <button type="button" class="btn" id="cl-si"></button>
+      </div>
+    </div>
+
+    <div class="cl-msg" id="cl-msg" hidden role="status" aria-live="polite"></div>
+    <a class="btn btn--block" id="cl-ritorno" hidden rel="noreferrer" data-i18n="cl_torna">Torna a Cifra</a>
+  </section>
+</main>
+
+<script>
+window.I18N_TITLE = {it:"Collega Cifra — Matter Bench", en:"Connect Cifra — Matter Bench", es:"Conectar Cifra — Matter Bench"};
+window.I18N_DICT = {
+  tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
+  cl_eyebrow: {it:"Collegamento esterno", en:"External connection", es:"Conexión externa"},
+  cl_carico: {it:"Carico la richiesta…", en:"Loading the request…", es:"Cargando la solicitud…"},
+  cl_accedi: {it:"Per collegare un servizio esterno devi prima accedere al tuo account Matter. Accedi, poi torna su questa pagina.", en:"To connect an external service you first need to sign in to your Matter account. Sign in, then come back to this page.", es:"Para conectar un servicio externo primero debes iniciar sesión en tu cuenta de Matter. Inicia sesión y vuelve a esta página."},
+  cl_vai_account: {it:"Vai ad Account", en:"Go to Account", es:"Ir a Cuenta"},
+  cl_torna: {it:"Torna a Cifra", en:"Back to Cifra", es:"Volver a Cifra"}
+};
+</script>
+<script src="/static/i18n-nuovo.js?v=2"></script>
+<script>
+(function(){
+  "use strict";
+  var K_RIC = "matter_collega_richiesta";   // solo in questa scheda (sessionStorage)
+  function $(id){ return document.getElementById(id); }
+  function LL(o){ return (typeof window._L === "function") ? window._L(o) : o.it; }
+  function tok(){ try{ return localStorage.getItem("matter_token") || ""; }catch(e){ return ""; } }
+
+  // L'id della richiesta arriva nell'indirizzo (flusso approvato, §2.1 passo 2): lo si legge e
+  // lo si toglie SUBITO dalla barra e dalla cronologia; resta solo in questa scheda.
+  var richiesta = "";
+  try{
+    var u = new URLSearchParams(location.search).get("richiesta");
+    if(u){ sessionStorage.setItem(K_RIC, u); history.replaceState(null, "", "/collega"); }
+    richiesta = sessionStorage.getItem(K_RIC) || "";
+  }catch(e){}
+
+  var dati = null, inVolo = false;
+  function msg(t, err){ var m=$("cl-msg"); m.hidden=!t; m.textContent=t||""; m.className="cl-msg"+(err?" err":""); }
+  function mostra(id){ ["cl-carico","cl-accedi","cl-consenso"].forEach(function(x){ $(x).hidden = (x!==id); }); }
+  function lista(el, voci){ el.textContent=""; voci.forEach(function(v){ var li=document.createElement("li"); li.textContent=v; el.appendChild(li); }); }
+  function errDi(stato){
+    if(stato===400) return LL({it:"Questa richiesta non è valida o è scaduta: ricomincia da Cifra.", en:"This request is invalid or has expired: start again from Cifra.", es:"Esta solicitud no es válida o ha caducado: empieza de nuevo desde Cifra."});
+    return LL({it:"Non è stato possibile completare l'operazione. Riprova tra poco.", en:"The operation could not be completed. Try again shortly.", es:"No se ha podido completar la operación. Inténtalo en breve."});
+  }
+
+  function render(){
+    var t = dati.testo;
+    $("cl-titolo").textContent = t.titolo;
+    var dl = $("cl-righe"); dl.textContent = "";
+    t.righe.forEach(function(r){
+      var dt=document.createElement("dt"), dd=document.createElement("dd");
+      dt.textContent=r[0]; dd.textContent=r[1]; dl.appendChild(dt); dl.appendChild(dd);
+    });
+    $("cl-permessi-t").textContent = t.permessi_titolo; lista($("cl-permessi"), t.permessi);
+    $("cl-conseguenze-t").textContent = t.conseguenze_titolo; lista($("cl-conseguenze"), t.conseguenze);
+    $("cl-avviso").textContent = t.avviso;
+    $("cl-gia-t").textContent = t.gia_titolo; lista($("cl-gia"), t.gia_collegate);
+    $("cl-domanda").textContent = t.domanda;
+    $("cl-si").textContent = t.si; $("cl-no").textContent = t.no;
+    mostra("cl-consenso");
+  }
+
+  function carica(){
+    if(!richiesta){ mostra(""); msg(errDi(400), true); return; }
+    if(!tok()){ mostra("cl-accedi"); return; }
+    mostra("cl-carico");
+    fetch("/v1/collegamento/richiesta", {method:"POST",
+      headers:{"Content-Type":"application/json", "Authorization":"Bearer " + tok()},
+      body: JSON.stringify({richiesta: richiesta, lingua: (window._lang||"it")})
+    }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; }); })
+    .then(function(res){
+      if(res.s===200){ dati = res.j; msg(""); render(); return; }
+      if(res.s===401){ mostra("cl-accedi"); return; }
+      mostra(""); msg(errDi(res.s), true);
+    }).catch(function(){ mostra(""); msg(errDi(0), true); });
+  }
+
+  function fine(){ try{ sessionStorage.removeItem(K_RIC); }catch(e){} $("cl-consenso").hidden = true; }
+
+  $("cl-si").addEventListener("click", function(){
+    if(inVolo || !dati) return;
+    inVolo = true; $("cl-si").disabled = true;
+    fetch("/v1/collegamento/conferma", {method:"POST",
+      headers:{"Content-Type":"application/json", "Authorization":"Bearer " + tok(), "X-CSRF-Token": dati.csrf},
+      body: JSON.stringify({richiesta: richiesta, versione_testo: dati.versione_testo, impronta: dati.impronta, lingua: dati.lingua})
+    }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; }); })
+    .then(function(res){
+      inVolo = false; $("cl-si").disabled = false;
+      if(res.s===200){
+        fine();
+        msg(LL({it:"Fatto: Cifra è collegata al tuo account Matter. Puoi scollegarla quando vuoi da Account → Collegamenti.", en:"Done: Cifra is connected to your Matter account. You can disconnect it whenever you want from Account → Connections.", es:"Hecho: Cifra está conectada a tu cuenta de Matter. Puedes desconectarla cuando quieras desde Cuenta → Conexiones."}));
+        if(res.j.ritorno){ var a=$("cl-ritorno"); a.href=res.j.ritorno; a.hidden=false; }
+        return;
+      }
+      if(res.s===409){
+        msg(LL({it:"Il testo del consenso è cambiato nel frattempo: te lo mostro di nuovo, rileggilo prima di confermare.", en:"The consent text changed in the meantime: here it is again, read it before confirming.", es:"El texto del consentimiento cambió mientras tanto: aquí está de nuevo, léelo antes de confirmar."}), true);
+        carica(); return;
+      }
+      if(res.s===401){ mostra("cl-accedi"); return; }
+      msg(errDi(res.s), true);
+    }).catch(function(){ inVolo = false; $("cl-si").disabled = false; msg(errDi(0), true); });
+  });
+
+  $("cl-no").addEventListener("click", function(){
+    fine();
+    msg(LL({it:"Non hai collegato niente. Puoi chiudere questa pagina.", en:"Nothing was connected. You can close this page.", es:"No has conectado nada. Puedes cerrar esta página."}));
+  });
+
+  // cambio lingua: il testo si richiede nella lingua nuova (nuova impronta)
+  window.onI18nApply = function(){ if(dati && !$("cl-consenso").hidden) carica(); };
+  carica();
+})();
+</script>
+</body>
+</html>

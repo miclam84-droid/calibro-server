@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Collegamenti — Matter Bench</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/matter3.css?v=5">
+<style>
+  /* D0 M2 — Account → Collegamenti: i servizi esterni collegati all'account, «Scollega» e il
+     registro degli accessi. Testi dal server solo con textContent. */
+  .co-titolo{font-family:var(--display);font-weight:800;font-size:22px;margin:8px 0 0;color:var(--ink)}
+  .co-intro{font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0}
+  .co-card{margin-top:14px;background:var(--panel);border:1px solid var(--riga);border-radius:var(--r);padding:13px 14px}
+  .co-card h2{font-family:var(--sans);font-weight:700;font-size:15px;margin:0;color:var(--ink);overflow-wrap:anywhere}
+  .co-riga{font-size:13px;color:var(--ink-soft);line-height:1.5;margin:6px 0 0;overflow-wrap:anywhere}
+  .co-chip{display:inline-block;font-size:12px;font-weight:600;border-radius:var(--r-pill);padding:3px 10px;background:var(--tint);color:var(--ink-soft)}
+  .co-chip.attivo{background:var(--verde);color:#fff}
+  .co-az{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .co-az .btn{flex:1 1 140px;justify-content:center}
+  .co-scollega{background:var(--oxblood);border-color:var(--oxblood);color:#fff}
+  .co-reg{margin-top:10px;font-size:13px}
+  .co-reg summary{cursor:pointer;font-weight:600;color:var(--ink)}
+  .co-reg ul{margin:8px 0 0;padding-left:18px;color:var(--ink-soft);line-height:1.45}
+  .co-reg li{overflow-wrap:anywhere}
+  .co-msg{margin-top:14px;font-size:14px;line-height:1.5;color:var(--ink)}
+  .co-msg.err{color:var(--oxblood)}
+  .co-link{display:inline-block;margin-top:18px;font-weight:600;font-size:14px;color:var(--verde-testo)}
+  [hidden]{display:none !important}
+</style>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0E5A4F">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="Matter Bench — home">Matter<span class="bench">Bench</span></a>
+    <span class="eyebrow" data-i18n="tagline">la scienza del mestiere</span>
+  </div>
+</header>
+<main class="wrap">
+  <section class="section" aria-labelledby="co-t">
+    <span class="eyebrow"><a href="/account" data-i18n="co_account">Account</a></span>
+    <h1 class="co-titolo" id="co-t" data-i18n="co_titolo">Collegamenti</h1>
+    <p class="co-intro" data-i18n="co_intro">I servizi esterni a cui hai permesso di leggere dati del tuo account Matter. Ogni accesso viene registrato. Scollegare vale subito.</p>
+    <p class="co-intro" data-i18n="co_avviso">In questa versione Matter non separa i dati per sede: tutte le attività collegate a questo account vedono le stesse ricette.</p>
+    <div id="co-elenco" aria-live="polite"></div>
+    <div class="co-msg" id="co-msg" hidden role="status" aria-live="polite"></div>
+    <a class="co-link" href="/account/sicurezza" data-i18n="co_sicurezza">Sicurezza: revoca tutti i collegamenti esterni</a>
+  </section>
+</main>
+<script>
+window.I18N_TITLE = {it:"Collegamenti — Matter Bench", en:"Connections — Matter Bench", es:"Conexiones — Matter Bench"};
+window.I18N_DICT = {
+  tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
+  co_account: {it:"Account", en:"Account", es:"Cuenta"},
+  co_titolo: {it:"Collegamenti", en:"Connections", es:"Conexiones"},
+  co_intro: {it:"I servizi esterni a cui hai permesso di leggere dati del tuo account Matter. Ogni accesso viene registrato. Scollegare vale subito.", en:"The external services you allowed to read data from your Matter account. Every access is recorded. Disconnecting takes effect immediately.", es:"Los servicios externos a los que permitiste leer datos de tu cuenta de Matter. Cada acceso queda registrado. Desconectar tiene efecto inmediato."},
+  co_avviso: {it:"In questa versione Matter non separa i dati per sede: tutte le attività collegate a questo account vedono le stesse ricette.", en:"In this version Matter does not separate data by location: all the businesses connected to this account see the same recipes.", es:"En esta versión Matter no separa los datos por local: todos los negocios conectados a esta cuenta ven las mismas recetas."},
+  co_sicurezza: {it:"Sicurezza: revoca tutti i collegamenti esterni", en:"Security: revoke all external connections", es:"Seguridad: revocar todas las conexiones externas"}
+};
+</script>
+<script src="/static/i18n-nuovo.js?v=2"></script>
+<script>
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function LL(o){ return (typeof window._L === "function") ? window._L(o) : o.it; }
+  function tok(){ try{ return localStorage.getItem("matter_token") || ""; }catch(e){ return ""; } }
+  function el(tag, cls, txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+  function msg(t, err){ var m=$("co-msg"); m.hidden=!t; m.textContent=t||""; m.className="co-msg"+(err?" err":""); }
+  function data(iso){ if(!iso) return "—"; try{ return new Date(iso).toLocaleString(window._lang||"it"); }catch(e){ return iso; } }
+  var AMBITI = {"sicurezza:leggi": {it:"legge i profili di sicurezza calcolati da Matter", en:"reads the safety profiles calculated by Matter", es:"lee los perfiles de seguridad calculados por Matter"},
+                "ricette:leggi": {it:"legge le tue ricette e i loro profili", en:"reads your recipes and their profiles", es:"lee tus recetas y sus perfiles"}};
+  var CATEGORIE = {servizio_cifra: {it:"lettura di Cifra", en:"Cifra read", es:"lectura de Cifra"},
+                   azione_titolare: {it:"azione tua", en:"your action", es:"acción tuya"},
+                   rinnovo_revoca: {it:"rinnovo o revoca", en:"renewal or revocation", es:"renovación o revocación"},
+                   non_autorizzato: {it:"rifiutato", en:"refused", es:"rechazado"}};
+  var dati = null;
+  var ERR = {it:"Non è stato possibile completare l'operazione. Riprova tra poco.", en:"The operation could not be completed. Try again shortly.", es:"No se ha podido completar la operación. Inténtalo en breve."};
+  var ACCEDI = {it:"Accedi da Account per vedere i tuoi collegamenti.", en:"Sign in from Account to see your connections.", es:"Inicia sesión desde Cuenta para ver tus conexiones."};
+
+  function render(){
+    var box = $("co-elenco"); box.textContent = "";
+    if(!dati) return;
+    if(!dati.length){ box.appendChild(el("p", "co-intro", LL({it:"Nessun servizio esterno collegato.", en:"No external service connected.", es:"Ningún servicio externo conectado."}))); return; }
+    dati.forEach(function(c){
+      var card = el("div", "co-card");
+      card.appendChild(el("h2", null, c.attivita + " — " + c.conto));
+      var attivo = c.stato === "attivo";
+      card.appendChild(el("span", "co-chip" + (attivo ? " attivo" : ""), attivo ? LL({it:"Attivo", en:"Active", es:"Activa"}) : LL({it:"Scollegato", en:"Disconnected", es:"Desconectada"})));
+      card.appendChild(el("p", "co-riga", "Cifra: " + c.ambiti.map(function(a){ return AMBITI[a] ? LL(AMBITI[a]) : a; }).join("; ")));
+      card.appendChild(el("p", "co-riga", LL({it:"Collegato il ", en:"Connected on ", es:"Conectada el "}) + data(c.creato_il) + " · " + LL({it:"ultimo uso: ", en:"last use: ", es:"último uso: "}) + data(c.ultimo_uso_il)));
+      if(!attivo) card.appendChild(el("p", "co-riga", LL({it:"Scollegato il ", en:"Disconnected on ", es:"Desconectada el "}) + data(c.revocato_il)));
+      if(attivo){
+        var az = el("div", "co-az"), b = el("button", "btn co-scollega", LL({it:"Scollega", en:"Disconnect", es:"Desconectar"}));
+        b.type = "button";
+        b.addEventListener("click", function(){ conferma(card, c); });
+        az.appendChild(b); card.appendChild(az);
+      }
+      var reg = el("details", "co-reg");
+      reg.appendChild(el("summary", null, LL({it:"Registro accessi", en:"Access log", es:"Registro de accesos"}) + " (" + c.accessi.length + ")"));
+      var ul = el("ul");
+      c.accessi.forEach(function(a){ ul.appendChild(el("li", null, data(a.ts) + " · " + (CATEGORIE[a.categoria] ? LL(CATEGORIE[a.categoria]) : a.categoria) + " · " + (a.endpoint || "—") + " · " + (a.codice || ""))); });
+      reg.appendChild(ul); card.appendChild(reg);
+      box.appendChild(card);
+    });
+  }
+
+  // due passi dentro la pagina, nessuna finestra del browser
+  function conferma(card, c){
+    var vecchio = card.querySelector(".co-az"); vecchio.textContent = "";
+    vecchio.appendChild(el("p", "co-riga", LL({it:"Scollegare " + c.attivita + "? Cifra smette subito di leggere.", en:"Disconnect " + c.attivita + "? Cifra stops reading immediately.", es:"¿Desconectar " + c.attivita + "? Cifra deja de leer de inmediato."})));
+    var no = el("button", "btn btn--ghost", LL({it:"Annulla", en:"Cancel", es:"Cancelar"})); no.type="button";
+    var si = el("button", "btn co-scollega", LL({it:"Sì, scollega", en:"Yes, disconnect", es:"Sí, desconectar"})); si.type="button"; si.id = "co-si-" + c.id;
+    no.addEventListener("click", render);
+    si.addEventListener("click", function(){
+      si.disabled = true;
+      fetch("/v1/account/collegamenti/scollega", {method:"POST", headers:{"Content-Type":"application/json", "Authorization":"Bearer " + tok()},
+        body: JSON.stringify({collegamento_id: c.id})})
+      .then(function(r){ if(!r.ok) throw r.status; msg(LL({it:"Scollegato.", en:"Disconnected.", es:"Desconectada."})); carica(); })
+      .catch(function(){ si.disabled = false; msg(LL(ERR), true); });
+    });
+    vecchio.appendChild(no); vecchio.appendChild(si);
+  }
+
+  function carica(){
+    if(!tok()){ msg(LL(ACCEDI)); return; }
+    fetch("/v1/account/collegamenti", {headers:{"Authorization":"Bearer " + tok()}})
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; }); })
+    .then(function(res){
+      if(res.s===200){ dati = res.j.collegamenti || []; render(); return; }
+      msg(res.s===401 ? LL(ACCEDI) : LL(ERR), res.s!==401);
+    }).catch(function(){ msg(LL(ERR), true); });
+  }
+  window.onI18nApply = function(){ render(); };
+  carica();
+})();
+</script>
+</body>
+</html>

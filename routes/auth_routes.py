@@ -2,11 +2,11 @@
 # routes/auth_routes.py — endpoint autenticazione utenti.
 # Dipende da: db, auth, notifiche, utils.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, secrets, logging
 from flask import Blueprint, request, jsonify
 
 from db import _get_conn, _release_conn
-from routes.stato import merge_device_su_utente
 from auth import (_hash_pw, _verifica_pw, _genera_token, _utente_da_token,
                   _init_account_tables, _e_hash_legacy)
 from notifiche import _invia_email_resend, _invia_email_resend_esito, _solo_sigla
@@ -30,34 +30,6 @@ def _matter_base_url():
                    "(verifica email / reset password). Configurare la variabile d'ambiente.")
         return None
     return base.rstrip("/")
-
-
-def _unisci_dispositivo_dopo_commit(dev, user_id, dove):
-    """Unione dei dati del device anonimo con l'account (merge_device_su_utente), da chiamare
-    SOLO dopo conn.commit() della verifica email o del login, con la connessione già restituita.
-
-    Perché dopo (revisore 19/12 notte): l'unione usa una connessione sua e come prima istruzione
-    controlla che l'account sia attivo leggendo i dati COMMITTATI (auth.blocca_account). Prima
-    del commit della verifica l'account risulta ancora attivo=FALSE e l'unione non faceva niente.
-    Ora quel controllo è anche la verifica che l'attivazione sia davvero committata: se non lo
-    vede, l'esito è "account_non_attivo" (es. cancellazione arrivata nel frattempo) e si logga.
-    Un errore dell'unione resta separato: si logga e si va avanti, la risposta della verifica
-    (o del login) non cambia. I dati non uniti restano sul device, nulla si perde."""
-    if not dev:
-        return None
-    try:
-        esito = merge_device_su_utente(dev, user_id)
-    except Exception:
-        _log.exception("%s: unione device→account non riuscita (errore inatteso), utente %s; "
-                       "verifica/login già completati, dati rimasti sul device.", dove, user_id)
-        return "errore"
-    if esito == "errore":
-        _log.error("%s: unione device→account annullata per errore del database, utente %s; "
-                   "verifica/login già completati, dati rimasti sul device.", dove, user_id)
-    elif esito == "account_non_attivo":
-        _log.warning("%s: unione device→account saltata, account %s non attivo dopo il commit "
-                     "(cancellato o bloccato nel frattempo).", dove, user_id)
-    return esito
 
 
 @bp.route("/v1/auth/registra", methods=["POST"])
@@ -149,7 +121,7 @@ def registra():
         lang_reg_fallback = (request.json or {}).get("lang","it")
         if "unique" in str(e).lower():
             return jsonify({"errore":_err("email_gia_registrata", lang_reg_fallback)}), 409
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 _MSG_VERIFICA_NON_DISPONIBILE = {
     "it": "Conferma dell'email momentaneamente non disponibile. Il link resta valido: riprova più tardi.",
@@ -217,11 +189,9 @@ def verifica_email_route():
         user_id, piano = attivato
         token_sess = _genera_token()
         cur.execute("INSERT INTO sessioni (token, user_id) VALUES (%s,%s)", (token_sess, user_id))
-        _dev = request.headers.get("X-Device-Id","").strip()
         conn.commit(); cur.close(); _release_conn(conn)
-        # Attivazione, link usato e sessione sono committati: solo ora l'unione col device
-        # (revisore 19/12 notte). Un suo errore non tocca la verifica già completata.
-        _unisci_dispositivo_dopo_commit(_dev, user_id, "verifica-email")
+        # Nessuna unione automatica dei dati anonimi di questo telefono: passano sull'account
+        # solo con il sì dell'utente (routes/quaderno_unico.py, PR misure-consenso).
         # Invia email di benvenuto
         lang_w = request.args.get("lang","it")
         base_w = _matter_base_url()  # accessoria: se manca, loggato e saltata (vedi sotto)
@@ -269,7 +239,7 @@ def verifica_email_route():
         _conf_msg = {"en":"Email confirmed. Welcome to Matter Lab.", "es":"Email confirmado. Bienvenido a Matter Lab."}.get(lang_conf, "Email confermata. Benvenuto in Matter Lab.")
         return jsonify({"ok":True,"token":token_sess,"piano":piano or "free","messaggio":_conf_msg})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/auth/login", methods=["POST"])
 def login():
@@ -305,13 +275,11 @@ def login():
                 pass
         token = _genera_token()
         cur.execute("INSERT INTO sessioni (token, user_id) VALUES (%s,%s)", (token, user_id))
-        _dev = request.headers.get("X-Device-Id","").strip()
         conn.commit(); cur.close(); _release_conn(conn)
-        # merge stato-fenomeno dal device anonimo all'account, DOPO il commit della sessione
-        _unisci_dispositivo_dopo_commit(_dev, user_id, "login")
+        # niente unione automatica dal telefono: solo col sì (routes/quaderno_unico.py)
         return jsonify({"token":token,"piano":piano})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/auth/reset-richiesta", methods=["POST"])
 def reset_richiesta():
@@ -419,7 +387,7 @@ def reset_conferma():
         conn.commit(); cur.close(); _release_conn(conn)
         return jsonify({"ok":True,"messaggio":"Password aggiornata. Puoi fare login con la nuova password."})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/auth/cancella-account", methods=["DELETE"])
 def cancella_account():

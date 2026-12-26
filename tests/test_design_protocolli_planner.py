@@ -66,13 +66,14 @@ def test_planner_fornisce_t():
     assert "window._t" in t and "ph_escludi" in t
 
 
-def test_planner_resta_raggiungibile_solo_per_url():
-    """Nessuna pagina lo linka (come prima): questa PR non aggiunge link."""
+def test_planner_linkato_solo_dalla_home():
+    """Giro 23/12 (PR home-ingressi): il Planner ha il suo ingresso nella home, porta «Progetta».
+    Prima nessuna pagina lo linkava; ora lo linka la home, e solo lei."""
     import glob
     import os
     linkato = [os.path.basename(p) for p in glob.glob(os.path.join(RADICE, "templates", "*.html"))
                if 'href="/planner-nuovo"' in open(p, encoding="utf-8").read()]
-    assert linkato == [], linkato
+    assert linkato == ["home-nuova.html"], linkato
 
 
 def test_regola_nota_interna_dichiarata_e_stretta():

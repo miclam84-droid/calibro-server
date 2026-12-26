@@ -23,6 +23,7 @@
 #   - backup in _backup_gusti_base + transazione. DRY-RUN di default; scrive
 #     solo con &esegui=1. Match per ID nodo (esatto), non per nome.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -216,7 +217,7 @@ def deriva_gusti_base():
                 conn.rollback()
             except Exception:
                 pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             try:

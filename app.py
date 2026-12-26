@@ -176,6 +176,7 @@ from routes.componi_nuovo import bp_componi_nuovo; app.register_blueprint(bp_com
 from routes.menu_nuovo import bp_menu_nuovo; app.register_blueprint(bp_menu_nuovo)  # FRONTEND R4b: Menu /menu-nuovo (assembla le preparazioni salvate, niente voci inventate, isolata)
 from routes.causa_nuovo import bp_causa_nuovo; app.register_blueprint(bp_causa_nuovo)  # FRONTEND R4b: Causa /causa-nuovo (percorso diagnostico, ipotesi non certezze, isolata)
 from routes.account_nuovo import bp_account_nuovo; app.register_blueprint(bp_account_nuovo)  # FRONTEND: Account /account (iscrizione, accesso, verifica email, reset password; aggancia auth_routes esistenti, isolata)
+from routes.collegamento_rotte import bp_collegamento; app.register_blueprint(bp_collegamento)  # D0 M2: consenso, scambio, rinnovo, revoca del collegamento Matter–Cifra; pagine /collega, /account/collegamenti, /account/sicurezza
 from routes.foto_nuovo import bp_foto_nuovo; app.register_blueprint(bp_foto_nuovo)  # FRONTEND R5: foto ingredienti /v1/foto-ingrediente-nuovo (isolato dal FE vecchio; su cerca_immagine, credito sempre, {url:null} onesto)
 from routes.chat_nuovo import bp_chat_nuovo; app.register_blueprint(bp_chat_nuovo)  # FRONTEND R6: "Chiedi a Matter" /chiedi-nuovo (chat anonima sul backend esistente POST /chiedi con X-Device-Id, errori onesti, isolata)
 from routes.analizza import bp_analizza; app.register_blueprint(bp_analizza)  # FRONTEND: "Analizza la tua preparazione" /analizza (ingresso strutturato ingredienti+passaggi -> compone domanda e riusa POST /chiedi; nessun motore nuovo, isolata)
@@ -281,25 +282,22 @@ def _oss_teardown(exc):
 def _handle_uncaught(e):
     """Handler globale: qualsiasi eccezione non gestita non restituisce più
     uno stack trace crudo, ma una risposta pulita. JSON per le API, testo per il resto.
-    L'eccezione è già loggata da teardown_request."""
+    L'eccezione si registra qui (errori_interni.registra: log del server ripulito + Sentry)."""
     from werkzeug.exceptions import HTTPException
     # lascio passare i 4xx voluti (404, 403, 400...) senza trasformarli
     if isinstance(e, HTTPException) and e.code and e.code < 500:
         return e
-    # registro l'eccezione su Sentry PRIMA di restituire la risposta pulita.
-    # (l'handler cattura tutto, quindi senza questo Sentry non vedrebbe l'errore)
-    try:
-        import sentry_sdk
-        sentry_sdk.capture_exception(e)
-    except Exception:
-        pass
+    # PR errori-generici: il dettaglio (ripulito) va nel log del server e su Sentry con un codice
+    # di riferimento; al client solo il messaggio generico nella sua lingua, con lo stesso codice.
+    import errori_interni as _ei
+    msg, rif = _ei.errore_con_rif(e)
     try:
         p = request.path or ""
     except Exception:
         p = ""
     if p.startswith("/v1/") or p in ("/chiedi", "/calcola", "/nodo") or p.startswith("/api/"):
-        return jsonify({"errore": "Si è verificato un problema temporaneo. Riprova tra poco."}), 500
-    return "Si è verificato un problema temporaneo. Riprova tra poco.", 500
+        return jsonify({"errore": msg, "rif": rif}), 500
+    return msg, 500
 
 
 _PAGINA_404 = """<!doctype html><html lang="it"><head><meta charset="utf-8">
@@ -663,6 +661,42 @@ def init_db():
             click.echo(f"ERRORE: {e}")
     else:
         click.echo("DATABASE_URL non impostato — skip")
+
+@app.cli.command("migra-collegamento")
+@click.option("--prova", is_flag=True, help="Esegue tutto in una transazione e la annulla.")
+def migra_collegamento(prova):
+    """D0 M1: crea (idempotente) le 5 tabelle del collegamento Matter–Cifra.
+    SOLO a mano e SOLO con autorizzazione esplicita: dalla Console Railway
+    `flask migra-collegamento --prova`, poi `flask migra-collegamento`. Non parte all'avvio."""
+    import collegamento as _coll
+    import config as _cfg
+    if not _cfg.DATABASE_URL:
+        click.echo("DATABASE_URL non impostato — nessuna modifica")
+        return
+    from db import connessione
+    with connessione() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = current_schema() AND table_name = ANY(%s)", (list(_coll.TABELLE),))
+        prima = sorted(r[0] for r in cur.fetchall())
+        _coll.assicura_schema(cur)
+        # IF NOT EXISTS salta in silenzio una tabella già esistente con un'altra struttura:
+        # prima di dichiarare riuscito si confronta la struttura VERA con quella attesa.
+        differenze = _coll.verifica_schema(cur)
+        if differenze:
+            conn.rollback()
+            click.echo("ERRORE: le tabelle del collegamento esistono ma con una struttura diversa da "
+                       "quella attesa. Nessuna modifica salvata (annullato tutto). Non correggo da solo: "
+                       "serve una decisione a mano. Differenze:\n  - " + "\n  - ".join(differenze), err=True)
+            raise SystemExit(1)
+        if prova:
+            conn.rollback()
+            click.echo("PROVA: annullato. Struttura verificata. Tabelle già presenti: %s"
+                       % (", ".join(prima) or "nessuna"))
+            return
+        conn.commit()
+    click.echo("OK: tabelle del collegamento presenti e con la struttura attesa (%s). Già c'erano: %s"
+               % (", ".join(_coll.TABELLE), ", ".join(prima) or "nessuna"))
 
 @app.cli.command("import-usda")
 def import_usda():

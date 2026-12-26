@@ -1,13 +1,17 @@
 # ============================================================
 # routes/cifra.py — integrazione Matter→Cifra: ricette, token SSO, sicurezza, quaderno.
 # Dipende da: db, auth, cifra_utils, contenuto.
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 from db import carica_grafo, _dati, _get_conn, _release_conn
 from auth import _utente_da_token, _genera_token
 from cifra_utils import _auth_cifra, _stima_costo_categoria, _calcola_profilo_sicurezza
+from cifra_utils import chiave_servizio_ok, rifiuto_servizio, bearer_da_richiesta  # D0 M0
+from cifra_utils import (CONTRATTO_VERSIONE, normalizza_ingressi_sicurezza,  # contratto v0, #794
+                         testo_ingresso)
 from contenuto import _scheda_lang, _numero_bersaglio
 from config import DATABASE_URL
-import os, json, secrets, uuid
+import os, json, secrets, hashlib
 bp = Blueprint("cifra", __name__)
 
 
@@ -36,7 +40,7 @@ def quaderno_lista():
         cur.close(); _release_conn(conn)
         return jsonify({"esperimenti":rows,"totale":len(rows)})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/quaderno", methods=["POST"])
 def quaderno_salva():
@@ -91,7 +95,7 @@ def quaderno_salva():
         if conn is not None:
             try: conn.rollback(); _release_conn(conn)
             except Exception: pass
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/prezzi/<ingrediente>")
 def prezzi_ingrediente(ingrediente):
@@ -135,7 +139,7 @@ def prezzi_ingrediente(ingrediente):
         cur.close(); _release_conn(conn)
         return jsonify({"ingrediente":ingrediente,"prezzi":prezzi})
     except Exception as e:
-        return jsonify({"ingrediente":ingrediente,"prezzi":[],"errore":str(e)})
+        return jsonify({"ingrediente":ingrediente,"prezzi":[],"errore":_testo_errore(e)})
 
 @bp.route("/v1/quaderno/<int:exp_id>/costo", methods=["GET","POST"])
 def quaderno_calcola_costo(exp_id):
@@ -261,7 +265,7 @@ def quaderno_calcola_costo(exp_id):
             "fonte": "Matter Lab / ISMEA"
         })
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/ricetta/<int:exp_id>")
 def ricetta_per_cifra(exp_id):
@@ -310,7 +314,7 @@ def ricetta_per_cifra(exp_id):
             "nota": "Matter possiede la fisica. Cifra applica i prezzi reali del fornitore."
         })
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 # PULIZIA: era "/v1/ricette" — lo STESSO path di api.py (lista ricette del corpus). api_bp e'
 # registrato PRIMA di cifra_bp in app.py, quindi questo endpoint era IRRAGGIUNGIBILE: Cifra
@@ -342,50 +346,111 @@ def ricette_per_cifra():
             "ts": str(r[3])
         } for r in rows])
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
+
+# ── Contratto matter-cifra/v0, parte A (bozza 25/12): versione, errori, ingressi ──────────
+# Valgono per le tre rotte di sicurezza qui sotto (perimetro della #794).
+# Δ1: intestazione X-Matter-Contratto su ogni risposta (errori compresi) e campo «contratto».
+# Δ4: ingressi non validi -> 400 «ingresso_non_valido» (prima: 500 con float("abc")).
+# Δ5: errori con «codice» di lista chiusa; nei 500 testo generico + «rif», mai str(e).
+_MSG_ERRORE = {
+    "autenticazione_richiesta": {"it": "Autenticazione richiesta.", "en": "Authentication required.",
+                                 "es": "Autenticación requerida."},
+    "non_trovato": {"it": "Non trovato in Matter.", "en": "Not found in Matter.",
+                    "es": "No encontrado en Matter."},
+    "servizio_non_disponibile": {"it": "Servizio non disponibile. Riprova tra poco.",
+                                 "en": "Service unavailable. Please try again shortly.",
+                                 "es": "Servicio no disponible. Inténtalo de nuevo en breve."},
+    "errore_interno": {"it": "Si è verificato un problema interno. Riprova tra poco. Codice di riferimento: {rif}",
+                       "en": "An internal problem occurred. Please try again shortly. Reference code: {rif}",
+                       "es": "Se ha producido un problema interno. Inténtalo de nuevo en breve. Código de referencia: {rif}"},
+}
+_STATO_ERRORE = {"ingresso_non_valido": 400, "autenticazione_richiesta": 401, "non_trovato": 404,
+                 "servizio_non_disponibile": 503, "errore_interno": 500}
+
+
+def _lingua_contratto():
+    for v in (request.args.get("lang"), request.args.get("lingua"),
+              (request.headers.get("Accept-Language") or "")[:2]):
+        v = (v or "").strip().lower()[:2]
+        if v in ("it", "en", "es"):
+            return v
+    return "it"
+
+
+def _json_contratto(payload, stato=200):
+    """jsonify + versione del contratto nel corpo (se oggetto) e nell'intestazione."""
+    if isinstance(payload, dict):
+        payload = dict(payload, contratto=CONTRATTO_VERSIONE)
+    r = jsonify(payload)
+    r.status_code = stato
+    r.headers["X-Matter-Contratto"] = CONTRATTO_VERSIONE
+    return r
+
+
+def _errore_contratto(codice, testo=None, exc=None):
+    lang = _lingua_contratto()
+    rif = None
+    if codice == "errore_interno":
+        import logging
+        rif = secrets.token_hex(4).upper()
+        logging.getLogger("matter.errori").error(
+            "rif=%s rotta=%s eccezione=%s", rif, request.path, type(exc).__name__ if exc else "-",
+            exc_info=exc is not None)
+    if testo is None:
+        testo = _MSG_ERRORE[codice][lang].format(rif=rif)
+    return _json_contratto({"errore": testo, "codice": codice, "rif": rif}, _STATO_ERRORE[codice])
+
+
+def _service_key_ok():
+    # D0 M0: un solo aiutante per la chiave di servizio (cifra_utils.chiave_servizio_ok).
+    return chiave_servizio_ok()
+
 
 @bp.route("/v1/sicurezza", methods=["POST", "GET"], strict_slashes=False)
 def sicurezza_stateless():
     """SEC15 — Endpoint stateless per Cifra.
-    Calcola il profilo di sicurezza da parametri in input,
-    senza che la ricetta esista su Matter.
+    Restituisce il profilo di sicurezza da parametri in input, senza che la ricetta esista su Matter.
+    CONTENIMENTO 19/12: valutabile=false, nessuna durata (shelf_life_giorni=null),
+    flag_rischio="non_valutabile", metodo_conservazione=null. Vedi cifra_utils.
+    Contratto matter-cifra/v0 (25/12): aw, pH e temperatura solo in eco; ingressi non validi -> 400.
     Auth: Authorization: Bearer {MATTER_SERVICE_KEY} (no X-User-Email richiesta).
     Tollerante: accetta slash finale e GET (parametri via query string) oltre a POST.
     """
-    auth = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    service_key = os.environ.get("MATTER_SERVICE_KEY", "")
-    if not service_key or auth != service_key:
-        return jsonify({"errore": "autenticazione richiesta"}), 401
+    if not _service_key_ok():
+        return _errore_contratto("autenticazione_richiesta")
+    lang = _lingua_contratto()
+    try:
+        if request.method == "GET":
+            body = request.args.to_dict()
+        else:
+            body = request.get_json(silent=True)
+            if body is None and not request.get_data():
+                body = {}
+            if not isinstance(body, dict):
+                return _errore_contratto("ingresso_non_valido", testo_ingresso("corpo", lang))
+        val, err = normalizza_ingressi_sicurezza(body, lang)
+        if err:
+            return _errore_contratto("ingresso_non_valido", err)
+        nome       = body.get("nome")
+        disciplina = body.get("disciplina")
+        # Cifra manda "temperatura"; l'API interna usa "temperatura_conservazione_c". Accetta entrambi.
+        # Contenimento 19/12: temperatura assente resta None (prima diventava 4 °C).
+        temperatura = val["temperatura_conservazione_c"]
+        if temperatura is None:
+            temperatura = val["temperatura"]
+        ingredienti = body.get("ingredienti", [])  # lista [{nome, quantita_g}] — non usata nel calcolo
 
-    if request.method == "GET":
-        body = request.args.to_dict()
-        for k in ("ph", "brix", "aw", "idratazione", "temperatura_conservazione_c", "temperatura"):
-            if k in body:
-                try: body[k] = float(body[k])
-                except (ValueError, TypeError): body[k] = None
-    else:
-        body = request.json or {}
-    nome       = body.get("nome")
-    disciplina = body.get("disciplina")
-    ph         = body.get("ph")
-    brix       = body.get("brix")
-    aw         = body.get("aw")
-    idratazione = body.get("idratazione")
-    # Cifra manda "temperatura"; l'API interna usa "temperatura_conservazione_c". Accetta entrambi.
-    temperatura = body.get("temperatura_conservazione_c")
-    if temperatura is None:
-        temperatura = body.get("temperatura", 4.0)
-    ingredienti = body.get("ingredienti", [])  # lista [{nome, quantita_g}] — per ora loggata, non usata nel calcolo
-
-    profilo = _calcola_profilo_sicurezza(
-        ph=ph, brix=brix, aw=aw, idratazione=idratazione,
-        temperatura=temperatura, nome=nome, disciplina=disciplina
-    )
-    profilo["nome"] = nome
-    profilo["disciplina"] = disciplina
-    profilo["ingredienti_ricevuti"] = len(ingredienti)
-
-    return jsonify(profilo)
+        profilo = _calcola_profilo_sicurezza(
+            ph=val["ph"], brix=val["brix"], aw=val["aw"], idratazione=val["idratazione"],
+            temperatura=temperatura, nome=nome, disciplina=disciplina
+        )
+        profilo["nome"] = nome
+        profilo["disciplina"] = disciplina
+        profilo["ingredienti_ricevuti"] = len(ingredienti) if isinstance(ingredienti, list) else 0
+        return _json_contratto(profilo)
+    except Exception as e:
+        return _errore_contratto("errore_interno", exc=e)
 
 @bp.route("/v1/sicurezza/batch", methods=["POST"], strict_slashes=False)
 def sicurezza_batch():
@@ -395,57 +460,75 @@ def sicurezza_batch():
     Body (due forme accettate):
       {"disciplina": "bakery", "nomi": ["Panna fresca", "Lievito madre", "Cornetto"]}
       {"disciplina": "bakery", "articoli": [{"nome": "Panna fresca", "ph": 6.5, "aw": 0.98, "temperatura": 4}, ...]}
-    La forma "articoli" permette di passare i parametri fisici per articolo (profilo più preciso);
-    con i soli nomi il profilo è orientativo e generico (stesso comportamento di /v1/sicurezza con {nome, disciplina}).
-    Risposta: {"profili": {"Panna fresca": {<schema sicurezza>}, ...}, "totale": N}
+    CONTENIMENTO 19/12: nessuna durata ne' rischio per nessun articolo (valutabile=false),
+    con o senza parametri fisici; vedi cifra_utils._calcola_profilo_sicurezza.
+    Contratto v0: un articolo non valido rende 400 tutta la richiesta (nessun profilo parziale).
+    Risposta: {"contratto", "profili": {"Panna fresca": {<schema sicurezza>}, ...}, "totale": N}
     """
-    auth = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    service_key = os.environ.get("MATTER_SERVICE_KEY", "")
-    if not service_key or auth != service_key:
-        return jsonify({"errore": "autenticazione richiesta"}), 401
+    if not _service_key_ok():
+        return _errore_contratto("autenticazione_richiesta")
+    lang = _lingua_contratto()
+    try:
+        body = request.get_json(silent=True)
+        if body is None and not request.get_data():
+            body = {}
+        if not isinstance(body, dict):
+            return _errore_contratto("ingresso_non_valido", testo_ingresso("corpo", lang))
+        disciplina = body.get("disciplina")
+        articoli = body.get("articoli") or []
+        nomi = body.get("nomi") or []
+        for campo, v in (("articoli", articoli), ("nomi", nomi)):
+            if not isinstance(v, list):
+                return _errore_contratto("ingresso_non_valido", testo_ingresso("lista", lang, campo))
+        if disciplina is not None and not isinstance(disciplina, str):
+            return _errore_contratto("ingresso_non_valido", testo_ingresso("non_testo", lang, "disciplina"))
+        # se arrivano solo nomi, trattali come articoli senza parametri fisici
+        if nomi and not articoli:
+            articoli = nomi
 
-    body = request.json or {}
-    disciplina = body.get("disciplina")
-    articoli = body.get("articoli") or []
-    nomi = body.get("nomi") or []
-    # se arrivano solo nomi, trattali come articoli senza parametri fisici
-    if nomi and not articoli:
-        articoli = [{"nome": n} for n in nomi]
+        profili = {}
+        for art in articoli:
+            if isinstance(art, str):
+                art = {"nome": art}
+            if not isinstance(art, dict):
+                return _errore_contratto("ingresso_non_valido", testo_ingresso("articolo", lang))
+            val, err = normalizza_ingressi_sicurezza(art, lang)
+            if err:
+                nome_art = art.get("nome") if isinstance(art.get("nome"), str) else "?"
+                return _errore_contratto("ingresso_non_valido", "%s: %s" % (nome_art, err))
+            nome = (art.get("nome") or "").strip()
+            if not nome:
+                continue
+            temp = val["temperatura_conservazione_c"]
+            if temp is None:
+                temp = val["temperatura"]
+            disc = art.get("disciplina", disciplina)
+            p = _calcola_profilo_sicurezza(
+                ph=val["ph"], brix=val["brix"], aw=val["aw"],
+                idratazione=val["idratazione"], temperatura=temp,
+                nome=nome, disciplina=disc
+            )
+            p["nome"] = nome
+            p["disciplina"] = disc
+            p["contratto"] = CONTRATTO_VERSIONE
+            profili[nome] = p
 
-    profili = {}
-    for art in articoli:
-        if isinstance(art, str):
-            art = {"nome": art}
-        nome = (art.get("nome") or "").strip()
-        if not nome:
-            continue
-        temp = art.get("temperatura_conservazione_c")
-        if temp is None:
-            temp = art.get("temperatura", 4.0)
-        disc = art.get("disciplina", disciplina)
-        p = _calcola_profilo_sicurezza(
-            ph=art.get("ph"), brix=art.get("brix"), aw=art.get("aw"),
-            idratazione=art.get("idratazione"), temperatura=temp,
-            nome=nome, disciplina=disc
-        )
-        p["nome"] = nome
-        p["disciplina"] = disc
-        profili[nome] = p
-
-    return jsonify({"profili": profili, "totale": len(profili)})
+        return _json_contratto({"profili": profili, "totale": len(profili)})
+    except Exception as e:
+        return _errore_contratto("errore_interno", exc=e)
 
 @bp.route("/v1/ricetta/<int:exp_id>/sicurezza", strict_slashes=False)
 def ricetta_sicurezza(exp_id):
     """SEC14 — Profilo di sicurezza alimentare di un esperimento.
     Accetta sia token utente Matter che email+service key Cifra.
     Formato concordato con Cifra (tutti i campi nullable).
-    I valori sono stime orientative basate su modelli scientifici —
-    non sostituiscono test microbiologici né certificazioni professionali."""
+    CONTENIMENTO 19/12: valutabile=false, shelf_life_giorni=null, flag_rischio="non_valutabile".
+    Contratto v0: pH e temperatura sono quelli salvati dall'utente (eco), aw sempre null."""
     user_id = _auth_cifra()
     if not user_id:
-        return jsonify({"errore":"autenticazione richiesta"}), 401
+        return _errore_contratto("autenticazione_richiesta")
     if not DATABASE_URL:
-        return jsonify({"errore":"database non disponibile"}), 503
+        return _errore_contratto("servizio_non_disponibile")
     try:
         import psycopg2
         conn = _get_conn()
@@ -458,39 +541,61 @@ def ricetta_sicurezza(exp_id):
         row = cur.fetchone()
         cur.close(); _release_conn(conn)
         if not row:
-            return jsonify({"errore":"esperimento non trovato"}), 404
+            return _errore_contratto("non_trovato")
 
         (rid, nome, disc, ph, brix, abv,
          temp, idratazione, ingredienti, fenomeni) = row
 
         profilo = _calcola_profilo_sicurezza(
             ph=ph, brix=brix, aw=None, idratazione=idratazione,
-            temperatura=float(temp) if temp else 4.0,
+            temperatura=float(temp) if temp is not None else None,  # 0 °C resta 0
             nome=nome, disciplina=disc
         )
         profilo["id"] = rid
         profilo["nome"] = nome
         profilo["disciplina"] = disc
-        return jsonify(profilo)
+        return _json_contratto(profilo)
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return _errore_contratto("errore_interno", exc=e)
+
+# ── SSO Matter → Cifra (D0 M0, 25/12) ─────────────────────────────────────────────────────
+# Prima: token uuid4 salvato IN CHIARO con l'email; deep_link con matter_token e matter_email
+# nell'indirizzo (e il vecchio dominio di Cifra scritto nel codice); verify in GET con il token
+# nell'indirizzo, chiave confrontata con «!=», lettura e «brucia» in due passi (due verify
+# contemporanee potevano essere valide entrambe); verify restituiva l'email.
+# Ora:
+#   - token di 256 bit (secrets.token_urlsafe(32)); in database SOLO lo sha256 (colonna token);
+#   - nessun deep_link e nessuna email in nessuna risposta o indirizzo: il token si passa a
+#     Cifra nel corpo di una POST, mai in un URL (addendum D0, punto 2);
+#   - verify SOLO in POST, token nel corpo JSON; GET risponde 405 e, se l'indirizzo contiene un
+#     token, lo brucia (una credenziale finita in un URL si considera compromessa);
+#   - «brucia» atomico: UNA sola UPDATE … WHERE used=FALSE AND non scaduto … RETURNING;
+#   - chiave di servizio a tempo costante; 401 senza credenziale valida, 403 con la sessione
+#     di un utente Matter (autenticato ma non è il servizio).
+# La tabella sso_tokens resta com'è (nessuna modifica di schema): l'email rimane SOLO lì, lato
+# server, perché la cancellazione dell'account trova le righe per email. Fine con M4 (410).
+_SSO_DURATA_MINUTI = 15
+
+
+def _sha256(testo):
+    return hashlib.sha256(testo.encode("utf-8")).hexdigest()
+
 
 @bp.route("/v1/token/generate", methods=["POST"])
 def token_generate():
     """Genera un token monouso per SSO Matter → Cifra.
     Autenticato con token sessione Matter (utente loggato).
-    Body: {email, ricetta_id}
-    Returns: {token, expires_at}
+    Body: {ricetta_id} (facoltativo)
+    Returns: {token, expires_at} — niente email, niente deep_link (D0 M0).
     """
-    auth = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    user_id = _utente_da_token(auth)
+    user_id = _utente_da_token(bearer_da_richiesta())
     if not user_id:
         return jsonify({"errore": "non autenticato"}), 401
 
     data = request.get_json(silent=True) or {}
     ricetta_id = data.get("ricetta_id")
 
-    token = str(uuid.uuid4())
+    token = secrets.token_urlsafe(32)          # 256 bit
 
     conn = None
     try:
@@ -506,7 +611,7 @@ def token_generate():
         email = (_row_em[0] if _row_em and _row_em[0] else "").strip().lower()
         if not email:
             cur.close(); _release_conn(conn)
-            return jsonify({"errore": "email utente non disponibile"}), 409
+            return jsonify({"errore": "account non disponibile"}), 409
         # Crea tabella se non esiste
         cur.execute("""
             CREATE TABLE IF NOT EXISTS sso_tokens (
@@ -518,90 +623,88 @@ def token_generate():
                 created_at TIMESTAMP DEFAULT NOW()
             )
         """)
-        expires_at = datetime.datetime.utcnow() + datetime.timedelta(minutes=15)
+        expires_at = datetime.datetime.utcnow() + datetime.timedelta(minutes=_SSO_DURATA_MINUTI)
         cur.execute(
             "INSERT INTO sso_tokens (token, email, ricetta_id, expires_at) VALUES (%s, %s, %s, %s)",
-            (token, email, ricetta_id, expires_at)
+            (_sha256(token), email, ricetta_id, expires_at)     # D0 M0: solo lo sha256
         )
         conn.commit()
         cur.close()
         _release_conn(conn); conn = None
-        return jsonify({
-            "token": token,
-            "expires_at": expires_at.isoformat() + "Z",
-            "deep_link": f"https://cruscotto-production.up.railway.app/import?matter_token={token}&matter_email={email}" + (f"&ricetta_id={ricetta_id}" if ricetta_id else "")
-        })
+        r = jsonify({"token": token, "expires_at": expires_at.isoformat() + "Z"})
+        r.headers["Cache-Control"] = "no-store"
+        return r
     except Exception as e:
         if conn is not None:            # niente lucchetto lasciato preso (verifica finale #790)
             try: conn.rollback(); _release_conn(conn)
             except Exception: pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
-@bp.route("/v1/token/verify")
-def token_verify():
-    """Verifica un token SSO monouso (burn after read).
-    Autenticato con MATTER_SERVICE_KEY.
-    Query param: ?token=...
-    Returns: {valid, email, ricetta_id}
-    """
-    service_key = os.environ.get("MATTER_SERVICE_KEY", "")
-    auth = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
-    if not service_key or auth != service_key:
-        return jsonify({"errore": "non autorizzato"}), 403
 
-    token = request.args.get("token", "").strip()
-    if not token:
-        return jsonify({"valid": False, "errore": "token mancante"}), 400
-
+def _brucia_sso(token_chiaro):
+    """«Brucia» atomico: una sola UPDATE. Restituisce (trovato, ricetta_id).
+    Due verify contemporanee dello stesso token: Postgres serializza le due UPDATE sulla riga,
+    la seconda rilegge used=TRUE e non aggiorna niente → una sola valida."""
+    import datetime
+    conn = _get_conn()
     try:
-        import datetime
-        conn = _get_conn()
         cur = conn.cursor()
         cur.execute(
-            "SELECT email, ricetta_id, expires_at, used FROM sso_tokens WHERE token=%s",
-            (token,)
-        )
+            "UPDATE sso_tokens SET used=TRUE "
+            "WHERE token=%s AND used=FALSE AND expires_at > %s RETURNING ricetta_id",
+            (_sha256(token_chiaro), datetime.datetime.utcnow()))
         row = cur.fetchone()
-
-        if not row:
-            cur.close(); _release_conn(conn)
-            return jsonify({"valid": False, "errore": "token non trovato"})
-
-        email, ricetta_id, expires_at, used = row["email"] if hasattr(row, "__getitem__") else row
-
-        # Gestisci sia dict che tuple
-        if isinstance(row, dict):
-            email = row["email"]
-            ricetta_id = row["ricetta_id"]
-            expires_at = row["expires_at"]
-            used = row["used"]
-        else:
-            email, ricetta_id, expires_at, used = row
-
-        if used:
-            cur.close(); _release_conn(conn)
-            return jsonify({"valid": False, "errore": "token già usato"})
-
-        now = datetime.datetime.utcnow()
-        if isinstance(expires_at, str):
-            expires_at = datetime.datetime.fromisoformat(expires_at.replace("Z", ""))
-        if expires_at.tzinfo is not None:
-            expires_at = expires_at.replace(tzinfo=None)
-
-        if now > expires_at:
-            cur.close(); _release_conn(conn)
-            return jsonify({"valid": False, "errore": "token scaduto"})
-
-        # Burn — marca come usato
-        cur.execute("UPDATE sso_tokens SET used=TRUE WHERE token=%s", (token,))
         conn.commit()
         cur.close()
-        _release_conn(conn)
+        _release_conn(conn); conn = None
+        if not row:
+            return False, None
+        return True, (row["ricetta_id"] if isinstance(row, dict) else row[0])
+    finally:
+        if conn is not None:
+            try: conn.rollback(); _release_conn(conn)
+            except Exception: pass
 
-        return jsonify({
-            "valid": True,
-            "email": email,
-            "ricetta_id": ricetta_id
-        })
+
+@bp.route("/v1/token/verify", methods=["GET", "POST"])
+def token_verify():
+    """Verifica un token SSO monouso (burn after read). D0 M0.
+    Autenticato con MATTER_SERVICE_KEY (Authorization: Bearer), confronto a tempo costante.
+    SOLO POST, corpo JSON: {"token": "..."}. Returns: {valid, ricetta_id} — mai l'email.
+    GET → 405: il token non si passa nell'indirizzo; se c'è, viene bruciato.
+    """
+    if request.method == "GET":
+        tok_url = (request.args.get("token") or "").strip()
+        if tok_url and DATABASE_URL:
+            try:
+                _brucia_sso(tok_url)        # finito in un URL = compromesso
+            except Exception:
+                pass
+        r = jsonify({"errore": "metodo non ammesso: usa POST con il token nel corpo",
+                     "codice": "metodo_non_ammesso"})
+        r.status_code = 405
+        r.headers["Allow"] = "POST"
+        return r
+
+    rifiuto = rifiuto_servizio()
+    if rifiuto is not None:
+        return rifiuto
+
+    data = request.get_json(silent=True)
+    token = data.get("token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token.strip():
+        return jsonify({"valid": False, "errore": "token mancante", "codice": "ingresso_non_valido"}), 400
+    if not DATABASE_URL:
+        return jsonify({"valid": False, "errore": "database non disponibile"}), 503
+    try:
+        ok, ricetta_id = _brucia_sso(token.strip())
+        if not ok:
+            # una sola risposta per sconosciuto, scaduto o già usato
+            r = jsonify({"valid": False, "errore": "token non valido, scaduto o già usato",
+                         "codice": "token_non_valido"})
+        else:
+            r = jsonify({"valid": True, "ricetta_id": ricetta_id})
+        r.headers["Cache-Control"] = "no-store"
+        return r
     except Exception as e:
-        return jsonify({"valid": False, "errore": str(e)}), 500
+        return jsonify({"valid": False, "errore": _testo_errore(e)}), 500

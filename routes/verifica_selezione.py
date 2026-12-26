@@ -1,6 +1,7 @@
 """Strumento admin di VERIFICA della selezione del fenomeno (Q1, approvato dal revisore il 17/12/2026).
 Solo lettura: connessione al database read-only, nessuna scrittura (nemmeno il registro costi),
 nessun effetto sulla chat pubblica. Protetto dalla chiave admin nell'header X-Admin-Secret."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import hmac
 import json
 import os
@@ -62,7 +63,7 @@ def esegui():
             try:
                 r = V.verifica_domanda(fen, q)
             except Exception as e:  # l'errore si riporta, non si nasconde
-                r = {"errore": str(e)[:200]}
+                r = {"errore": _testo_errore(e)}
             r["secondi"] = round(time.time() - t0, 2)
             giri.append(r)
         risultati.append({"id": d.get("id"), "q": q, "giri": giri})

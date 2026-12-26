@@ -197,7 +197,7 @@
   </section>
 
   <footer data-i18n-html="footer">
-    <b>Archivio unico del Quaderno.</b> L'identità è la tua (account o dispositivo): i tuoi appunti non si incrociano con quelli di nessun altro. Niente dati finti — se non c'è ancora nulla, lo dice.
+    <b>Archivio unico del Quaderno.</b> I tuoi appunti sono legati al tuo account o a questo dispositivo e restano separati da quelli degli altri.
   </footer>
 </main>
 
@@ -232,12 +232,12 @@ window.I18N_DICT = {
   btn_indietro: {it:"← Tutti gli appunti", en:"← All notes", es:"← Todas las notas"},
   btn_modifica: {it:"Modifica", en:"Edit", es:"Editar"},
   btn_archivia: {it:"Archivia", en:"Archive", es:"Archivar"},
-  footer:       {it:"<b>Archivio unico del Quaderno.</b> L'identità è la tua (account o dispositivo): i tuoi appunti non si incrociano con quelli di nessun altro. Niente dati finti — se non c'è ancora nulla, lo dice.", en:"<b>The Quaderno's single archive.</b> The identity is yours (account or device): your notes never cross with anyone else's. No fake data — if there's nothing yet, it says so.", es:"<b>Archivo único del Quaderno.</b> La identidad es la tuya (cuenta o dispositivo): tus notas no se cruzan con las de nadie más. Nada de datos falsos — si todavía no hay nada, lo dice."}
+  footer:       {it:"<b>Archivio unico del Quaderno.</b> I tuoi appunti sono legati al tuo account o a questo dispositivo e restano separati da quelli degli altri.", en:"<b>The Quaderno's single archive.</b> Your notes are tied to your account or to this device and stay separate from everyone else's.", es:"<b>Archivo único del Quaderno.</b> Tus notas están vinculadas a tu cuenta o a este dispositivo y se mantienen separadas de las de los demás."}
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
 <script src="/static/numero.js?v=1"></script>
-<script src="/static/quaderno-sposta.js?v=1"></script>
+<script src="/static/quaderno-sposta.js?v=3"></script>
 <script>
 // ─── identità: X-Device-Id sempre, X-Token se hai fatto l'accesso. Il backend decide: con un
 // token valido il Quaderno è quello dell'ACCOUNT (da qualunque dispositivo), senza token quello del
@@ -273,7 +273,8 @@ var _ETICH_FUNZIONE = {
   'laboratorio_confronta':   {it:"Confronto", en:"Comparison", es:"Comparación"},
   'composer':            {it:"Composizione", en:"Composition", es:"Composición"},
   'esperimento':         {it:"Esperimento al banco", en:"Bench experiment", es:"Experimento en la mesa"},
-  'analisi_preparazione': {it:"Analisi preparazione", en:"Preparation analysis", es:"Análisis de preparación"}
+  'analisi_preparazione': {it:"Analisi preparazione", en:"Preparation analysis", es:"Análisis de preparación"},
+  'food_cost_piatto':    {it:"Food cost di un piatto", en:"Dish food cost", es:"Food cost de un plato"}
 };
 var _ETICH_TIPO = {
   'calcolo': {it:"Calcolo", en:"Calculation", es:"Cálculo"},
@@ -451,6 +452,28 @@ function labDa(rec){
   if(href) h += '<a class="qd-btn primary" id="qd-riapri-lab" style="display:inline-flex;align-items:center;margin-top:6px;text-decoration:none" href="'+href+'">'+testoLink+' →</a>';
   return h;
 }
+// FOOD COST DI UN PIATTO (PR food-cost-piatto): il calcolo salvato si rilegge qui (solo dati
+// salvati, niente rete) e si riapre nel calcolatore (/banco/food-cost?ric=<id>) per cambiarlo.
+function fcPiattoDa(rec){
+  if(!rec || rec.funzione!=='food_cost_piatto') return null;
+  var si = rec.stato_input || {}, so = (rec.stato_output && typeof rec.stato_output==='object') ? rec.stato_output : {};
+  function eur(x, riga){ if(x==null) return '—'; var n=Number(x); var t=(riga && n>0 && n<0.01) ? n.toFixed(3) : n.toFixed(2); return '€ '+(_lang==='en'?t:t.replace('.',',')); }
+  function pc(x){ var t=String(x); return (_lang==='en'?t:t.replace('.',','))+'%'; }
+  var righe = [];
+  righe.push('<b>'+_L({it:"Costo a porzione", en:"Cost per portion", es:"Costo por porción"})+'</b>'+esc(eur(so.costo_porzione))+
+             (so.porzioni && Number(so.porzioni)!==1 ? ' · '+esc(String(so.porzioni))+' '+_L({it:"porzioni", en:"portions", es:"porciones"}) : ''));
+  if(so.food_cost_perc!=null) righe.push('<b>Food cost</b>'+esc(pc(so.food_cost_perc))+(so.margine_lordo!=null ? ' · '+_L({it:"margine", en:"margin", es:"margen"})+' '+esc(eur(so.margine_lordo)) : ''));
+  else if(so.food_cost_perc_minimo!=null) righe.push('<b>Food cost</b>'+_L({it:"almeno ", en:"at least ", es:"al menos "})+esc(pc(so.food_cost_perc_minimo)));
+  var vs = Array.isArray(so.voci) ? so.voci : [];
+  if(vs.length) righe.push('<b>'+_L({it:"Ingredienti", en:"Ingredients", es:"Ingredientes"})+'</b>'+vs.map(function(v){
+    return esc(String(v.nome||''))+' '+(v.costo!=null ? esc(eur(v.costo, true)) : '<i>'+_L({it:"senza prezzo o quantità", en:"no price or amount", es:"sin precio o cantidad"})+'</i>');
+  }).join(' · '));
+  var h = righe.map(function(r){ return '<div class="qd-det-note">'+r+'</div>'; }).join('');
+  if(so.parziale) h += '<p class="gloss" style="margin-top:12px">'+_L({it:"Totale parziale: alcune righe non avevano prezzo o quantità.", en:"Partial total: some lines had no price or amount.", es:"Total parcial: algunas líneas no tenían precio o cantidad."})+'</p>';
+  h += '<a class="qd-btn primary" id="qd-riapri-fc" style="display:inline-flex;align-items:center;margin-top:6px;text-decoration:none" href="/banco/food-cost?ric='+encodeURIComponent(rec.id)+'">'+
+       _L({it:"Riapri nel calcolatore", en:"Reopen in the calculator", es:"Reabrir en la calculadora"})+' →</a>';
+  return h;
+}
 function renderDettaglio(rec){
   var meta = [];
   if(rec.funzione) meta.push('<span class="qd-tag">'+esc(etichFunzione(rec.funzione))+'</span>');
@@ -461,6 +484,7 @@ function renderDettaglio(rec){
   var testo = testoDa(rec);
   var analisi = analisiDa(rec);
   var lab = (testo==null) ? labDa(rec) : null;
+  var fcp = (testo==null && !lab) ? fcPiattoDa(rec) : null;
   if(testo!=null){
     html += '<div class="qd-det-body">'+esc(testo)+'</div>';
   }else if(analisi){
@@ -477,6 +501,8 @@ function renderDettaglio(rec){
       _L({it:"Riapri in Analizza", en:"Reopen in Analyse", es:"Reabrir en Analiza"})+' →</a>';
   }else if(lab){
     html += lab;
+  }else if(fcp){
+    html += fcp;
   }else{
     var fn = esc(etichFunzione(rec.funzione) || _L({it:"un’altra funzione", en:"another function", es:"otra función"}));
     html += '<p class="gloss" style="margin-top:14px">'+_L({

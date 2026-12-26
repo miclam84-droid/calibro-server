@@ -20,6 +20,7 @@
 # Uso:  /admin/dedup-nodi            (anteprima, NON scrive)
 #       /admin/dedup-nodi?esegui=1   (scrive, in transazione)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
@@ -198,7 +199,7 @@ def dedup_nodi():
         except Exception:
             pass
         import traceback
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:600]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         cur.close()
         _release_conn(conn)
