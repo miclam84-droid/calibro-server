@@ -1,6 +1,7 @@
 # ============================================================
 # routes/misc.py — Stripe, feedback utente, supporto.
 # Dipende da: db, auth, notifiche.
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from auth import _utente_da_token, _admin_autenticato
@@ -67,7 +68,7 @@ def stripe_checkout():
             data = json.loads(r.read())
         return jsonify({"url": data.get("url"), "checkout_url": data.get("url"), "session_id": data.get("id")})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/v1/stripe/webhook", methods=["POST"])
 def stripe_webhook():
@@ -172,7 +173,7 @@ def stripe_webhook():
             conn.rollback(); _release_conn(conn)
         except Exception:
             pass
-        return jsonify({"errore": "elaborazione fallita", "dettaglio": str(e)[:100]}), 500
+        return jsonify({"errore": "elaborazione fallita", "dettaglio": _testo_errore(e)}), 500
 
     return jsonify({"ok": True, "attivato_pro": user_id})
 
@@ -205,7 +206,7 @@ def feedback():
         conn.commit(); cur.close(); _release_conn(conn)
         return jsonify({"ok": True})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/v1/supporto", methods=["POST"])
 def supporto():
@@ -402,7 +403,7 @@ def matter_avvia_galileo_run():
         with _ur.urlopen(req, timeout=30) as r:
             return jsonify(_j.loads(r.read().decode()))
     except Exception as e:
-        return jsonify({"errore": "Galileo non raggiungibile", "dettaglio": str(e)[:100]}), 502
+        return jsonify({"errore": "Galileo non raggiungibile", "dettaglio": _testo_errore(e)}), 502
 
 
 @bp.route("/v1/trail/<ingrediente>", methods=["GET"])
@@ -421,7 +422,7 @@ def knowledge_trail(ingrediente):
     except Exception as e:
         # Onestà dei dati: errore DB/server -> 500, non un 200 con trail vuoto
         # (indistinguibile dal "percorso non disponibile" valido qui sopra).
-        return jsonify({"errore": str(e)[:120], "trail": []}), 500
+        return jsonify({"errore": _testo_errore(e), "trail": []}), 500
 
 
 @bp.route("/v1/cerca", methods=["GET"])
@@ -584,7 +585,7 @@ def cerca_universale():
     except Exception as e:
         # Onestà dei dati: la ricerca è fallita -> 500, non un 200 che spaccia
         # risultati parziali per una ricerca completa (manca il campo "totale").
-        return jsonify({"query": q, "risultati": risultati, "errore": str(e)[:120]}), 500
+        return jsonify({"query": q, "risultati": risultati, "errore": _testo_errore(e)}), 500
     # strato di lettura: nomi ingredienti in EN/ES (solo i risultati tipo 'ingrediente')
     _lang = (request.args.get("lang") or "it").lower()
     if _lang in ("en", "es") and risultati:
@@ -617,7 +618,11 @@ def _abbina_verificati(ingrediente):
             out = []
             if _canon:
                 _ab = _base_aromatica(_cu, _canon[0], _canon[1], limit=12)
-                out = [{"ingrediente": a["ingrediente"], "robustezza": a.get("robustezza"), "perche": a.get("perche")} for a in _ab]
+                # origine dei composti (25/12): solo presentazione, stesso elenco e stesso ordine
+                out = [{"ingrediente": a["ingrediente"], "robustezza": a.get("robustezza"), "perche": a.get("perche"),
+                        "origine_composti": (a.get("evidenza") or {}).get("origine_composti") or {},
+                        "composti_centro_ai": bool((a.get("evidenza") or {}).get("composti_centro_ai"))}
+                       for a in _ab]
             _cu.close()
             return out
     except Exception:
@@ -650,7 +655,7 @@ def _abbina_esplorativi(ingrediente, genera):
         conn.commit(); cur.close()
         return [{"ingrediente": g["ingrediente"], "forza": g["forza"]} for g in gen], None
     except Exception as e:
-        return [], str(e)[:80]
+        return [], _testo_errore(e)
     finally:
         if conn is not None:
             try: conn.rollback()
@@ -743,7 +748,7 @@ def admin_aggiungi_ingrediente(ingrediente):
             "nota": "I composti sono fatti chimici (AI). Gli abbinamenti EMERGONO dal grafo (composti condivisi), non sono stime."
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/admin/diag-composti", methods=["GET"])
@@ -764,7 +769,7 @@ def admin_diag_composti():
         totale = tot["count"] if hasattr(tot,"keys") else tot[0]
         return jsonify({"totale_composti": totale, "esempi_limonene_linalolo": composti})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/admin/diag-composti2", methods=["GET"])
@@ -781,7 +786,7 @@ def admin_diag_composti2():
         rows = db.execute("SELECT id, name FROM nodes WHERE type='Composto' LIMIT 15").fetchall()
         out["esempi"] = [{"id": (r["id"] if hasattr(r,"keys") else r[0]), "name": (r["name"] if hasattr(r,"keys") else r[1])} for r in rows]
     except Exception as e:
-        out["errore_esempi"] = str(e)[:100]
+        out["errore_esempi"] = _testo_errore(e)
     try:
         from db import carica_grafo
         db = carica_grafo()
@@ -789,7 +794,7 @@ def admin_diag_composti2():
         rows = db.execute("SELECT id, name FROM nodes WHERE type='Composto' AND (id ILIKE '%limon%' OR name ILIKE '%limon%') LIMIT 5").fetchall()
         out["limonene_match"] = [{"id": (r["id"] if hasattr(r,"keys") else r[0]), "name": (r["name"] if hasattr(r,"keys") else r[1])} for r in rows]
     except Exception as e:
-        out["errore_limon"] = str(e)[:100]
+        out["errore_limon"] = _testo_errore(e)
     return jsonify(out)
 
 
@@ -822,7 +827,7 @@ def admin_diag_aggancio(ingrediente):
                                   WHERE e.to_id=? AND e.relation='contiene_composto' AND n.type='Prodotto' LIMIT 8""", (c0,)).fetchall()
             out["ingredienti_col_composto"] = [(r["name"] if hasattr(r,"keys") else r[0]) for r in rows3]
     except Exception as e:
-        out["errore"] = str(e)[:120]
+        out["errore"] = _testo_errore(e)
     return jsonify(out)
 
 
@@ -851,7 +856,7 @@ def admin_diag_ahn(ingrediente):
                               WHERE e.from_id=? AND e.relation='contiene_composto' LIMIT 12""", (ahn_id,)).fetchall()
         out["composti_ahn"] = [{"id": (r["id"] if hasattr(r,"keys") else r[0]), "name": (r["name"] if hasattr(r,"keys") else r[1])} for r in rows2]
     except Exception as e:
-        out["errore"] = str(e)[:120]
+        out["errore"] = _testo_errore(e)
     return jsonify(out)
 
 
@@ -876,7 +881,7 @@ def admin_diag_grafo_conta():
         rows2 = db.execute("SELECT id, name, type FROM nodes WHERE id ILIKE ? OR name ILIKE ? LIMIT 5", ("%basil%","%basil%")).fetchall()
         out["ricerca_basil"] = [{"id":(r["id"] if hasattr(r,"keys") else r[0]),"name":(r["name"] if hasattr(r,"keys") else r[1]),"type":(r["type"] if hasattr(r,"keys") else r[2])} for r in rows2]
     except Exception as e:
-        out["errore"] = str(e)[:120]
+        out["errore"] = _testo_errore(e)
     return jsonify(out)
 
 
@@ -906,7 +911,7 @@ def libro_affiliato():
     except Exception as e:
         # Onestà dei dati: errore -> 500, non un 200 con libro:None
         # (indistinguibile dal "nessun libro per questa disciplina" valido qui sopra).
-        return jsonify({"libro": None, "_err": str(e)[:80]}), 500
+        return jsonify({"libro": None, "_err": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/regole-calcolo", methods=["GET"])
@@ -950,7 +955,7 @@ def motore_panificazione_endpoint():
               "es": "Valores no numéricos: revisa bollos, peso, temperaturas y horas."}
         return jsonify({"errore": _m.get((d or {}).get("lang"), _m["it"])}), 400
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/motore/panificazione/sbalzo", methods=["POST"])
@@ -965,7 +970,7 @@ def motore_sbalzo_endpoint():
         r = ricalcola_sbalzo(d.get("temp_originale", 22), d.get("temp_nuova", 22), d.get("ore_rimanenti", 8))
         return jsonify(r), (400 if r.get("errore") else 200)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/motore/gelato", methods=["POST"])
@@ -976,7 +981,7 @@ def motore_gelato_endpoint():
         from motore_gelato import progetta_gelato
         return jsonify(progetta_gelato(d.get("tipo","crema"), int(d.get("quantita_g",1000)), int(d.get("temp_vetrina",-12))))
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/motore/cocktail", methods=["POST"])
@@ -990,7 +995,7 @@ def motore_cocktail_endpoint():
                                          d.get("tecnica", "stirred"), d.get("gradazione_ingredienti", 40),
                                          lang=d.get("lang", "it")))
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/motore/caffe", methods=["POST"])
@@ -1001,7 +1006,7 @@ def motore_caffe_endpoint():
         from motore_caffe import progetta_caffe
         return jsonify(progetta_caffe(d.get("metodo","espresso"), int(d.get("dose_g",18))))
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 def _senza_accenti(s):
@@ -1206,7 +1211,7 @@ def scheda_ingrediente(ingrediente_id):
             "dialoga_con_perche": dialoga_perche,
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/nodo-completo/<nodo_id>", methods=["GET"])
@@ -1325,7 +1330,7 @@ def nodo_completo(nodo_id):
             "azioni": {"componi": f"/v1/composer/prossimi", "chiedi": "/chiedi"},
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/ingrediente-fenomeni/<nodo_id>", methods=["GET"])
@@ -1348,7 +1353,7 @@ def ingrediente_fenomeni(nodo_id):
         except Exception: pass
         return jsonify({"centro": nome, "fenomeni": fen, "totale": len(fen)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/ingrediente-tecniche/<nodo_id>", methods=["GET"])
@@ -1386,14 +1391,22 @@ def ingrediente_tecniche(nodo_id):
             tecniche.update(["Bollitura","Saltare in padella"])
         return jsonify({"centro": nome, "tecniche": sorted(tecniche), "totale": len(tecniche)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/cifra/ingrediente/<nodo_id>", methods=["GET"])
 def cifra_ingrediente(nodo_id):
-    """Per CIFRA: dati operativi di un ingrediente per food cost + HACCP in un colpo."""
+    """Per CIFRA: dati operativi di un ingrediente per food cost + HACCP in un colpo.
+    D0 M0 (25/12): non più aperta. Serve la chiave di servizio di Cifra nell'intestazione
+    Authorization, confrontata a tempo costante (cifra_utils.chiave_servizio_ok): senza
+    credenziale 401, con la sessione di un utente Matter 403. In M1 diventa l'ambito
+    «sicurezza:leggi» del collegamento (Q5 del revisore)."""
     from flask import jsonify
     import json as _j
+    from cifra_utils import rifiuto_servizio
+    _rifiuto = rifiuto_servizio()
+    if _rifiuto is not None:
+        return _rifiuto
     try:
         from db import carica_grafo
         db = carica_grafo()
@@ -1411,21 +1424,24 @@ def cifra_ingrediente(nodo_id):
         r = rows[0]
         nome = _c(r,"name",1); data = _c(r,"data",2)
         dd = data if isinstance(data, dict) else (_j.loads(data) if data else {})
-        op = dd.get("operativo", {})
+        op = dd.get("operativo") or {}
         yld = op.get("yield", 100)
         molt = round(100 / yld, 3) if yld else 1.0
-        sl = op.get("shelf_life_giorni", 999)
-        if sl <= 2: semaforo = "rosso"
-        elif sl <= 7: semaforo = "giallo"
-        else: semaforo = "verde"
+        # Un dato mancante non diventa mai «sicuro»: niente piu' 999 giorni -> verde (23/12).
+        from semaforo_haccp import valuta_shelf_life, stato_allergeni
+        sl, semaforo, sl_motivo = valuta_shelf_life(op)
+        allergeni, all_stato, all_motivo = stato_allergeni(op)
         return jsonify({
             "nome": nome, "yield_perc": yld, "scarto_perc": op.get("scarto_perc", 100-yld),
-            "moltiplicatore_costo_reale": molt, "allergeni": op.get("allergeni", []),
+            "moltiplicatore_costo_reale": molt, "allergeni": allergeni,
             "shelf_life_giorni": sl, "conservazione": op.get("conservazione", ""),
             "semaforo_haccp": semaforo, "stagione": op.get("stagione", ""),
+            # campi nuovi, additivi: null quando il dato c'e'
+            "shelf_life_motivo": sl_motivo,
+            "allergeni_stato": all_stato, "allergeni_motivo": all_motivo,
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 # ═══ SCHEDE SCIENZA — leggono i FENOMENI/TECNICHE reali del grafo (nessun dizionario) ═══
@@ -1532,7 +1548,7 @@ def scheda_scienza(slug):
         dd = dd if isinstance(dd, dict) else (_j.loads(dd) if dd else {})
         return jsonify(_fenomeno_a_scheda(dd, _c(r,"name",1), _c(r,"id",0), lang))
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/v1/schede-scienza", methods=["GET"])
 def schede_scienza_lista():
@@ -1567,7 +1583,7 @@ def schede_scienza_lista():
                            "is_fenomeno_madre": dd.get("is_fenomeno_madre", False)})
         return jsonify({"schede": schede, "totale": len(schede)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/biodiversita/regioni", methods=["GET"])
@@ -1599,7 +1615,7 @@ def biodiversita_regioni():
         lista = sorted(regioni.values(), key=lambda x: -x["varieta"])
         return jsonify({"regioni": lista, "totale_regioni": len(lista)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/biodiversita/regione/<regione>", methods=["GET"])
@@ -1621,7 +1637,7 @@ def biodiversita_regione(regione):
                             "categoria": dd.get("categoria","")})
         return jsonify({"regione": regione, "varieta": varieta, "totale": len(varieta)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/biodiversita/aree", methods=["GET"])
@@ -1658,7 +1674,7 @@ def biodiversita_aree():
         lista.sort(key=lambda x: -x["varieta"])
         return jsonify({"aree": lista, "totale_aree": len(lista)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/biodiversita/area/<area>", methods=["GET"])
@@ -1680,7 +1696,7 @@ def biodiversita_area(area):
                             "tutela": dd.get("tutela",""), "categoria": dd.get("categoria","")})
         return jsonify({"area": area, "varieta": varieta, "totale": len(varieta)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/galileo/riconosci-decisione", methods=["POST"])
@@ -1766,7 +1782,7 @@ def atlante_copertura():
             "messaggio": f"L'Atlante di Matter contiene {tot} fenomeni. {complete} sono schede complete, {tot-complete} sono in crescita. Matter costruisce un'enciclopedia vivente della scienza del mestiere."
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/ingrediente-completo/<nome>", methods=["GET"])
@@ -1793,9 +1809,9 @@ def ingrediente_completo_bus(nome):
             return jsonify(knowledge_bus(nome_reale, dd))
         except Exception as _e:
             # fallback: se il modulo bus non c'e', ritorno i dati grafo
-            return jsonify({"ingrediente": nome_reale, "knowledge_layers": {"graph": {"proprieta": dd.get("proprieta",{})}}, "_nota": f"bus non caricato: {str(_e)[:60]}"})
+            return jsonify({"ingrediente": nome_reale, "knowledge_layers": {"graph": {"proprieta": dd.get("proprieta",{})}}, "_nota": f"bus non caricato: {_testo_errore(_e)}"})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/context-package", methods=["POST"])
@@ -1902,7 +1918,7 @@ def scheda_biblioteca_pub(slug):
             out.update(affiliati.campi_trasparenza(_rq.args.get("lang", "it")))
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:120], "libri": []}), 500
+        return jsonify({"errore": _testo_errore(e), "libri": []}), 500
 
 
 @bp.route("/v1/ingrediente/<ingrediente_id>/scheda-completa", methods=["GET"])
@@ -2078,7 +2094,7 @@ def scheda_ingrediente_completa(ingrediente_id):
     except Exception as e:
         # Onestà dei dati: errore DB/server -> 500, non un 200 col solo "errore"
         # (il "ingrediente non trovato" valido resta 404 qui sopra).
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/ispeziona-nodo-rel/<nome>", methods=["GET"])
@@ -2103,4 +2119,4 @@ def admin_ispeziona_nodo_rel(nome):
                         "archi_diretti":_c(na[0],"count",0) if na else 0})
         return jsonify({"nome":nome,"nodi":out})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]})
+        return jsonify({"errore":_testo_errore(e)})

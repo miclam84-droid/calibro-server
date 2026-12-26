@@ -864,7 +864,7 @@ def _haiku_raw(prompt, max_tokens=600):
     import ai_gateway as GW
     return GW.route_fast(prompt, max_tokens=max_tokens)
 
-def chiedi_mistral(prompt, history=None, usa_tools=True):
+def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None):
     """Nome storico mantenuto — ora usa AI Gateway route_chat con fallback automatico.
     I tools (calcola) vengono passati solo se il prompt contiene numeri — altrimenti
     Sonnet tende a fare tool_use su domande semplici esaurendo i token.
@@ -879,7 +879,11 @@ def chiedi_mistral(prompt, history=None, usa_tools=True):
         _ha_numeri = bool(_re2.search(r'\d+[\s,.]?\d*\s*(ml|g|kg|°|%|bar|L|cl)', prompt[-500:]))
         _tools_da_usare = _TOOLS if _ha_numeri else None
     try:
-        out = GW.route_chat(prompt, tools=_tools_da_usare, history=history)
+        # modello: quello del piano di chi chiede (PR chiedi-token); None = come prima
+        if modello:
+            out = GW.route_chat(prompt, tools=_tools_da_usare, history=history, modello=modello)
+        else:
+            out = GW.route_chat(prompt, tools=_tools_da_usare, history=history)
         if out:
             return _pulisci_markdown(out) if isinstance(out, str) else out
     except Exception as e:
@@ -997,17 +1001,18 @@ def log_errore_strutturato(endpoint, errore, contesto=None):
     dover decodificare il monolite. Non tocca la logica: solo osservabilità."""
     try:
         import json as _j, sys as _sys, datetime as _dt, traceback as _tb
+        from errori_interni import ripulisci as _rip_log   # niente email/token/chiavi nel log
         riga = {
             "livello": "ERRORE",
             "ts": _dt.datetime.utcnow().isoformat() + "Z",
             "endpoint": endpoint,
-            "errore": str(errore)[:300],
+            "errore": _rip_log(str(errore), 300),
             "tipo_errore": type(errore).__name__ if isinstance(errore, Exception) else "manuale",
         }
         if contesto:
             riga["contesto"] = {k: str(v)[:120] for k, v in dict(contesto).items()}
         if isinstance(errore, Exception):
-            riga["traceback"] = _tb.format_exc()[-400:]
+            riga["traceback"] = _rip_log(_tb.format_exc(), 400)
         print("MATTER_LOG " + _j.dumps(riga, ensure_ascii=False), file=_sys.stderr, flush=True)
     except Exception:
         pass  # il logging non deve mai rompere l'app

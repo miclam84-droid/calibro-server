@@ -19,6 +19,7 @@
 # Uso:  /admin/importa-composti        (anteprima)
 #       /admin/importa-composti?esegui=1   (scrive)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, re, traceback
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
@@ -150,7 +151,7 @@ def importa_composti():
     try:
         dati = json.load(open(_PATH, encoding="utf-8"))
     except Exception as e:
-        return jsonify({"errore": "dataset non leggibile: " + str(e)[:150]}), 500
+        return jsonify({"errore": "dataset non leggibile: " + _testo_errore(e)}), 500
 
     conn = _get_conn()
     try:
@@ -257,6 +258,6 @@ def importa_composti():
     except Exception as e:
         try: conn.rollback()
         except Exception: pass
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:400]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)

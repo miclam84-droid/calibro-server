@@ -7,6 +7,7 @@
 # Un prezzo = un record: {ingrediente, prezzo_kg, unita, fornitore}. Per il food
 # cost conta il più recente per ingrediente.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 import uuid
 
@@ -117,7 +118,7 @@ def listino_salva():
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -145,6 +146,6 @@ def listino_elimina(rid):
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)

@@ -8,6 +8,7 @@
 # Questa e' la FONDAZIONE: non fa migrazione distruttiva dei 3 store vecchi
 # (quella arriva DOPO, superato il test di accettazione). Qui: schema + CRUD del ciclo di vita.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 import uuid
@@ -154,7 +155,7 @@ def salva():
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -186,7 +187,7 @@ def apri(rid):
             rec[k] = rec[k].isoformat() if rec[k] else None
         return jsonify({"trovato": True, "record": rec})
     except Exception as e:
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -217,7 +218,7 @@ def lista():
         cur.close()
         return jsonify({"identita": {"tipo": tipo_id}, "n": len(out), "record": out})
     except Exception as e:
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -254,7 +255,7 @@ def aggiorna(rid):
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -399,7 +400,7 @@ def voci_dispositivo():
                         "totale": n + misure["n"] + stati["n"],
                         "firma": _firma(ids + ids_banco), "account": str(uid)})
     except Exception as e:
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -431,10 +432,19 @@ def _dividi_ids(ids):
 def _vince_account(acc, dev):
     """Stato dello stesso fenomeno già sull'account (acc) e sul telefono (dev), come
     (stato, quando): True se resta quello dell'account. «misurato» batte «studiato» (come
-    segna_studiato, che non tocca mai una misura); a parità vince il più recente."""
-    def chiave(r):
-        return (1 if r[0] == "misurato" else 0, r[1].timestamp() if r[1] else 0)
-    return chiave(acc) >= chiave(dev)
+    segna_studiato, che non tocca mai una misura); a parità vince il più recente.
+    I «quando» (TIMESTAMPTZ) si confrontano come datetime, non come float di timestamp()
+    (riserva del revisore 25/12 su #837): il float perde i microsecondi lontano dal 1970
+    (dal 2243 due istanti a 1 µs diventano lo stesso numero). Senza data = il più vecchio;
+    a pari istante (o entrambi senza data) resta l'account, come prima."""
+    p_acc = 1 if acc[0] == "misurato" else 0
+    p_dev = 1 if dev[0] == "misurato" else 0
+    if p_acc != p_dev:
+        return p_acc > p_dev
+    q_acc, q_dev = acc[1], dev[1]
+    if q_acc is None or q_dev is None:
+        return q_dev is None
+    return q_acc >= q_dev
 
 
 @bp_quaderno2.route("/v1/quaderno2/dispositivo/sposta", methods=["POST"])
@@ -587,6 +597,6 @@ def sposta_voci_dispositivo():
             return jsonify({"ok": False, "codice": "riprova",
                             "nota": "un altro dispositivo sta spostando o scrivendo gli stessi dati: "
                                     "niente spostato, riprova"}), 409
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)

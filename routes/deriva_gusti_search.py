@@ -13,6 +13,7 @@
 # SICUREZZA identica a deriva_gusti: fill-only, backup, transazione, DRY-RUN di default,
 #   mai varieta'/DOP, mai sovrascrive corretto/verificato. &limite=N per il rate USDA.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import re
 import json
@@ -215,7 +216,7 @@ def _elabora_nodo(nid, nome_nodo, data, key, soglia, cur, esegui):
         time.sleep(0.3)
         return {"categoria": "bassa", "ricerca_fatta": True, "scritto": False,
                 "voce": {"nodo": nid, "nome": nome_nodo, "query_en": query_en,
-                         "errore_usda": str(e)[:80]}}
+                         "errore_usda": _testo_errore(e)}}
     time.sleep(0.3)
 
     migliore = None
@@ -253,7 +254,7 @@ def _elabora_nodo(nid, nome_nodo, data, key, soglia, cur, esegui):
                            % (fdc_id, urllib.parse.quote(key)))
         time.sleep(0.3)
     except Exception as e:
-        voce["errore_dettaglio"] = str(e)[:80]
+        voce["errore_dettaglio"] = _testo_errore(e)
         return {"categoria": "bassa", "ricerca_fatta": True, "voce": voce, "scritto": False}
     # NB: la derivazione sotto NON e' protetta: su un dettaglio USDA storto solleva
     # e il nodo viene saltato (saltati_errore), senza abbattere il lotto.
@@ -320,7 +321,7 @@ def _sweep_nodi(righe, key, soglia, limite, cur, esegui):
             _sp("ROLLBACK TO SAVEPOINT sp_nodo")
             cont["saltati_errore"] += 1
             if len(errori) < 60:
-                errori.append({"nodo": nid, "nome": nome_nodo, "errore": str(e)[:120]})
+                errori.append({"nodo": nid, "nome": nome_nodo, "errore": _testo_errore(e)})
             continue
 
         if ris.get("ricerca_fatta"):
@@ -440,4 +441,4 @@ def deriva_gusti_search():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500

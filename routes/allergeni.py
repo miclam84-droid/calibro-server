@@ -2,6 +2,7 @@
 Deduzione DETERMINISTICA dagli ingredienti (non AI: su una cosa legale non si può "dimenticare"
 un allergene). Vantaggio su One2One: deduciamo dagli ingredienti reali, non da una foto del menu.
 I 14 allergeni sono un ENUM FISSO UE, non modificabile."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import re
 
 from flask import Blueprint, request, jsonify
@@ -1129,7 +1130,7 @@ def allergeni_ricetta(rid):
         # Allergene omesso per un errore = responsabilita' legale. Mai 200 senza allergeni dedotti.
         return jsonify({"stato": "error",
                         "errore": "impossibile dedurre gli allergeni (errore interno): riprova",
-                        "dettaglio": str(e)[:120],
+                        "dettaglio": _testo_errore(e),
                         "disclaimer": _DISCLAIMER_NON_CALCOLATI[lang]}), 500
 
 
@@ -1223,43 +1224,164 @@ def _regimi_non_affermabili(testo):
     return negati
 
 
-def deduci_dieta(ingredienti):
-    """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio."""
-    testo = ""
-    for ing in (ingredienti or []):
-        nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
-        testo += " " + nome.lower()
-    r = analizza_allergeni(ingredienti)
+# ── DIETE CONSERVATIVE (ramo diete-conservative, difetto trovato con la #841) ─────────────────
+# Prima «vegano/vegetariano» si davano per ESCLUSIONE: bastava che nel testo non ci fosse una radice
+# delle liste qui sopra. Così «insalata di mare» (riconosciuta come «insalat»), «paella», «cacciucco»
+# (non riconosciuti) e qualunque ingrediente ignoto risultavano vegani. Una dieta dichiarata deve
+# essere conservativa come gli allergeni: «non trovato» ≠ «vegano». Regole nuove, che possono solo
+# TOGLIERE un bollino (mai darne uno che prima non c'era):
+#  1. ogni ingrediente deve essere riconosciuto (nessuna voce in «informazione_insufficiente» di
+#     analizza_allergeni: non riconosciuto o prodotto composto) → altrimenti «non determinabile»;
+#  2. un allergene POSSIBILE di origine animale toglie il bollino come già fa il certo: 2, 3, 4, 7,
+#     14 per il vegano; crostacei (2), pesce (4), molluschi (14) anche per il vegetariano (prima il
+#     vegetariano non guardava gli allergeni: «cacciucco» con Pesce certo restava vegetariano);
+#  3. nomi generici di mare (stesso elenco della #841, qui senza eccezioni: la paella valenciana e
+#     il brodetto romano sono di carne), di carne e salumi, di formaggio (solo vegano) escludono;
+#  4. il nome del piatto, se passato, conta come gli ingredienti (radici, generici, allergeni).
+# Stato per regime: «si» | «no» (escluso da un ingrediente, un allergene o un nome) | «non
+# determinabile» (manca un dato). Il bollino (booleano, forma di sempre) è vero solo con «si».
+_RE_DIETA_MARE = re.compile(
+    r"\bpesc[ei]\s+mist[oi]\b|\bmist[oi]\s*(?:di\s+)?(?:mare|pesce|pesci)\b|\bmix\s+(?:di\s+)?(?:mare|pesce)\b|"
+    r"\bpescat[oi]\b|\bbrodett[oi]\b|\bcacciucc\w*|\bbouillabaisse\b|\bcioppino\b|\bcaldeirada\b|"
+    r"\bzarzuela\b|\bpaella\b|\bmarinera\b|\bparanza\b|"
+    r"\bfritt(?:o|i|ura|ure|urina)\s+mist[oaie]\b(?!\s+(?:di\s+verdur\w*|vegetal\w*|dolce))|"
+    r"\b(?:insalat|antipast|crud|carpacc|tartare|grigliat|tris|degustazion|risott|spaghett|linguin|"
+    r"paccher|tagliolin|scialatiell|fregol|pasta|piatt|plateau|tagliere|sapori|zupp|brod|sugh?|ragù|"
+    r"crem|vellutat|fond)\w*\s+di\s+mare\b|\bscogli[oe]\b|\bpescator[ae]\b|\bseafood\b|"
+    r"\bfrutt[oi]\s+di\s+mare\b|\bfruits?\s+de\s+mer\b|\bmariscos?\b|\bbisque\b|"
+    r"\b(?:tartuf|datter)[oi]\s+di\s+mare\b|\bbagoong\b")
+# preparazioni senza composizione dichiarata il cui ripieno/condimento tipico è carne o pesce:
+# valgono solo se NON seguite da «di/al/con…» (lì decide quello che segue: «polpette di melanzane»)
+_DIETA_SPEC = r"(?!\s+(?:di|d'|al|alla|alle|ai|agli|allo|con|in)\b)"
+_RE_DIETA_CARNE = re.compile(
+    r"\bragù\b|\bragu\b|\bsalum[ie]\b|\baffettat[io]\b|\binsaccat\w*|\bcapocoll\w*|\bsoppressat\w*|"
+    r"\bfinocchiona\b|\bsalamin[oi]\b|\bchorizo\b|\bjam[oó]n\b|\bpata\s+negra\b|\bporchett\w*|"
+    r"\bciauscol\w*|\bcacciatorin\w*|\bcoppa\s+(?:di\s+testa|piacentin\w*|stagionat\w*)|\blonza\b|"
+    r"\bossobuc\w*|\bossibuch\w*|\bsaltimbocca\b|\bbrasato\b|\bbollito\s+misto\b|\barrosticin\w*|"
+    r"\bkebab\b|\bgyros\b|\bshawarma\b|\bd[oö]ner\b|\bfondo\s+bruno\b|\bdemi[- ]?glace\b|"
+    r"\bglace\s+de\s+viande\b|\bjus\b|\bmidollo\b|\bfrattaglie\b|\bnervett\w*|\blampredott\w*|"
+    r"\bpajata\b|\bcoten\w*|\bcotic[ah]\w*|\bcassoeula\b|\bcasoeula\b|\bamatrician\w*|\bgricia\b|\bputtanesc\w*|"
+    r"\bascolan\w*|\bnizzard\w*|\bcaesar\b|\bmilanese\b|"
+    r"\b(?:ziti|paccheri|mezzani|candele|pasta|ragù|sugo|salsa)\s+(?:alla\s+)?genovese\b|"
+    r"\bcocciniglia\b|\bcarminio\b|\be\s?120\b|"
+    r"\b(?:polpett|cotolett|scaloppin|spezzatin|tortellin|cappellett|agnolott|anolin|ripien)\w*\b"
+    + _DIETA_SPEC + r"|\b(?:ham)?burger\b" + _DIETA_SPEC + r"(?<!veg burger)(?<!veggie burger)")
+# formaggi e altri prodotti animali che non sono carne né pesce: tolgono solo il vegano
+_RE_DIETA_NON_VEGANO = re.compile(
+    r"\bcacio\b|\bcaprino\b|\bbrie\b|\bcamembert\b|\bcheddar\b|\bphiladelphia\b|\bquartirolo\b|"
+    r"\bmontasio\b|\bcastelmagno\b|\bprovol\w*|\bbufala\b|\bprimosale\b|\btomin[oi]\b|\braclette\b|"
+    r"\bgruy[eè]re\b|\bparmesan\b|\bmanchego\b|\bpaneer\b|\blabneh\b|\bquark\b|\bskyr\b|"
+    r"\bcheese\b|\bqueso\b|\bfonduta\b|\bbesciamell\w*|\bformaggin\w*|\bsottilett\w*|\blatticin\w*|"
+    r"\bcasear\w*|\bpappa\s+reale\b|\bpropoli\b|\bcera\s+d'api\b")
+_DIETA_MOTIVI = {
+    "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",
+    "solo_nome": "solo il nome del piatto, senza ingredienti",
+    "vuoto": "nessun ingrediente",
+    "possibile": "allergene possibile",
+    "certo": "allergene presente",
+    "nome": "nome di piatto composto: dal solo nome non si afferma",
+    "mare": "nome generico di mare",
+    "carne": "nome generico di carne, salumi o ripieno non dichiarato",
+    "formaggio": "formaggio o altro prodotto di origine animale",
+    "radice": "ingrediente di origine animale",
+}
+
+
+def analizza_dieta(ingredienti, nome_piatto=""):
+    """Regimi con stato e motivi: {"dieta": {vegano, vegetariano, senza_glutine, senza_lattosio},
+    "stato": {regime: "si"|"no"|"non_determinabile"}, "motivi": {regime: [motivo, …]}}.
+    Il bollino è vero SOLO con stato «si». Vedi DIETE CONSERVATIVE qui sopra."""
+    nomi = _nomi_ingredienti(ingredienti)
+    testo_ing = " " + " ".join(n.lower() for n in nomi) + " "
+    nome_low = " " + (nome_piatto or "").lower() + " "
+    testo = nome_low + testo_ing
+    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto or "")
+    certi = set(r["allergeni"])
+    possibili = {p["id"] for p in r["possibili"]}
     negati = _regimi_non_affermabili(testo)
-    # un allergene POSSIBILE o un ingrediente senza etichetta NON garantisce il "senza"
-    # (revisore 19/12 notte: niente falso senso di sicurezza). Al massimo si perde un badge.
-    non_garantiti = set(r["allergeni"]) | {p["id"] for p in r["possibili"]}
-    incerto = bool(r["informazione_insufficiente"])
-    # Coerenza (corsia veloce 19/12, #806): se il sistema stesso deduce un allergene di origine
-    # animale (2 crostacei, 3 uova, 4 pesce, 7 latte, 14 molluschi), «vegano» non si afferma.
-    # #807: il vegano si nega dal nome SOLO se la riga di quel nome lo dice, con il suo motivo
-    # (nessuna regola generale «niente lattosio/vegetariano → niente vegano», revisore 19/12 notte).
-    vegano = (not any(k in testo for k in _NON_VEGANO)
-              and not _nomi_composizione_ignota(testo)
-              and not (set(r["allergeni"]) & {2, 3, 4, 7, 14})
-              and "vegano" not in negati)
-    vegetariano = not any(k in testo for k in _NON_VEGETARIANO) and "vegetariano" not in negati
-    senza_glutine = 1 not in non_garantiti and not incerto and "senza_glutine" not in negati
-    senza_lattosio = 7 not in non_garantiti and not incerto and "senza_lattosio" not in negati
-    return {"vegano": vegano, "vegetariano": vegetariano or vegano,
-            "senza_glutine": senza_glutine, "senza_lattosio": senza_lattosio}
+    stato = {k: "si" for k in ("vegano", "vegetariano", "senza_glutine", "senza_lattosio")}
+    motivi = {k: [] for k in stato}
+
+    def _segna(regime, nuovo, chiave, dettaglio=""):
+        if nuovo == "no" or stato[regime] == "si":
+            stato[regime] = nuovo
+        m = _DIETA_MOTIVI[chiave] + (f" («{dettaglio}»)" if dettaglio else "")
+        if m not in motivi[regime]:
+            motivi[regime].append(m)
+
+    # manca un dato → nessun regime è determinabile
+    if not nomi and not (nome_piatto or "").strip():
+        for k in stato:
+            _segna(k, "non_determinabile", "vuoto")
+    for v in r["informazione_insufficiente"]:
+        chiave = "solo_nome" if not nomi else "sconosciuto"
+        for k in stato:
+            _segna(k, "non_determinabile", chiave, "" if chiave == "solo_nome" else v["ingrediente"])
+    for k in negati:
+        _segna(k, "non_determinabile", "nome")
+    # vegano / vegetariano: radici, generici, allergeni animali
+    # radici: negli ingredienti a sottostringa (come da sempre: nessun bollino torna vero); nel
+    # NOME solo a inizio parola, perché il nome non c'era e a sottostringa darebbe «oca» in
+    # «focaccia», «astic» in «pasticcera», «tellin» in «tortellini»
+    def _radice(r):
+        return r in testo_ing or re.search(r"(?<![a-zàâäèéêëìîïòóôöùûüç])" + re.escape(r), nome_low)
+    for radice in _CARNE + _PESCE:
+        if _radice(radice):
+            _segna("vegetariano", "no", "radice", radice)
+            _segna("vegano", "no", "radice", radice)
+    for radice in _LATTICINI_UOVA:
+        if _radice(radice):
+            _segna("vegano", "no", "radice", radice)
+    for nome_gen in _nomi_composizione_ignota(testo):
+        _segna("vegano", "non_determinabile", "nome", nome_gen)
+    for rx, chiave, regimi in ((_RE_DIETA_MARE, "mare", ("vegetariano", "vegano")),
+                               (_RE_DIETA_CARNE, "carne", ("vegetariano", "vegano")),
+                               (_RE_DIETA_NON_VEGANO, "formaggio", ("vegano",))):
+        m = rx.search(testo)
+        if m:
+            for k in regimi:
+                _segna(k, "no", chiave, m.group(0).strip())
+    for aid in sorted(certi & {2, 3, 4, 7, 14}):
+        _segna("vegano", "no", "certo", f"#{aid}")
+        if aid in (2, 4, 14):
+            _segna("vegetariano", "no", "certo", f"#{aid}")
+    for aid in sorted((possibili - certi) & {2, 3, 4, 7, 14}):
+        _segna("vegano", "non_determinabile", "possibile", f"#{aid}")
+        if aid in (2, 4, 14):
+            _segna("vegetariano", "non_determinabile", "possibile", f"#{aid}")
+    # senza glutine / senza lattosio: come prima (certo → no, possibile → non determinabile)
+    for aid, k in ((1, "senza_glutine"), (7, "senza_lattosio")):
+        if aid in certi:
+            _segna(k, "no", "certo", f"#{aid}")
+        elif aid in possibili:
+            _segna(k, "non_determinabile", "possibile", f"#{aid}")
+    # un regime non vegetariano non è vegano (e il vegano, se «si», implica il vegetariano)
+    if stato["vegetariano"] != "si" and stato["vegano"] == "si":
+        stato["vegano"] = stato["vegetariano"]
+        motivi["vegano"] = list(motivi["vegetariano"])
+    return {"dieta": {k: v == "si" for k, v in stato.items()}, "stato": stato, "motivi": motivi}
+
+
+def deduci_dieta(ingredienti, nome_piatto=""):
+    """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio.
+    Forma di sempre (4 booleani). Vero = affermabile; falso = escluso OPPURE non determinabile
+    (il dettaglio è in analizza_dieta). `nome_piatto` facoltativo: se c'è, conta anche lui."""
+    return analizza_dieta(ingredienti, nome_piatto=nome_piatto)["dieta"]
 
 
 @bp_allergeni.route("/v1/dieta/deduci", methods=["POST"])
 def dieta_deduci():
-    """Deduce i regimi dietetici da una lista di ingredienti. Body: {ingredienti:[...]}
-    Come One2One ma dagli ingredienti reali. Per i filtri 'Senza glutine/lattosio', 'Vegano'."""
+    """Deduce i regimi dietetici da una lista di ingredienti. Body: {ingredienti:[...], nome_piatto?}
+    Come One2One ma dagli ingredienti reali. Per i filtri 'Senza glutine/lattosio', 'Vegano'.
+    `dieta` = booleani di sempre; `stato_dieta` = si/no/non_determinabile, `motivi_dieta` = perché."""
     body = request.json or {}
     ingredienti = body.get("ingredienti", [])
     if ingredienti and not isinstance(ingredienti, list):
         return jsonify({"errore": "'ingredienti' deve essere una lista"}), 400
     if not ingredienti:
         return jsonify({"errore": "ingredienti mancanti"}), 400
-    dieta = deduci_dieta(ingredienti)
-    return jsonify({"dieta": dieta,
-                    "disclaimer": "Deduzione automatica. Il ristoratore verifica e conferma."})
+    nome_piatto = body.get("nome_piatto", "")
+    a = analizza_dieta(ingredienti, nome_piatto=nome_piatto if isinstance(nome_piatto, str) else "")
+    return jsonify({"dieta": a["dieta"], "stato_dieta": a["stato"], "motivi_dieta": a["motivi"],
+                    "disclaimer": "Deduzione automatica. Il ristoratore verifica e conferma. "
+                                  "Un regime non determinabile non è affermato."})

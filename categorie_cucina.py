@@ -13,7 +13,8 @@
 # Come decide categoria_cucina(nodo), in quest'ordine:
 #   1. ECCEZIONI_NOME — nome esatto del nodo -> categoria (errori evidenti e vuoti
 #      su ingredienti base: honey, coffee, pecorino, zucchero…).
-#   2. REGOLE_NOME — prima parola del nome (caffè…, miele…, cacao…, semi di…).
+#   2. REGOLE_NOME — prima parola del nome (caffè…, miele…, cacao…, semi di…,
+#      acciuga/alici… — lotto 13); uovo/albume/tuorlo con regola a parte (_da_uova).
 #      Alcune regole correggono solo certe categorie (es. «semi di» sposta in
 #      «Frutta secca e semi» solo se l'etichetta diceva cereali o niente: i semi di
 #      finocchio restano spezie).
@@ -176,7 +177,8 @@ del _T
 # ─────────────────────────────────────────────────────────────────────────────
 ECCEZIONI_NOME = {
     # Ahn, «animal product» / «plant derivative» che hanno un reparto chiaro
-    "honey": "zuccheri", "egg": "uova", "lard": "grassi_oli",
+    # («egg» non più qui dal lotto 13 PR #860: lo decide _da_uova, che vuole un contesto)
+    "honey": "zuccheri", "lard": "grassi_oli",
     "coffee": "caffe_te", "cacao": "caffe_te", "cocoa": "caffe_te", "tea": "caffe_te",
     "mate": "caffe_te", "guarana": "caffe_te",
     "vinegar": "condimenti", "mustard": "condimenti", "condiment": "condimenti",
@@ -268,6 +270,11 @@ NON_ALIMENTI = {
     "castoreum", "musk",
 }
 
+# LOTTO 13 (giro 23/12): ATTREZZI salvati come nodo Prodotto. Non sono ingredienti: niente
+# categoria di cucina e la pagina Famiglie non li mostra (prima finivano in «Altro»).
+# Nome esatto, normalizzato; si allunga voce per voce.
+ATTREZZI = {"aeropress"}
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. REGOLE SULLA PRIMA PAROLA DEL NOME
@@ -299,7 +306,36 @@ REGOLE_NOME = [
       "cappasanta", "polpo", "polipo", "moscardino", "moscardini", "seppia", "seppie",
       "calamaro", "calamari", "totano", "totani", "fasolari", "cannolicchi"},
      "molluschi_crostacei", _DEBOLI | {"pesce"}),
+    # (uovo/uova/egg/albume/tuorlo: regola a parte, _da_uova, qui sotto — lotto 13)
+    ({"acciuga", "acciughe", "alice", "alici"}, "pesce", _DEBOLI),
 ]
+
+# LOTTO 13 (giro 23/12, PR #860): «Uova» aveva 2 voci. Le uova vere portano etichette fuori
+# tabella («prodotti avicoli», «prodotti animali», «alimenti»), «animal product» (Ahn) o nessuna.
+# Il nome le corregge SOLO se l'etichetta è debole (_DEBOLI) e l'uovo è di volatile con certezza:
+#   - albume/tuorlo (e «egg white/yolk», «uovo intero»…): inequivocabili -> Uova;
+#   - «uova/egg di/of X»: Uova solo se X è nell'elenco CHIUSO dei volatili; qualsiasi altra X
+#     (lompo, salmone, aragosta, una specie mai vista…) -> decide l'etichetta, mai Uova;
+#   - «uovo»/«Egg» da soli: Uova solo se l'etichetta grezza dice il contesto (avicoli, animale…).
+_UOVA_AMBIGUI = {"uovo", "uova", "egg", "eggs"}
+_UOVA_CERTI = {"albume", "albumi", "tuorlo", "tuorli"}
+_VOLATILI = {"gallina", "galline", "pollo", "quaglia", "quaglie", "anatra", "anatre", "oca", "oche",
+             "tacchino", "tacchina", "faraona", "fagiano", "struzzo", "hen", "hens", "chicken",
+             "quail", "duck", "goose", "turkey", "guinea", "pheasant", "ostrich"}
+# parti e preparazioni che esistono solo per l'uovo di volatile (USDA «Egg, whole/white/yolk»)
+_FORME_AVICOLE = _UOVA_CERTI | {"intero", "intera", "interi", "intere", "whole", "yolk", "yolks",
+                                "white", "whites", "sodo", "soda", "sodi", "sode", "pastorizzato",
+                                "pastorizzata", "pastorizzati", "pastorizzate", "pasteurized",
+                                "sous-vide", "onsen", "coque", "camicia", "poached", "omelet",
+                                "omelette", "cotto", "cotti", "cotta", "cotte"}
+# segnali contrari: bastano a togliere la regola anche fuori da «di/of» (rete di sicurezza,
+# NON un elenco completo: la garanzia vera è l'elenco chiuso _VOLATILI qui sopra)
+_UOVA_CONTRARI = {"pesce", "pesci", "fish", "roe", "caviale", "caviar", "lompo", "salmone",
+                  "salmon", "storione", "sturgeon", "trota", "trout", "aringa", "herring",
+                  "aragosta", "lobster", "riccio", "ricci", "urchin", "tonno", "muggine",
+                  "cioccolato", "chocolate", "pasqua", "easter", "substitute", "sostituto"}
+# etichetta grezza che dà il contesto a «uovo»/«Egg» da soli (frammenti, etichetta normalizzata)
+_ETICHETTA_AVICOLA = ("avicol", "pollame", "poultry", "animal", "uov", "egg")
 # «semi di …» / «seme di …»: due parole, regola a parte
 _SEMI = ({"semi", "seme"}, "frutta_secca_semi", _DEBOLI | {"cereali"})
 # …ma non i semi usati come spezia: per questi decide l'etichetta (spezia resta spezia;
@@ -361,9 +397,11 @@ def etichetta_conosciuta(etichetta):
 
 
 def e_non_alimento(nodo):
-    """True per le voci della rete aromatica che non sono alimenti (feces, tobacco…)."""
+    """True per le voci della rete aromatica che non sono alimenti (feces, tobacco…)
+    e per gli attrezzi salvati come Prodotto (ATTREZZI: AeroPress)."""
     nome, _ = _scomponi(nodo)
-    return _norm(nome) in NON_ALIMENTI
+    n = _norm(nome)
+    return n in NON_ALIMENTI or n in ATTREZZI
 
 
 def e_nascosto_dalle_categorie(nodo):
@@ -373,11 +411,41 @@ def e_nascosto_dalle_categorie(nodo):
     return _norm(nome) in NASCOSTI_DALLE_CATEGORIE
 
 
-def _da_regole_nome(nome_n, da_tabella):
-    parole = nome_n.split(" ")
+def _da_uova(parole, da_tabella, etichetta_n):
+    """Regola uova (lotto 13): "uova", None se non si applica (decide l'etichetta),
+    False se il nome non comincia con una parola-uovo."""
+    if parole[0] == "whole" and len(parole) > 1 and parole[1] in _UOVA_AMBIGUI:
+        parole = parole[1:] + ["whole"]                 # «whole egg» = «egg, whole»
+    p0 = parole[0]
+    if p0 not in _UOVA_AMBIGUI and p0 not in _UOVA_CERTI:
+        return False
+    if da_tabella not in _DEBOLI:
+        return None                                     # etichetta attendibile: non si tocca
+    resto = [w for w in parole[1:] if w]
+    if any(w in _UOVA_CONTRARI for w in resto):
+        return None
+    if p0 in _UOVA_CERTI:
+        return "uova"
+    if resto and (resto[0] in ("di", "de", "del", "della", "of") or resto[0].startswith("d'")):
+        dopo = ([resto[0][2:]] if resto[0].startswith("d'") else []) + resto[1:]
+        dopo = [w for w in dopo if w not in ("la", "il", "the", "a", "an")]
+        return "uova" if dopo and dopo[0] in _VOLATILI else None
+    if any(w in _VOLATILI or w in _FORME_AVICOLE for w in resto) or "bassa temperatura" in " ".join(resto):
+        return "uova"
+    if any(f in etichetta_n for f in _ETICHETTA_AVICOLA):
+        return "uova"                                   # «uovo» + «animal product»/«prodotti avicoli»
+    return None                                         # «Egg» senza contesto: non basta
+
+
+def _da_regole_nome(nome_n, da_tabella, etichetta_n=""):
+    # punteggiatura attaccata alle parole tolta: «Egg, white, raw» -> «egg» (nomi USDA)
+    parole = [w.strip(",;:.!?()/") for w in nome_n.split(" ")]
     if not parole or not parole[0]:
         return None
     p0 = parole[0]
+    uova = _da_uova(parole, da_tabella, etichetta_n)
+    if uova is not False:
+        return uova
     if p0 in _SEMI[0] and len(parole) >= 3 and parole[1] in ("di", "de", "of"):
         if parole[2] in _SEMI_SPEZIA:
             return None
@@ -396,12 +464,12 @@ def categoria_cucina(nodo):
     Deterministica, nessun DB."""
     nome, data = _scomponi(nodo)
     nome_n = _norm(nome)
-    if nome_n in NON_ALIMENTI or nome_n in NASCOSTI_DALLE_CATEGORIE:
+    if nome_n in NON_ALIMENTI or nome_n in ATTREZZI or nome_n in NASCOSTI_DALLE_CATEGORIE:
         return ALTRO
     if nome_n in ECCEZIONI_NOME:
         return ECCEZIONI_NOME[nome_n]
     da_tabella = categoria_da_etichetta(data.get("categoria"))
-    dalla_regola = _da_regole_nome(nome_n, da_tabella)
+    dalla_regola = _da_regole_nome(nome_n, da_tabella, _norm(data.get("categoria")))
     if dalla_regola:
         return dalla_regola
     return da_tabella or ALTRO

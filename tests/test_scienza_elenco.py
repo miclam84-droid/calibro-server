@@ -115,7 +115,8 @@ def test_conteggi_schede_e_voci_distinti():
     contatore dice quante VOCI sono mostrate su quante voci filtrate."""
     t = leggi(T)
     assert "schede.length+_L({it:' schede'" in t                       # testata: totale schede, fisso
-    assert "' in '+voci.length+' voci (le schede con titolo identico stanno in una voce sola)'" in t
+    assert "it:', raccolte in '+voci.length+' voci'" in t              # testata: anche le voci (testo neutro, 22/12)
+    assert "titolo identico" not in t
     assert "tutte.length+_L({it:' voci'" in t                          # contatore: voci filtrate
     blocco = t[t.index("function disegna(){"):t.index("function segna(){")]
     assert "schede.length" not in blocco                                # i filtri non toccano il totale schede

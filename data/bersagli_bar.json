@@ -36,6 +36,7 @@
     },
     {
       "id": "ric-iba-angel-face",
+      "gestito_da_lotto": "13",
       "nome": "Angel Face",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — gin 30 / apricot brandy 30 / calvados 30; diluizione ~25%",
       "bersaglio": {
@@ -58,6 +59,7 @@
     },
     {
       "id": "ric-iba-dry-martini",
+      "gestito_da_lotto": "13",
       "nome": "Dry Martini",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — % diluizione; gin 60 / dry vermouth 10 (6:1), stirred",
       "bersaglio": {
@@ -69,6 +71,7 @@
     },
     {
       "id": "prot-old-fashioned",
+      "gestito_da_lotto": "13",
       "nome": "Old Fashioned",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — % diluizione; whiskey 45 / 1 zolletta / 2-3 dash bitter",
       "bersaglio": {
@@ -113,6 +116,7 @@
     },
     {
       "id": "prot-boulevardier-classico",
+      "gestito_da_lotto": "13",
       "nome": "Boulevardier",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — bourbon 30 / Campari 30 / vermouth rosso 30, stirred",
       "bersaglio": {
@@ -157,6 +161,7 @@
     },
     {
       "id": "prot-sazerac-rivisitato",
+      "gestito_da_lotto": "13",
       "nome": "Sazerac",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — % diluizione; rye 60 / zucchero / Peychaud's / risciacquo assenzio",
       "bersaglio": {
@@ -333,6 +338,7 @@
     },
     {
       "id": "ric-iba-martinez",
+      "gestito_da_lotto": "13",
       "nome": "Martinez",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — gin 45 / vermouth dolce 22 + maraschino 1 bar spoon + bitters, stirred",
       "bersaglio": {
@@ -355,6 +361,7 @@
     },
     {
       "id": "ric-iba-cardinale",
+      "gestito_da_lotto": "13",
       "nome": "Cardinale",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — gin 45 / Campari 30 / dry vermouth 15, stirred",
       "bersaglio": {
@@ -366,6 +373,7 @@
     },
     {
       "id": "ric-iba-french-connection",
+      "gestito_da_lotto": "13",
       "nome": "French Connection",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — cognac 45 / amaretto 15, su ghiaccio",
       "bersaglio": {
@@ -388,6 +396,7 @@
     },
     {
       "id": "ric-iba-hanky-panky",
+      "gestito_da_lotto": "13",
       "nome": "Hanky Panky",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — Fernet; gin 45 / vermouth dolce 45, stirred",
       "bersaglio": {
@@ -487,6 +496,7 @@
     },
     {
       "id": "ric-iba-stinger",
+      "gestito_da_lotto": "13",
       "nome": "Stinger",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — cognac 50 / crème de menthe bianca 20, stirred con ghiaccio",
       "bersaglio": {
@@ -509,6 +519,7 @@
     },
     {
       "id": "ric-iba-tipperary",
+      "gestito_da_lotto": "13",
       "nome": "Tipperary",
       "variabile_critica": "diluizione/ABV: la leva è la tecnica (stirred) e le proporzioni — irish whiskey 50 / vermouth dolce 25 / green Chartreuse 15, stirred",
       "bersaglio": {

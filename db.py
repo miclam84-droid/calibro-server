@@ -255,9 +255,9 @@ def _dati(campo):
 
 
 # DDL unico e idempotente per worker_log.
-# Oggi questo CREATE TABLE IF NOT EXISTS è copiaincollato in 14+ punti
-# (routes/admin.py, routes/admin_migrazioni.py). Qui c'è l'helper riutilizzabile;
-# il cablaggio dei siti chiamanti è FUORI SCOPE per questa ondata (vedi PR).
+# Riserva del revisore 25/12 (#839): tutte le scritture in worker_log passano da
+# scrivi_worker_log, che applica la stessa ripulitura di errori_interni (email, token,
+# chiavi, password, valori dei DETAIL di Postgres) prima dell'INSERT.
 _WORKER_LOG_DDL = (
     "CREATE TABLE IF NOT EXISTS worker_log "
     "(id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)"
@@ -275,10 +275,22 @@ def assicura_worker_log(cur):
     Schema identico a quello già in uso in produzione:
         worker_log(id SERIAL PRIMARY KEY, ts TIMESTAMP DEFAULT NOW(), testo TEXT)
 
-    Cablaggio (da fare in un'altra ondata, fuori scope qui): sostituire
-        cur.execute("CREATE TABLE IF NOT EXISTS worker_log (...)")
-    con
-        from db import assicura_worker_log
-        assicura_worker_log(cur)
+    Cablaggio fatto (revisore 25/12): i siti chiamanti usano scrivi_worker_log(cur, testo),
+    che chiama questa funzione e poi scrive il testo ripulito.
     """
     cur.execute(_WORKER_LOG_DDL)
+
+
+def scrivi_worker_log(cur, testo):
+    """Unica scrittura in worker_log (revisore 25/12, riserva su #839).
+
+    Crea la tabella se manca (assicura_worker_log) e inserisce il testo DOPO la ripulitura
+    di errori_interni.ripulisci: niente email, token, chiavi, password o valori dei DETAIL di
+    Postgres. NON committa (come prima: il commit resta al chiamante). I rami d'errore dei
+    worker passano già un testo generico col codice di riferimento (testo_errore), il
+    dettaglio va solo nel log del server; questa ripulitura è la rete sotto, per quello che
+    arriva da fuori (risposte di servizi esterni, nomi, messaggi composti a mano)."""
+    from errori_interni import ripulisci
+    assicura_worker_log(cur)
+    cur.execute("INSERT INTO worker_log (testo) VALUES (%s)",
+                (ripulisci("" if testo is None else testo, 100_000),))   # nessun taglio nuovo

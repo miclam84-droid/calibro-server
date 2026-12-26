@@ -1,6 +1,7 @@
 # ═══ KNOWLEDGE BUS (Board #58 #325): orchestra i database, gli endpoint parlano a lui ═══
 # Ogni ingrediente ha 6 Knowledge Layer (#329). Il Bus li assembla in un oggetto unico.
 
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, urllib.request as _ur, urllib.parse as _up
 
 # LAYER 1 - BIOLOGICAL (USDA #325A): Blueprint Biologico. USDA FoodData Central, API gratuita/libera.
@@ -51,7 +52,7 @@ def layer_biological(nome_ingrediente, usda_key=""):
         return {"_fonte": "USDA FoodData Central", "_stato": "ok",
                 "descrizione_usda": f.get("description",""), "dati": nutrienti}
     except Exception as e:
-        return {"_fonte": "USDA", "_stato": f"errore: {str(e)[:60]}", "dati": {}}
+        return {"_fonte": "USDA", "_stato": f"errore: {_testo_errore(e)}", "dati": {}}
 
 
 
@@ -71,7 +72,7 @@ def layer_cultural_wikidata(nome_ingrediente):
         return {"_fonte": "Wikidata", "_stato": "ok",
                 "dati": {"nome": h.get("label",""), "descrizione": h.get("description",""), "wikidata_id": h.get("id","")}}
     except Exception as e:
-        return {"_fonte": "Wikidata", "_stato": f"errore: {str(e)[:50]}", "dati": {}}
+        return {"_fonte": "Wikidata", "_stato": f"errore: {_testo_errore(e)}", "dati": {}}
 
 
 # LAYER 4 - PRODUCTS (OpenFoodFacts #327): allergeni, additivi dei prodotti. Gratis, ODbL.
@@ -91,7 +92,7 @@ def layer_products_off(nome_ingrediente):
         return {"_fonte": "OpenFoodFacts", "_stato": "ok",
                 "dati": {"allergeni": allerg, "additivi": addit}}
     except Exception as e:
-        return {"_fonte": "OpenFoodFacts", "_stato": f"errore: {str(e)[:50]}", "dati": {}}
+        return {"_fonte": "OpenFoodFacts", "_stato": f"errore: {_testo_errore(e)}", "dati": {}}
 
 
 def knowledge_bus(nome_ingrediente, dd_nodo=None, layers=None):
@@ -123,7 +124,10 @@ def knowledge_bus(nome_ingrediente, dd_nodo=None, layers=None):
         out["knowledge_layers"]["cultural"] = cult
     # LAYER PRODUCTS (allergeni dal grafo + OpenFoodFacts se richiesto)
     if "products" in layers:
-        prod = {"allergeni": (dd.get("operativo",{}) or {}).get("allergeni",[])}
+        # lista vuota per dato mancante != «senza allergeni»: lo stato lo dice (campi additivi, 23/12)
+        from semaforo_haccp import stato_allergeni
+        _all, _all_stato, _all_motivo = stato_allergeni(dd.get("operativo"))
+        prod = {"allergeni": _all, "allergeni_stato": _all_stato, "allergeni_motivo": _all_motivo}
         if "products_live" in layers:  # chiamata OFF solo se richiesta (e' lenta)
             prod["openfoodfacts"] = layer_products_off(nome_ingrediente).get("dati", {})
         out["knowledge_layers"]["products"] = prod

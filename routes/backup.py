@@ -13,6 +13,7 @@
 #   GET|POST /admin/backup-grafo         → esegue un backup + rotazione
 #   GET      /admin/backup-grafo/lista   → elenca i backup presenti
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import re
 import hmac
@@ -157,7 +158,7 @@ def backup_grafo():
                 os.remove(parz)
         except Exception:
             pass
-        return jsonify({"errore": "backup fallito", "dettaglio": str(e)[:200]}), 500
+        return jsonify({"errore": "backup fallito", "dettaglio": _testo_errore(e)}), 500
 
     try:
         dim = os.path.getsize(percorso)

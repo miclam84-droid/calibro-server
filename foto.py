@@ -7,6 +7,7 @@
 # Dipende da: ai_gateway (route_vision), db (carica_grafo/_dati),
 #             contenuto (_scheda_lang/_numero_bersaglio), ai (costruisci_prompt/chiedi_mistral)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import re
 import difflib
 
@@ -267,7 +268,7 @@ def analizza_foto(image_bytes: bytes, media_type: str = "image/jpeg",
         m = re.search(r"\[.*\]", raw, re.DOTALL)
         items = __import__("json").loads(m.group(0)) if m else []
     except Exception as e:
-        return {"errore": f"visione: {e}", "output_scientifico": None}
+        return {"errore": _testo_errore(e), "output_scientifico": None}
 
     # filtra solo alta/media certezza
     items = [i for i in items if isinstance(i, dict)
@@ -386,7 +387,7 @@ def analizza_foto(image_bytes: bytes, media_type: str = "image/jpeg",
             from ai import chiedi_mistral
             output = chiedi_mistral(prompt_out)
         except Exception as e:
-            output = f"[errore generazione output: {e}]"
+            output = _testo_errore(e)
 
     # ── RISULTATO ─────────────────────────────────────────────────────────────
     totale = len(items)

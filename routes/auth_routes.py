@@ -2,6 +2,7 @@
 # routes/auth_routes.py — endpoint autenticazione utenti.
 # Dipende da: db, auth, notifiche, utils.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, secrets, logging
 from flask import Blueprint, request, jsonify
 
@@ -120,7 +121,7 @@ def registra():
         lang_reg_fallback = (request.json or {}).get("lang","it")
         if "unique" in str(e).lower():
             return jsonify({"errore":_err("email_gia_registrata", lang_reg_fallback)}), 409
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 _MSG_VERIFICA_NON_DISPONIBILE = {
     "it": "Conferma dell'email momentaneamente non disponibile. Il link resta valido: riprova più tardi.",
@@ -238,7 +239,7 @@ def verifica_email_route():
         _conf_msg = {"en":"Email confirmed. Welcome to Matter Lab.", "es":"Email confirmado. Bienvenido a Matter Lab."}.get(lang_conf, "Email confermata. Benvenuto in Matter Lab.")
         return jsonify({"ok":True,"token":token_sess,"piano":piano or "free","messaggio":_conf_msg})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/auth/login", methods=["POST"])
 def login():
@@ -278,7 +279,7 @@ def login():
         # niente unione automatica dal telefono: solo col sì (routes/quaderno_unico.py)
         return jsonify({"token":token,"piano":piano})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/auth/reset-richiesta", methods=["POST"])
 def reset_richiesta():
@@ -386,7 +387,7 @@ def reset_conferma():
         conn.commit(); cur.close(); _release_conn(conn)
         return jsonify({"ok":True,"messaggio":"Password aggiornata. Puoi fare login con la nuova password."})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/auth/cancella-account", methods=["DELETE"])
 def cancella_account():

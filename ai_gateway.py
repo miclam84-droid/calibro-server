@@ -71,6 +71,13 @@ def _log(provider, model, route, latency_ms, tokens_in=0, tokens_out=0, error=No
     _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd, error)
 
 
+def _ripulisci_err(error):
+    """Testo d'errore per ai_usage_log.error: stessa ripulitura di errori_interni (revisore
+    25/12, riserva su #839: le tabelle di log non ricevono email, token, chiavi o DETAIL)."""
+    from errori_interni import ripulisci
+    return ripulisci(str(error), 100_000)[:200]   # ripulito, poi i primi 200 come prima
+
+
 def _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd, error):
     # Attribuzione per-utente: rimandata alla v2 (serve passare user_id in modo
     # thread-safe, allineato al modello condiviso con Cifra/Galileo). Per ora
@@ -104,7 +111,7 @@ def _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd,
                     (provider, model, route, tokens_in, tokens_out, cost_usd, latency_ms, error)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
             """, (provider, model, route, tokens_in, tokens_out,
-                  cost_usd, int(latency_ms or 0), (str(error)[:200] if error else None)))
+                  cost_usd, int(latency_ms or 0), (_ripulisci_err(error) if error else None)))
             conn.commit(); cur.close()
         finally:
             _release_conn(conn)
@@ -510,10 +517,12 @@ def _serve_tool(prompt):
     return any(s in p for s in segnali)
 
 
-def route_chat(prompt, tools=None, history=None):
+def route_chat(prompt, tools=None, history=None, modello=None):
     """
     Route principale per la chat F&B.
     Provider: Claude Sonnet 4.6 con tool-calling → fallback Mistral.
+    modello (PR chiedi-token): il modello Anthropic del PIANO di chi chiede (Pro → Sonnet,
+    gratuito → Haiku). None = come prima (Sonnet), per i chiamanti che non riguardano un piano.
     Gestisce automaticamente il ciclo tool_use → tool_result → risposta finale.
 
     Args:
@@ -551,10 +560,11 @@ def route_chat(prompt, tools=None, history=None):
             return _sanitize(out)
         print("[GW] GPT vuoto su domanda semplice → provo Sonnet", flush=True)
 
-    # Tentativo 1: Sonnet con tool-calling (domande operative o fallback)
+    _mod = modello or _MODEL_SONNET
+    # Tentativo 1: Sonnet (o il modello del piano) con tool-calling (domande operative o fallback)
     try:
         data, _ = _anthropic_call(
-            _MODEL_SONNET, messages,
+            _mod, messages,
             max_tokens=1500, temperature=0,
             tools=tools, system=_system_cache
         )
@@ -585,7 +595,7 @@ def route_chat(prompt, tools=None, history=None):
                 {"role": "user", "content": tool_results}
             ]
             data2, _ = _anthropic_call(
-                _MODEL_SONNET, messages2,
+                _mod, messages2,
                 max_tokens=1500, temperature=0, system=_system_cache
             )
             out = "".join(

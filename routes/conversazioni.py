@@ -2,6 +2,7 @@
 # Additivo: non tocca /chiedi né /chiedi/stream. Il frontend chiama /salva a fine
 # risposta (solo se loggato), e lista/riapre dalla barra. Messaggi come JSONB nella
 # riga della conversazione (lunghezze da chat: niente seconda tabella).
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 import uuid
 from flask import Blueprint, request, jsonify
@@ -103,7 +104,7 @@ def salva():
                 conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         try:
             if conn:
@@ -139,7 +140,7 @@ def lista():
         cur.close()
         return jsonify({"conversazioni": out})
     except Exception as e:
-        return jsonify({"errore": str(e)[:200], "conversazioni": []}), 500
+        return jsonify({"errore": _testo_errore(e), "conversazioni": []}), 500
     finally:
         try:
             if conn:
@@ -169,7 +170,7 @@ def apri(cid):
         msg = row[1] if isinstance(row[1], list) else (json.loads(row[1]) if row[1] else [])
         return jsonify({"conversazione_id": cid, "titolo": row[0], "messaggi": msg})
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         try:
             if conn:
@@ -200,7 +201,7 @@ def elimina(cid):
                 conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         try:
             if conn:

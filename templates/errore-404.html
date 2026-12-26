@@ -40,7 +40,7 @@
 <main class="m-wrap">
   <p class="nf-kind" data-i18n="kind">Errore 404</p>
   <h1 class="nf-h1" data-i18n="h1">Questa pagina non c'è.</h1>
-  <p class="nf-p" data-i18n="p">Forse il link è vecchio o c'è un refuso. Non invento una pagina che non esiste: torniamo al banco.</p>
+  <p class="nf-p" data-i18n="p">Forse il link è vecchio o c'è un refuso. Cerca un ingrediente o torna alla home.</p>
   <form class="nf-cerca" role="search" onsubmit="var v=(document.getElementById('nf-q').value||'').trim(); if(v){location.href='/lab/'+encodeURIComponent(v);} return false;">
     <input type="search" id="nf-q" placeholder="Cerca un ingrediente: pomodoro, gin…" aria-label="Cerca un ingrediente" data-i18n-ph="ph" data-i18n-aria="aria" autocomplete="off">
     <button type="submit" class="m-btn" data-i18n="cerca">Cerca</button>
@@ -56,7 +56,7 @@ window.I18N_TITLE = {it:"Pagina non trovata · Matter Bench", en:"Page not found
 window.I18N_DICT = {
   kind:    {it:"Errore 404", en:"Error 404", es:"Error 404"},
   h1:      {it:"Questa pagina non c'è.", en:"This page doesn't exist.", es:"Esta página no existe."},
-  p:       {it:"Forse il link è vecchio o c'è un refuso. Non invento una pagina che non esiste: torniamo al banco.", en:"Maybe the link is old or there is a typo. I don't invent a page that doesn't exist: let's get back to the bench.", es:"Quizá el enlace es antiguo o hay una errata. No invento una página que no existe: volvamos a la mesa."},
+  p:       {it:"Forse il link è vecchio o c'è un refuso. Cerca un ingrediente o torna alla home.", en:"Maybe the link is old or there is a typo. Search for an ingredient or go back to the home page.", es:"Quizá el enlace es antiguo o hay una errata. Busca un ingrediente o vuelve al inicio."},
   ph:      {it:"Cerca un ingrediente: pomodoro, gin…", en:"Search an ingredient: tomato, gin…", es:"Busca un ingrediente: tomate, ginebra…"},
   aria:    {it:"Cerca un ingrediente", en:"Search an ingredient", es:"Busca un ingrediente"},
   cerca:   {it:"Cerca", en:"Search", es:"Buscar"},

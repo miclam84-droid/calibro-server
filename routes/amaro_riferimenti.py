@@ -22,6 +22,7 @@
 # Uso:  /admin/amaro-riferimenti          (anteprima)
 #       /admin/amaro-riferimenti?esegui=1 (scrive)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json, traceback
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
@@ -132,6 +133,6 @@ def amaro_riferimenti():
         })
     except Exception as e:
         conn.rollback()
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[-800:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)

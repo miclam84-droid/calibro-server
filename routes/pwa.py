@@ -3,6 +3,7 @@
 # Route spostate da app.py senza modifiche di comportamento
 # (@app.route -> @bp.route). Dipende solo da flask + db.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, render_template, jsonify, request, redirect
 import os as _os, time as _time
 # versione build per cache-busting dei moduli lazy (Railway espone il commit, fallback a timestamp d'avvio)
@@ -93,6 +94,17 @@ def banco_calcolatori():
     sour, teglie, Brix, resa, temp vino…). Cablati a POST /calcola (motore, nessuna AI)."""
     from flask import make_response
     resp = make_response(render_template("banco-calcolatori.html"))
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+@bp.route("/banco/food-cost")
+def banco_food_cost():
+    """PR food-cost-piatto — Food cost di un piatto per tutti (anche un utente nuovo, senza ricette):
+    righe ingrediente (quantità, prezzo €/kg €/l €/pezzo, scarto %), porzioni, prezzo di vendita con
+    IVA dichiarata. Conto su POST /calcola (motore.food_cost_piatto, nessuna AI); prezzi proposti dal
+    tuo listino (/v1/listino) se c'è; salvataggio nel Quaderno (/v1/quaderno2/salva)."""
+    from flask import make_response
+    resp = make_response(render_template("banco-food-cost.html"))
     resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
 
@@ -292,7 +304,7 @@ def health():
         nodi = r["n"] if r else 0
         return jsonify({"status": "ok", "nodi": nodi, "ts": time.time()})
     except Exception as e:
-        return jsonify({"status": "error", "detail": str(e)}), 500
+        return jsonify({"status": "error", "detail": _testo_errore(e)}), 500
 
 @bp.route("/health/check")
 def health_check():
@@ -315,7 +327,7 @@ def health_check():
         if lat > 2000:
             problemi.append(f"DB lento ({lat}ms)")
     except Exception as e:
-        stato["componenti"]["db"] = {"ok": False, "errore": str(e)[:100]}
+        stato["componenti"]["db"] = {"ok": False, "errore": _testo_errore(e)}
         problemi.append("DB non raggiungibile")
     # 2) provider AI configurati (presenza chiavi, non chiamate — per non spendere)
     for prov, env in [("anthropic", "ANTHROPIC_API_KEY"), ("openai", "OPENAI_API_KEY"),
