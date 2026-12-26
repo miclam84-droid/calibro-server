@@ -159,7 +159,10 @@ def test_dato_bloccante_valori_python():
     assert ec.dato_bloccante(b'{"composti_stato":"non_disponibile"}') is True
     assert ec.dato_bloccante(memoryview(b'{"composti_stato":"ok"}')) is False
     assert ec.dato_bloccante(b"\xff\xfe") is True
-    assert ec.dato_bloccante(json.dumps(json.dumps(json.dumps({})))) is True   # oltre un livello: illeggibile
+    # str = contenuto di una stringa jsonb: due livelli si leggono, il terzo resta testo -> illeggibile
+    assert ec.dato_bloccante(json.dumps(json.dumps({"composti_stato": "x"}))) is False
+    assert ec.dato_bloccante(json.dumps(json.dumps(json.dumps({})))) is True
+    assert ec.dato_bloccante(json.dumps(json.dumps(json.dumps({}))), rigoroso=False) is False
     assert ec.dato_bloccante(None) is False and ec.dato_bloccante({}) is False
 
 

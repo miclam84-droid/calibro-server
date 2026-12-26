@@ -22,6 +22,8 @@
 import hashlib
 import json
 import logging
+import re
+from decimal import Decimal
 
 STATO_NON_DISPONIBILE = "non_disponibile"
 PREFISSO_ORIGINE = "ereditato:"
@@ -99,38 +101,101 @@ def risposta_rotta_disattivata(rotta):
     }), 410
 
 
-def dato_bloccante(data):
+# ── Lettura di composti_stato: STESSE regole in Python e nella funzione SQL del trigger ──────
+# (revisore 26/12, sezione 6: «rendere uguale il numero massimo di livelli decodificati»).
+# Il valore di riferimento e' quello salvato nella colonna JSONB nodes.data: la funzione SQL lo riceve
+# come jsonb, Python come lo restituisce psycopg2 (oggetto -> dict, stringa JSON -> str, ...).
+# Da li' entrambe:
+#   1. decodificano AL MASSIMO LIVELLI_TESTO (=2) livelli di testo JSON: se il valore e' una stringa,
+#      la leggono come JSON; se ne esce ancora una stringa, una seconda volta; poi basta;
+#   2. accettano come JSON esattamente cio' che accetta l'input jsonb di Postgres (provato su 16 e 18):
+#      niente NaN/Infinity, niente \u0000, niente surrogati isolati, numeri entro i limiti di numeric;
+#   3. tolgono ai bordi di composti_stato gli stessi caratteri (_SPAZI: gli spazi di str.strip() di
+#      Python, elencati qui per non dipendere dalla versione) e confrontano in minuscolo SOLO ASCII
+#      (non lower() di Postgres, che dipende dalla locale: in en_US 'İ' diventa 'i').
+# tests/test_eredita_composti_parita.py confronta le due implementazioni su una tabella di casi.
+LIVELLI_TESTO = 2
+_SPAZI = ("\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+          "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
+_MAIUSCOLE_ASCII = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_MINUSCOLE_ASCII = _MAIUSCOLE_ASCII.lower()
+_IN_MINUSCOLO_ASCII = str.maketrans(_MAIUSCOLE_ASCII, _MINUSCOLE_ASCII)
+_TESTO_NON_JSONB = re.compile("[\x00\ud800-\udfff]")   # \u0000 e surrogati isolati: jsonb li rifiuta
+# limiti del tipo numeric di Postgres (documentazione, «Numeric Types»): 131072 cifre prima della
+# virgola, 16383 dopo; oltre, l'input jsonb da' «value overflows numeric format»
+_NUMERIC_CIFRE_INTERE = 131072
+_NUMERIC_CIFRE_DECIMALI = 16383
+
+
+def _numero_jsonb(testo):
+    try:
+        d = Decimal(testo)
+        intere = d.adjusted() + 1 if d else 1
+        decimali = max(0, -d.as_tuple().exponent)
+    except Exception as e:
+        raise ValueError(testo[:40]) from e
+    if intere > _NUMERIC_CIFRE_INTERE or decimali > _NUMERIC_CIFRE_DECIMALI:
+        raise ValueError("numero fuori dai limiti di numeric")
+    return d
+
+
+def _costante_non_jsonb(nome):
+    raise ValueError(nome)   # NaN, Infinity, -Infinity: Python li accetta, jsonb no
+
+
+def _json_come_jsonb(testo):
+    """json.loads con le regole dell'input jsonb di Postgres; ValueError se Postgres lo rifiuterebbe."""
+    v = json.loads(testo, parse_int=_numero_jsonb, parse_float=_numero_jsonb,
+                   parse_constant=_costante_non_jsonb)
+    pila = [v]
+    while pila:   # senza ricorsione: la profondita' l'ha gia' limitata json.loads
+        x = pila.pop()
+        if isinstance(x, str):
+            if _TESTO_NON_JSONB.search(x):
+                raise ValueError("carattere che jsonb non accetta")
+        elif isinstance(x, dict):
+            pila.extend(x.keys())
+            pila.extend(x.values())
+        elif isinstance(x, list):
+            pila.extend(x)
+    return v
+
+
+def dato_bloccante(data, rigoroso=True):
     """True se il campo data di un nodo vieta nuovi composti. Lettura CONSERVATIVA (revisore 26/12):
     - None (NULL o JSON null) o composti_stato assente/null: nessuno stato -> False;
-    - dict, oppure testo JSON (anche codificato due volte: '"{...}"'), oppure bytes utf-8;
-    - composti_stato testo: bloccato se, tolti spazi e maiuscole, vale 'non_disponibile';
-    - tutto il resto (JSON malformato, testo vuoto, lista, numero, composti_stato non testo):
-      valore illeggibile -> True, si considera bloccato e non si scrive.
-    Stesse regole della funzione SQL matter_composti_bloccati_dato(d, true) del trigger."""
+    - dict, oppure testo JSON fino a LIVELLI_TESTO livelli ('{...}' e '"{...}"'), oppure bytes utf-8
+      (letti come il testo che contengono);
+    - composti_stato testo: bloccato se, tolti _SPAZI ai bordi e in minuscolo ASCII, vale
+      'non_disponibile';
+    - tutto il resto (JSON malformato o che jsonb rifiuta, testo vuoto, ancora testo dopo due livelli,
+      lista, numero, composti_stato non testo): valore illeggibile -> `rigoroso` (True di default: si
+      considera bloccato e non si scrive; False solo per il nodo di arrivo nel trigger).
+    Stesse regole, livello per livello, della funzione SQL matter_composti_bloccati_dato(d, rigoroso)."""
     if data is None:
         return False
     if isinstance(data, (bytes, bytearray, memoryview)):
         try:
             data = bytes(data).decode("utf-8")
         except UnicodeDecodeError:
-            return True
-    for _ in range(2):   # al massimo un livello di doppia codifica, come nel trigger
+            return rigoroso
+    for _ in range(LIVELLI_TESTO):   # stesso ciclo della funzione SQL (FOR i IN 1..LIVELLI_TESTO)
         if not isinstance(data, str):
             break
         try:
-            data = json.loads(data)
-        except ValueError:
-            return True
+            data = _json_come_jsonb(data)
+        except (ValueError, RecursionError):
+            return rigoroso
         if data is None:
             return False
     if not isinstance(data, dict):
-        return True
+        return rigoroso
     stato = data.get("composti_stato")
     if stato is None:
         return False
     if not isinstance(stato, str):
-        return True
-    return stato.strip().lower() == STATO_NON_DISPONIBILE
+        return rigoroso
+    return stato.strip(_SPAZI).translate(_IN_MINUSCOLO_ASCII) == STATO_NON_DISPONIBILE
 
 
 def composti_bloccati(cur, node_id, segnaposto="%s"):
@@ -279,22 +344,32 @@ FUNZIONE_DATO = "matter_composti_bloccati_dato"
 FUNZIONE_TRIGGER = "matter_difesa_composti"
 TRIGGER = "matter_difesa_composti_edges"
 
-_CORPO_DATO = """
+def _letterale_sql(caratteri):
+    return "E'" + "".join(f"\\u{ord(c):04x}" for c in caratteri) + "'"
+
+
+# Corpo generato dalle stesse costanti di dato_bloccante (LIVELLI_TESTO, _SPAZI, ASCII): un livello
+# in piu' o uno spazio in meno da una parte sola fa fallire tests/test_eredita_composti_parita.py.
+# I letterali E'\uXXXX' richiedono un database UTF8 (la produzione: PASSO 0); altrove la migrazione
+# si ferma (verifica_difesa prova la funzione sui CAMPIONI_VERIFICA).
+_CORPO_DATO = f"""
 DECLARE s jsonb;
 BEGIN
   IF d IS NULL OR jsonb_typeof(d) = 'null' THEN RETURN false; END IF;
-  IF jsonb_typeof(d) = 'string' THEN
+  FOR i IN 1..{LIVELLI_TESTO} LOOP
+    EXIT WHEN jsonb_typeof(d) <> 'string';
     BEGIN
-      d := (d #>> '{}')::jsonb;
+      d := (d #>> '{{}}')::jsonb;
     EXCEPTION WHEN others THEN RETURN rigoroso;
     END;
     IF jsonb_typeof(d) = 'null' THEN RETURN false; END IF;
-  END IF;
+  END LOOP;
   IF jsonb_typeof(d) <> 'object' THEN RETURN rigoroso; END IF;
   s := d -> 'composti_stato';
   IF s IS NULL OR jsonb_typeof(s) = 'null' THEN RETURN false; END IF;
   IF jsonb_typeof(s) <> 'string' THEN RETURN rigoroso; END IF;
-  RETURN lower(btrim(s #>> '{}')) = 'non_disponibile';
+  RETURN translate(btrim(s #>> '{{}}', {_letterale_sql(_SPAZI)}),
+                   '{_MAIUSCOLE_ASCII}', '{_MINUSCOLE_ASCII}') = '{STATO_NON_DISPONIBILE}';
 END
 """
 
@@ -335,6 +410,29 @@ ANNULLA_DIFESA = (   # toglie solo trigger e funzioni: nessun dato coinvolto
 # tgtype di pg_trigger: ROW (1) + BEFORE (2) + INSERT (4) + UPDATE (16)
 _TGTYPE_ATTESO = 1 | 2 | 4 | 16
 
+# Valori jsonb (come testo) su cui verifica_difesa prova la funzione installata contro dato_bloccante:
+# un caso per ramo, i due livelli di testo, uno spazio non ASCII (in un database non UTF8 la funzione
+# non funziona e la migrazione si ferma). Esito atteso calcolato da Python, mai scritto a mano.
+_ND = '{"composti_stato": "non_disponibile"}'
+CAMPIONI_VERIFICA = (
+    _ND,
+    '{"composti_stato": "\\u3000Non_Disponibile\\t"}',
+    '{"composti_stato": "verificato"}',
+    "{}",
+    "null",
+    "[1]",
+    json.dumps(_ND),                                              # testo JSON (1 livello)
+    json.dumps(json.dumps('{"composti_stato": "verificato"}')),   # doppio JSON (2 livelli)
+    json.dumps(json.dumps(json.dumps("{}"))),                     # triplo: oltre LIVELLI_TESTO
+    json.dumps('{"composti_stato": "verificato", "x": NaN}'),     # JSON che jsonb rifiuta
+)
+
+
+def esiti_attesi_campioni():
+    """[(testo jsonb, atteso rigoroso, atteso non rigoroso)]: il valore come lo darebbe psycopg2."""
+    return [(t, dato_bloccante(json.loads(t), True), dato_bloccante(json.loads(t), False))
+            for t in CAMPIONI_VERIFICA]
+
 
 def md5_migrazione():
     """Impronta del testo della migrazione (per il revisore: si autorizza QUESTO testo)."""
@@ -353,8 +451,10 @@ def annulla_difesa(cur):
 
 
 def verifica_difesa(cur):
-    """Legge dal catalogo (schema corrente) cio' che c'e' davvero e lo confronta con il codice.
-    Ritorna l'elenco delle differenze: vuoto = difesa attiva e identica a questo file."""
+    """Legge dal catalogo (schema corrente) cio' che c'e' davvero e lo confronta con il codice, poi
+    prova la funzione installata sui CAMPIONI_VERIFICA contro dato_bloccante.
+    Ritorna l'elenco delle differenze: vuoto = difesa attiva e identica a questo file. Se la funzione
+    non gira (database non UTF8) la transazione resta in errore: chi chiama annulla (come il comando)."""
     diff = []
     cur.execute("""SELECT p.proname, md5(p.prosrc) FROM pg_proc p
                    WHERE p.pronamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
@@ -380,6 +480,16 @@ def verifica_difesa(cur):
             diff.append(f"trigger {TRIGGER} non attivo (tgenabled={r[1]!r})")
         if r[2] != FUNZIONE_TRIGGER:
             diff.append(f"trigger {TRIGGER} chiama {r[2]} invece di {FUNZIONE_TRIGGER}")
+    if FUNZIONE_DATO in trovate:   # ultima: se la funzione non gira, la transazione resta da annullare
+        try:
+            for testo, rig, non_rig in esiti_attesi_campioni():
+                cur.execute(f"SELECT {FUNZIONE_DATO}(%s::jsonb, true), {FUNZIONE_DATO}(%s::jsonb, false)",
+                            (testo, testo))
+                if tuple(cur.fetchone()) != (rig, non_rig):
+                    diff.append(f"funzione {FUNZIONE_DATO}: esito diverso da dato_bloccante su {testo!r}")
+        except Exception as e:
+            diff.append(f"funzione {FUNZIONE_DATO} non eseguibile ({type(e).__name__}: "
+                        f"{str(e).splitlines()[0][:120]}): serve un database UTF8")
     return diff
 
 

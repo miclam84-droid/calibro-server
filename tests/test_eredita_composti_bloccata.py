@@ -330,6 +330,8 @@ def test_ogni_percorso_che_scrive_composti_e_spento_o_controllato():
 # ── Postgres usa e getta ──
 
 def _bin_postgres():
+    if os.environ.get("MATTER_TEST_PG_BIN"):   # altra versione (es. 18.7 estratto a parte): cartella bin
+        return os.environ["MATTER_TEST_PG_BIN"]
     candidati = sorted(glob.glob("/usr/lib/postgresql/*/bin/initdb"))
     if candidati:
         return os.path.dirname(candidati[-1])
@@ -381,9 +383,13 @@ def pg():
         prefisso = ["runuser", "-u", "postgres", "--"]
         shutil.chown(cartella, "postgres")
         os.chmod(cartella, 0o700)
+    if os.environ.get("MATTER_TEST_PG_LIB"):   # librerie del Postgres estratto a parte
+        prefisso += ["env", "LD_LIBRARY_PATH=" + os.environ["MATTER_TEST_PG_LIB"]]
     dati = os.path.join(cartella, "dati")
     s = socket.socket(); s.bind(("127.0.0.1", 0)); porta = s.getsockname()[1]; s.close()
-    subprocess.run(prefisso + [f"{bindir}/initdb", "-D", dati, "-U", "postgres", "-A", "trust"],
+    # UTF8 come la produzione (PASSO 0): la funzione SQL del trigger usa letterali E'\uXXXX'
+    subprocess.run(prefisso + [f"{bindir}/initdb", "-D", dati, "-U", "postgres", "-A", "trust",
+                               "-E", "UTF8", "--locale=C.UTF-8"],
                    check=True, capture_output=True)
     subprocess.run(prefisso + [f"{bindir}/pg_ctl", "-D", dati, "-w", "-l", os.path.join(cartella, "log"),
                                "-o", f"-p {porta} -k {cartella} -c listen_addresses=127.0.0.1 -c fsync=off",
