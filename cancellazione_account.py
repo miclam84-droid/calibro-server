@@ -56,7 +56,7 @@ TABELLE_ACCOUNT = ("assistente_uso", "quota_account", "quota_turni")
 # vanno cancellati qui. Prima il lucchetto sui collegamenti dell'account in ordine di id (lo stesso
 # ordine di revoca e rinnovo: niente stallo con un rinnovo in corso).
 TABELLE_COLLEGAMENTO = ("collegamento", "collegamento_token", "collegamento_richiesta",
-                        "collegamento_accessi", "collegamento_limiti")
+                        "collegamento_accessi", "collegamento_limiti", "collegamento_avviso_reset")
 
 # Promemoria leggibile (va nel corpo della PR e nei test): cosa succede a ogni tabella.
 ELENCO_DECISIONI = {
@@ -86,6 +86,7 @@ ELENCO_DECISIONI = {
     "collegamento_accessi": "ANONIMIZZA (collegamento_id, impronta, risorsa_id, ip_hmac = NULL; restano "
                             "data, categoria, endpoint, esito, codice, durata)",
     "collegamento_limiti": "CANCELLA i contatori dei collegamenti dell'account",
+    "collegamento_avviso_reset": "CANCELLA (avviso dopo il reset della password, riserve di M2)",
     "sessioni": "CANCELLA",
     "utenti": "CANCELLA la riga (per ultima, dopo sessioni)",
 }
@@ -358,6 +359,9 @@ def cancella_dati_account(cur, user_id):
             esegui("collegamento_limiti", "DELETE FROM collegamento_limiti WHERE chiave LIKE ANY(%s)",
                    (["coll:%d:%%" % i for i in ids],))
         esegui("collegamento", "DELETE FROM collegamento WHERE user_id = %s", (int(uid),))
+    if ha("collegamento_avviso_reset", "user_id"):
+        esegui("collegamento_avviso_reset", "DELETE FROM collegamento_avviso_reset WHERE user_id = %s",
+               (int(uid),))
 
     # 8) Sessioni (dopo aver usato i token) e infine l'account.
     if ha("sessioni", "user_id"):

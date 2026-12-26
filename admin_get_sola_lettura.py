@@ -80,6 +80,7 @@ GET_SOLA_LETTURA = frozenset({
     "admin.admin_lista_storia",
     "admin.admin_mappa_grafo",
     "admin.admin_mostra_quiz_anisakis",
+    "admin.admin_ponte_cifra",                 # D0 M3: stato e conteggi del ponte, sola lettura
     "admin.admin_quiz_22",
     "admin.admin_quota_stato",
     "admin.admin_revisiona_prosa_stato",

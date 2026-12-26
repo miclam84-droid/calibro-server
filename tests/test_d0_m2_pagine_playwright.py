@@ -69,14 +69,17 @@ def test_collega_si_registra_il_consenso_e_toglie_la_richiesta_dall_indirizzo(br
     testo = p.inner_text("#cl-consenso")
     for atteso in ("Collegare Cifra al tuo account Matter?", "Cifra", "Bar att-nuova", "Conto conto-1",
                    "leggere le tue ricette e i loro profili", "Ogni accesso viene registrato",
-                   "non separa i dati per sede", "Bar att-gia — Conto conto-1"):
+                   "non separa i dati per sede", "Bar att-gia — Conto conto-1",
+                   "uno@example.com", "Non è il tuo account?", "un•••@example.com"):   # A1 R5
         assert atteso in testo, atteso
     _senza_scorrimento_orizzontale(p)
     p.click("#cl-si")
     p.wait_for_selector("#cl-ritorno:not([hidden])")
-    assert "Fatto" in p.inner_text("#cl-msg")
+    assert "Consenso registrato" in p.inner_text("#cl-msg")
     assert p.get_attribute("#cl-ritorno", "href") == "https://cifra.example/torna?richiesta=" + rid
-    assert _uno(amb, "SELECT count(*) FROM collegamento WHERE cifra_attivita_id = 'att-nuova' AND stato = 'attivo'") == 1
+    # A1 R1: la conferma registra solo il consenso; il collegamento nasce allo scambio
+    assert _uno(amb, "SELECT confermata_da FROM collegamento_richiesta WHERE cifra_attivita_id = 'att-nuova'") == 1
+    assert _uno(amb, "SELECT count(*) FROM collegamento WHERE cifra_attivita_id = 'att-nuova'") == 0
     assert not reg["errori"]
     assert not [u for u in reg["url"] if "/v1/" in u and "?" in u]  # nessuna API con dati nell'indirizzo
     ctx.close()
@@ -95,8 +98,10 @@ def test_collega_in_inglese_senza_sessione_e_no(browser, srv, amb):  # noqa: F81
     assert "Connect Cifra to your Matter account?" in p.inner_text("#cl-titolo")
     assert "does not separate data by location" in p.inner_text("#cl-avviso")
     p.click("#cl-no")
+    p.wait_for_selector("#cl-msg:not([hidden])")                     # A1 R5: dopo POST /annulla
     assert "Nothing was connected" in p.inner_text("#cl-msg")
     assert _uno(amb, "SELECT count(*) FROM collegamento") == 0
+    assert _uno(amb, "SELECT esito FROM collegamento_richiesta") == "annullata"
     assert not reg["errori"]
     ctx.close()
 

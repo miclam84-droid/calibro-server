@@ -57,6 +57,11 @@ class _GrafoFinto:
 def grafo(monkeypatch):
     monkeypatch.setattr(dbmod, "carica_grafo", lambda: _GrafoFinto(
         [("ing-x", "Ingrediente X", {"operativo": {"yield": 90, "shelf_life_giorni": 2}})]))
+    # D0 M3: le rotte del perimetro stanno dietro il decoratore unico, che vuole il database.
+    # Qui si prova la chiave (confronto vero, a tempo costante, nel decoratore) senza database:
+    # chiave giusta = ponte aperto. Ponte vero, data e registro: test_d0_m3_ponte_rotte.py.
+    from aiuto_decoratore_finto import ponte_finto
+    ponte_finto(monkeypatch)
 
 
 # ═══════════════════ 1. /v1/cifra/ingrediente: credenziali (CA11 in versione M0) ═══════════════════
@@ -75,11 +80,13 @@ def test_ingrediente_chiave_sbagliata_401(chiave, grafo):
         assert r.status_code == 401, v
 
 
-def test_ingrediente_sessione_utente_matter_403(chiave, grafo, sessione_utente):
+def test_ingrediente_sessione_utente_matter_401_collega(chiave, grafo, sessione_utente):
+    """D0 M3: la sessione di un utente Matter non è né il token del collegamento né la chiave:
+    401 «collega Matter» (Q1), non più il 403 di M0."""
     r = _c().get("/v1/cifra/ingrediente/ing-x", headers=_h(sessione_utente))
-    assert r.status_code == 403
+    assert r.status_code == 401
     d = r.get_json()
-    assert d["codice"] == "non_autorizzato" and "nome" not in d
+    assert d["codice"] == "autenticazione_richiesta" and d["azione"] == "collega_matter" and "nome" not in d
 
 
 def test_ingrediente_chiave_non_configurata_rifiuta_sempre(monkeypatch, grafo):
@@ -105,8 +112,11 @@ def test_ingrediente_con_chiave_200_e_forma_invariata(chiave, grafo):
 ])
 @pytest.mark.parametrize("param", ["key", "token", "chiave", "matter_service_key", "access_token"])
 def test_chiave_nell_indirizzo_non_vale_mai(chiave, grafo, metodo, percorso, param):
+    # D0 M3: il filtro WSGI (filtro_credenziali) rifiuta con 400 PRIMA di Flask ogni indirizzo che
+    # contiene la chiave di servizio; prima di M3 era il 401 della rotta. Mai 200.
     r = getattr(_c(), metodo)(percorso + "?" + param + "=" + CHIAVE, json={})
-    assert r.status_code == 401, (percorso, param, r.status_code)
+    assert r.status_code == 400, (percorso, param, r.status_code)
+    assert r.get_json()["codice"] == "credenziale_nell_indirizzo"
     assert CHIAVE not in r.get_data(as_text=True)                   # niente eco della richiesta
 
 

@@ -4897,6 +4897,31 @@ def admin_ip_client():
     return r
 
 
+@bp.route("/admin/ponte-cifra", methods=["GET"])
+def admin_ponte_cifra():
+    """D0 M3 (D0 v2 §3, monitoraggio del ponte): stato del ponte della via vecchia di Cifra
+    (aperto, ultimo giorno, giorni rimasti, data massima nel codice) e chiamate ponte per giorno
+    negli ultimi 30 giorni, dal registro collegamento_accessi. Solo lettura. Niente email, chiavi
+    o indirizzi: solo conteggi. Serve a decidere la chiusura anticipata (7 giorni senza chiamate)."""
+    import admin_auth as _aa
+    import ponte_cifra
+    if not _aa.admin_ok(request):
+        return jsonify({"errore": "non autorizzato"}), 403
+    import config as _cfg
+    out = {"ponte": ponte_cifra.stato(), "chiamate_per_giorno": None}
+    if _cfg.DATABASE_URL:
+        try:
+            import db as _dbm
+            with _dbm.connessione() as conn:
+                righe = ponte_cifra.conteggi_giornalieri(conn.cursor())
+            out["chiamate_per_giorno"] = [{"giorno": g, "ok": ok, "rifiutate": rif} for g, ok, rif in righe]
+        except Exception:
+            out["errore_db"] = "non_disponibile"         # tabelle assenti (migrazione non fatta) o db giù
+    r = jsonify(out)
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
 @bp.route("/admin/diag-ip")
 def admin_diag_ip():
     """Mostra quale IP vede il backend e quante righe trial_uso ci sono per tipo."""

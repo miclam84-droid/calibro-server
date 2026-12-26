@@ -14,6 +14,7 @@ profilo porti ENTRAMBI i segnali che Cifra riconosce (valutabile false e "non_va
 Niente DB e nessuna chiave vera: letture finte via monkeypatch.
 """
 import re
+from aiuto_decoratore_finto import ponte_finto  # D0 M3
 
 import flask
 import pytest
@@ -45,6 +46,7 @@ def _app(bp):
 
 def _post(monkeypatch, path, body):
     monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)
+    ponte_finto(monkeypatch)   # D0 M3: corpo della rotta, autorizzazione senza database
     r = _app(cifra.bp).post(path, json=body, headers={"Authorization": "Bearer " + CHIAVE})
     assert r.status_code == 200
     return r.get_json()
@@ -99,6 +101,7 @@ def test_sicurezza_post_nessun_verde_implicito(monkeypatch, body):
 
 def test_sicurezza_get_nessun_verde_implicito(monkeypatch):
     monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)
+    ponte_finto(monkeypatch)   # D0 M3: corpo della rotta, autorizzazione senza database
     p = _app(cifra.bp).get("/v1/sicurezza?brix=70&temperatura=4",
                            headers={"Authorization": "Bearer " + CHIAVE}).get_json()
     assert verdi_impliciti_per_cifra(p) == []
@@ -130,7 +133,7 @@ class _Conn:
 
 
 def _db_finto(monkeypatch, righe):
-    monkeypatch.setattr(cifra, "_auth_cifra", lambda: "u-test")
+    ponte_finto(monkeypatch, sempre=True)   # D0 M3: prima _auth_cifra → "u-test"
     monkeypatch.setattr(cifra, "DATABASE_URL", "postgres://finto")
     monkeypatch.setattr(cifra, "_get_conn", lambda: _Conn(righe))
     monkeypatch.setattr(cifra, "_release_conn", lambda *a, **k: None)
@@ -177,6 +180,7 @@ VIETATE = re.compile(r"conform|a norma|certificat|sostitu|complian|certified|rep
 
 def _client(monkeypatch):
     monkeypatch.setenv("MATTER_SERVICE_KEY", CHIAVE)
+    ponte_finto(monkeypatch)   # D0 M3: corpo della rotta, autorizzazione senza database
     return _app(cifra.bp)
 
 
@@ -210,7 +214,7 @@ def test_delta1_delta5_errori_con_versione_e_codice(monkeypatch):
     assert j["codice"] == "autenticazione_richiesta" and j["rif"] is None and j["errore"]
     r = c.post("/v1/sicurezza/batch", json={}, headers={"Authorization": "Bearer sbagliata"})
     assert r.status_code == 401 and r.get_json()["codice"] == "autenticazione_richiesta"
-    monkeypatch.setattr(cifra, "_auth_cifra", lambda: None)
+    ponte_finto(monkeypatch, user_id=None, sempre=True)   # D0 M3: prima _auth_cifra → None
     r = _app(cifra.bp).get("/v1/ricetta/9/sicurezza")
     assert r.status_code == 401 and r.get_json()["codice"] == "autenticazione_richiesta"
     _db_finto(monkeypatch, [])
