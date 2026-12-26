@@ -25,6 +25,7 @@ import json
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from routes.admin import _admin_ok
+from eredita_composti import composti_bloccati
 
 bp_dedup = Blueprint("admin_dedup", __name__)
 
@@ -152,6 +153,11 @@ def dedup_nodi():
             for dup in voce["assorbiti"]:
                 if not esiste(dup):
                     rep["saltati"].append({"id": dup, "motivo": "assorbito inesistente (gia' fuso?)"})
+                    continue
+                if composti_bloccati(cur, c) or composti_bloccati(cur, dup):
+                    # lotto 14 (revisore 25/12): la fusione sposterebbe archi contiene_composto
+                    # su/da un nodo svuotato dalla bonifica. Si rinvia: decide il revisore.
+                    rep["saltati"].append({"id": dup, "motivo": "composti_stato non_disponibile su uno dei due nodi (lotto 14)"})
                     continue
                 rep["assorbiti"].append({"id": dup, "archi": archi(dup)})
                 if esegui:
