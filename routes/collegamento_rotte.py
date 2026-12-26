@@ -369,14 +369,16 @@ def _servizio_giu(e):
     return _errore("servizio_non_disponibile")
 
 
-def _conta_401(cur, ip_h):
-    """Conta un rifiuto 401 dell'IP con il limite applicato dall'UPSERT atomico di M1
+def _conta_401(cur, ip_h, collegamento_id=None):
+    """Conta un rifiuto 401 con il limite applicato dall'UPSERT atomico di M1
     (C.conta_rifiuto_401, correzione del revisore 25/12 sera: prima il limite era 10**9).
+    Per IP; per collegamento SOLO da _col_token quando il token è riconosciuto (revisore 25/12
+    su #864): avvia e scambia non passano mai collegamento_id.
     Restituisce (ammesso, secondi_di_attesa). Rinnovo e revoca (_col_token): se non ammesso
     rispondono 429 troppi_rifiuti, non 401. Avvia e scambia rispondono comunque col loro 401: lì
     i rifiuti sono frenati dai limiti propri di avvio (IP, attività, globale), e il contatore
     dei 401 qui si limita a fermarsi a LIMITE_401_IP invece di crescere senza fine."""
-    return C.conta_rifiuto_401(cur, ip_h)
+    return C.conta_rifiuto_401(cur, ip_h, collegamento_id)
 
 
 def _troppi_401(cur, ip_h):
@@ -561,7 +563,8 @@ def _col_token(uso, azione):
             def rifiuta(codice, categoria, coll_id=None, attesa=None):
                 stato = _STATI[codice]
                 if stato == 401:
-                    ammesso, att = _conta_401(cur, ctx.ip_h)
+                    # token riconosciuto (coll_id dato) → contatore del collegamento, non dell'IP
+                    ammesso, att = _conta_401(cur, ctx.ip_h, coll_id)
                     if not ammesso:                     # oltre il limite: 429, il contatore non sale
                         codice, categoria, attesa = "troppi_rifiuti", "non_autorizzato", att
                         stato = _STATI[codice]
