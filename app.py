@@ -698,6 +698,43 @@ def migra_collegamento(prova):
     click.echo("OK: tabelle del collegamento presenti e con la struttura attesa (%s). Già c'erano: %s"
                % (", ".join(_coll.TABELLE), ", ".join(prima) or "nessuna"))
 
+@app.cli.command("migra-difesa-composti")
+@click.option("--prova", is_flag=True, help="Esegue tutto in una transazione e la annulla.")
+@click.option("--annulla", is_flag=True, help="Toglie trigger e funzioni (nessun dato coinvolto).")
+def migra_difesa_composti(prova, annulla):
+    """Lotto 14 (revisore 26/12): trigger su edges che rifiuta archi contiene_composto da/verso un nodo
+    con composti_stato 'non_disponibile'. Idempotente. SOLO a mano e SOLO con autorizzazione esplicita:
+    `flask migra-difesa-composti --prova`, poi senza --prova. Non parte all'avvio. Tocca solo il catalogo."""
+    import eredita_composti as _ec
+    import config as _cfg
+    if not _cfg.DATABASE_URL:
+        click.echo("DATABASE_URL non impostato — nessuna modifica")
+        return
+    from db import connessione
+    with connessione() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT current_schema()")
+        schema = cur.fetchone()[0]
+        if annulla:
+            _ec.annulla_difesa(cur)
+            esito = "trigger e funzioni tolti"
+        else:
+            _ec.assicura_difesa(cur)
+            differenze = _ec.verifica_difesa(cur)
+            if differenze:
+                conn.rollback()
+                click.echo("ERRORE: la difesa nel database non risulta come nel codice. Nessuna modifica "
+                           "salvata (annullato tutto).\n  - " + "\n  - ".join(differenze), err=True)
+                raise SystemExit(1)
+            esito = ("trigger %s attivo su %s.edges; archi contiene_composto gia' presenti su nodi bloccati: %d"
+                     % (_ec.TRIGGER, schema, _ec.archi_gia_in_conflitto(cur)))
+        if prova:
+            conn.rollback()
+            click.echo("PROVA: annullato. " + esito + ". MD5 migrazione " + _ec.md5_migrazione())
+            return
+        conn.commit()
+    click.echo("OK: " + esito + ". MD5 migrazione " + _ec.md5_migrazione())
+
 @app.cli.command("import-usda")
 def import_usda():
     """DS4 — Importa parametri fisici da USDA FoodData Central.

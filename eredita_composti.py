@@ -19,12 +19,27 @@
 # rotta lo usa (tests/test_eredita_composti_bloccata.py lo verifica): resta spento finche' il
 # revisore non approva un uso preciso.
 # ============================================================
+import hashlib
 import json
+import logging
 
 STATO_NON_DISPONIBILE = "non_disponibile"
 PREFISSO_ORIGINE = "ereditato:"
 CODICE_ROTTA_DISATTIVATA = "EREDITA_COMPOSTI_DISATTIVATA"
-_TIPI = ("Ingrediente", "Prodotto")
+
+# Tipi ammessi (correzione 1 del revisore 26/12: stessa regola per id e per nome).
+# GENITORE: Ingrediente o Prodotto. Sono i due tipi che nel grafo portano archi contiene_composto
+#   propri: i nodi ahn_ del seed (grafo/seed-ahn-ingredienti.sql li crea come 'Prodotto'), gli
+#   usda_ ('Prodotto', app.py import-usda), gli ing-/ai_ ('Ingrediente'); ed e' la coppia che
+#   tutto il codice usa per dire "materia prima" (type IN ('Ingrediente','Prodotto')).
+# FIGLIO: solo Ingrediente. Le varianti che l'eredita' riguarda (aceto di X, latte intero, ...)
+#   sono gli ing-/ai_ che importa_composti.py e aggiungi_ingrediente.py creano come 'Ingrediente'.
+#   'Prodotto' resta fuori perche' contiene anche preparazioni (grafo/seed-agganci-sicurezza.sql:
+#   'Impasto in frigo', 'Preparazione con uova crude'): copiare su una preparazione i composti di
+#   un solo genitore sarebbe un dato falso. Composto, Fenomeno, Tecnica, Ricetta, ecc.: mai.
+TIPI_GENITORE = ("Ingrediente", "Prodotto")
+TIPI_FIGLIO = ("Ingrediente",)
+_log = logging.getLogger(__name__)
 
 # Le rotte spente (prerequisito della bonifica 14a). Righe del codice originale in origin/master
 # aa25662, routes/admin_migrazioni.py: il codice resta nella storia git.
@@ -84,28 +99,58 @@ def risposta_rotta_disattivata(rotta):
     }), 410
 
 
-def stato_composti(data):
-    """Valore di data.composti_stato (data puo' essere dict, testo JSON o None)."""
-    if isinstance(data, str):
+def dato_bloccante(data):
+    """True se il campo data di un nodo vieta nuovi composti. Lettura CONSERVATIVA (revisore 26/12):
+    - None (NULL o JSON null) o composti_stato assente/null: nessuno stato -> False;
+    - dict, oppure testo JSON (anche codificato due volte: '"{...}"'), oppure bytes utf-8;
+    - composti_stato testo: bloccato se, tolti spazi e maiuscole, vale 'non_disponibile';
+    - tutto il resto (JSON malformato, testo vuoto, lista, numero, composti_stato non testo):
+      valore illeggibile -> True, si considera bloccato e non si scrive.
+    Stesse regole della funzione SQL matter_composti_bloccati_dato(d, true) del trigger."""
+    if data is None:
+        return False
+    if isinstance(data, (bytes, bytearray, memoryview)):
+        try:
+            data = bytes(data).decode("utf-8")
+        except UnicodeDecodeError:
+            return True
+    for _ in range(2):   # al massimo un livello di doppia codifica, come nel trigger
+        if not isinstance(data, str):
+            break
         try:
             data = json.loads(data)
         except ValueError:
-            return None
-    if isinstance(data, dict):
-        return data.get("composti_stato")
-    return None
+            return True
+        if data is None:
+            return False
+    if not isinstance(data, dict):
+        return True
+    stato = data.get("composti_stato")
+    if stato is None:
+        return False
+    if not isinstance(stato, str):
+        return True
+    return stato.strip().lower() == STATO_NON_DISPONIBILE
 
 
 def composti_bloccati(cur, node_id, segnaposto="%s"):
-    """True se il nodo esiste e ha composti_stato = 'non_disponibile'.
-    segnaposto='?' per l'oggetto compatibile sqlite di db.carica_grafo()."""
-    ris = cur.execute(f"SELECT data FROM nodes WHERE id={segnaposto}", (node_id,))
-    # cursore psycopg2: execute() ritorna None; oggetto compatibile sqlite: ritorna un cursore
-    r = ris.fetchone() if ris is not None and hasattr(ris, "fetchone") else cur.fetchone()
-    if not r:
-        return False
-    data = r["data"] if hasattr(r, "keys") else r[0]
-    return stato_composti(data) == STATO_NON_DISPONIBILE
+    """True se il nodo vieta nuovi composti (dato_bloccante) o se lo stato NON si riesce a leggere
+    (errore del database, riga di forma inattesa): in dubbio si blocca, non si scrive.
+    False solo se il nodo non esiste (lo crea il percorso stesso: nessuno stato) o se lo stato
+    letto non vieta. Driver in produzione: psycopg2 (requirements.txt), su cui e' provato:
+    cursore psycopg2 (execute() ritorna None, riga tupla, data JSONB -> dict) e oggetto
+    compatibile sqlite di db.py (segnaposto '?', execute() ritorna il risultato, riga dict)."""
+    try:
+        ris = cur.execute(f"SELECT data FROM nodes WHERE id={segnaposto}", (node_id,))
+        r = ris.fetchone() if ris is not None and hasattr(ris, "fetchone") else cur.fetchone()
+        if r is None:
+            return False
+        data = r["data"] if hasattr(r, "keys") else r[0]
+    except Exception as e:   # anche un errore di lettura e' "non so": si blocca
+        _log.warning("composti_bloccati(%r): stato non leggibile (%s), considerato bloccato",
+                     node_id, type(e).__name__)
+        return True
+    return dato_bloccante(data)
 
 
 class EreditaRifiutata(ValueError):
@@ -134,9 +179,14 @@ def _risolvi_genitore(cur, genitore_id, genitore_nome):
     if genitore_id is not None:
         if not isinstance(genitore_id, str) or not genitore_id.strip() or genitore_id != genitore_id.strip():
             raise EreditaRifiutata("PARAMETRI", "genitore_id vuoto o con spazi")
-        cur.execute("SELECT id FROM nodes WHERE id=%s", (genitore_id,))   # uguaglianza, niente LIKE
-        if not cur.fetchone():
+        cur.execute("SELECT type FROM nodes WHERE id=%s", (genitore_id,))   # uguaglianza, niente LIKE
+        r = cur.fetchone()
+        if not r:
             raise EreditaRifiutata("GENITORE_NON_TROVATO", f"nessun nodo con id {genitore_id!r}")
+        if r[0] not in TIPI_GENITORE:   # stessa regola della ricerca per nome
+            raise EreditaRifiutata("GENITORE_TIPO_NON_AMMESSO",
+                                   f"{genitore_id} e' di tipo {r[0]!r}: il genitore deve essere "
+                                   f"{' o '.join(TIPI_GENITORE)}")
         return genitore_id
     if not isinstance(genitore_nome, str) or not genitore_nome.strip():
         raise EreditaRifiutata("PARAMETRI", "genitore_nome vuoto")
@@ -145,7 +195,7 @@ def _risolvi_genitore(cur, genitore_id, genitore_nome):
     # NOME ESATTO (intero, maiuscole/spazi ai bordi ignorati). Niente LIKE, niente LIMIT 1:
     # se i nodi con quel nome sono piu' di uno, si rifiuta e si chiede l'id.
     cur.execute("""SELECT id FROM nodes WHERE type IN %s
-                   AND lower(trim(name)) = lower(trim(%s)) ORDER BY id""", (_TIPI, genitore_nome))
+                   AND lower(trim(name)) = lower(trim(%s)) ORDER BY id""", (TIPI_GENITORE, genitore_nome))
     righe = [r[0] for r in cur.fetchall()]
     if not righe:
         raise EreditaRifiutata("GENITORE_NON_TROVATO",
@@ -160,7 +210,8 @@ def eredita_composti(cur, figlio_id, *, genitore_id=None, genitore_nome=None, es
     """Copia gli archi contiene_composto del genitore sul figlio, con data.origine='ereditato:<id>'.
 
     - genitore: SOLO id esplicito o nome esatto (vedi _risolvi_genitore);
-    - il figlio deve esistere e NON avere composti_stato='non_disponibile';
+    - genitore di tipo TIPI_GENITORE, figlio di tipo TIPI_FIGLIO (anche se indicati per id);
+    - il figlio deve esistere e NON avere composti_stato='non_disponibile' (lettura conservativa);
     - il genitore deve avere composti propri: se i suoi archi sono a loro volta ereditati si
       rifiuta (si eredita dal genitore originale, non da una copia);
     - dry-run di default: con esegui=False non scrive nulla. Non fa commit (lo decide chi chiama).
@@ -171,13 +222,18 @@ def eredita_composti(cur, figlio_id, *, genitore_id=None, genitore_nome=None, es
     gid = _risolvi_genitore(cur, genitore_id, genitore_nome)
     if gid == figlio_id:
         raise EreditaRifiutata("STESSO_NODO", "il figlio non puo' ereditare da se stesso")
-    cur.execute("SELECT data FROM nodes WHERE id=%s", (figlio_id,))
+    cur.execute("SELECT type, data FROM nodes WHERE id=%s", (figlio_id,))
     r = cur.fetchone()
     if not r:
         raise EreditaRifiutata("FIGLIO_NON_TROVATO", f"nessun nodo con id {figlio_id!r}")
-    if stato_composti(r[0]) == STATO_NON_DISPONIBILE:
+    if r[0] not in TIPI_FIGLIO:
+        raise EreditaRifiutata("FIGLIO_TIPO_NON_AMMESSO",
+                               f"{figlio_id} e' di tipo {r[0]!r}: eredita solo un nodo "
+                               f"{' o '.join(TIPI_FIGLIO)}")
+    if dato_bloccante(r[1]):
         raise EreditaRifiutata("FIGLIO_BLOCCATO",
-                               f"{figlio_id} ha composti_stato='non_disponibile': nessuna eredita' automatica")
+                               f"{figlio_id} ha composti_stato='non_disponibile' (o un data illeggibile): "
+                               "nessuna eredita' automatica")
     cur.execute("SELECT to_id, data FROM edges WHERE from_id=%s AND relation='contiene_composto' "
                 "ORDER BY to_id", (gid,))
     archi = cur.fetchall()
@@ -205,3 +261,132 @@ def eredita_composti(cur, figlio_id, *, genitore_id=None, genitore_nome=None, es
     return {"figlio": figlio_id, "genitore": gid, "origine": origine, "esegui": bool(esegui),
             "archi_del_genitore": len(archi), "gia_presenti": len(archi) - len(da_copiare),
             "archi_da_copiare": len(da_copiare), "archi_scritti": scritti}
+
+
+# ── Difesa nel DATABASE (correzione 3 del revisore 26/12) ────────────────────────────────────
+# Le guardie qui sopra stanno nel codice: non vedono SQL dinamico, script esterni, la console.
+# Questo trigger sta in Postgres e vale per QUALSIASI scrittura su edges, anche un INSERT a mano.
+# Direzione (grafo/schema.sql e tutti i percorsi del repo): contiene_composto va
+# dall'ingrediente (from_id) al Composto (to_id). Quindi:
+#   - from_id: rifiutato se il nodo ha composti_stato 'non_disponibile' O un data illeggibile
+#     (stesse regole conservative di dato_bloccante);
+#   - to_id: rifiutato se il nodo ha composti_stato 'non_disponibile' (arco al contrario verso un
+#     nodo svuotato); qui un data illeggibile NON blocca, per non fermare gli import sui Composto.
+# Migrazione idempotente (CREATE OR REPLACE + DROP/CREATE del trigger nella stessa transazione),
+# eseguita SOLO a mano col comando `flask migra-difesa-composti` (app.py), come le altre: NON
+# all'avvio, NON in grafo/schema.sql. Tocca solo il catalogo: nessuna riga di nodes/edges cambia.
+FUNZIONE_DATO = "matter_composti_bloccati_dato"
+FUNZIONE_TRIGGER = "matter_difesa_composti"
+TRIGGER = "matter_difesa_composti_edges"
+
+_CORPO_DATO = """
+DECLARE s jsonb;
+BEGIN
+  IF d IS NULL OR jsonb_typeof(d) = 'null' THEN RETURN false; END IF;
+  IF jsonb_typeof(d) = 'string' THEN
+    BEGIN
+      d := (d #>> '{}')::jsonb;
+    EXCEPTION WHEN others THEN RETURN rigoroso;
+    END;
+    IF jsonb_typeof(d) = 'null' THEN RETURN false; END IF;
+  END IF;
+  IF jsonb_typeof(d) <> 'object' THEN RETURN rigoroso; END IF;
+  s := d -> 'composti_stato';
+  IF s IS NULL OR jsonb_typeof(s) = 'null' THEN RETURN false; END IF;
+  IF jsonb_typeof(s) <> 'string' THEN RETURN rigoroso; END IF;
+  RETURN lower(btrim(s #>> '{}')) = 'non_disponibile';
+END
+"""
+
+_CORPO_TRIGGER = """
+DECLARE d jsonb;
+BEGIN
+  IF NEW.relation IS DISTINCT FROM 'contiene_composto' THEN RETURN NEW; END IF;
+  EXECUTE format('SELECT data FROM %I.nodes WHERE id = $1', TG_TABLE_SCHEMA) INTO d USING NEW.from_id;
+  IF matter_composti_bloccati_dato(d, true) THEN
+    RAISE EXCEPTION 'contiene_composto rifiutato: il nodo % ha composti_stato non_disponibile o un data illeggibile', NEW.from_id
+      USING ERRCODE = 'check_violation', HINT = 'lotto 14: nessun composto automatico su un nodo svuotato dalla bonifica';
+  END IF;
+  EXECUTE format('SELECT data FROM %I.nodes WHERE id = $1', TG_TABLE_SCHEMA) INTO d USING NEW.to_id;
+  IF matter_composti_bloccati_dato(d, false) THEN
+    RAISE EXCEPTION 'contiene_composto rifiutato: il nodo di arrivo % ha composti_stato non_disponibile', NEW.to_id
+      USING ERRCODE = 'check_violation', HINT = 'lotto 14: arco al contrario verso un nodo svuotato';
+  END IF;
+  RETURN NEW;
+END
+"""
+
+MIGRAZIONE_DIFESA = (
+    "SET LOCAL lock_timeout = '5s'",
+    f"CREATE OR REPLACE FUNCTION {FUNZIONE_DATO}(d jsonb, rigoroso boolean) RETURNS boolean "
+    f"LANGUAGE plpgsql IMMUTABLE AS $fn${_CORPO_DATO}$fn$",
+    f"CREATE OR REPLACE FUNCTION {FUNZIONE_TRIGGER}() RETURNS trigger "
+    f"LANGUAGE plpgsql AS $fn${_CORPO_TRIGGER}$fn$",
+    f"DROP TRIGGER IF EXISTS {TRIGGER} ON edges",
+    f"CREATE TRIGGER {TRIGGER} BEFORE INSERT OR UPDATE ON edges "
+    f"FOR EACH ROW EXECUTE PROCEDURE {FUNZIONE_TRIGGER}()",
+)
+ANNULLA_DIFESA = (   # toglie solo trigger e funzioni: nessun dato coinvolto
+    "SET LOCAL lock_timeout = '5s'",
+    f"DROP TRIGGER IF EXISTS {TRIGGER} ON edges",
+    f"DROP FUNCTION IF EXISTS {FUNZIONE_TRIGGER}()",
+    f"DROP FUNCTION IF EXISTS {FUNZIONE_DATO}(jsonb, boolean)",
+)
+# tgtype di pg_trigger: ROW (1) + BEFORE (2) + INSERT (4) + UPDATE (16)
+_TGTYPE_ATTESO = 1 | 2 | 4 | 16
+
+
+def md5_migrazione():
+    """Impronta del testo della migrazione (per il revisore: si autorizza QUESTO testo)."""
+    return hashlib.md5(";\n".join(MIGRAZIONE_DIFESA).encode("utf-8")).hexdigest()
+
+
+def assicura_difesa(cur):
+    """Crea/aggiorna funzioni e trigger sul cursore del chiamante. NON committa."""
+    for istruzione in MIGRAZIONE_DIFESA:
+        cur.execute(istruzione)
+
+
+def annulla_difesa(cur):
+    for istruzione in ANNULLA_DIFESA:
+        cur.execute(istruzione)
+
+
+def verifica_difesa(cur):
+    """Legge dal catalogo (schema corrente) cio' che c'e' davvero e lo confronta con il codice.
+    Ritorna l'elenco delle differenze: vuoto = difesa attiva e identica a questo file."""
+    diff = []
+    cur.execute("""SELECT p.proname, md5(p.prosrc) FROM pg_proc p
+                   WHERE p.pronamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())
+                   AND p.proname = ANY(%s)""", ([FUNZIONE_DATO, FUNZIONE_TRIGGER],))
+    trovate = dict(cur.fetchall())
+    for nome, corpo in ((FUNZIONE_DATO, _CORPO_DATO), (FUNZIONE_TRIGGER, _CORPO_TRIGGER)):
+        if nome not in trovate:
+            diff.append(f"funzione {nome} assente")
+        elif trovate[nome] != hashlib.md5(corpo.encode("utf-8")).hexdigest():
+            diff.append(f"funzione {nome} con un corpo diverso da quello del codice")
+    cur.execute("""SELECT t.tgtype, t.tgenabled, p.proname FROM pg_trigger t
+                   JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc p ON p.oid = t.tgfoid
+                   WHERE c.relname = 'edges' AND t.tgname = %s AND NOT t.tgisinternal
+                   AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = current_schema())""",
+                (TRIGGER,))
+    r = cur.fetchone()
+    if not r:
+        diff.append(f"trigger {TRIGGER} assente su edges")
+    else:
+        if r[0] != _TGTYPE_ATTESO:
+            diff.append(f"trigger {TRIGGER}: tipo {r[0]} invece di {_TGTYPE_ATTESO} (BEFORE INSERT OR UPDATE, ROW)")
+        if r[1] != "O":
+            diff.append(f"trigger {TRIGGER} non attivo (tgenabled={r[1]!r})")
+        if r[2] != FUNZIONE_TRIGGER:
+            diff.append(f"trigger {TRIGGER} chiama {r[2]} invece di {FUNZIONE_TRIGGER}")
+    return diff
+
+
+def archi_gia_in_conflitto(cur):
+    """Quanti archi contiene_composto GIA' presenti partono da un nodo bloccato (dopo la bonifica 14a
+    dovrebbero essere 0). Il trigger non li tocca, ma da li' in poi un UPDATE su di loro e' rifiutato.
+    Da chiamare dopo assicura_difesa (usa la funzione SQL)."""
+    cur.execute(f"""SELECT COUNT(*) FROM edges e JOIN nodes n ON n.id = e.from_id
+                    WHERE e.relation = 'contiene_composto' AND {FUNZIONE_DATO}(n.data, true)""")
+    return cur.fetchone()[0]

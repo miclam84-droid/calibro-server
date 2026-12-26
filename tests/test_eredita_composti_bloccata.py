@@ -8,7 +8,10 @@ bonifica 14a, e regole per il futuro come guardie (eredita_composti.py).
 (c) un nodo con composti_stato='non_disponibile' non riceve archi contiene_composto da nessun
     percorso rimasto attivo (elenco statico di tutti i percorsi + giro vero su Postgres usa e getta);
 (d) l'helper eredita_composti() rifiuta sottostringhe, nomi ambigui e figli bloccati, e scrive
-    data.origine = 'ereditato:<id>'.
+    data.origine = 'ereditato:<id>';
+(e) correzione del revisore 26/12: SQL dinamico su edges, scrittori generici di archi (wrapper) e
+    costanti 'contiene_composto' in liste chiuse; nessuno spegne il trigger. Il trigger stesso e i
+    tipi/la lettura conservativa sono in tests/test_eredita_composti_difesa.py.
 Postgres: initdb in una cartella temporanea, spento alla fine; nessun database del progetto.
 Nessuna AI, nessuna rete."""
 import ast
@@ -598,3 +601,259 @@ def test_composti_bloccati_legge_lo_stato():
     assert ec.composti_bloccati(_Cur(('{"composti_stato": "non_disponibile"}',)), "x") is True
     assert ec.composti_bloccati(_Cur(({"composti_stato": "verificato"},)), "x") is False
     assert ec.composti_bloccati(_Cur(None), "x") is False
+
+
+# ══════════ (e) correzione 3 del revisore (26/12): SQL dinamico, wrapper, trigger ══════════
+# Il test statico NON e' una prova di completezza: la difesa vera e' il trigger nel database
+# (tests/test_eredita_composti_difesa.py). Qui si chiude cio' che si puo' vedere dal codice:
+# ogni SQL dinamico su edges, ogni scrittore "generico" di archi (relazione come parametro o
+# copiata da edges) e ogni uso della parola contiene_composto fuori dal testo SQL sono in una
+# lista chiusa e motivata: uno nuovo fa fallire il test e va riletto.
+
+def _codice_esteso():
+    """App (radice + routes/) piu' gli script del repo fuori dai test (.github/, docs/)."""
+    extra = [f for f in _file_repo((".py",)) if os.sep + "tests" + os.sep not in f]
+    return sorted(set(_codice_app()) | set(extra))
+
+
+def _testo_dinamico(nodo):
+    """Parti letterali di un SQL costruito: f-string, concatenazione, .format(), '%' . None = opaco."""
+    if isinstance(nodo, ast.Constant) and isinstance(nodo.value, str):
+        return nodo.value
+    if isinstance(nodo, ast.JoinedStr):
+        return "".join(v.value if isinstance(v, ast.Constant) else " ? " for v in nodo.values)
+    if isinstance(nodo, ast.BinOp):
+        a, b = _testo_dinamico(nodo.left), _testo_dinamico(nodo.right)
+        return None if a is None and b is None else (a or " ? ") + (b or " ? ")
+    if isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute) and nodo.func.attr == "format":
+        return _testo_dinamico(nodo.func.value)
+    return None
+
+
+_METODI_SQL = ("execute", "executemany", "execute_values", "execute_batch", "copy_expert", "copy_from", "mogrify")
+_SCRIVE_EDGES = re.compile(r"(INSERT\s+INTO|UPDATE|COPY|DELETE\s+FROM)\s+(\w+\.)?\"?edges\b", re.I)
+
+
+def _chiamate_sql(fn):
+    for c in ast.walk(fn):
+        if isinstance(c, ast.Call) and c.args:
+            nome = c.func.attr if isinstance(c.func, ast.Attribute) else getattr(c.func, "id", "")
+            if nome in _METODI_SQL:
+                # execute_values(cur, sql, ...) ha l'SQL come secondo argomento
+                arg = c.args[1] if nome in ("execute_values", "execute_batch") and len(c.args) > 1 else c.args[0]
+                yield nome, arg, c.lineno
+
+
+SQL_DINAMICO_RIVISTO = {
+    ("migrate_postgres.py", "main"): "esegue file SQL (schema e seed, fra cui seed-ahn-connessioni.sql con "
+                                     "contiene_composto): mai contro la produzione; coperto SOLO dal trigger",
+    ("routes/admin.py", "admin_diag_costi"): "dizionario di SELECT COUNT(*) di sola lettura",
+    ("routes/admin.py", "admin_onesta_dati"): "UPDATE edges ... WHERE relation='abbinamento_tradizionale' "
+                                              "(condizione W_TRAD fissa): solo il campo data, mai contiene_composto",
+}
+
+
+def sql_dinamico_su_edges(src):
+    """Funzioni con SQL non letterale che scrive su edges, o SQL opaco (variabile, COPY) in una
+    funzione che nomina edges."""
+    trovati = set()
+    for fn in ast.walk(ast.parse(src)):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        seg = ast.get_source_segment(src, fn) or ""
+        for nome, arg, _ in _chiamate_sql(fn):
+            if isinstance(arg, ast.Constant):
+                continue
+            if isinstance(arg, ast.JoinedStr) and all(isinstance(v, ast.Constant) for v in arg.values):
+                continue
+            testo = _testo_dinamico(arg)
+            opaco = testo is None or nome in ("copy_expert", "copy_from")
+            if (opaco and re.search(r"\bedges\b", seg)) or (testo and _SCRIVE_EDGES.search(testo)):
+                trovati.add(fn.name)
+    return trovati
+
+
+_CODICE_DINAMICO = '''
+def concatena(cur, rel):
+    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,'" + rel + "','{}')", (a, b))
+
+def fstring(cur, tab):
+    cur.execute(f"UPDATE {tab} SET from_id=%s", (x,)); cur.execute(f"UPDATE edges SET from_id={x}")
+
+def opaco(cur, sql):
+    cur.execute(sql)   # tocca edges altrove
+    return "edges"
+
+def in_blocco(cur, righe):
+    execute_values(cur, "INSERT INTO edges (from_id,to_id,relation,data) VALUES %s".format(), righe)
+
+def copia(cur, f):
+    cur.copy_expert("COPY " + "edges FROM STDIN", f)
+
+def innocua(cur, n):
+    cur.execute("SELECT * FROM nodes WHERE id=" + n); cur.execute(f"SELECT 1 FROM edges LIMIT {n}")
+'''
+
+
+def test_il_controllo_vede_sql_dinamico_e_wrapper():
+    assert sql_dinamico_su_edges(_CODICE_DINAMICO) == {"concatena", "fstring", "opaco", "in_blocco", "copia"}
+    gen = scrittori_generici(_CODICE_WRAPPER)
+    assert gen == {"scrivi_arco": {"relazione"}, "copia_archi": set(), "senza_colonne": set()}
+    assert chiamate_con_contiene_composto(_CODICE_WRAPPER, {"scrivi_arco"}) == [("usa_male", 12), ("usa_male", 13)]
+
+
+def test_sql_dinamico_su_edges_solo_dove_rivisto():
+    trovati = set()
+    for f in _codice_esteso():
+        rel = os.path.relpath(f, RADICE)
+        trovati |= {(rel, n) for n in sql_dinamico_su_edges(_albero(f)[1])}
+    assert trovati == set(SQL_DINAMICO_RIVISTO), sorted(trovati ^ set(SQL_DINAMICO_RIVISTO))
+
+
+def scrittori_generici(src):
+    """{funzione: parametri usati come relazione} per gli INSERT INTO edges la cui relazione non
+    e' scritta nel testo (parametro %s/?) o e' copiata da edges (SELECT ... relation ...)."""
+    out = {}
+    for fn in ast.walk(ast.parse(src)):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        parametri = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+        for _, arg, _ in _chiamate_sql(fn):
+            testo = _testo_dinamico(arg) or ""
+            if not re.search(r"INSERT\s+INTO\s+(\w+\.)?\"?edges\b", testo, re.I):
+                continue
+            m = re.search(r"INSERT\s+INTO\s+(?:\w+\.)?\"?edges\"?\s*\(([^)]*)\)\s*(VALUES\s*\(([^)]*)\)|SELECT\s+(.*?)\s+FROM)",
+                          testo, re.I | re.S)
+            if not m:   # forma non leggibile (senza elenco colonne, ...): generico per prudenza
+                out.setdefault(fn.name, set())
+                continue
+            colonne = [c.strip() for c in m.group(1).split(",")]
+            valori = [v.strip() for v in (m.group(3) or m.group(4) or "").split(",")]
+            if "relation" not in colonne or len(valori) != len(colonne):
+                continue
+            v = valori[colonne.index("relation")]
+            if re.fullmatch(r"'[a-z_]+'", v):
+                continue   # relazione scritta nel testo: la vede gia' _scrive_composti
+            # quale parametro della funzione finisce nella relazione (wrapper)?
+            usati = set()
+            for c in ast.walk(fn):
+                if isinstance(c, ast.Call) and c.args and c.args[0] is arg and len(c.args) > 1 \
+                        and isinstance(c.args[1], (ast.Tuple, ast.List)):
+                    el = c.args[1].elts
+                    idx = [i for i, x in enumerate(valori) if x in ("%s", "?")]
+                    pos = idx.index(colonne.index("relation")) if colonne.index("relation") in idx else None
+                    if pos is not None and pos < len(el) and isinstance(el[pos], ast.Name) \
+                            and el[pos].id in parametri:
+                        usati.add(el[pos].id)
+            out.setdefault(fn.name, set()).update(usati)
+    return out
+
+
+def _scrittori_generici():
+    out = {}
+    for f in _codice_esteso():
+        rel = os.path.relpath(f, RADICE)
+        out.update({(rel, n): p for n, p in scrittori_generici(_albero(f)[1]).items()})
+    return out
+
+
+def chiamate_con_contiene_composto(src, wrapper):
+    """[(funzione chiamante, riga)] delle chiamate a un wrapper con la stringa 'contiene_composto'
+    fra gli argomenti (in posizione o per nome)."""
+    out = []
+    for fn in ast.walk(ast.parse(src)):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+            continue
+        for c in ast.walk(fn):
+            if isinstance(c, ast.Call):
+                nome = c.func.attr if isinstance(c.func, ast.Attribute) else getattr(c.func, "id", "")
+                if nome in wrapper and any(isinstance(a, ast.Constant) and a.value == "contiene_composto"
+                                           for a in list(c.args) + [k.value for k in c.keywords]):
+                    out.append((getattr(fn, "name", "<modulo>"), c.lineno))
+    return sorted(set(o for o in out if o[0] != "<modulo>"))
+
+
+_CODICE_WRAPPER = '''
+def scrivi_arco(cur, a, b, relazione):
+    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) VALUES (%s,%s,%s,'{}')", (a, b, relazione))
+
+def copia_archi(cur, a, b):
+    cur.execute("INSERT INTO edges (from_id,to_id,relation,data) SELECT %s, to_id, relation, data FROM edges WHERE from_id=%s", (a, b))
+
+def senza_colonne(cur, a):
+    cur.execute("INSERT INTO public.edges VALUES (%s,%s,%s,%s)", a)
+
+def usa_male(cur):
+    scrivi_arco(cur, "ing-x", "c-y", "contiene_composto")
+    scrivi_arco(cur, "ing-x", "c-y", relazione="contiene_composto")
+    scrivi_arco(cur, "ing-x", "c-y", "tradizione")
+'''
+
+
+SCRITTORI_GENERICI_RIVISTI = {
+    ("routes/admin.py", "admin_principi_cardine"): "governato_da (lista fissa)",
+    ("routes/admin.py", "admin_tabella_temperature"): "spiega/abilita (lista fissa)",
+    ("routes/admin_dedup.py", "dedup_nodi"): "copia archi di ogni relazione: controlla composti_bloccati",
+    ("routes/admin_migrazioni.py", "admin_crea_errori_nuovi"): "fallisce_come",
+    ("routes/admin_migrazioni.py", "admin_errori_completa"): "fallisce_come",
+    ("routes/admin_migrazioni.py", "admin_tecniche_completa"): "realizzato_da",
+    ("routes/admin_migrazioni.py", "admin_genera_errori_ai"): "fallisce_come",
+    ("routes/admin_migrazioni.py", "admin_tecniche_completa2"): "realizzato_da",
+    ("routes/admin_migrazioni.py", "admin_collega_fenomeni_ricette"): "si_manifesta_in",
+    ("routes/admin_migrazioni.py", "admin_crea_strumenti"): "abilita/misurato_con (strumenti)",
+    ("routes/admin_migrazioni.py", "admin_consolida_doppioni"): "coppie fisse fen-/err-/tec- (lista _FUSIONI_FUORI_AMBITO)",
+    ("routes/admin_migrazioni.py", "admin_estrai_attrezzature"): "misurato_con",
+    ("routes/admin_migrazioni.py", "admin_genera_storia"): "ha_prodotto",
+    ("routes/admin_migrazioni.py", "admin_aggiungi_umami"): "si_manifesta_in",
+    ("routes/admin_migrazioni.py", "admin_genera_tecniche"): "realizzato_da",
+    ("routes/admin_migrazioni.py", "admin_correggi_principi_primari"): "governato_da",
+}
+
+
+def test_scrittori_generici_di_archi_rivisti_e_nessun_wrapper_riceve_contiene_composto():
+    generici = _scrittori_generici()
+    assert set(generici) == set(SCRITTORI_GENERICI_RIVISTI), sorted(set(generici) ^ set(SCRITTORI_GENERICI_RIVISTI))
+    for (rel, nome) in generici:
+        _, src = _albero(rel)
+        seg = next(ast.get_source_segment(src, n) for n in ast.walk(ast.parse(src))
+                   if isinstance(n, ast.FunctionDef) and n.name == nome)
+        if "composti_bloccati(" not in seg:   # non controllato: allora non deve nominare contiene_composto
+            assert "contiene_composto" not in seg, (rel, nome)
+    # wrapper: funzioni con la relazione come PARAMETRO. Nessuna chiamata nel repo passa loro
+    # la stringa 'contiene_composto' (in posizione o per nome).
+    wrapper = {nome for (_, nome), par in generici.items() if par}
+    chiamate = []
+    for f in _codice_esteso():
+        chiamate += [(os.path.relpath(f, RADICE),) + x for x in chiamate_con_contiene_composto(_albero(f)[1], wrapper)]
+    assert chiamate == []
+
+
+# 'contiene_composto' come costante Python (fuori dal testo SQL): solo letture, elenco chiuso.
+COSTANTI_RIVISTE = {
+    ("routes/admin.py", "a.get('contiene_composto', 0) nel punteggio knowledge_density (lettura)"),
+    ("routes/admin.py", "chiave di _ARCO_CONFIDENZA (lettura)"),
+}
+
+
+def test_contiene_composto_come_costante_solo_in_letture_note():
+    trovate = []
+    for f in _codice_app():
+        if f.endswith("eredita_composti.py"):
+            continue
+        for n in ast.walk(_albero(f)[0]):
+            if isinstance(n, ast.Constant) and n.value == "contiene_composto":
+                trovate.append(os.path.relpath(f, RADICE))
+    assert sorted(trovate) == sorted(r for r, _ in COSTANTI_RIVISTE)
+
+
+def test_nessuno_spegne_o_toglie_il_trigger():
+    """Il trigger si toglie solo con `flask migra-difesa-composti --annulla` (eredita_composti.py)."""
+    vietato = re.compile(r"DISABLE\s+TRIGGER|session_replication_role|DROP\s+TRIGGER|DROP\s+FUNCTION\s+"
+                         r"(IF\s+EXISTS\s+)?matter_", re.I)
+    colpevoli = []
+    for f in _file_repo((".py", ".sql", ".sh", ".yml", ".yaml", ".toml", "Procfile", ".js")):
+        if os.sep + "tests" + os.sep in f or f.endswith("eredita_composti.py"):
+            continue
+        if vietato.search(open(f, encoding="utf-8", errors="ignore").read()):
+            colpevoli.append(os.path.relpath(f, RADICE))
+    assert colpevoli == []
