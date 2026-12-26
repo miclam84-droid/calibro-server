@@ -236,12 +236,124 @@ def assicura_schema(cur):
 # Si confrontano: colonne (nome, tipo esatto, NOT NULL), chiavi primarie, UNIQUE, chiavi esterne
 # (colonne, tabella di arrivo, ON DELETE, DEFERRABLE), indici unici parziali (colonne e
 # condizione), indici NON unici (revisione della migrazione D0, 25/12: nome, tabella, colonne in
-# ordine, metodo di accesso, eventuale WHERE; anche quelli in più, non previsti) e il NUMERO dei
-# CHECK per tabella. Il testo dei CHECK non si confronta (dipende
-# da come Postgres lo riscrive): i CHECK sono provati dai test sullo schema appena creato.
+# ordine, metodo di accesso, eventuale WHERE; anche quelli in più, non previsti) e i CHECK.
+# CHECK (revisione del COMANDO D0, 26/12: il solo NUMERO non bastava, una tabella con lo stesso
+# numero di CHECK ma espressioni diverse sarebbe passata): per ogni tabella l'insieme esatto delle
+# coppie (nome del vincolo, definizione) — la definizione è pg_get_constraintdef(oid) con gli spazi
+# ridotti a uno solo (_definizione_check). Testo verificato IDENTICO su Postgres 16.15 e 18.7 (la
+# versione della produzione) con questo stesso SCHEMA; un CHECK in più, in meno, con un'altra
+# espressione, con un altro nome o NOT VALID è una differenza. Si segnala anche il numero.
 # Il test test_struttura_attesa_coincide_con_lo_schema garantisce che questa descrizione e
 # SCHEMA dicano la stessa cosa.
 _I, _T, _TS, _TA = "integer", "text", "timestamp with time zone", "text[]"
+_CHECK_COLLEGAMENTO = frozenset({
+    ('collegamento_account_ref_check',
+     "CHECK ((account_ref ~ '^r[0-9]+\\.[0-9a-f]{32}$'::text))"),
+    ('collegamento_ambiti_check',
+     "CHECK (((cardinality(ambiti) >= 1) AND (ambiti <@ ARRAY['ricette:leggi'::text, 'sicurezza:leggi'::text])))"),
+    ('collegamento_check',
+     "CHECK (((stato = 'revocato'::text) = (revocato_il IS NOT NULL)))"),
+    ('collegamento_cifra_attivita_id_check',
+     'CHECK (((char_length(cifra_attivita_id) >= 1) AND (char_length(cifra_attivita_id) <= 100)))'),
+    ('collegamento_cifra_conto_id_check',
+     'CHECK (((char_length(cifra_conto_id) >= 1) AND (char_length(cifra_conto_id) <= 100)))'),
+    ('collegamento_etichetta_account_check',
+     'CHECK (((char_length(etichetta_account) >= 1) AND (char_length(etichetta_account) <= 320)))'),
+    ('collegamento_etichetta_attivita_check',
+     'CHECK (((char_length(etichetta_attivita) >= 1) AND (char_length(etichetta_attivita) <= 200)))'),
+    ('collegamento_etichetta_conto_check',
+     'CHECK (((char_length(etichetta_conto) >= 1) AND (char_length(etichetta_conto) <= 200)))'),
+    ('collegamento_impronta_testo_check',
+     "CHECK ((impronta_testo ~ '^[0-9a-f]{64}$'::text))"),
+    ('collegamento_lingua_check',
+     "CHECK ((lingua = ANY (ARRAY['it'::text, 'en'::text, 'es'::text])))"),
+    ('collegamento_motivo_check',
+     "CHECK ((motivo ~ '^[a-z_]{1,40}$'::text))"),
+    ('collegamento_revocato_da_check',
+     "CHECK ((revocato_da = ANY (ARRAY['titolare'::text, 'cifra'::text, 'automatica'::text, 'admin'::text])))"),
+    ('collegamento_stato_check',
+     "CHECK ((stato = ANY (ARRAY['attivo'::text, 'revocato'::text])))"),
+    ('collegamento_tipo_consenso_check',
+     "CHECK ((tipo_consenso = ANY (ARRAY['ordinario'::text, 'sostituzione'::text])))"),
+    ('collegamento_versione_ambiti_check',
+     "CHECK ((versione_ambiti ~ '^ambiti-v[0-9]+$'::text))"),
+    ('collegamento_versione_testo_check',
+     'CHECK (((char_length(versione_testo) >= 1) AND (char_length(versione_testo) <= 40)))'),
+})
+_CHECK_COLLEGAMENTO_TOKEN = frozenset({
+    ('collegamento_token_check',
+     'CHECK ((scade_il > emesso_il))'),
+    ('collegamento_token_check1',
+     'CHECK (((sostituito_da IS NULL) = (grazia_fino_al IS NULL)))'),
+    ('collegamento_token_token_sha256_check',
+     "CHECK ((token_sha256 ~ '^[0-9a-f]{64}$'::text))"),
+})
+_CHECK_COLLEGAMENTO_RICHIESTA = frozenset({
+    ('collegamento_richiesta_ambiti_check',
+     "CHECK (((cardinality(ambiti) >= 1) AND (ambiti <@ ARRAY['ricette:leggi'::text, 'sicurezza:leggi'::text])))"),
+    ('collegamento_richiesta_check',
+     'CHECK ((scade_il > creata_il))'),
+    ('collegamento_richiesta_cifra_attivita_id_check',
+     'CHECK (((char_length(cifra_attivita_id) >= 1) AND (char_length(cifra_attivita_id) <= 100)))'),
+    ('collegamento_richiesta_cifra_conto_id_check',
+     'CHECK (((char_length(cifra_conto_id) >= 1) AND (char_length(cifra_conto_id) <= 100)))'),
+    ('collegamento_richiesta_esito_check',
+     "CHECK ((esito = ANY (ARRAY['scambiata'::text, 'annullata'::text, 'sostituita'::text, 'verifica_fallita'::text, 'account_diverso'::text, 'revocata_dal_titolare'::text, 'consenso_alterato'::text])))"),
+    ('collegamento_richiesta_etichetta_attivita_check',
+     'CHECK (((char_length(etichetta_attivita) >= 1) AND (char_length(etichetta_attivita) <= 200)))'),
+    ('collegamento_richiesta_etichetta_conto_check',
+     'CHECK (((char_length(etichetta_conto) >= 1) AND (char_length(etichetta_conto) <= 200)))'),
+    ('collegamento_richiesta_etichetta_referente_check',
+     'CHECK ((char_length(etichetta_referente) <= 200))'),
+    ('collegamento_richiesta_id_sha256_check',
+     "CHECK ((id_sha256 ~ '^[0-9a-f]{64}$'::text))"),
+    ('collegamento_richiesta_impronta_testo_check',
+     "CHECK ((impronta_testo ~ '^[0-9a-f]{64}$'::text))"),
+    ('collegamento_richiesta_ip_hmac_conferma_check',
+     "CHECK ((ip_hmac_conferma ~ '^[0-9a-f]{64}$'::text))"),
+    ('collegamento_richiesta_lingua_check',
+     "CHECK ((lingua = ANY (ARRAY['it'::text, 'en'::text, 'es'::text])))"),
+    ('collegamento_richiesta_metodo_sfida_check',
+     "CHECK ((metodo_sfida = 'S256'::text))"),
+    ('collegamento_richiesta_sfida_check',
+     "CHECK ((sfida ~ '^[A-Za-z0-9_-]{43}$'::text))"),
+    ('collegamento_richiesta_sigillo_consenso_check',
+     "CHECK ((sigillo_consenso ~ '^[0-9a-f]{64}$'::text))"),
+    ('collegamento_richiesta_versione_ambiti_check',
+     "CHECK ((versione_ambiti ~ '^ambiti-v[0-9]+$'::text))"),
+    ('collegamento_richiesta_versione_testo_check',
+     'CHECK (((char_length(versione_testo) >= 1) AND (char_length(versione_testo) <= 40)))'),
+})
+_CHECK_COLLEGAMENTO_ACCESSI = frozenset({
+    ('collegamento_accessi_ambito_check',
+     "CHECK ((ambito ~ '^[a-z]{1,20}:[a-z]{1,20}$'::text))"),
+    ('collegamento_accessi_categoria_check',
+     "CHECK ((categoria = ANY (ARRAY['servizio_cifra'::text, 'azione_titolare'::text, 'rinnovo_revoca'::text, 'non_autorizzato'::text])))"),
+    ('collegamento_accessi_codice_check',
+     'CHECK (((codice >= 100) AND (codice <= 599)))'),
+    ('collegamento_accessi_durata_ms_check',
+     'CHECK ((durata_ms >= 0))'),
+    ('collegamento_accessi_endpoint_check',
+     "CHECK ((endpoint ~ '^/[A-Za-z0-9_/<>:.-]{0,199}$'::text))"),
+    ('collegamento_accessi_esito_check',
+     "CHECK ((esito = ANY (ARRAY['ok'::text, 'rifiutato'::text, 'errore'::text])))"),
+    ('collegamento_accessi_impronta_check',
+     "CHECK ((impronta ~ '^[0-9a-f]{12}$'::text))"),
+    ('collegamento_accessi_ip_hmac_check',
+     "CHECK ((ip_hmac ~ '^[0-9a-f]{64}$'::text))"),
+    ('collegamento_accessi_meccanismo_check',
+     "CHECK ((meccanismo = ANY (ARRAY['token'::text, 'sessione'::text, 'ponte'::text, 'nessuno'::text])))"),
+    ('collegamento_accessi_motivo_check',
+     "CHECK ((motivo ~ '^[a-z_]{1,40}$'::text))"),
+    ('collegamento_accessi_risorsa_id_check',
+     "CHECK ((risorsa_id ~ '^[A-Za-z0-9_.:-]{1,100}$'::text))"),
+})
+_CHECK_COLLEGAMENTO_LIMITI = frozenset({
+    ('collegamento_limiti_chiave_check',
+     "CHECK ((chiave ~ '^[a-z0-9]{1,12}:[a-z0-9:]{1,80}$'::text))"),
+    ('collegamento_limiti_conteggio_check',
+     'CHECK ((conteggio >= 0))'),
+})
 STRUTTURA_ATTESA = {
     "collegamento": {
         "colonne": (("id", _I, True), ("user_id", _I, True), ("cifra_conto_id", _T, True),
@@ -257,7 +369,7 @@ STRUTTURA_ATTESA = {
         "unici_parziali": {("collegamento_attivita_attiva", ("cifra_conto_id", "cifra_attivita_id"),
                             "stato='attivo'")},
         "indici": {("collegamento_utente", ("user_id", "id"), "btree", "")},
-        "check": 16,
+        "check": _CHECK_COLLEGAMENTO,
     },
     "collegamento_token": {
         "colonne": (("id", _I, True), ("collegamento_id", _I, True), ("token_sha256", _T, True),
@@ -270,7 +382,7 @@ STRUTTURA_ATTESA = {
         "unici_parziali": {("collegamento_token_testa", ("collegamento_id",),
                             "revocato_ilisnullandsostituito_daisnull")},
         "indici": set(),
-        "check": 3,
+        "check": _CHECK_COLLEGAMENTO_TOKEN,
     },
     "collegamento_richiesta": {
         "colonne": (("id_sha256", _T, True), ("sfida", _T, True), ("metodo_sfida", _T, True),
@@ -287,7 +399,7 @@ STRUTTURA_ATTESA = {
                    ("f", ("collegamento_id",), "collegamento", ("id",), "n", False, False)},
         "unici_parziali": set(),
         "indici": set(),
-        "check": 17,
+        "check": _CHECK_COLLEGAMENTO_RICHIESTA,
     },
     "collegamento_accessi": {
         "colonne": (("id", "bigint", True), ("ts", _TS, True), ("categoria", _T, True),
@@ -300,21 +412,21 @@ STRUTTURA_ATTESA = {
         "unici_parziali": set(),
         "indici": {("collegamento_accessi_coll", ("collegamento_id", "ts"), "btree", ""),
                    ("collegamento_accessi_ts", ("ts",), "btree", "")},
-        "check": 11,
+        "check": _CHECK_COLLEGAMENTO_ACCESSI,
     },
     "collegamento_limiti": {
         "colonne": (("chiave", _T, True), ("finestra", _TS, True), ("conteggio", _I, True)),
         "chiavi": {("p", ("chiave", "finestra"))},
         "unici_parziali": set(),
         "indici": set(),
-        "check": 2,
+        "check": _CHECK_COLLEGAMENTO_LIMITI,
     },
     "collegamento_avviso_reset": {
         "colonne": (("user_id", _I, True), ("creato_il", _TS, True)),
         "chiavi": {("p", ("user_id",))},
         "unici_parziali": set(),
         "indici": set(),
-        "check": 0,
+        "check": frozenset(),
     },
 }
 
@@ -333,7 +445,12 @@ _SQL_CHIAVI = (
     "      ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY u.i), "
     "k.confdeltype, k.condeferrable, k.condeferred "
     "FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid LEFT JOIN pg_class f ON f.oid = k.confrelid "
-    "WHERE k.contype IN ('p', 'u', 'f', 'c') AND c.relnamespace = " + _SQL_NS + " AND c.relname = ANY(%s)")
+    "WHERE k.contype IN ('p', 'u', 'f') AND c.relnamespace = " + _SQL_NS + " AND c.relname = ANY(%s)")
+# CHECK: nome e definizione (revisione del COMANDO D0, 26/12)
+_SQL_CHECK = (
+    "SELECT c.relname, k.conname, pg_get_constraintdef(k.oid) "
+    "FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid "
+    "WHERE k.contype = 'c' AND c.relnamespace = " + _SQL_NS + " AND c.relname = ANY(%s)")
 _SQL_UNICI_PARZIALI = (
     "SELECT c.relname, i.relname, "
     "ARRAY(SELECT a.attname FROM unnest(x.indkey::int2[]) WITH ORDINALITY u(n, o) JOIN pg_attribute a "
@@ -362,25 +479,32 @@ def _condizione(testo):
     return re.sub(r"[\s()]|::text", "", (testo or "").lower())
 
 
+def _definizione_check(testo):
+    """Definizione di un CHECK (pg_get_constraintdef) con ogni sequenza di spazi ridotta a uno."""
+    return re.sub(r"\s+", " ", testo or "").strip()
+
+
 def leggi_struttura(cur):
     """Struttura vera delle 6 tabelle, letta dal catalogo, nella forma di STRUTTURA_ATTESA."""
     tab = list(TABELLE)
     vera = {}
     cur.execute(_SQL_COLONNE, (tab,))
     for t, col, tipo, nn in cur.fetchall():
-        vera.setdefault(t, {"colonne": [], "chiavi": set(), "unici_parziali": set(), "indici": set(), "check": 0})
+        vera.setdefault(t, {"colonne": [], "chiavi": set(), "unici_parziali": set(), "indici": set(), "check": set()})
         vera[t]["colonne"].append((col, tipo, bool(nn)))
     cur.execute(_SQL_CHIAVI, (tab,))
     for t, tipo, cols, arrivo, cols_arrivo, del_tipo, differibile, differito in cur.fetchall():
         if t not in vera:
             continue
-        if tipo == "c":
-            vera[t]["check"] += 1
-        elif tipo == "f":
+        if tipo == "f":
             vera[t]["chiavi"].add(("f", tuple(cols), arrivo, tuple(cols_arrivo), del_tipo,
                                    bool(differibile), bool(differito)))
         else:
             vera[t]["chiavi"].add((tipo, tuple(cols)))
+    cur.execute(_SQL_CHECK, (tab,))
+    for t, nome, definizione in cur.fetchall():
+        if t in vera:
+            vera[t]["check"].add((nome, _definizione_check(definizione)))
     cur.execute(_SQL_UNICI_PARZIALI, (tab,))
     for t, nome, cols, cond in cur.fetchall():
         if t in vera:
@@ -427,8 +551,12 @@ def verifica_schema(cur):
             diff.append("%s: indice mancante o diverso %s" % (t, k))
         for k in sorted(v["indici"] - attesa["indici"], key=repr):
             diff.append("%s: indice non previsto %s" % (t, k))
-        if v["check"] != attesa["check"]:
-            diff.append("%s: %d vincoli CHECK, attesi %d" % (t, v["check"], attesa["check"]))
+        if len(v["check"]) != len(attesa["check"]):
+            diff.append("%s: %d vincoli CHECK, attesi %d" % (t, len(v["check"]), len(attesa["check"])))
+        for k in sorted(attesa["check"] - v["check"]):
+            diff.append("%s: CHECK mancante o diverso %s" % (t, k))
+        for k in sorted(v["check"] - attesa["check"]):
+            diff.append("%s: CHECK non previsto %s" % (t, k))
     return diff
 
 

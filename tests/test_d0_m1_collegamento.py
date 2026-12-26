@@ -235,6 +235,22 @@ ALTERAZIONI = {   # struttura già esistente ma diversa → il comando deve ferm
                                   "collegamento_token: indice unico"),
     "check_tolto": ("ALTER TABLE collegamento DROP CONSTRAINT collegamento_lingua_check",
                     "collegamento: 15 vincoli CHECK, attesi 16"),
+    # CHECK (revisione del COMANDO D0, 26/12): stesso NUMERO ma espressione o nome diversi
+    "check_espressione_diversa": ("ALTER TABLE collegamento_limiti DROP CONSTRAINT collegamento_limiti_conteggio_check, "
+                                  "ADD CONSTRAINT collegamento_limiti_conteggio_check CHECK (conteggio >= -1)",
+                                  "collegamento_limiti: CHECK mancante o diverso ('collegamento_limiti_conteggio_check', "
+                                  "'CHECK ((conteggio >= 0))')"),
+    "check_nome_diverso": ("ALTER TABLE collegamento_token RENAME CONSTRAINT collegamento_token_check1 TO altro_nome",
+                           "collegamento_token: CHECK non previsto ('altro_nome', "
+                           "'CHECK (((sostituito_da IS NULL) = (grazia_fino_al IS NULL)))')"),
+    "check_lunghezza_cambiata": ("ALTER TABLE collegamento DROP CONSTRAINT collegamento_etichetta_account_check, "
+                                 "ADD CONSTRAINT collegamento_etichetta_account_check "
+                                 "CHECK (char_length(etichetta_account) BETWEEN 1 AND 5000)",
+                                 "collegamento: CHECK non previsto ('collegamento_etichetta_account_check'"),
+    "check_not_valid": ("ALTER TABLE collegamento_limiti DROP CONSTRAINT collegamento_limiti_conteggio_check, "
+                        "ADD CONSTRAINT collegamento_limiti_conteggio_check CHECK (conteggio >= 0) NOT VALID",
+                        "collegamento_limiti: CHECK non previsto ('collegamento_limiti_conteggio_check', "
+                        "'CHECK ((conteggio >= 0)) NOT VALID')"),
     # indici NON unici (revisione della migrazione D0, 25/12): presenza e definizione
     # mancante e NON ricreabile: il nome è occupato da un'altra relazione, CREATE INDEX IF NOT EXISTS
     # salta in silenzio (un indice solo cancellato invece il comando lo ricrea: test sotto)
@@ -256,6 +272,39 @@ ALTERAZIONI = {   # struttura già esistente ma diversa → il comando deve ferm
     "indice_ordinario_in_piu": ("CREATE INDEX collegamento_token_scade ON collegamento_token (scade_il)",
                                 "collegamento_token: indice non previsto ('collegamento_token_scade', ('scade_il',), 'btree', '')"),
 }
+
+
+def test_check_stesso_numero_ma_espressione_o_nome_diversi_e_differenza(base, monkeypatch):
+    """Revisione del COMANDO D0 (26/12): con lo stesso NUMERO di CHECK, un'espressione diversa o un
+    nome diverso sono differenze (prima, con la sola conta, sarebbero passati)."""
+    _collega_db(monkeypatch, base)
+    tutte = ("DROP TABLE IF EXISTS collegamento_accessi, collegamento_limiti, collegamento_token, "
+             "collegamento_richiesta, collegamento CASCADE")
+    try:
+        for sql in (ALTERAZIONI["check_espressione_diversa"][0], ALTERAZIONI["check_nome_diverso"][0]):
+            _sql(base, tutte)
+            assert APP.test_cli_runner().invoke(args=["migra-collegamento"]).exit_code == 0
+            _sql(base, sql)
+            c = base(); cur = c.cursor()
+            vera = C.leggi_struttura(cur)
+            diff = C.verifica_schema(cur)
+            c.rollback(); c.close()
+            assert all(len(vera[t]["check"]) == len(a["check"]) for t, a in C.STRUTTURA_ATTESA.items())
+            assert len(diff) == 2 and not any("vincoli CHECK, attesi" in d for d in diff), diff
+            assert "CHECK mancante o diverso" in diff[0] and "CHECK non previsto" in diff[1], diff
+    finally:
+        _sql(base, tutte)
+
+
+def test_check_descritti_coincidono_con_le_definizioni_del_catalogo(amb):
+    """Ogni CHECK di STRUTTURA_ATTESA ha nome e definizione esattamente come nel catalogo
+    (pg_get_constraintdef, spazi ridotti): 49 in tutto, niente in più, niente in meno."""
+    c = amb(); cur = c.cursor()
+    cur.execute(C._SQL_CHECK, (list(C.TABELLE),))
+    dal_catalogo = {(t, n, C._definizione_check(d)) for t, n, d in cur.fetchall()}
+    c.rollback(); c.close()
+    descritti = {(t, n, d) for t, a in C.STRUTTURA_ATTESA.items() for n, d in a["check"]}
+    assert dal_catalogo == descritti and len(descritti) == 49
 
 
 @pytest.mark.parametrize("caso", sorted(ALTERAZIONI))
