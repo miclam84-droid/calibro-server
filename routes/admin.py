@@ -8553,7 +8553,7 @@ def admin_unisci_duplicati():
                        WHERE type IN ('Ingrediente','Prodotto')
                        GROUP BY LOWER(name) HAVING COUNT(*) > 1 LIMIT %s""", (n,))
         nomi = [r[0] for r in cur.fetchall()]
-        uniti = 0; copie_rimosse = 0; archi_spostati = 0
+        uniti = 0; copie_rimosse = 0; archi_spostati = 0; saltati_non_disponibili = 0
         for nome in nomi:
             # nodi con questo nome, ordinati per archi (tiene il primo)
             cur.execute("""SELECT n.id,
@@ -8562,6 +8562,12 @@ def admin_unisci_duplicati():
                            ORDER BY archi DESC""", (nome,))
             nodi = [r[0] for r in cur.fetchall()]
             if len(nodi) < 2: continue
+            # lotto 14 (revisore 25/12): niente unione se un nodo ha composti_stato='non_disponibile'
+            # (sposterebbe archi contiene_composto su un nodo svuotato dalla bonifica)
+            from eredita_composti import composti_bloccati
+            if any(composti_bloccati(cur, x) for x in nodi):
+                saltati_non_disponibili += 1
+                continue
             tiene = nodi[0]
             for copia in nodi[1:]:
                 # sposta gli archi in uscita (evitando duplicati e self-loop)
@@ -8581,7 +8587,8 @@ def admin_unisci_duplicati():
             uniti += 1
             conn.commit()
         cur.close(); conn.close()
-        return jsonify({"nomi_uniti": uniti, "copie_rimosse": copie_rimosse, "archi_spostati": archi_spostati})
+        return jsonify({"nomi_uniti": uniti, "copie_rimosse": copie_rimosse, "archi_spostati": archi_spostati,
+                        "saltati_non_disponibili": saltati_non_disponibili})
     except Exception as e:
         return jsonify({"errore": _testo_errore(e)})
     finally:
@@ -9072,7 +9079,11 @@ def admin_unisci_doppioni_ai():
                        AND (i.data ? 'caratteristica') AND (i.data->>'caratteristica') != ''""")
         coppie = cur.fetchall()
         uniti = 0; archi = 0
+        from eredita_composti import composti_bloccati
         for ai_id, ing_id in coppie:
+            # lotto 14 (revisore 25/12): niente unione su/da un nodo con composti_stato='non_disponibile'
+            if composti_bloccati(cur, ing_id) or composti_bloccati(cur, ai_id):
+                continue
             # sposto gli archi dell'ai_ sul mio ing- (evitando duplicati e self-loop)
             cur.execute("""UPDATE edges SET from_id=%s WHERE from_id=%s AND to_id!=%s
                            AND NOT EXISTS (SELECT 1 FROM edges e2 WHERE e2.from_id=%s AND e2.to_id=edges.to_id AND e2.relation=edges.relation)""",
