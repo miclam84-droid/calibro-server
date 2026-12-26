@@ -11,6 +11,7 @@ Niente DB reale: il grafo è un sqlite in memoria passato con monkeypatch.
 import json
 import math
 import sqlite3
+from aiuto_decoratore_finto import ponte_finto  # D0 M3
 
 import pytest
 from flask import Flask
@@ -39,6 +40,7 @@ def chiedi(monkeypatch):
     app.config["TESTING"] = True
     client = app.test_client()
     monkeypatch.setenv("MATTER_SERVICE_KEY", "chiave-solo-test")   # D0 M0: rotta con credenziali
+    ponte_finto(monkeypatch)   # D0 M3: corpo della rotta, autorizzazione senza database
 
     def _chiedi(data):
         monkeypatch.setattr(db, "carica_grafo", lambda: _grafo([("ing-x", "Ingrediente X", data)]))

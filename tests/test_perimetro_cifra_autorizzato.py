@@ -41,8 +41,9 @@ PERIMETRO_AL_25_12 = frozenset({
     ("cifra.ricetta_per_cifra", "/v1/ricetta/<int:exp_id>"),
     ("cifra.ricetta_sicurezza", "/v1/ricetta/<int:exp_id>/sicurezza"),
 })
-# Senza decoratore fino a M3. M3 lo svuota (e la guardia lo pretende, vedi sotto).
-IN_ATTESA_DI_M3 = frozenset(PERIMETRO_AL_25_12)
+# Senza decoratore fino a M3. M3 (PONTE_DATA_MASSIMA in ponte_cifra.py) lo ha svuotato: tutte
+# le 6 rotte hanno il decoratore, e test_da_m3_nessuna_rotta_senza_decoratore lo pretende.
+IN_ATTESA_DI_M3 = frozenset()
 # Coppie autorizzate dagli ambiti: l'endpoint sta in AMBITI e questa è la sua regola. Una regola
 # nuova su un endpoint già in un ambito va aggiunta qui (riga visibile nel diff al revisore).
 REGOLE_NEGLI_AMBITI = frozenset(PERIMETRO_AL_25_12)

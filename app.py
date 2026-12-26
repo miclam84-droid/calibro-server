@@ -19,6 +19,7 @@ try:
     _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
     if _sentry_dsn:
         import sentry_sdk
+        import filtro_credenziali as _filtro_cred   # D0 M3: scrubber (nessuna dipendenza da Flask)
         sentry_sdk.init(
             dsn=_sentry_dsn,
             # traces_sample_rate basso: campiona il 10% delle richieste per le performance,
@@ -26,6 +27,10 @@ try:
             traces_sample_rate=0.1,
             send_default_pii=False,  # GDPR: niente dati personali negli errori
             environment=os.environ.get("RAILWAY_ENVIRONMENT", "production"),
+            # D0 M3: via query string, intestazioni con credenziali, token mtc1_, chiavi di
+            # servizio ed email da ogni evento e transazione (filtro_credenziali.py).
+            before_send=_filtro_cred.pulisci_evento,
+            before_send_transaction=_filtro_cred.pulisci_transazione,
         )
 except Exception:
     pass  # Sentry non deve mai impedire l'avvio dell'app
@@ -1267,6 +1272,14 @@ _PREZZI_ISMEA = {
 
 
 
+
+# ── D0 M3: credenziali MAI nell'indirizzo (D0 v2 §2.8). Ultimo involucro di app.wsgi_app: la
+#    richiesta con «mtc1_» o con la chiave di servizio nell'indirizzo è rifiutata (400) e il token
+#    revocato PRIMA di Flask (routing, before_request, app_logs, gestori di errore). Limite
+#    dichiarato in filtro_credenziali.py: non copre il log dell'edge di Railway né il middleware
+#    WSGI di Sentry attorno a Flask.__call__ (coperto dallo scrubber).
+from filtro_credenziali import FiltroCredenzialiURL as _FiltroCredenzialiURL
+app.wsgi_app = _FiltroCredenzialiURL(app.wsgi_app)
 
 
 if __name__ == "__main__":

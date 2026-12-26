@@ -548,7 +548,8 @@ def test_rinnovo_matrice_a_f(amb, chiamate):
     _rifiuto_rinnovo(amb, t3, 401, "collegamento_revocato", cid3)
     # token sconosciuto o fuori dall'intestazione
     assert _rinnova("mtc1_" + "A" * 43).get_json()["codice"] == "token_sconosciuto"
-    assert _cl().post("/v1/collegamento/rinnova?token=" + t3, headers=_ip()).status_code == 401
+    # D0 M3: nell'indirizzo lo ferma il filtro WSGI (400, prima di Flask), mai un rinnovo
+    assert _cl().post("/v1/collegamento/rinnova?token=" + t3, headers=_ip()).status_code == 400
     assert _cl().post("/v1/collegamento/rinnova", json={"token": t3}, headers=_ip()).status_code == 401
 
 

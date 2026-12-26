@@ -7,6 +7,8 @@ from db import carica_grafo, _dati, _get_conn, _release_conn
 from auth import _utente_da_token, _genera_token
 from cifra_utils import _auth_cifra, _stima_costo_categoria, _calcola_profilo_sicurezza
 from cifra_utils import chiave_servizio_ok, rifiuto_servizio, bearer_da_richiesta  # D0 M0
+from flask import g
+import collegamento as _coll  # D0 M3: decoratore unico richiede_collegamento sulle rotte del perimetro
 from cifra_utils import (CONTRATTO_VERSIONE, normalizza_ingressi_sicurezza,  # contratto v0, #794
                          testo_ingresso)
 from contenuto import _scheda_lang, _numero_bersaglio
@@ -268,12 +270,13 @@ def quaderno_calcola_costo(exp_id):
         return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/ricetta/<int:exp_id>")
+@_coll.richiede_collegamento("ricette:leggi")
 def ricetta_per_cifra(exp_id):
     """AC4 — API per Cifra: espone la ricetta fisica di un esperimento.
-    Accetta sia token utente Matter che email+service key Cifra."""
-    user_id = _auth_cifra()
-    if not user_id:
-        return jsonify({"errore":"autenticazione richiesta"}), 401
+    D0 M3: autorizzata SOLO dal decoratore (token del collegamento con ricette:leggi, oppure la
+    via vecchia durante il ponte). L'account è quello del collegamento: una ricetta di un altro
+    account dà 404 (D0 v2 §2.11). La sessione di un utente Matter non vale più qui."""
+    user_id = g.collegamento["user_id"]
     if not DATABASE_URL:
         return jsonify({"errore":"database non disponibile"}), 503
     try:
@@ -320,13 +323,12 @@ def ricetta_per_cifra(exp_id):
 # registrato PRIMA di cifra_bp in app.py, quindi questo endpoint era IRRAGGIUNGIBILE: Cifra
 # chiedeva gli esperimenti dell'utente e riceveva la lista del corpus. Spostato sotto /v1/cifra/.
 @bp.route("/v1/cifra/ricette", strict_slashes=False)
+@_coll.richiede_collegamento("ricette:leggi")
 def ricette_per_cifra():
     """Lista ricette (esperimenti) dell'utente — endpoint Cifra.
-    Cifra passa X-User-Email + MATTER_SERVICE_KEY.
+    D0 M3: token del collegamento (ricette:leggi) o via vecchia durante il ponte (decoratore).
     Restituisce solo id, nome, disciplina — Cifra chiede i dettagli per ID."""
-    user_id = _auth_cifra()
-    if not user_id:
-        return jsonify({"errore":"autenticazione richiesta"}), 401
+    user_id = g.collegamento["user_id"]
     if not DATABASE_URL:
         return jsonify({"errore":"database non disponibile"}), 503
     try:
@@ -402,23 +404,18 @@ def _errore_contratto(codice, testo=None, exc=None):
     return _json_contratto({"errore": testo, "codice": codice, "rif": rif}, _STATO_ERRORE[codice])
 
 
-def _service_key_ok():
-    # D0 M0: un solo aiutante per la chiave di servizio (cifra_utils.chiave_servizio_ok).
-    return chiave_servizio_ok()
-
-
 @bp.route("/v1/sicurezza", methods=["POST", "GET"], strict_slashes=False)
+@_coll.richiede_collegamento("sicurezza:leggi")
 def sicurezza_stateless():
     """SEC15 — Endpoint stateless per Cifra.
     Restituisce il profilo di sicurezza da parametri in input, senza che la ricetta esista su Matter.
     CONTENIMENTO 19/12: valutabile=false, nessuna durata (shelf_life_giorni=null),
     flag_rischio="non_valutabile", metodo_conservazione=null. Vedi cifra_utils.
     Contratto matter-cifra/v0 (25/12): aw, pH e temperatura solo in eco; ingressi non validi -> 400.
-    Auth: Authorization: Bearer {MATTER_SERVICE_KEY} (no X-User-Email richiesta).
+    Auth (D0 M3): decoratore richiede_collegamento("sicurezza:leggi"): token del collegamento, o
+    la chiave di servizio durante il ponte (senza X-User-Email).
     Tollerante: accetta slash finale e GET (parametri via query string) oltre a POST.
     """
-    if not _service_key_ok():
-        return _errore_contratto("autenticazione_richiesta")
     lang = _lingua_contratto()
     try:
         if request.method == "GET":
@@ -453,10 +450,12 @@ def sicurezza_stateless():
         return _errore_contratto("errore_interno", exc=e)
 
 @bp.route("/v1/sicurezza/batch", methods=["POST"], strict_slashes=False)
+@_coll.richiede_collegamento("sicurezza:leggi", articoli=_coll.articoli_batch)
 def sicurezza_batch():
     """SEC16 — Profilo sicurezza per una LISTA di articoli in UNA sola chiamata.
     Risolve l'N+1 del magazzino Cifra (prima: una chiamata per articolo → timeout di pagina).
-    Auth: Authorization: Bearer {MATTER_SERVICE_KEY} (come /v1/sicurezza, no X-User-Email).
+    Auth (D0 M3): come /v1/sicurezza; peso = numero di articoli (massimo 200, oltre 400) contato
+    dal decoratore PRIMA del calcolo (collegamento.articoli_batch).
     Body (due forme accettate):
       {"disciplina": "bakery", "nomi": ["Panna fresca", "Lievito madre", "Cornetto"]}
       {"disciplina": "bakery", "articoli": [{"nome": "Panna fresca", "ph": 6.5, "aw": 0.98, "temperatura": 4}, ...]}
@@ -465,8 +464,6 @@ def sicurezza_batch():
     Contratto v0: un articolo non valido rende 400 tutta la richiesta (nessun profilo parziale).
     Risposta: {"contratto", "profili": {"Panna fresca": {<schema sicurezza>}, ...}, "totale": N}
     """
-    if not _service_key_ok():
-        return _errore_contratto("autenticazione_richiesta")
     lang = _lingua_contratto()
     try:
         body = request.get_json(silent=True)
@@ -518,15 +515,14 @@ def sicurezza_batch():
         return _errore_contratto("errore_interno", exc=e)
 
 @bp.route("/v1/ricetta/<int:exp_id>/sicurezza", strict_slashes=False)
+@_coll.richiede_collegamento("ricette:leggi")
 def ricetta_sicurezza(exp_id):
     """SEC14 — Profilo di sicurezza alimentare di un esperimento.
-    Accetta sia token utente Matter che email+service key Cifra.
+    D0 M3: token del collegamento (ricette:leggi) o via vecchia durante il ponte (decoratore).
     Formato concordato con Cifra (tutti i campi nullable).
     CONTENIMENTO 19/12: valutabile=false, shelf_life_giorni=null, flag_rischio="non_valutabile".
     Contratto v0: pH e temperatura sono quelli salvati dall'utente (eco), aw sempre null."""
-    user_id = _auth_cifra()
-    if not user_id:
-        return _errore_contratto("autenticazione_richiesta")
+    user_id = g.collegamento["user_id"]
     if not DATABASE_URL:
         return _errore_contratto("servizio_non_disponibile")
     try:
