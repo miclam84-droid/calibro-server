@@ -9,6 +9,7 @@ nominato) sono POSSIBILI. Nessun allergene certo nuovo o tolto (tranne due nomi 
 bivalvi), nessun ingrediente diventa «riconosciuto».
 Allergeni = i 14 del Reg. UE 1169/2011, Allegato II. Dati scritti qui: nessun DB, nessuna rete."""
 import pytest
+from flask import Flask
 
 from routes import allergeni as al
 from routes.allergeni import analizza_allergeni
@@ -213,3 +214,197 @@ def test_motivi_nuovi_tradotti(lang):
             assert al._traduci_motivo(motivo, lang) != motivo, motivo
     r = analizza_allergeni(BRODETTO[1], BRODETTO[0], lang=lang)
     assert "verificare" not in r["warning"]
+
+
+# ══ CORREZIONI DEL REVISORE 26/12 (verdetto DA CORREGGERE) ═══════════════════════════
+# (1) composizione esplicita: chiusa solo se OGNI voce è riconosciuta come ingrediente, nessuna è
+#     generica, e nei misti di mare ogni voce è una specie; gli allergeni delle voci restano applicati.
+
+def _chiuso(nome, fam="mare"):
+    return al._composizione_esplicita(nome, fam)
+
+
+@pytest.mark.parametrize("nome,certi", [
+    ("pesce misto (gamberetti, calamari, alici)", {2, 4, 14}),   # esempio del revisore
+    ("pesce misto (merluzzo e nasello)", {4}),
+    ("misto mare (cozze, vongole)", {14}),
+    ("misto mare (gamberi; cozze; sardine)", {2, 4, 14}),
+])
+def test_elenco_chiuso_decide_e_applica_gli_allergeni_delle_voci(nome, certi):
+    assert _chiuso(nome)
+    assert _r([nome]) == (certi, set()), nome           # voci certe, nessun avviso generico
+
+
+@pytest.mark.parametrize("nome", [
+    "pesce misto (es. gamberetti, calamari)",            # esempi del revisore
+    "pesce misto (gamberetti, calamari e altro)",
+    "pesce misto (merluzzo, nasello ecc.)",
+    "pesce misto (circa 1 kg)",
+    "pesce misto (gamberetti, calamari, misto)",          # «misto/vari» dentro la parentesi
+    "pesce misto (merluzzo, nasello vari)",
+])
+def test_elenco_aperto_lascia_l_avviso_generico(nome):
+    assert not _chiuso(nome), nome
+    assert {2, 4, 14} <= set(al._generici("", [nome])), nome
+
+
+@pytest.mark.parametrize("nome,mancanti", [
+    # prima del 26/12 questi elenchi risultavano CHIUSI e i possibili sparivano
+    ("pesce misto (tra cui merluzzo, nasello)", {2, 14}),
+    ("pesce misto (soprattutto merluzzo e nasello)", {2, 14}),
+    ("pesce misto (merluzzo, nasello assortiti)", {2, 14}),
+    ("pesce misto (merluzzo, nasello...)", {2, 14}),
+    ("pesce misto (merluzzo, nasello…)", {2, 14}),
+    ("pesce misto (merluzzo, pescato del giorno)", {2, 14}),    # voce a sua volta generica
+    ("pesce misto (merluzzo, insalata di mare)", {2, 14}),
+    ("pesce misto (gamberi, datteri)", {14}),     # «datteri» per il motore è un frutto, non una specie
+    ("pesce misto (merluzzo) (1 kg)", {2, 14}),   # ogni parentesi conta: «1 kg» non è una voce
+    ("frutta secca (noci, frutta secca)", {5, 12}),
+])
+def test_elenco_non_chiuso_correzioni_26_12(nome, mancanti):
+    fam = "frutta_secca" if nome.startswith("frutta") else "mare"
+    assert not _chiuso(nome, fam), nome
+    assert mancanti <= _r([nome])[1], nome
+
+
+def test_voce_ignota_elenco_non_chiuso():
+    assert not _chiuso("pesce misto (merluzzo, zorbaflex)")
+    assert {2, 14} <= _r(["pesce misto (merluzzo, zorbaflex)"])[1]
+
+
+def test_frutti_di_mare_eccezione_dichiarata_della_824():
+    # «frutti di mare» dà Crostacei POSSIBILI su tutto il testo (regola della #824, invariata): anche
+    # con elenco chiuso e con specie negli ingredienti. Toglierla renderebbe meno severa una ricetta
+    # della copia («Orata all'acqua pazza con frutti di mare»): decisione del revisore
+    assert _r(["frutti di mare (cozze, vongole)"]) == ({14}, {2})
+    assert _presenti(["orata", "vongole veraci", "cozze"], "Orata all'acqua pazza con frutti di mare") >= {2}
+    assert _r(["frutti di mare (cozze, vongole, gamberi)"]) == ({2, 14}, set())
+
+
+# (2) casi limite
+
+@pytest.mark.parametrize("nome", ["cicale di mare", "cicala di mare", "canocchie"])
+def test_cicale_di_mare_crostaceo_non_mollusco(nome):
+    c, p = _r([nome])
+    assert 2 in c and 14 not in c | p and 2 not in p, nome
+
+
+@pytest.mark.parametrize("ingredienti,nome", [
+    (["ricci di mare"], ""), (["ricci di mare (polpa)"], ""),
+    (["spaghetti", "ricci di mare", "aglio"], "Spaghetti ai ricci di mare"),
+    (["ricci di mare"], "Caponata con ricci di mare"),
+])
+def test_ricci_di_mare_ne_molluschi_ne_crostacei(ingredienti, nome):
+    # echinodermi: fuori dai punti 2, 4 e 14 dell'Allegato II; per il motore restano «da verificare»
+    c, p = _r(ingredienti, nome)
+    assert not ({2, 4, 14} & (c | p)), (ingredienti, nome)
+    r = analizza_allergeni(ingredienti, nome)
+    assert [v["ingrediente"] for v in r["informazione_insufficiente"]] == [
+        i for i in ingredienti if "ricci" in i]
+
+
+@pytest.mark.parametrize("ingredienti,nome", [
+    (["acqua di mare"], ""), (["pasta", "acqua di mare", "pomodorini"], "Pasta all'acqua di mare"),
+    (["acqua di mare", "patate"], "Patate cotte in acqua di mare"),
+])
+def test_acqua_di_mare_nessun_avviso_da_misto_mare(ingredienti, nome):
+    r = analizza_allergeni(ingredienti, nome)
+    assert not ({2, 4, 14} & ({p["id"] for p in r["possibili"]} | set(r["allergeni"])))
+    assert not r["informazione_insufficiente"]
+
+
+def test_paella_valenciana_distinta_dalla_marinera():
+    assert not ({2, 4, 14} & _presenti([], "Paella valenciana"))
+    assert not ({2, 4, 14} & _presenti([], "Paella alla valenciana"))
+    assert {2, 4, 14} <= _presenti([], "Paella marinera")
+    assert {2, 4, 14} <= _presenti([], "Paella")
+    assert {2, 4, 14} <= _presenti(["paella marinera"])
+    # «riso per paella» è il riso, non il piatto (prima: misto di mare possibile)
+    assert _r(["riso per paella"]) == (set(), set())
+    assert not analizza_allergeni(["riso per paella"])["informazione_insufficiente"]
+    assert not ({2, 4, 14} & _presenti(["riso per paella", "pollo", "coniglio", "fagiolini"],
+                                       "Paella valenciana"))
+
+
+@pytest.mark.parametrize("nome,ingredienti,certi,assenti", [
+    # gli ingredienti specifici prevalgono sul nome, i certi restano (anche quelli dal nome)
+    ("Spaghetti allo scoglio", ["spaghetti", "cozze", "vongole"], {1, 14}, {2, 4}),
+    ("Linguine ai frutti di mare", ["linguine", "cozze", "vongole"], {14}, {4}),   # 2: vedi #824
+    ("Zuppa di pesce", ["cozze", "pomodoro"], {4, 14}, {2}),        # «pesce» nel nome resta certo
+    ("Fritto misto", ["calamari", "gamberi", "farina"], {1, 2, 14}, set()),
+    ("Risotto alla pescatora", ["riso", "gamberi", "burro"], {2, 7}, set()),
+])
+def test_ingredienti_specifici_prevalgono_senza_cancellare_i_certi(nome, ingredienti, certi, assenti):
+    c, p = _r(ingredienti, nome)
+    assert certi <= c, nome
+    assert not (assenti & (c | p)), nome
+
+
+@pytest.mark.parametrize("ingredienti,nome", [
+    (["frutta secca"], ""), (["frutta secca mista", "zucchero"], ""), ([], "Torta alla frutta secca"),
+    (["mix di frutta secca"], "Barretta"),
+])
+def test_frutta_secca_arachidi_e_solfiti_mai_certi(ingredienti, nome):
+    r = analizza_allergeni(ingredienti, nome)
+    poss = {p["id"]: p["motivo"] for p in r["possibili"]}
+    assert 5 in poss and 12 in poss and not ({5, 12} & set(r["allergeni"]))
+    assert all("può" in poss[i] and "verificare" in poss[i] for i in (5, 12))
+
+
+@pytest.mark.parametrize("ingrediente", [
+    "amarene sciroppate", "amarena", "marena", "Marsala", "vino Marsala", "salsa alla marinara",
+    "pizza marinara", "maremmana", "pesca", "pesche sciroppate", "rana pescatrice", "pescespada",
+    "mareggiata", "pescheria", "scogliera", "brodettato", "fumettista",
+])
+def test_regex_non_prendono_parole_simili(ingrediente):
+    r = analizza_allergeni([ingrediente])
+    motivi = [p["motivo"] for p in r["possibili"]]
+    assert not any(m in al._MOTIVO_MARE.values() for m in motivi), ingrediente
+    assert not ({2, 14} & (set(r["allergeni"]) | {p["id"] for p in r["possibili"]})), ingrediente
+
+
+@pytest.mark.parametrize("nome", ["Torta all'amarena", "Scaloppine al Marsala", "Pesca melba",
+                                  "Spaghetti alla marinara", "Cinghiale alla maremmana"])
+def test_nomi_simili_non_sono_misti_di_mare(nome):
+    assert not ({2, 14} & _presenti([], nome)), nome
+
+
+def test_pescespada_pesce_certo_pesca_frutta_no():
+    assert _r(["pescespada"])[0] == {4}
+    assert 4 not in _presenti(["pesca"]) and 4 not in _presenti(["pesche sciroppate"])
+
+
+def test_generici_di_mare_non_riconosciuti_come_frutta_o_verdura():
+    # prima: «pescato» cominciava con «pesca» (frutta), «insalata di mare» con «insalat» → riconosciuti
+    for nome in ("pescato del giorno", "insalata di mare", "pomodorini allo scoglio"):
+        r = analizza_allergeni([nome])
+        assert [v["ingrediente"] for v in r["informazione_insufficiente"]] == [nome], nome
+
+
+# (3) un avviso di possibile presenza non è una dichiarazione legale
+
+_RE_AFFERMA = __import__("re").compile(
+    r"\bcontiene\s+(?:crostacei|pesce|molluschi|arachidi|solfiti|glutine|sesamo)")
+
+
+def test_motivi_generici_dicono_possibilita_non_presenza():
+    for _fam, _rx, voci in al._GENERICI:
+        for _aid, motivo in voci:
+            assert "può" in motivo or "possono" in motivo, motivo
+            assert not _RE_AFFERMA.search(motivo), motivo
+
+
+def test_possibile_non_finisce_tra_i_certi_ne_nel_dettaglio():
+    app = Flask(__name__)
+    app.register_blueprint(al.bp_allergeni)
+    for lang, frase in (("it", "non è una dichiarazione di presenza né di assenza"),
+                        ("en", "not a declaration of presence or absence"),
+                        ("es", "no es una declaración de presencia ni de ausencia")):
+        body = app.test_client().post("/v1/allergeni/deduci",
+                                      json={"ingredienti": ["pesce misto"], "lang": lang}).get_json()
+        assert body["allergeni"] == [4] and [d["id"] for d in body["dettaglio"]] == [4]
+        assert {p["id"] for p in body["allergeni_possibili"]} == {2, 14}
+        assert frase in body["disclaimer"], lang
+    # Planner: un possibile rende il piatto «non verificato», non «con allergene»
+    stato, v = valuta("Piatto", ["pesce misto"], {2}, [])
+    assert stato == "non_verificata" and v["causa"] == "possibile"
