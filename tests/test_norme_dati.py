@@ -24,7 +24,10 @@ IDS = [v["id"] for v in VOCI]
 OBBLIGATORI = ("id", "paese", "ambito", "tema", "titolo", "atto", "sintesi", "obbligo",
                "vigenza", "url", "stato_verifica")
 CAMPI = set(OBBLIGATORI) | {"area", "data", "articoli", "sintesi_lingua_locale", "lingua_locale",
-                            "scadenza", "nota_verifica", "stato_vigenza", "abrogato_da"}
+                            "scadenza", "nota_verifica", "stato_vigenza", "abrogato_da",
+                            # scheda dell'atto (revisore esterno 27/12 sera, PR norme-ritocchi)
+                            "destinatari", "data_pubblicazione", "entrata_in_vigore", "modificato_da",
+                            "sostituito_da", "sostituisce", "abrogato_dal"}
 
 
 def test_intestazione_della_raccolta():
@@ -205,7 +208,7 @@ def test_linee_guida_locali_senza_obblighi_non_presenti_in_italiano(v):
 
 def test_sintesi_locali_corrette():
     loc = {v["id"]: v["sintesi_lingua_locale"] for v in VOCI}
-    assert "must" not in loc["GB-17"] and "not found" in loc["GB-17"]
+    assert "must" not in loc["GB-17"] and N.NT["en"] in loc["GB-17"]
     assert "prepacked for direct sale" in loc["IE-01"]
     assert "proveedor" in loc["ES-02"]
     assert "una sola vez" in loc["ES-06"]
@@ -213,3 +216,132 @@ def test_sintesi_locali_corrette():
     assert "14 allergens" not in loc["GB-10"]
     for i in ("US-01", "US-02", "US-03", "US-04", "US-05", "US-06", "US-07"):
         assert loc[i].startswith("Food Code model:"), i
+
+
+# ── ritocchi del revisore esterno (27/12 sera) e della verifica interna della #868 ────────
+
+DATA_O_ANNO = re.compile(r"\d{4}(-\d{2}-\d{2})?")
+
+
+@pytest.mark.parametrize("v", VOCI, ids=IDS)
+def test_campi_della_scheda_validi(v):
+    """destinatari {it,en,es} o null; date ISO (o anno) o null; atti collegati [{atto, dal}] o null.
+    null = non indicato nei dati di ricerca (la pagina scrive «non indicato»): niente valori inventati."""
+    d = v["destinatari"]
+    assert d is None or (set(d) == set(N.LINGUE) and all(isinstance(d[l], str) and d[l].strip() for l in N.LINGUE))
+    if d:
+        assert d["en"] != d["it"] and d["es"] != d["it"], v["id"]
+    for k in ("data_pubblicazione", "entrata_in_vigore", "abrogato_dal"):
+        assert v[k] is None or DATA_O_ANNO.fullmatch(v[k]), (k, v[k])
+        if v[k] and len(v[k]) == 10:
+            datetime.date.fromisoformat(v[k])
+    for k in ("modificato_da", "sostituito_da", "sostituisce"):
+        lista = v[k]
+        assert lista is None or (isinstance(lista, list) and lista), k
+        for a in lista or []:
+            assert set(a) == {"atto", "dal"} and a["atto"].strip(), a
+            assert a["dal"] is None or DATA_O_ANNO.fullmatch(a["dal"]), a
+    if v["abrogato_dal"]:
+        assert v["stato_vigenza"] == "abrogato"
+
+
+@pytest.mark.parametrize("v", VOCI, ids=IDS)
+def test_abrogato_da_senza_data_dentro(v):
+    """P2 #868: la data dell'abrogazione sta in abrogato_dal (formattata per lingua), non nel testo."""
+    if v["abrogato_da"]:
+        assert not re.search(r"\(dal |\d{2}/\d{2}/\d{4}", v["abrogato_da"]), v["abrogato_da"]
+
+
+def test_abrogazioni_con_data_separata():
+    a = {v["id"]: (v["abrogato_da"], v["abrogato_dal"]) for v in VOCI if v["abrogato_da"]}
+    assert a == {"ES-13": ("RD 1021/2022", "2022-12-22"), "ES-14": ("RD 1021/2022", "2022-12-22"),
+                 "ES-15": ("RD 1021/2022", "2022-12-22"), "ES-16": ("RD 109/2010", "2010"),
+                 "GB-03": ("Food Safety and Hygiene (England) Regulations 2013, Sch. 9", "2013-12-31")}
+
+
+def test_atti_esteri_senza_frammenti_italiani():
+    """P2 #868: l'atto US-01 non porta più «(modello; vincolante solo dove adottato)»; il carattere di
+    modello è nei destinatari, nelle tre lingue."""
+    voci = {v["id"]: v for v in VOCI}
+    assert voci["US-01"]["atto"] == "FDA Food Code 2026"
+    for v in VOCI:
+        if v["paese"] in ("ES", "GB", "IE", "US"):
+            assert not re.search(r"\b(modello|vincolante|come modificato|che abroga|edizione|del \d)", v["atto"]), v["atto"]
+    for i in ("US-01", "US-02", "US-03", "US-04", "US-05", "US-06", "US-07"):
+        d = voci[i]["destinatari"]
+        assert "modello federale" in d["it"] and "federal model" in d["en"] and "modelo federal" in d["es"], i
+
+
+ORDINANZE = ("it-er-ord-71-2026", "it-com-ostellato-ord-26-2025", "it-com-rimini-2023",
+             "it-com-piano-sorrento-ord-33-2026", "it-com-napoli-epatite-2026")
+
+
+@pytest.mark.parametrize("vid", ORDINANZE)
+def test_ordinanze_con_destinatari_e_territorio(vid):
+    """Ogni ordinanza dice a chi e dove si applica: nessuna generalizzazione a tutti i pubblici
+    esercizi italiani. La scadenza resta nel suo campo (test_scadenza_solo_per_ordinanze_e_coerente)."""
+    v = next(x for x in VOCI if x["id"] == vid)
+    d = v["destinatari"]
+    assert d, vid
+    assert "solo" in d["it"].lower() and "only" in d["en"].lower() and "solo" in d["es"].lower(), d
+    luogo = "Emilia-Romagna" if vid == "it-er-ord-71-2026" else v["area"].split("Comune di ")[1].split(" (")[0]
+    assert luogo in d["it"] and luogo in v["sintesi"], (luogo, vid)
+    assert re.search(r"\bsol[oe]\b|valida solo", v["sintesi"]), v["sintesi"]
+
+
+def test_ordinanza_er_non_vale_per_tutti_i_pubblici_esercizi():
+    v = next(x for x in VOCI if x["id"] == "it-er-ord-71-2026")
+    assert "Non vale per tutti i pubblici esercizi" in v["sintesi"]
+    assert "non tutti i pubblici esercizi" in v["destinatari"]["it"]
+    assert v["data_pubblicazione"] == "2026-06-01" and v["scadenza"] == "2027-05-31"
+    assert v["entrata_in_vigore"] is None          # non indicata nei documenti di ricerca: non si inventa
+
+
+def test_l75_chiusura_solo_nei_casi_gravi_o_di_recidiva():
+    """La L. 75/2026 non prevede la chiusura come sanzione automatica (Normattiva, art. 1: 517-octies
+    e 518.1 c.p., letti il 27.12.2026)."""
+    v = next(x for x in VOCI if x["id"] == "it-l-75-2026")
+    s = v["sintesi"]
+    assert "chiusura temporanea del locale fino a 3 mesi" not in s
+    assert "non è automatica" in s and "particolare gravità" in s and "recidiva specifica" in s
+    assert "da 5 giorni a 3 mesi" in s and "da 1 a 12 mesi" in s and "518.1" in s
+    assert v["url"].startswith("https://www.normattiva.it/") and v["entrata_in_vigore"] == "2026-05-29"
+    assert v["data_pubblicazione"] == "2026-05-14"
+
+
+def test_rintracciabilita_6000_48000_solo_sull_atto_giusto():
+    """6.000-48.000 € = D.Lgs 190/2006 art. 2 come sostituito dalla L. 75/2026 art. 8 (letto sulla GU
+    n. 110 del 14.5.2026; Normattiva non mostrava l'art. 8). Non va attribuito alla L. 75/2026 in sé."""
+    con = [v["id"] for v in VOCI if "6.000-48.000" in v["sintesi"]]
+    assert con == ["it-dlgs-190-2006-art2"]
+    v = next(x for x in VOCI if x["id"] == "it-dlgs-190-2006-art2")
+    assert "D.Lgs 5 aprile 2006, n. 190, art. 2" in v["atto"] and "L. 75/2026 art. 8" in v["atto"]
+    assert v["modificato_da"] == [{"atto": "L. 75/2026, art. 8 (art. 2 sostituito)", "dal": "2026-05-29"}]
+    if v["stato_verifica"] == "VERIFICATO":
+        assert "Gazzetta Ufficiale n. 110 del 14.5.2026" in v["nota_verifica"]
+        assert v["url"].startswith("https://www.gazzettaufficiale.it/")
+    else:
+        assert v["stato_verifica"] == "SOLO_FONTE_SECONDARIA"
+
+
+def test_es02_trattamenti_specifici_con_condizioni_ed_eccezioni():
+    v = next(x for x in VOCI if x["id"] == "ES-02")
+    assert "trattamenti di congelamento specifici" in v["sintesi"] and "condizioni ed eccezioni" in v["sintesi"]
+    assert "tratamientos de congelación específicos" in v["sintesi_lingua_locale"]
+    assert "condiciones y excepciones" in v["sintesi_lingua_locale"]
+    assert "congelamento obbligatorio" not in v["titolo"]
+    assert "acquacoltura" in v["sintesi"] and "60 °C" in v["sintesi"]
+
+
+@pytest.mark.parametrize("v", VOCI, ids=IDS)
+def test_nessun_non_trovato_nelle_sintesi(v):
+    """Stesso principio dei limiti: «nessuna disposizione specifica individuata nella ricerca
+    effettuata (27/12/2026); verifica da completare», mai «non trovato» (che fa pensare all'assenza)."""
+    for testo in (v["sintesi"], v["sintesi_lingua_locale"] or ""):
+        assert not re.search(r"non trovat|not found|no se ha encontrado", testo, re.I), (v["id"], testo)
+
+
+def test_sintesi_riformulate_con_la_formula():
+    voci = {v["id"]: v for v in VOCI}
+    assert N.NT["it"] in voci["it-sar-dgr-4-14-2005"]["sintesi"]
+    assert N.NT["it"] in voci["GB-17"]["sintesi"] and N.NT["en"] in voci["GB-17"]["sintesi_lingua_locale"]

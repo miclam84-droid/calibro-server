@@ -353,9 +353,9 @@ def test_ue_anche_con_regione_spagnola(client):
 
 
 @pytest.mark.parametrize("lang,frase", [
-    ("it", "Campania: non è stato trovato nessun atto"),
-    ("en", "Campania: no regional or ASL act"),
-    ("es", "Campania: no se ha encontrado ningún acto"),
+    ("it", "Campania (Regione e ASL), obbligo per i ristoranti di usare solo uova pastorizzate"),
+    ("en", "Campania (Region and local health authorities), requirement for restaurants"),
+    ("es", "Campania (Región y ASL), obligación para los restaurantes"),
 ])
 def test_limiti_non_trovato_dichiarati(client, lang, frase):
     html = html_mod.unescape(_html(client, "?lang=%s&paese=IT" % lang))
@@ -512,3 +512,149 @@ def test_lingua_del_dispositivo_e_bottone_lingua(browser_srv):
     assert pg.locator("h1").inner_text() == "Norme"
     assert pg.locator("#f-paese").input_value() == "IT"
     ctx.close()
+
+
+# ── ritocchi del revisore esterno (27/12 sera) e della verifica interna della #868 ────────
+
+CAMPANIA = {
+    "it": "Campania (Regione e ASL), obbligo per i ristoranti di usare solo uova pastorizzate: nessuna disposizione "
+          "specifica individuata nella ricerca effettuata (27/12/2026); verifica da completare.",
+    "en": "Campania (Region and local health authorities), requirement for restaurants to use only pasteurised eggs: "
+          "nothing specific identified in the search carried out (27/12/2026); verification still to be completed.",
+    "es": "Campania (Región y ASL), obligación para los restaurantes de usar solo huevo pasteurizado: ninguna "
+          "disposición específica identificada en la búsqueda realizada (27/12/2026); verificación pendiente de completar.",
+}
+ASSENZA = re.compile(r"non è stato trovato|non sono stati (trovati|identificati)|nessun atto|was not found|were not "
+                     r"(found|identified)|no .{0,30}act .{0,40}was found|no se ha encontrado|no se han (encontrado|identificado)", re.I)
+
+
+def _limiti(html):
+    html = html_mod.unescape(html)
+    sez = html[html.index('id="limiti"'):]
+    return re.findall(r"<li>(.*?)</li>", sez[:sez.index("</section>")], re.S)
+
+
+@pytest.mark.parametrize("lang", ["it", "en", "es"])
+def test_campania_nessuna_disposizione_individuata_non_assenza(client, lang):
+    lim = _limiti(_html(client, "?lang=%s&paese=IT" % lang))
+    assert any(l.startswith(CAMPANIA[lang]) for l in lim), lim
+    for l in lim:
+        assert not ASSENZA.search(l), l
+
+
+@pytest.mark.parametrize("lang", ["it", "en", "es"])
+@pytest.mark.parametrize("paese", ["IT", "GB", "IE"])
+def test_tutti_i_limiti_non_trovato_con_la_formula(client, lang, paese):
+    """Sardegna, 195/CSR, altre Regioni, laboratori; Galles/Irlanda del Nord (PPDS); importi in Irlanda:
+    stessa formula, mai una frase che faccia intendere che la norma non esista."""
+    lim = _limiti(_html(client, "?lang=%s&paese=%s" % (lang, paese)))
+    con_formula = [l for l in lim if N.NT[lang] in l]
+    attese = {"IT": 5, "GB": 1, "IE": 1}[paese]
+    assert len(con_formula) == attese, lim
+    for l in lim:
+        assert not ASSENZA.search(l), l
+    if paese == "IT":
+        testo = " ".join(con_formula)
+        assert "195/CSR" in testo and ("Sardegna" in testo or "Sardinia" in testo or "Cerdeña" in testo)
+
+
+def _dd(blocco, etichetta):
+    m = re.search(r'<dt data-i18n="[^"]+">%s</dt><dd>(.*?)</dd>' % re.escape(etichetta), blocco, re.S)
+    return html_mod.unescape(m.group(1)) if m else None
+
+
+def test_scheda_dell_atto_nella_voce(client):
+    html = _html(client, "?lang=it&paese=IT&tema=sanzioni")
+    b = _voce(html, "it-l-75-2026")
+    det = b[b.index('<details class="v-det"'):]
+    assert "Scheda dell&#39;atto" in det
+    assert _dd(det, "Pubblicazione") == "14/05/2026" and _dd(det, "Entrata in vigore") == "29/05/2026"
+    assert _dd(det, "Dove si applica") == "Italia (nazionale)"
+    assert "517-sexies" in _dd(det, "A chi si applica")
+    assert _dd(det, "Modificato da") == "non indicato"
+    b = _voce(_html(client, "?lang=it&paese=IT"), "it-dlgs-231-2017")
+    assert _dd(b, "Modificato da") == "L. 75/2026, art. 9 (artt. 3, 8, 9, 13, 27) (dal 29/05/2026)"
+    assert _dd(b, "A chi si applica") == "non indicato" and _dd(b, "Pubblicazione") == "non indicato"
+    assert "Scadenza" not in b                    # scadenza solo dove prevista (ordinanze)
+    es = _html(client, "?lang=es&paese=ES")
+    assert _dd(_voce(es, "ES-02"), "Deroga o sustituye") == "RD 1420/2006 (desde 22/12/2022)"
+    assert _dd(_voce(es, "ES-09"), "Modificado por") == "RD 1021/2022 (desde 22/12/2022)"
+    assert _dd(_voce(es, "ES-14"), "Derogado por") == "RD 1021/2022 (desde 22/12/2022)"
+    us = _html(client, "?lang=en&paese=US")
+    assert _dd(_voce(us, "US-08"), "Superseded by") == "FDA Food Code 2026"
+
+
+@pytest.mark.parametrize("vid,area", [("it-er-ord-71-2026", "Emilia-Romagna"),
+                                      ("it-com-rimini-2023", "Emilia-Romagna"),
+                                      ("it-com-ostellato-ord-26-2025", "Emilia-Romagna"),
+                                      ("it-com-piano-sorrento-ord-33-2026", "Campania"),
+                                      ("it-com-napoli-epatite-2026", "Campania")])
+def test_ordinanze_mostrano_a_chi_dove_e_quando(client, vid, area):
+    """Ambito soggettivo, territoriale e temporale visibili fuori dal riquadro chiuso, nelle tre lingue."""
+    voce = next(v for v in N.carica()["voci"] if v["id"] == vid)
+    etichette = {"it": ("A chi si applica", "Dove si applica", "Entrata in vigore", "Scadenza", "non indicato"),
+                 "en": ("Who it applies to", "Where it applies", "In force from", "End date", "not stated"),
+                 "es": ("A quién se aplica", "Dónde se aplica", "Entrada en vigor", "Fin de vigencia", "no indicado")}
+    for lang, (e_dest, e_terr, e_ent, e_sca, ni) in etichette.items():
+        b = _voce(_html(client, "?lang=%s&paese=IT&area=%s" % (lang, area)), vid)
+        vis = b[b.index('<dl class="v-ambito">'):b.index('<details class="v-det"')]
+        assert _dd(vis, e_dest) == voce["destinatari"][lang]
+        assert voce["area"] in _dd(vis, e_terr)
+        assert _dd(vis, e_ent) == ni                       # non indicata nei documenti di ricerca
+        atteso = N.formato_data(voce["scadenza"], lang) if voce["scadenza"] else ni
+        assert _dd(vis, e_sca) == atteso
+
+
+def test_ordinanza_er_scadenza_e_pubblicazione(client):
+    b = _voce(_html(client, "?lang=it&paese=IT&area=Emilia-Romagna"), "it-er-ord-71-2026")
+    assert _dd(b, "Scadenza") == "31/05/2027" and _dd(b, "Pubblicazione") == "01/06/2026"
+    assert "solo" in _dd(b, "A chi si applica").lower()
+
+
+ITALIANO = re.compile(r"\(dal |\bdal \d|modello|vincolante|non indicato|A chi si applica|Entrata in vigore|"
+                      r"Modificato da|Abroga o sostituisce|Scheda dell|Comune di [A-Z][a-z]+ \(|pubblici esercizi")
+
+
+@pytest.mark.parametrize("lang", ["en", "es"])
+@pytest.mark.parametrize("q", ["&paese=ES", "&paese=GB", "&paese=US", "&paese=IE", "&paese=IT"])
+def test_en_es_nessun_frammento_italiano_nei_campi_della_scheda(client, lang, q):
+    """P2 #868: data dell'abrogazione formattata per lingua, nessun «(dal …)», US-01 senza
+    «(modello; vincolante solo dove adottato)», etichette e valori della scheda tradotti. Il campo
+    «Dove si applica» contiene il nome dell'area (dato, es. «Comune di Rimini») ed è escluso."""
+    html = _html(client, "?lang=%s%s" % (lang, q))
+    for m in re.finditer(r'<article class="voce.*?</article>', html, re.S):
+        b = m.group(0)
+        badge = re.search(r'<span class="badge b-vigenza[^"]*">(.*?)</span>', b)
+        if badge:
+            assert not ITALIANO.search(badge.group(1)), badge.group(1)
+        h2 = re.search(r'<h2 class="v-titolo">(.*?)</h2>', b, re.S).group(1)
+        assert not ITALIANO.search(h2), h2
+        for dl in re.findall(r'<dl class="v-ambito">(.*?)</dl>', b, re.S) + re.findall(r'<details class="v-det">(.*?)</details>', b, re.S):
+            for dt, dd in re.findall(r'(<dt[^>]*>.*?</dt>)<dd[^>]*>(.*?)</dd>', dl, re.S):
+                if 'data-i18n="territorio"' in dt or 'lang="it"' in dd or "nota_in_it" in dt or 'data-i18n="articoli"' in dt:
+                    continue
+                assert not ITALIANO.search(html_mod.unescape(re.sub(r"<[^>]+>", "", dt) + " " + dd)), (dt, dd)
+
+
+def test_abrogata_con_data_per_lingua(client):
+    assert "Repealed by RD 1021/2022 (from 2022-12-22)" in _voce(_html(client, "?lang=en&paese=ES"), "ES-13")
+    assert "Derogada por RD 1021/2022 (desde 22/12/2022)" in _voce(_html(client, "?lang=es&paese=ES"), "ES-13")
+    assert "Abrogata da RD 1021/2022 (dal 22/12/2022)" in _voce(_html(client, "?lang=it&paese=ES"), "ES-13")
+    assert "Repealed by Food Safety and Hygiene (England) Regulations 2013, Sch. 9 (from 2013-12-31)" in \
+        html_mod.unescape(_voce(_html(client, "?lang=en&paese=GB"), "GB-03"))
+
+
+def test_us01_atto_senza_frammento_italiano(client):
+    for lang in ("en", "es"):
+        b = _voce(_html(client, "?lang=%s&paese=US" % lang), "US-01")
+        h2 = re.search(r'<h2 class="v-titolo">(.*?)</h2>', b, re.S).group(1)
+        assert ">FDA Food Code 2026</a>" in h2 and "modello" not in b.split('<p class="v-titolo-it"')[0]
+    b = _voce(_html(client, "?lang=it&paese=US"), "US-01")
+    assert "modello federale" in _dd(b, "A chi si applica")
+
+
+def test_l75_pagina_chiusura_non_automatica(client):
+    b = html_mod.unescape(_voce(_html(client, "?lang=it&paese=IT&tema=sanzioni"), "it-l-75-2026"))
+    assert "La chiusura del locale non è automatica" in b and "6.000-48.000" not in b
+    r = html_mod.unescape(_voce(_html(client, "?lang=it&paese=IT"), "it-dlgs-190-2006-art2"))
+    assert "6.000-48.000" in r and "L. 75/2026 art. 8" in r
