@@ -191,12 +191,15 @@ _MAPPA_PAROLA = {
     #   davano Solfiti certi).
     # - Vini chiamati per vitigno o denominazione, e aperitivi a base di vino (Lillet, Dubonnet:
     #   vini aromatizzati come il vermouth, Reg. UE 251/2014): come «vino», Solfiti certi.
-    12: (r"\bso2\b", r"\be-?22[0-8]\b", r"\bporto\b", r"\bmartinis?\b",
+    # - Correzioni dopo la revisione interna #871: «Oporto» (spagnolo/portoghese per Porto) torna Solfiti
+    #   certi come su master (A5); «torta Madeira» / «Madeira cake» è un pan di Spagna inglese che prende
+    #   il nome dal vino con cui si serviva, senza vino nell'impasto: non è il vino Madeira (A6).
+    12: (r"\bso2\b", r"\be-?22[0-8]\b", r"\bporto\b", r"\boporto\b", r"\bmartinis?\b",
          r"\bbarolo\b", r"\bbarbaresco\b", r"\bnebbiolo\b", r"\bchardonnay\b", r"\bnero\s+d'avola\b",
          r"\bnerello\b", r"\bbarbera\b", r"\bchianti\b", r"\bbrunello\b", r"\bamarone\b",
          r"\bsangiovese\b", r"\baglianico\b", r"\bfalanghina\b", r"\bvermentino\b", r"\bpinot\b",
          r"\bsauvignon\b", r"\bmerlot\b", r"\bcabernet\b", r"\briesling\b", r"\blillet\b",
-         r"\bmadeira\b", r"\bdubonnet\b"),
+         r"(?<!torta\s)(?<!torte\s)(?<!torta\sdi\s)\bmadeira\b(?!\s+cakes?\b)", r"\bdubonnet\b"),
     14: (r"\btellin",),
 }
 
@@ -307,6 +310,10 @@ _RE_FF_NON_RICONOSCE = _RE_FF_NON_RICONOSCE | {_RE_WASABI_IN_PASTA} | {p for p, 
 # parola) → si toglie «uova di» e decide la specie. Una specie che il motore non conosce («uova di
 # carpa») resta Uova come prima: nel dubbio non si toglie un allergene.
 _RE_UOVA_DI = r"\buov[ao]\s+(?:di\s+|d')"
+# formati di pasta aggiunti dalla PR allergeni-procedimento (audit 27/12, C5), senza «noodles» (che ha le sue
+# regole, _RE_NOODLES_NON_GRANO): usati da _RE_FORMATI_NUOVI_SG qui sotto e da _FORMATI_PR_PROCEDIMENTO
+_FORMATI_NUOVI_PASTA = (r"orecchiett\w*|trofi(?:e|ette)|fusill[io]|farfall(?:e|ine)|ditalin[io]|ziti|"
+                        r"cavatell\w*|pici|fregol[ae]|udon")
 _SPECIE_MARE = "|".join([re.escape(k) for aid in (2, 4, 14) for k in _MAPPA[aid]]
                         + [p.replace(r"\b", "", 1) for aid in (2, 4, 14) for p in _MAPPA_PAROLA[aid]])
 _RE_FALSE_FRIEND = (
@@ -352,8 +359,21 @@ _RE_FALSE_FRIEND = (
         r"\b(?:rice|glass|cellophane|konjac|shirataki|kelp|mung\s+bean|sweet\s+potato|soba|buckwheat)\s+noodles?\b|"
         r"\bnoodles?\s+(?:di\s+|d'|al\s+|alla\s+|alle\s+)?(?:riso|vetro|konjac|shirataki|kelp|alghe|fagioli\s+mungo|"
         r"patat\w*|tapioca|mais|soba|grano\s+saraceno|saraceno)\b"), " "),
-    # «paneer» (formaggio fresco indiano, di latte) contiene «pane»: era Glutine certo, senza Latte
-    (r"\bpaneer\b", " formaggio "),
+    # revisione interna #871 (A6): i formati nuovi di questa PR fatti con una farina NATURALMENTE senza
+    # glutine dichiarata («fusilli di riso», «fusilli di mais», «udon di riso», «trofie di farina di ceci»)
+    # non sono pasta di grano: si toglie il formato e decide la farina (stesso elenco di «farina di …» e
+    # «pane di …», _FARINE_SENZA_GLUTINE). La voce resta «da verificare» come su master (_riconosciuto la
+    # rifiuta prima di normalizzare). Fuori: «noodles di soia» (gli spaghetti di soia possono avere
+    # farina di frumento: resta il Glutine prudente) e «fusilli senza glutine» (come «pasta/spaghetti senza
+    # glutine» su master: Glutine certo prudente, decide l'etichetta).
+    (_RE_FORMATI_NUOVI_SG := (r"\b(?:" + _FORMATI_NUOVI_PASTA + r")\s+(?:di\s+|d')(?:farina\s+(?:di\s+|d'))?"
+                              + _SEMI_DI + r"(?=" + _FARINE_SENZA_GLUTINE + r")"), " "),
+    # «paneer» (formaggio fresco indiano, di latte) contiene «pane»: era Glutine certo, senza Latte.
+    # Revisione interna #871 (A1): la sostituzione vale SOLO per la parola «paneer» e non rende riconosciuta
+    # la voce: il resto decide («naan al paneer»: «naan» resta da verificare, _riconosciuto) e il Glutine
+    # certo che master dava resta finché il resto non è riconosciuto (_paneer_con_parola_ignota). Metterla
+    # in _RE_FF_NON_RICONOSCE non basterebbe: «formaggio» dà Latte certo e un certo rende riconosciuta la voce.
+    (_RE_PANEER_FF := r"\bpaneer\b", " formaggio "),
     # «acetosa/acetosella» (Rumex, Oxalis: erbe) contengono «aceto»
     (r"\bacetos(?:a|e|ella|elle)\b", " erba acidula "),
     # #831 secondo giro: tipo di ragù dal nome (vedi _POSSIBILI «ragù…»)
@@ -1357,12 +1377,44 @@ _RE_SOLO_ACETO = re.compile(r"acet|vinegar|vinagre")
 _POSSIBILI_NON_RICONOSCE_AID = frozenset((12,))
 
 
+# Revisione interna #871 (A1): «paneer» è riconosciuto SOLO per il suo allergene (Latte), come «egg» e
+# «bread» (_RE_PAROLE_STRANIERE): il resto della voce decide se la voce è riconosciuta.
+_RE_PANEER = re.compile(_RE_PANEER_FF)
+
+
+def _resto_senza_paneer(nome):
+    """La voce senza la parola «paneer» e i connettivi («naan al paneer» → «naan»), "" se resta niente,
+    None se la voce non contiene «paneer»."""
+    basso = " " + (nome or "").lower() + " "
+    if not _RE_PANEER.search(basso):
+        return None
+    return _RE_CONNETTIVI.sub(" ", _RE_PANEER.sub(" ", basso)).strip()
+
+
+def _paneer_con_parola_ignota(nome):
+    """Vero se la voce (o il nome del piatto) contiene «paneer» e il resto NON è riconosciuto («naan al
+    paneer», «paneer tikka con naan», «paneer paratha»). Su master 0c3626d «paneer» dava Glutine certo (la
+    sottostringa «pane»): accanto a una parola che il motore non conosce (spesso un pane: naan, roti,
+    paratha, kulcha, samosa, wrap) quel Glutine RESTA certo, perché togliere un certo senza sapere cosa c'è
+    accanto sarebbe meno prudente di master (ALL-2, ALL-8). Si toglie solo con il resto riconosciuto
+    («paneer», «paneer e spinaci»)."""
+    resto = _resto_senza_paneer(nome)
+    return bool(resto) and not _riconosciuto(resto)
+
+
 def _riconosciuto(nome):
     if _pasta_da_verificare(nome):
         return False
     basso = " " + (nome or "").lower() + " "
     if _RE_NOODLES.search(_normalizza(basso)[0]):
         return False
+    # revisione interna #871 (A6): formato nuovo di farina senza glutine («fusilli di riso»): da verificare
+    # come su master (la farina è dichiarata, il resto dell'impasto no)
+    if re.search(_RE_FORMATI_NUOVI_SG, basso):
+        return False
+    resto_paneer = _resto_senza_paneer(nome)
+    if resto_paneer is not None:            # A1: «paneer» da solo è riconosciuto, il resto decide
+        return True if not resto_paneer else _riconosciuto(resto_paneer)
     if _RE_PAROLE_STRANIERE.search(basso):
         resto = _RE_CONNETTIVI.sub(" ", _RE_PAROLE_STRANIERE.sub(" ", basso)).strip()
         if resto and re.search(r"\b(?:glutine|gluten)\b", basso):
@@ -1470,18 +1522,27 @@ def _generici(nome_piatto, nomi):
 # _certi, _possibili, ambigui, _generici) e un allergene trovato lì e non dagli ingredienti entra SOLO tra
 # i POSSIBILI, con il motivo «citato nel procedimento: "<frase>"». Il procedimento non toglie mai nulla:
 # non cambia certi, possibili e «da verificare» degli ingredienti.
-# Tre filtri, tutti nel senso di non aggiungere un «da verificare» falso (nel dubbio resta):
+# Due filtri, tutti e due nel senso di non aggiungere un «da verificare» falso (nel dubbio resta):
 #  1. negazioni chiare (_togli_negazioni): «senza burro», «al posto del burro», «invece della panna»,
-#     «se vuoi evitare il latte», «non aggiungere uova»: la parola negata non conta. Il tratto negato si
-#     ferma alla punteggiatura e a «e/o/ma/poi» (nel dubbio la parola dopo conta); «senza» seguito da un
-#     verbo («senza bruciare il burro») non è una negazione dell'ingrediente;
+#     «se vuoi evitare il latte», «non aggiungere uova»: la parola negata non conta. Il tratto negato è UN
+#     nome (con articolo e «di …»: «senza farina di frumento») e prosegue solo con «né» («senza burro né
+#     latte»); si ferma alla punteggiatura e a «o», «e», «ma», «poi» e a ogni altra parola (nel dubbio la
+#     parola dopo conta: «servi senza ghiaccio o latte caldo» → Latte possibile). «senza» seguito da un verbo
+#     («senza bruciare il burro») non è una negazione dell'ingrediente. «non serve» NON è una negazione
+#     (revisione interna #871, A3): «non serve il latte se usi la panna», «non serve togliere la crosta del
+#     pane», «non serve altro burro» dicono che l'ingrediente c'è o può esserci;
 #  2. parole del procedimento che non nominano un ingrediente (_RE_FF_PROCEDIMENTO): «sale a grana
-#     grossa», «lascia frollare», «grande come una noce», «impasta», «panetti»;
-#  3. rimando a un ingrediente già in lista: se TUTTE le parole che danno l'allergene nella frase sono
-#     scritte anche negli ingredienti (e nella frase stanno a inizio parola: «infarinata» non rimanda a
-#     «farina di mandorle»), la frase parla di quell'ingrediente («la farina» con «farina di
-#     ceci», «il latte» con «latte di cocco»): niente di nuovo. Basta una parola non in lista («farina di
-#     frumento» con «farina di riso»: «frumento») perché l'allergene entri.
+#     grossa», «lascia frollare», «grande come una noce», «impasta», «panetti».
+# Revisione interna #871 (A4): tolto il terzo filtro («rimando a un ingrediente già in lista» per parola o
+# prefisso). Sopprimeva l'allergene anche quando la voce in lista era una variante SENZA quell'allergene:
+# «farina 00» con «farina di riso», «latte intero» con «latte di cocco», «ungi lo stampo con il burro» con
+# «burro di cacao». Confrontato per famiglia dell'allergene (la voce in lista porta già quell'allergene) il
+# filtro non serve: l'allergene è già tra i certi o i possibili degli ingredienti e il procedimento non lo
+# aggiunge due volte (analizza_allergeni). Quindi una parola del procedimento che dà un allergene assente
+# dagli ingredienti lo aggiunge sempre come possibile, anche se rimanda a una voce in lista («la farina» con
+# «farina di ceci»): falso «da verificare» accettato, nessun falso negativo.
+# Limite di lunghezza (A2): si leggono al più _MAX_CARATTERI_PROCEDIMENTO caratteri e _MAX_FRASI_PROCEDIMENTO
+# frasi; oltre, la risposta lo dice tra le «informazioni insufficienti» (_frasi_procedimento).
 # Limite (TEST-5): è un controllo lessicale; il lessico è quello degli ingredienti, quasi tutto italiano.
 _MOTIVO_PROCEDIMENTO = {"it": 'citato nel procedimento: "{frase}"',
                         "en": 'mentioned in the method: "{frase}"',
@@ -1496,7 +1557,8 @@ _RE_INIZIO_NEGAZIONE = re.compile(
 _ARTICOLI_NEG = frozenset(("il", "lo", "la", "i", "gli", "le", "l'", "un", "una", "uno", "un'", "the", "any",
                            "el", "los", "las", "a"))
 _PREPOSIZIONI_NEG = frozenset(("di", "d'", "del", "della", "dello", "dei", "degli", "delle", "dell'", "of", "de"))
-_CONTINUA_NEG = frozenset(("né", "ne", "nor", "ni", "o", "or"))   # «niente succhi o panna»
+# solo «né» prosegue la negazione (A3): «o», «e», «ma», «poi» la fermano («senza ghiaccio o latte»: il latte conta)
+_CONTINUA_NEG = frozenset(("né", "ne", "nor", "ni"))
 _NON_NOMI_NEG = frozenset(("finché", "finche", "quando", "se", "con", "in", "per", "fino", "until", "with", "when"))
 _RE_VERBO = re.compile(r"(?:are|ere|ire|arl[aoie]|erl[aoie]|irl[aoie]|ando|endo|ing)$")
 _RE_PAROLA_NEG = re.compile(r"[a-zàâäèéêëìîïòóôöùûüçñ0-9%-]+'?|[,.;:!?()\[\]«»\"]")
@@ -1507,11 +1569,12 @@ def _togli_negazioni(testo):
     facoltativo, UN nome, eventuali «di/del…» + nome («senza farina di frumento»), e i «né …» che
     seguono. Si ferma a tutto il resto: «senza glutine la farina» nega solo «glutine»."""
     out, pos = [], 0
-    for m in _RE_INIZIO_NEGAZIONE.finditer(testo.replace("’", "'")):
+    testo = testo.replace("’", "'")         # una volta sola (A2: prima a ogni negazione, costo quadratico)
+    for m in _RE_INIZIO_NEGAZIONE.finditer(testo):
         if m.start() < pos:
             continue
         fine, stato = m.end(), "inizio"      # inizio → nome → (preposizione → nome)…
-        for w in _RE_PAROLA_NEG.finditer(testo.replace("’", "'"), m.end()):
+        for w in _RE_PAROLA_NEG.finditer(testo, m.end()):
             t = w.group(0)
             if not t[0].isalnum():
                 break                                  # punteggiatura: il tratto negato finisce
@@ -1543,7 +1606,7 @@ _RE_FF_PROCEDIMENTO = (
      r"ripiena))", " una purea "),                                             # «frulla fino a una pasta liscia»
     (r"\bscolapasta\b", " colino "),
     (r"\b\w+grano\b", " "),                                                    # integrano, migrano
-    (r"\w*appann\w*", " "),                                                     # il bicchiere si appanna
+    (r"\b\w*appann\w*", " "),        # il bicchiere si appanna; \b: senza ancora costo quadratico (A2, #871)
     (r"\b(?:s|de)nocciol\w*", " "),                                              # snocciola le olive
     (r"\bnoccio(?:lo|li)\b", " seme "),                                          # il nocciolo dell'avocado
     (r"\b(?:colore|color|tono|profum\w*|sentor\w*|sapore|aroma|note)\s+(?:di\s+)?nocciola\b", " colore "),
@@ -1571,35 +1634,73 @@ _RE_FF_PROCEDIMENTO = (
 _RE_POSSIBILI_NON_PROC = re.compile(r"\b(?:brodo|brodi|soffritt\w*|rag(?:ù|u'|u)|ragubolognese|ragunapoletano|ragugenovese)\b")
 
 
+# Limiti del procedimento letto (revisione interna #871, A2). Sulle 1027 ricette di produzione il
+# procedimento più lungo (JSON) ha 5.317 caratteri e 37 frasi: i limiti sono quasi 4 e 8 volte tanto. Oltre,
+# si leggono i primi e la risposta lo dice («informazione insufficiente» sul procedimento): niente 400 sulla
+# scheda o sul menu per una ricetta lunga, e nessun allergene presentato come cercato dove non lo è.
+_MAX_CARATTERI_PROCEDIMENTO = 20_000
+_MAX_FRASI_PROCEDIMENTO = 300
+_MAX_PASSI_PROCEDIMENTO = 1_000
+_PROCEDIMENTO_TRONCATO = {
+    "it": ("procedimento", "procedimento troppo lungo: letti solo i primi {c} caratteri ({f} frasi); gli "
+                           "allergeni citati nel resto non sono stati cercati, verificare a mano"),
+    "en": ("method", "method too long: only the first {c} characters ({f} sentences) were read; allergens "
+                     "mentioned in the rest were not checked, verify by hand"),
+    "es": ("procedimiento", "procedimiento demasiado largo: solo se leyeron los primeros {c} caracteres ({f} "
+                            "frases); los alérgenos citados en el resto no se buscaron, verificar a mano"),
+}
+
+
+def _testi_procedimento(procedimento):
+    """I testi dei passi, nell'ordine: un testo, una lista di testi o di {testo|text}, e un solo livello di
+    liste annidate (it + en/es concatenati dal client). Un livello più profondo dà None (non letto)."""
+    passi = procedimento if isinstance(procedimento, (list, tuple)) else [procedimento]
+    for passo in passi:
+        for p in (passo if isinstance(passo, (list, tuple)) else (passo,)):
+            if isinstance(p, dict):
+                p = p.get("testo") or p.get("text") or ""
+            if isinstance(p, (list, tuple, dict)):
+                yield None
+            elif isinstance(p, str):
+                yield p
+
+
 def _frasi_procedimento(procedimento):
     """Procedimento (lista di testi o di {testo}, oppure un testo; anche i campi en/es se il chiamante li
-    passa) → frasi, nell'ordine, senza doppioni."""
+    passa) → (frasi nell'ordine senza doppioni, troncato). Si taglia il testo PRIMA di dividerlo in frasi
+    (costo limitato anche con un testo enorme); troncato = parte del procedimento non letta."""
+    frasi, viste, resto, troncato = [], set(), _MAX_CARATTERI_PROCEDIMENTO, False
     if procedimento is None:
-        return []
-    passi = procedimento if isinstance(procedimento, (list, tuple)) else [procedimento]
-    frasi, viste = [], set()
-    for passo in passi:
-        if isinstance(passo, dict):
-            passo = passo.get("testo") or passo.get("text") or ""
-        if isinstance(passo, (list, tuple)):
-            frasi.extend(f for f in _frasi_procedimento(passo) if f.lower() not in viste
-                         and not viste.add(f.lower()))
+        return frasi, troncato
+    for n, passo in enumerate(_testi_procedimento(procedimento)):
+        if passo is None:
+            troncato = True
             continue
-        if not isinstance(passo, str):
+        if not passo.strip():
             continue
+        if n >= _MAX_PASSI_PROCEDIMENTO or resto <= 0 or len(frasi) >= _MAX_FRASI_PROCEDIMENTO:
+            troncato = True
+            break
+        if len(passo) > resto:
+            passo, troncato = passo[:resto], True
+        resto -= len(passo)
         for f in _RE_FRASI.split(passo):
             f = " ".join(f.split())
             if f and f.lower() not in viste:
+                if len(frasi) >= _MAX_FRASI_PROCEDIMENTO:
+                    troncato = True
+                    break
                 viste.add(f.lower())
                 frasi.append(f)
-    return frasi
+    return frasi, troncato
 
 
-def _da_procedimento(procedimento, nomi):
-    """{id: (termine, frase)}: allergeni citati nel procedimento (vedi sopra). Ordine: prima frase."""
-    ing_basso = " " + " ".join(n.lower() for n in nomi) + " "
+def _da_procedimento(procedimento):
+    """({id: (termine, frase)}, troncato): allergeni citati nel procedimento (vedi sopra), dalla prima frase
+    che li nomina; troncato come in _frasi_procedimento."""
     trovati = {}
-    for frase in _frasi_procedimento(procedimento):
+    frasi, troncato = _frasi_procedimento(procedimento)
+    for frase in frasi:
         pulita = _togli_negazioni(" " + frase.lower() + " ")
         for pat, repl in _RE_FF_PROCEDIMENTO:
             pulita = re.sub(pat, repl, pulita)
@@ -1609,19 +1710,10 @@ def _da_procedimento(procedimento, nomi):
         for aid, (termine, _motivo) in (list(ambigui.items()) + list(poss.items())
                                         + list(_generici("", [pulita]).items())):
             termini.setdefault(aid, []).append(termine)
-        def _in_lista(p):
-            # la parola è scritta negli ingredienti E nella frase è a inizio parola: «la farina» rimanda
-            # a «farina di mandorle», «infarinata» (infarinare: farina qualsiasi) no
-            p = p.strip()
-            return bool(p) and p in ing_basso and re.search(r"(?<![a-zàâäèéêëìîïòóôöùûüç])" + re.escape(p), testo)
         for aid, parole in termini.items():
-            if aid in trovati:
-                continue
-            if all(_in_lista(p) for p in parole):
-                continue                    # filtro 3: la frase parla di un ingrediente già in lista
-            nuove = [p for p in parole if not _in_lista(p)]
-            trovati[aid] = ((nuove or parole)[0].strip(), frase)
-    return trovati
+            if aid not in trovati:
+                trovati[aid] = (parole[0].strip(), frase)
+    return trovati, troncato
 
 
 def _frase_breve(frase, n=200):
@@ -1649,6 +1741,10 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
         certi.discard(1)
         if termine_pane:
             possibili[1] = (termine_pane, _MOTIVO_PANE_SG)
+    # revisione interna #871 (A1): «paneer» accanto a una parola ignota non perde il Glutine certo di master
+    if any(_paneer_con_parola_ignota(t) for t in nomi + [nome_piatto or ""]):
+        certi.add(1)
+        possibili.pop(1, None)
     for aid, (termine, motivo) in (list(ambigui.items()) + list(_possibili(testo).items())
                                    + list(_generici(nome_piatto, nomi).items())):
         if aid not in certi and aid not in possibili:
@@ -1684,9 +1780,15 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
     possibili = {aid: (termine, _traduci_motivo(motivo, lang))
                  for aid, (termine, motivo) in possibili.items()}
     if procedimento:
-        for aid, (termine, frase) in _da_procedimento(procedimento, nomi).items():
+        dal_procedimento, troncato = _da_procedimento(procedimento)
+        for aid, (termine, frase) in dal_procedimento.items():
             if aid not in certi and aid not in possibili:
                 possibili[aid] = (termine, _MOTIVO_PROCEDIMENTO[lang].format(frase=_frase_breve(frase)))
+        if troncato:        # A2 (#871): parte del procedimento non letta → lo si dice
+            voce, motivo = _PROCEDIMENTO_TRONCATO[lang]
+            insufficiente.append({"ingrediente": voce, "motivo": motivo.format(
+                c=f"{_MAX_CARATTERI_PROCEDIMENTO:,}".replace(",", "." if lang != "en" else ","),
+                f=_MAX_FRASI_PROCEDIMENTO)})
 
     warning = None
     if 12 in certi and any(k in testo for k in ("vino", "prosecco", "spumante", "champagne", "aperol", "campari", "vermouth", "martini", "bitter")):
@@ -1799,7 +1901,10 @@ def lista_allergeni():
                     "fonte": "Regolamento UE 1169/2011 - Allegato II"})
 
 
-_MAX_PROCEDIMENTO = 100_000     # caratteri del JSON del procedimento in /v1/allergeni/deduci
+# caratteri del JSON del procedimento in /v1/allergeni/deduci: oltre, 400 (un corpo così non è una ricetta: 19
+# volte il procedimento più lungo delle 1027). Sotto, il motore legge al più _MAX_CARATTERI_PROCEDIMENTO
+# caratteri e dice se ha tagliato (revisione interna #871, A2): stessa regola della GET ricetta e del menu.
+_MAX_PROCEDIMENTO = 100_000
 
 
 def _procedimento_della_riga(riga):
@@ -1823,7 +1928,9 @@ def deduci():
     """Deduce gli allergeni da una lista di ingredienti. Body: {ingredienti:[...], lang?, procedimento?}
     Il vantaggio competitivo: deduzione dagli INGREDIENTI reali, non da una foto del menu.
     `procedimento` (facoltativo, PR allergeni-procedimento): lista di passi (testi o {testo}) o un testo.
-    Chi non lo passa (Cifra, contratto matter-cifra/v0) riceve esattamente la risposta di prima."""
+    Chi non lo passa (Cifra, contratto matter-cifra/v0) riceve esattamente la risposta di prima.
+    Oltre 20.000 caratteri si leggono i primi e la risposta lo segnala in `informazione_insufficiente`;
+    oltre 100.000 (JSON) 400."""
     body = request.json or {}
     ingredienti = body.get("ingredienti", [])
     nome_piatto = body.get("nome_piatto", "") or body.get("nome", "")
@@ -2115,8 +2222,7 @@ def _composto_ignoto(testo):
 #      riconosciuto; altrimenti («Nerano», «al forno», «sorrentina», «chitarra», «arrabbiata») gli
 #      stessi tre bollini non si affermano. Nessun elenco di preparazioni «vegane»: nel dubbio no.
 # formati aggiunti dalla PR allergeni-procedimento (audit 27/12, C5): come linguine e paccheri (#867)
-_FORMATI_PR_PROCEDIMENTO = (r"orecchiett\w*|trofi(?:e|ette)|fusill[io]|farfall(?:e|ine)|ditalin[io]|ziti|"
-                            r"cavatell\w*|pici|fregol[ae]|noodles?|udon")
+_FORMATI_PR_PROCEDIMENTO = _FORMATI_NUOVI_PASTA + r"|noodles?"
 _RE_FORMATO_PASTA = re.compile(
     r"\b(?:mezz[ei]\s+)?(?:pasta|spaghett\w*|penne|pennette|rigaton\w*|tonnarell\w*|linguin\w*|paccher\w*|"
     r"gnocc\w*|lasagn\w*|tagliatell\w*|fettuccin\w*|pappardell\w*|tagliolin\w*|tajarin|stellin\w*|"

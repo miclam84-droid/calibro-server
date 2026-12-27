@@ -200,7 +200,10 @@ def test_p2a_eccezione_scozzese_non_copre_le_cozze():
     for nome in ("cozze scozzesi", "cozze alla scozzese", "cozze scozzese"):
         assert "-14" not in T._ammessi(nome), nome
     # PR allergeni-procedimento: riferimento rigenerato da master 0c3626d, che contiene già la #867;
-    # l'eccezione «scozzese» non serve più (il confronto è con master, dove il falso Molluschi è già tolto)
+    # l'eccezione «scozzese» non serve più (il confronto è con master, dove il falso Molluschi è già tolto).
+    # Revisione interna #871 (A7): al posto dell'asserzione sull'eccezione, lo stesso fatto sul motore
+    for nome in ("whisky scozzese", "manzo scozzese"):
+        assert 14 not in _certi(nome), nome
 
 
 @pytest.mark.parametrize("nome", ["glutine di mais", "glutine di riso"])
@@ -225,4 +228,6 @@ def test_eccezione_caciocavallo_non_copre_la_salsiccia():
     for nome in ("caciocavallo e salsiccia", "caciocavallo con speck", "crema pasticcera e prosciutto"):
         assert "vegetariano" not in T._ammessi(nome), nome
     assert _stato("caciocavallo e salsiccia")["vegetariano"] != "si"
-    # PR allergeni-procedimento: l'eccezione «caciocavallo» non serve più (riferimento da master 0c3626d)
+    # PR allergeni-procedimento: l'eccezione «caciocavallo» non serve più (riferimento da master 0c3626d).
+    # Revisione interna #871 (A7): al posto dell'asserzione sull'eccezione, lo stesso fatto sul motore
+    assert _stato("caciocavallo podolico")["vegetariano"] == "si"

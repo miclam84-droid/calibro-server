@@ -371,7 +371,9 @@ def _nomi_ingredienti_voce(v):
 
 def _procedimento_voce(v):
     """Procedimento della voce, se il client lo manda (lista di testi o {testo}, oppure un testo): va
-    all'analisi allergeni come in /v1/allergeni/deduci (PR allergeni-procedimento). Altrimenti None."""
+    all'analisi allergeni come in /v1/allergeni/deduci (PR allergeni-procedimento). Altrimenti None.
+    Lunghezza: il motore ne legge al più 20.000 caratteri e 300 frasi e, se taglia, lo segnala tra le
+    informazioni insufficienti della voce (revisione interna #871, A2: prima nessun limite qui)."""
     p = v.get("procedimento")
     if isinstance(p, str):
         return p if p.strip() else None

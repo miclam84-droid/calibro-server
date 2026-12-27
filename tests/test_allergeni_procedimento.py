@@ -9,7 +9,10 @@
 4. (C5) orecchiette, trofie, noodles… Glutine; scorfano, gallinella, fish sauce: Pesce.
 5. (P2a, P2b) «olio di supporto», «Rhum di Martinica»: niente Solfiti finti.
 6. (FE-01, FE-02) «aceto» da solo: Solfiti possibili; amari e fernet: prodotto composto da verificare.
-Ogni caso «prima» falliva su master 0c3626d. Niente DB: le rotte usano un DB finto."""
+Ogni caso «prima» falliva su master 0c3626d. Niente DB: le rotte usano un DB finto.
+Revisione interna #871 (in fondo al file, sezione «#871»): A1 paneer accanto a una parola ignota, A2 ReDoS e
+limite di lunghezza, A3 negazione che si ferma a «o/e/ma/poi», A4 variante senza allergene in lista, A5 Oporto,
+A6 formati di riso/mais e torta Madeira."""
 import json
 
 import pytest
@@ -98,13 +101,14 @@ def test_nel_dubbio_resta_possibile(frase, aid):
 
 
 @pytest.mark.parametrize("ingredienti,frase,aid", [
-    (["farina di ceci", "acqua"], "Mescola la farina con l'acqua.", 1),
-    (["latte di cocco", "riso"], "Aggiungi il latte e cuoci.", 7),
-    (["burro di cacao"], "Sciogli il burro a bagnomaria.", 7),
-    (["pasta di pistacchio", "zucchero"], "Stendi la pasta sul piatto.", 1),
+    (["farina 00", "acqua"], "Mescola la farina con l'acqua.", 1),
+    (["latte intero", "riso"], "Aggiungi il latte e cuoci.", 7),
+    (["burro", "zucchero"], "Ungi lo stampo con il burro.", 7),
 ])
-def test_rimando_a_un_ingrediente_gia_in_lista_non_aggiunge(ingredienti, frase, aid):
-    assert aid not in _poss(ingredienti, procedimento=[frase])
+def test_rimando_a_una_voce_che_porta_gia_l_allergene_non_lo_duplica(ingredienti, frase, aid):
+    # l'allergene è già certo dagli ingredienti: il procedimento non aggiunge un possibile in più
+    r = analizza_allergeni(ingredienti, procedimento=[frase])
+    assert aid in r["allergeni"] and aid not in {p["id"] for p in r["possibili"]}
 
 
 def test_rimando_con_una_parola_nuova_aggiunge():
@@ -133,7 +137,6 @@ def test_rimando_con_una_parola_nuova_aggiunge():
     "Cuoci finché si formano delle crepe in superficie.",
     "Il colore deve essere rosa cipria-salmone.",
     "Massaggia la pasta di spezie sulla carne.",
-    "Sono solo alcolici, niente succhi o panna.",
     "Filtra il brodo e fai un soffritto; il ragù deve essere denso.",
     "Servi il risotto caldo.",
 ])
@@ -280,7 +283,7 @@ def test_menu_voce_con_procedimento(monkeypatch):
 
 # ── 2-6. parole ──────────────────────────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("nome", ["paneer", "palak paneer", "paneer fritto", "Paneer"])
+@pytest.mark.parametrize("nome", ["paneer", "Paneer", "paneer e spinaci"])     # #871 A1: col resto riconosciuto
 def test_paneer_e_formaggio_non_pane(nome):
     c = _certi([nome])
     assert 7 in c and 1 not in c, nome
@@ -290,7 +293,8 @@ def test_paneer_e_formaggio_non_pane(nome):
                                   "metabisolfito di potassio", "bisolfito di sodio", "solfito di sodio",
                                   "Barolo", "Nebbiolo", "Chardonnay", "Nero d'Avola", "Lillet Blanc", "Dubonnet",
                                   "Risotto al Barolo", "Affinamento in Barrique di Nebbiolo",
-                                  "Porto", "Porto tawny", "martini dry", "Martini Bianco"])
+                                  "Porto", "Porto tawny", "martini dry", "Martini Bianco",
+                                  "Madeira", "vino Madeira"])
 def test_solfiti_certi(nome):
     assert 12 in _certi([nome]), nome
 
@@ -420,3 +424,208 @@ def test_scheda_senza_procedimento_corpo_di_sempre():
     sys.path.insert(0, os.path.dirname(__file__))
     out = _corpo_inviato_dalla_scheda({"ingredienti": ["vongole"]})
     assert out["corpi"][0]["corpo"] == {"ingredienti": ["vongole"], "lang": "it"}
+
+
+# ── revisione interna #871 ──────────────────────────────────────────────────────────────────────
+import time  # noqa: E402
+
+# A1 (ALTA): «paneer» accanto a una parola che il motore non conosce (spesso un pane) non perde il Glutine
+# certo che master 0c3626d dava e non dà «senza glutine: sì»; la parola ignota resta da verificare.
+PANEER_CON_PAROLA_IGNOTA = ["naan al paneer", "paneer tikka con naan", "paneer paratha", "paneer samosa",
+                            "paneer roti", "paneer wrap", "paneer kulcha", "paneer e naan", "palak paneer"]
+
+
+@pytest.mark.parametrize("nome", PANEER_CON_PAROLA_IGNOTA)
+def test_871_a1_paneer_accanto_a_parola_ignota_tiene_il_glutine(nome):
+    r = analizza_allergeni([nome])
+    assert {1, 7} <= set(r["allergeni"]), nome
+    assert r["informazione_insufficiente"], nome
+    assert analizza_dieta([nome])["stato"]["senza_glutine"] == "no", nome
+
+
+def test_871_a1_pane_e_paneer():
+    assert {1, 7} <= _certi(["pane e paneer"])
+    assert analizza_dieta(["pane e paneer"])["stato"]["senza_glutine"] == "no"
+
+
+def test_871_a1_nome_del_piatto_con_paneer():
+    assert 1 in _certi(["paneer", "yogurt"], nome_piatto="Paneer tikka con naan")
+    assert 1 not in _certi(["paneer", "spinaci"], nome_piatto="Paneer e spinaci")
+
+
+def test_871_a1_paneer_sostituisce_solo_la_sua_parola():
+    # cade con la mutazione M7 (r"\bpaneer\b.*": la sostituzione si mangia il resto della voce)
+    assert {2, 7} <= _certi(["paneer e gamberi"])
+    assert {7, 8} <= _certi(["paneer e mandorle"])
+
+
+# A2 (ALTA, SEC): ReDoS e lunghezza. Testi ostili da 100.000 caratteri: meno di 1 s di CPU, e la risposta dice
+# che il procedimento non è stato letto tutto.
+_N = 100_000
+_OSTILI = {
+    "senza_spazi": "a" * _N,
+    "appan_ripetuto": "appan" * (_N // 5),
+    "parola_lunga_grano": "x" * (_N - 4) + "gran",
+    "gela_ripetuto": "gela" * (_N // 4),
+    "ingredienti_attaccati": "pastaburrolattefarinapane" * (_N // 25),
+    "frasi_uniche": "".join(f"p{i}. " for i in range(_N // 6)),
+    "negazioni": "senza " * (_N // 6),
+    "negazioni_virgole": "senza burro, " * (_N // 13),
+    "uova_di": "uova di " * (_N // 8),
+    "pasta_di": "pasta di " * (_N // 9),
+    "apostrofi": "dell'" * (_N // 5),
+    "noodles_di": "noodles di " * (_N // 11),
+}
+
+
+@pytest.mark.parametrize("nome", sorted(_OSTILI))
+def test_871_a2_procedimento_ostile_100k_sotto_un_secondo(nome):
+    t = time.process_time()
+    r = analizza_allergeni(["farina di riso"], procedimento=[_OSTILI[nome]])
+    assert time.process_time() - t < 1.0, nome
+    assert any(v["ingrediente"] == "procedimento" and "troppo lungo" in v["motivo"]
+               for v in r["informazione_insufficiente"]), nome
+
+
+def _regex_nuove():
+    # tutte le regex nuove della PR (procedimento, parole, formati, negazioni): nessuna deve avere costo
+    # quadratico su un testo lungo, indipendentemente dal limite di lunghezza
+    import re as _re
+    pats = [p for p, _r in al._RE_FF_PROCEDIMENTO]
+    pats += [p for aid in (1, 4, 7, 12) for p in al._MAPPA_PAROLA[aid]]
+    for nome in ("_RE_NOODLES_NON_GRANO", "_RE_FORMATI_NUOVI_SG", "_RE_PANEER_FF"):
+        if hasattr(al, nome):
+            pats.append(getattr(al, nome))
+    for nome in ("_RE_INIZIO_NEGAZIONE", "_RE_PAROLA_NEG", "_RE_FRASI", "_RE_POSSIBILI_NON_PROC", "_RE_FORMATI_NUOVI",
+                 "_RE_FORMATO_PASTA", "_RE_TESTA_AMARO", "_RE_COMPOSTO_LIQUORI", "_RE_SOLO_ACETO", "_RE_NOODLES"):
+        pats.append(getattr(al, nome).pattern)
+    return [_re.compile(p) for p in pats]
+
+
+def test_871_a2_regex_nuove_lineari_su_100k():
+    lenti = []
+    for rx in _regex_nuove():
+        for nome, testo in _OSTILI.items():
+            t = time.process_time()
+            for _m in rx.finditer(testo):
+                pass
+            if time.process_time() - t > 0.25:
+                lenti.append((rx.pattern[:60], nome))
+    assert not lenti, lenti
+
+
+def test_871_a2_il_procedimento_letto_conta_ancora():
+    r = analizza_allergeni(["vongole"], procedimento=["Servi con pane tostato. " + "Mescola. " * 5000])
+    assert 1 in {p["id"] for p in r["possibili"]}
+    assert any(v["ingrediente"] == "procedimento" for v in r["informazione_insufficiente"])
+
+
+def test_871_a2_oltre_il_limite_non_si_cerca_ma_si_dice():
+    passi = [f"Passo {i}: mescola." for i in range(400)] + ["Aggiungi il latte."]
+    r = analizza_allergeni(["riso"], procedimento=passi)
+    assert 7 not in {p["id"] for p in r["possibili"]}
+    assert any(v["ingrediente"] == "procedimento" for v in r["informazione_insufficiente"])
+    assert analizza_dieta(["riso"], procedimento=passi)["stato"]["senza_lattosio"] == "non_determinabile"
+
+
+def test_871_a2_ricetta_lunga_vera_non_e_tagliata():
+    # il procedimento più lungo delle 1027 ricette ha 5.317 caratteri e 37 frasi
+    passi = [{"n": i, "testo": f"Passo {i}: mescola con cura per un minuto. Poi lascia riposare un poco."}
+             for i in range(40)]
+    r = analizza_allergeni(["riso"], procedimento=passi)
+    assert r["informazione_insufficiente"] == []
+
+
+def test_871_a2_lista_annidata_profonda_non_rompe():
+    p = ["Servi con pane."]
+    for _ in range(3000):
+        p = [p]
+    r = analizza_allergeni(["vongole"], procedimento=p)
+    assert any(v["ingrediente"] == "procedimento" for v in r["informazione_insufficiente"])
+
+
+def test_871_a2_rotta_deduci_99k_sotto_un_secondo(client):
+    t = time.process_time()
+    r = client.post("/v1/allergeni/deduci", json={"ingredienti": ["vongole"], "procedimento": ["a" * 99_000]})
+    assert time.process_time() - t < 1.0
+    assert r.status_code == 200
+    assert any(v["ingrediente"] == "procedimento" for v in r.get_json()["informazione_insufficiente"])
+
+
+def test_871_a2_rotta_ricetta_100k_sotto_un_secondo(client, monkeypatch):
+    finto = _DB(_Riga(ingredienti='["vongole"]', procedimento=json.dumps([{"testo": "appan" * 20_000}])))
+    monkeypatch.setattr(db, "carica_grafo", lambda: finto)
+    t = time.process_time()
+    b = client.get("/v1/ricetta/r1/allergeni").get_json()
+    assert time.process_time() - t < 1.0
+    assert b["allergeni"] == [14]
+    assert any(v["ingrediente"] == "procedimento" for v in b["informazione_insufficiente"])
+
+
+def test_871_a2_menu_voce_100k_sotto_un_secondo():
+    from routes import menu_builder as mb
+    voce = {"nome": "Acqua pazza", "ingredienti": ["vongole", "aglio"], "procedimento": ["a" * _N]}
+    t = time.process_time()
+    mb._analizza_voci_allergeni([voce], "it")
+    assert time.process_time() - t < 1.0
+    assert "procedimento troppo lungo" in voce.get("allergeni_warning", "")
+    assert not any(voce["dieta"].values())
+
+
+# A3 (media): la negazione si ferma a «o», «e», «ma», «poi» (prosegue solo con «né»); «non serve» non nega.
+@pytest.mark.parametrize("frase", ["Servi senza ghiaccio o latte caldo.", "Sono solo alcolici, niente succhi o panna."])
+def test_871_a3_negazione_si_ferma_a_o(frase):
+    assert 7 in _poss(["patate", "sale"], procedimento=[frase])
+
+
+@pytest.mark.parametrize("frase", ["Servi senza ghiaccio e latte a parte.",
+                                   "Servi senza zucchero ma panna montata a parte.",
+                                   "Cuoci senza coperchio poi burro e salvia."])
+def test_871_a3_negazione_si_ferma_a_e_ma_poi(frase):
+    # cade con la mutazione M2 («e/ma/poi» che proseguono la negazione)
+    assert 7 in _poss(["patate", "sale"], procedimento=[frase])
+
+
+@pytest.mark.parametrize("frase", ["Non serve il latte.", "Non serve altro burro."])
+def test_871_a3_non_serve_non_e_una_negazione(frase):
+    # cade con la mutazione M4 («non serve» tra le negazioni)
+    assert 7 in _poss(["patate", "sale"], procedimento=[frase])
+
+
+# A4 (media): una voce in lista che è una variante SENZA l'allergene non sopprime l'allergene del procedimento.
+@pytest.mark.parametrize("ingredienti,frase,aid", [
+    (["farina di riso", "acqua"], "Aggiungi la farina 00.", 1),
+    (["latte di cocco", "riso"], "Aggiungi il latte intero.", 7),
+    (["latte di cocco"], "Unisci il latte vaccino caldo.", 7),
+    (["burro di cacao", "zucchero"], "Ungi lo stampo con il burro.", 7),
+    (["burro di cacao"], "Sciogli il burro a bagnomaria.", 7),
+    (["farina di ceci", "acqua"], "Mescola la farina con l'acqua.", 1),
+])
+def test_871_a4_variante_senza_allergene_in_lista_non_sopprime(ingredienti, frase, aid):
+    assert aid not in _certi(ingredienti) and aid not in _poss(ingredienti)
+    assert aid in _poss(ingredienti, procedimento=[frase])
+
+
+# A5 (bassa): «Oporto» = Porto
+@pytest.mark.parametrize("nome", ["Oporto", "vino di Oporto", "Oporto tonic"])
+def test_871_a5_oporto_solfiti_certi(nome):
+    assert 12 in _certi([nome]), nome
+
+
+# A6 (bassa): formati nuovi di farina naturalmente senza glutine dichiarata: niente Glutine certo, da verificare
+@pytest.mark.parametrize("nome", ["fusilli di riso", "fusilli di mais", "udon di riso", "farfalle di riso",
+                                  "trofie di farina di ceci", "orecchiette di grano saraceno"])
+def test_871_a6_formato_di_farina_senza_glutine(nome):
+    assert 1 not in _certi([nome]) and _da_verificare(nome), nome
+
+
+@pytest.mark.parametrize("nome", ["fusilli senza glutine", "noodles di soia", "fusilli di riso e frumento",
+                                  "fusilli di farro"])
+def test_871_a6_confine_resta_prudente(nome):
+    # «senza glutine» come «pasta/spaghetti senza glutine» su master; soia: può avere frumento; frumento e farro
+    assert 1 in _certi([nome]), nome
+
+
+@pytest.mark.parametrize("nome", ["torta Madeira", "madeira cake", "Madeira cakes", "fetta di torta di madeira"])
+def test_871_a6_torta_madeira_non_e_il_vino(nome):
+    assert 12 not in _certi([nome]), nome

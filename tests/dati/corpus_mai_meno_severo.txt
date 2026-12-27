@@ -3957,3 +3957,28 @@ fernet
 Fernet-Branca
 bitter campari
 sale a grana grossa
+naan al paneer
+paneer tikka con naan
+paneer tikka
+paneer paratha
+paneer samosa
+paneer roti
+paneer wrap
+paneer kulcha
+paneer e naan
+pane e paneer
+paneer e spinaci
+paneer e gamberi
+Oporto
+vino di Oporto
+oporto tonic
+fusilli di riso
+fusilli di mais
+fusilli senza glutine
+fusilli di riso e frumento
+farfalle di riso
+trofie di farina di ceci
+udon di riso
+torta Madeira
+madeira cake
+vino Madeira

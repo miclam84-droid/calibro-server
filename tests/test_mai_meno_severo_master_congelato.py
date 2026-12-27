@@ -3,7 +3,9 @@
 tests/dati/riferimento_master_0c3626d.json è generato UNA volta da master 0c3626d (dopo #867 e #868) con
 tests/dati/genera_riferimento_master.py sul corpus tests/dati/corpus_mai_meno_severo.txt (nomi del
 revisore in IT/EN/ES, casi D1-D6, nomi dei test allergeni e diete, e dalla PR allergeni-procedimento
-tutti i 1641 nomi di ingredienti delle 1027 ricette di produzione più i casi nuovi). Il riferimento
+tutti i 1641 nomi di ingredienti delle 1027 ricette di produzione più i casi nuovi; dalla revisione interna
+#871 i 25 nomi dei difetti A1, A5, A6: paneer accanto a un pane, Oporto, formati di riso o mais, Madeira,
+aggiunti in fondo al corpus e rigenerati con lo stesso script da 0c3626d, voci vecchie identiche). Il riferimento
 precedente (master b51ce06, #867) è sostituito: le eccezioni della #867 sono già dentro master. Il test
 non usa nessuna logica di master ricopiata: confronta il ramo con il file congelato.
 
@@ -62,8 +64,11 @@ ECCEZIONI = [
     (r"pesce misto \(merluzzo, gallinella\)", {"-2", "-14", "avviso"},
      "elenco chiuso di specie (ALL-6): merluzzo e gallinella sono pesci, niente Crostacei/Molluschi del misto"),
     # falsi positivi corretti
-    (r"(palak )?paneer( fritto)?", {"-1", "senza_glutine"},
-     "«paneer» è formaggio (Latte certo), non pane: niente Glutine"),
+    # revisione interna #871 (A1): solo «paneer» da solo o con un resto RICONOSCIUTO. «palak paneer», «paneer
+    # fritto», «naan al paneer», «paneer tikka con naan»… (parola ignota accanto) tengono il Glutine certo di
+    # master e non hanno eccezione
+    (r"paneer( e (spinaci|gamberi))?", {"-1", "senza_glutine"},
+     "«paneer» è formaggio (Latte certo), non pane: niente Glutine se il resto della voce è riconosciuto"),
     (r"(olio (di semi )?di )?supporto|trasporto", {"-12"}, "«porto» dentro «supporto/trasporto»: niente Solfiti"),
     (r"rhum di martinica( da melassa \(non agricolo\))?", {"-12"},
      "«martini» dentro «Martinica»: rum, distillato; resta da verificare («rhum» non è tra i noti)"),
@@ -125,3 +130,24 @@ def test_ogni_eccezione_serve():
             n = nome.lower().strip()
             usate |= {rx for rx, _a, _m in ECCEZIONI if re.fullmatch(rx, n)}
     assert {rx for rx, _a, _m in ECCEZIONI} == usate, {rx for rx, _a, _m in ECCEZIONI} - usate
+
+
+# revisione interna #871 (A7): al posto delle due asserzioni positive tolte dalla #867 (le eccezioni «scozzese» e
+# «caciocavallo» non ci sono più), controlli positivi e negativi sulle eccezioni di oggi: ognuna copre il nome
+# per cui è scritta e NON copre i casi pericolosi vicini.
+@pytest.mark.parametrize("nome,allentamento", [
+    ("paneer", "-1"), ("paneer e spinaci", "senza_glutine"), ("olio di supporto", "-12"),
+    ("rhum di martinica", "-12"), ("fusilli", "sufficiente"), ("barolo", "sufficiente"), ("latticello", "avviso"),
+])
+def test_eccezione_copre_il_suo_nome(nome, allentamento):
+    assert allentamento in _ammessi(nome), nome
+
+
+@pytest.mark.parametrize("nome,allentamento", [
+    ("naan al paneer", "-1"), ("paneer tikka con naan", "-1"), ("palak paneer", "-1"), ("pane e paneer", "-1"),
+    ("paneer paratha", "senza_glutine"), ("porto", "-12"), ("vino di porto", "-12"), ("oporto", "-12"),
+    ("martini dry", "-12"), ("fusilli di riso", "sufficiente"), ("fusilli senza glutine", "senza_glutine"),
+    ("torta madeira", "-12"), ("pesce misto", "-2"),
+])
+def test_eccezione_non_copre_i_casi_vicini(nome, allentamento):
+    assert allentamento not in _ammessi(nome), nome
