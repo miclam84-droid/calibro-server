@@ -26,6 +26,7 @@ import routes.allergeni as al
 from routes.allergeni import analizza_allergeni, bp_allergeni
 from test_allergeni_certi_possibili import _DBRicetta
 from test_g1_menu_proprietario import DISP_A, FakeDB, _crea_app
+from conferma_carta_aiuto import conferma_tutte
 
 RADICE = pathlib.Path(__file__).resolve().parent.parent
 
@@ -74,6 +75,8 @@ def menu(monkeypatch):
                      headers=DISP_A)
         assert r.status_code == 200, r.get_json()
         mid = r.get_json()["id"]
+        # PR onesta-utente: qui si prova la resa di una carta CONFERMATA dal ristoratore
+        conferma_tutte(cli, mid, DISP_A)
         return mid, fdb.righe[mid]["voci"]
     return cli, crea, fdb
 
@@ -90,9 +93,10 @@ def _legenda(html):
 
 # ═════════ 0. distinzione grafica e semantica (carta web, PDF di riserva, scheda) ═════════
 
-LEGENDA = {"it": ("Allergeni presenti", "Informazione certa"),
-           "en": ("Allergens present", "Certain information"),
-           "es": ("Alérgenos presentes", "Información cierta")}
+# PR onesta-utente: non più «Informazione certa», ma dichiarati e confermati dal ristoratore
+LEGENDA = {"it": ("Allergeni presenti", "Allergeni dichiarati dal ristoratore, che li ha confermati"),
+           "en": ("Allergens present", "Allergens declared by the restaurant, which confirmed them"),
+           "es": ("Alérgenos presentes", "Alérgenos declarados por el restaurante, que los ha confirmado")}
 VERIFICA = {"it": ("Da verificare", "Possibile presenza, non accertata", "non è una garanzia di assenza",
                    "possibile", "Frutta a guscio"),
             "en": ("To be checked", "Possible presence, not confirmed", "not a guarantee of absence",
@@ -102,7 +106,7 @@ VERIFICA = {"it": ("Da verificare", "Possibile presenza, non accertata", "non è
 
 
 @pytest.mark.parametrize("lingua", ["it", "en", "es"])
-def test_carta_legenda_si_chiama_allergeni_presenti_informazione_certa(menu, lingua):
+def test_carta_legenda_allergeni_presenti_dichiarati_dal_ristoratore(menu, lingua):
     cli, crea, _ = menu
     mid, _v = crea(lingua)
     leg = _legenda(cli.get(f"/carta/{mid}?template=essenziale").get_data(as_text=True))

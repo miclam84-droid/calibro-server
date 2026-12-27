@@ -20,7 +20,10 @@
 #   "avviso_dedotte_dal_nome": bool,            # voci con allergeni dedotti dal solo nome
 #   "segna_non_analizzate": bool,   # segna le voci senza `allergeni_fonte` («allergeni non analizzati»)
 #   "segna_dedotte_dal_nome": bool, # segna le voci `dedotta_dal_nome` («allergeni dedotti dal nome»)
+#   "avviso_in_verifica": bool,     # qualche voce non confermata dal ristoratore (PR onesta-utente)
 # }
+# Le voci arrivano già filtrate da menu_builder.voci_per_il_pubblico: una voce non confermata
+# ha `allergeni_in_verifica` e nessun allergene né bollino.
 # voce = { "nome","prezzo","descrizione","allergeni":[int], "dieta":{vegano,vegetariano,senza_glutine,senza_lattosio} }
 import html as _h
 
@@ -63,16 +66,20 @@ def _valid_hex(c):
 # Non due elenchi equivalenti: la legenda resta il «foot» del template; «Da verificare» è un
 # riquadro tratteggiato, in corsivo, senza grassetti, con la spiegazione PRIMA dei piatti.
 # Testi usati anche dal PDF di riserva (menu_builder.menu_pdf), nella lingua del menu.
+# PR onesta-utente (audit FE-02, 27/12): la legenda compare solo per i piatti che il ristoratore
+# ha confermato (menu_builder.conferma_valida). Prima diceva «Informazione certa, in base agli
+# ingredienti dichiarati dal ristoratore» anche per allergeni dedotti dall'app e mai confermati.
+# La responsabilità dell'informazione è dell'operatore (D.Lgs 231/2017, art. 19).
 LEGENDA_TESTI = {
     "it": ("Allergeni presenti",
-           "Informazione certa, in base agli ingredienti dichiarati dal ristoratore: i numeri "
+           "Allergeni dichiarati dal ristoratore, che li ha confermati piatto per piatto: i numeri "
            "accanto a ogni piatto indicano gli allergeni presenti (Reg. UE 1169/2011)."),
     "en": ("Allergens present",
-           "Certain information, based on the ingredients declared by the restaurant: the numbers "
+           "Allergens declared by the restaurant, which confirmed them dish by dish: the numbers "
            "next to each dish indicate the allergens present (EU Reg. 1169/2011)."),
     "es": ("Alérgenos presentes",
-           "Información cierta, según los ingredientes declarados por el restaurante: los números "
-           "junto a cada plato indican los alérgenos presentes (Reg. UE 1169/2011)."),
+           "Alérgenos declarados por el restaurante, que los ha confirmado plato por plato: los "
+           "números junto a cada plato indican los alérgenos presentes (Reg. UE 1169/2011)."),
 }
 DA_VERIFICARE_TESTI = {
     "it": {"titolo": "Da verificare", "sottotitolo": "Possibile presenza, non accertata",
@@ -159,7 +166,10 @@ AVVISO_CARTA_TESTI = {
            "dedotte": "Per i piatti segnati «allergeni dedotti dal nome» gli allergeni sono "
                       "ricavati solo dal nome del piatto: questa deduzione può essere incompleta. "
                       "Per una valutazione più attendibile servono gli ingredienti effettivi.",
-           "chiusura": "Per informazioni complete, chiedi al personale prima di ordinare."},
+           "chiusura": "Per informazioni complete, chiedi al personale prima di ordinare.",
+           "segno_in_verifica": "allergeni in verifica: chiedere al personale",
+           "in_verifica": "Per i piatti segnati «allergeni in verifica» il ristoratore non ha "
+                          "ancora confermato gli allergeni."},
     "en": {"avviso": "The allergen information on this menu may not be up to date. "
                      "For complete information, ask the staff before ordering.",
            "segno": "allergens not analysed",
@@ -171,7 +181,10 @@ AVVISO_CARTA_TESTI = {
            "dedotte": "For dishes marked «allergens inferred from the name», the allergens are "
                       "inferred only from the name of the dish: this inference may be incomplete. "
                       "A more reliable assessment requires the actual ingredients.",
-           "chiusura": "For complete information, ask the staff before ordering."},
+           "chiusura": "For complete information, ask the staff before ordering.",
+           "segno_in_verifica": "allergens being checked: ask the staff",
+           "in_verifica": "For dishes marked «allergens being checked», the restaurant has not "
+                          "confirmed the allergens yet."},
     "es": {"avviso": "La información sobre alérgenos de esta carta podría no estar actualizada. "
                      "Para información completa, pregunta al personal antes de pedir.",
            "segno": "alérgenos no analizados",
@@ -183,7 +196,10 @@ AVVISO_CARTA_TESTI = {
            "dedotte": "Para los platos marcados «alérgenos deducidos del nombre», los alérgenos "
                       "se deducen solo del nombre del plato: esta deducción puede ser incompleta. "
                       "Para una valoración más fiable hacen falta los ingredientes efectivos.",
-           "chiusura": "Para información completa, pregunta al personal antes de pedir."},
+           "chiusura": "Para información completa, pregunta al personal antes de pedir.",
+           "segno_in_verifica": "alérgenos en verificación: preguntar al personal",
+           "in_verifica": "Para los platos marcados «alérgenos en verificación», el restaurante "
+                          "todavía no ha confirmado los alérgenos."},
 }
 
 
@@ -239,6 +255,8 @@ def testo_avviso_allergeni(casi, lingua, spiega_segno=True):
         parti.append(t["insufficienti"])
     if casi.get("dedotte"):
         parti.append(t["dedotte"])
+    if casi.get("in_verifica"):                   # PR onesta-utente: piatti non confermati
+        parti.append(t["in_verifica"])
     if parti and not casi.get("preesistente"):
         parti.append(t["chiusura"])
     return " ".join(parti)
@@ -247,7 +265,8 @@ def testo_avviso_allergeni(casi, lingua, spiega_segno=True):
 def _avviso_carta_html(d):
     casi = {"preesistente": d.get("avviso_preesistente"),
             "insufficienti": d.get("avviso_informazioni_insufficienti"),
-            "dedotte": d.get("avviso_dedotte_dal_nome")}
+            "dedotte": d.get("avviso_dedotte_dal_nome"),
+            "in_verifica": d.get("avviso_in_verifica")}
     testo = testo_avviso_allergeni(casi, _lingua_carta(d), bool(d.get("segna_non_analizzate")))
     if not testo:
         return ""
@@ -257,8 +276,19 @@ def _avviso_carta_html(d):
             f'text-align:left;opacity:.85">{_esc(testo)}</div>')
 
 
+def voce_in_verifica(v):
+    """Voce che il ristoratore non ha confermato (menu_builder.voci_per_il_pubblico): sulla carta
+    pubblica niente numeri, niente bollini, solo «allergeni in verifica: chiedere al personale»."""
+    return isinstance(v, dict) and bool(v.get("allergeni_in_verifica"))
+
+
 def _segno_voce(v, d):
     t = AVVISO_CARTA_TESTI[_lingua_carta(d)]
+    if voce_in_verifica(v):
+        # va a capo se serve: su un telefono stretto la frase intera non deve allargare la pagina
+        return (f' <span class="in-verifica" style="font-family:inherit;font-size:11px;'
+                f'font-weight:400;font-style:italic;text-transform:none;letter-spacing:0;'
+                f'white-space:normal;opacity:.85">({_esc(t["segno_in_verifica"])})</span>')
     if d.get("segna_non_analizzate") and voce_non_analizzata(v):
         classe, segno = "non-analizzata", t["segno"]
     elif d.get("segna_dedotte_dal_nome") and voce_dedotta_dal_nome(v):

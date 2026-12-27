@@ -366,6 +366,52 @@ def _impronta_ip_trial():
     return "h:" + _hl.sha256(_chiave_ip(ip_client()).encode()).hexdigest()[:16]
 
 
+# PR onesta-utente (audit FE-05, 27/12): il paywall mostrava il prezzo mensile e «Passa a Matter
+# Pro →» per un piano che la pagina Account dice «non ancora attivabile» (e il checkout risponde
+# «si attiva a breve»). Finché il piano non è attivabile: niente prezzo, niente pulsante di
+# acquisto, niente elenco di vantaggi promessi; «Matter Pro: in arrivo», come Account e Landing.
+# Quando il titolare apre gli abbonamenti si cambia QUI (e nelle pagine), con una PR dedicata.
+PRO_ATTIVABILE = False
+
+_PAYWALL_TESTI = {
+    "it": {"tit_rete": "Da questa rete sono già state usate le domande gratuite di oggi.",
+           "sot_rete": "Il piano gratuito ha un limite giornaliero anche per rete (stesso wifi). "
+                       "Torna domani.",
+           "tit": "Hai usato le 3 domande di oggi.",
+           "sot": "Il piano gratuito dà 3 domande al giorno. Torna domani.",
+           "pro": "Matter Pro: in arrivo. Non è ancora attivabile.",
+           "nota": "L'Atlante, il Mirino e i Calcolatori restano sempre gratuiti."},
+    "en": {"tit_rete": "Today's free questions have already been used from this network.",
+           "sot_rete": "The free plan also has a daily limit per network (same wifi). "
+                       "Come back tomorrow.",
+           "tit": "You've used today's 3 questions.",
+           "sot": "The free plan gives 3 questions a day. Come back tomorrow.",
+           "pro": "Matter Pro: coming soon. It can't be activated yet.",
+           "nota": "The Atlas, the Sight and the Calculators are always free."},
+    "es": {"tit_rete": "Desde esta red ya se han usado las preguntas gratuitas de hoy.",
+           "sot_rete": "El plan gratuito también tiene un límite diario por red (mismo wifi). "
+                       "Vuelve mañana.",
+           "tit": "Has usado las 3 preguntas de hoy.",
+           "sot": "El plan gratuito da 3 preguntas al día. Vuelve mañana.",
+           "pro": "Matter Pro: próximamente. Todavía no se puede activar.",
+           "nota": "El Atlas, la Mira y las Calculadoras siempre son gratuitos."},
+}
+
+
+def _paywall_nella_lingua(blocco, lang):
+    """Testi del paywall (gate qui sotto, in italiano) nella lingua della pagina: lo chiamano
+    /chiedi e /chiedi/stream sul blocco restituito dal gate. La firma del gate non cambia."""
+    if not isinstance(blocco, dict) or not isinstance(blocco.get("paywall"), dict):
+        return blocco
+    _t = _PAYWALL_TESTI.get(lang if lang in _PAYWALL_TESTI else "it")
+    rete = blocco.get("motivo") == "rete"
+    blocco["messaggio"] = _t["tit_rete"] if rete else _t["tit"]
+    blocco["paywall"].update({"titolo": blocco["messaggio"],
+                              "sottotitolo": _t["sot_rete"] if rete else _t["sot"],
+                              "pro": _t["pro"], "nota": _t["nota"]})
+    return blocco
+
+
 def _gate_trial_chat(token_sess, device_id, ip):
     """Gate trial/paywall condiviso tra /chiedi e /chiedi/stream (prima lo stream non
     aveva gate: Sonnet gratis illimitato agli anonimi). Ritorna (blocco, status, trial_info):
@@ -441,22 +487,21 @@ def _gate_trial_chat(token_sess, device_id, ip):
                 import oss; oss.funnel_write("paywall_hit", user_id=user_id_t, email=None)
             except Exception:
                 pass
+            _t = _PAYWALL_TESTI["it"]          # le pagine li rimettono nella loro lingua
             if motivo == "rete":
-                _tit = "Da questa rete sono già state usate le domande gratuite di oggi."
-                _sot = ("Il piano gratuito ha un limite giornaliero anche per rete (stesso wifi). "
-                        "Torna domani — oppure passa a Matter Pro e lavora senza limiti:")
+                _tit, _sot = _t["tit_rete"], _t["sot_rete"]
             else:
-                _tit = "Hai usato le 3 domande di oggi."
-                _sot = "Il piano gratuito dà 3 domande al giorno. Torna domani — oppure passa a Matter Pro e lavora senza limiti:"
+                _tit, _sot = _t["tit"], _t["sot"]
+            # PRO_ATTIVABILE è False: nessun prezzo, nessun «cta» di acquisto (vedi sopra)
             return ({"errore": "trial_esaurito", "n_chat": n_chat, "limite": _TRIAL_LIMITE, "periodo": "giorno",
                 "motivo": motivo,
                 "messaggio": _tit,
                 "paywall": {
                     "titolo": _tit,
                     "sottotitolo": _sot,
-                    "vantaggi": ["Domande illimitate al banco", "Analisi delle tue preparazioni", "Foto di impasti e ingredienti", "Risposte a voce, mani libere", "Ragionamento sui tuoi valori"],
-                    "prezzo": "€19,99 / mese", "cta": "Passa a Matter Pro →",
-                    "nota": "L'Atlante, il Mirino e i Calcolatori restano sempre gratuiti."},
+                    "pro_attivabile": PRO_ATTIVABILE,
+                    "pro": _t["pro"],
+                    "nota": _t["nota"]},
                 "trial_esaurito": True}, 402, {})
         if user_id_t:
             cur_t.execute("INSERT INTO trial_chat (user_id,ip,device_id) VALUES (%s,%s,%s) RETURNING id", (user_id_t, _ip_h, device_id or None))
@@ -488,21 +533,56 @@ def _gate_trial_chat(token_sess, device_id, ip):
 def _rimborsa_trial(row_id):
     """Rimborsa (cancella) la riga di quota inserita dal gate, quando la domanda NON era
     del banco ma ha avuto risposta dal WEB: le 3 gratis sono del banco, il web non le consuma.
-    Silenzioso e best-effort: un rimborso fallito non deve rompere lo stream."""
+    Dalla PR onesta-utente anche quando NON è arrivata nessuna risposta vera (servizio AI giù).
+    Best-effort: un rimborso fallito non deve rompere lo stream. Ritorna True se la riga è stata
+    cancellata (o non c'era niente da rimborsare), False se il rimborso non è riuscito."""
     if not row_id or not DATABASE_URL:
-        return
+        return True
     _c = None
     try:
         _c = _get_conn(); _cu = _c.cursor()
         _cu.execute("DELETE FROM trial_chat WHERE id=%s", (row_id,))
         _c.commit(); _cu.close()
+        return True
     except Exception as _re:
         print(f"[TRIAL-RIMBORSO] {_re}", flush=True)
+        return False
     finally:
         try:
             if _c: _release_conn(_c)
         except Exception:
             pass
+
+
+# PR onesta-utente (audit FE-04, 27/12): se il servizio AI non risponde, prima usciva una frase
+# di cortesia troncata sui due punti («Intanto, ecco da dove partire:» e poi niente), nessun
+# errore, e la domanda scalava comunque dalla quota gratuita. Ora: errore chiaro, nessun testo
+# inventato, e la riga di quota di QUESTA richiesta si rimborsa.
+_AI_NON_DISPONIBILE = {
+    "it": "Il servizio di risposta non è disponibile in questo momento: non è arrivata nessuna "
+          "risposta. Riprova tra poco.",
+    "en": "The answering service is not available right now: no answer arrived. Try again shortly.",
+    "es": "El servicio de respuesta no está disponible en este momento: no ha llegado ninguna "
+          "respuesta. Inténtalo de nuevo en un rato.",
+}
+_QUOTA_NON_SCALATA = {
+    "it": "La domanda non è stata conteggiata tra quelle gratuite di oggi.",
+    "en": "The question was not counted against today's free questions.",
+    "es": "La pregunta no se ha contado entre las gratuitas de hoy.",
+}
+
+
+def _errore_ai_non_disponibile(trial_info, lang):
+    """Rimborsa la quota della richiesta e prepara il corpo dell'errore. La frase «non è stata
+    conteggiata» si dice solo se c'era una riga di quota e il rimborso è riuscito."""
+    lang = lang if lang in _AI_NON_DISPONIBILE else "it"
+    row_id = (trial_info or {}).get("trial_row_id")
+    rimborsata = _rimborsa_trial(row_id) if row_id else False
+    msg = _AI_NON_DISPONIBILE[lang]
+    if rimborsata:
+        msg += " " + _QUOTA_NON_SCALATA[lang]
+    return {"errore": "ai_non_disponibile", "codice": "ai_non_disponibile", "messaggio": msg,
+            "quota_rimborsata": bool(rimborsata)}
 
 
 def _contesto_vuoto():
@@ -628,7 +708,7 @@ def chiedi():
     # ora una sola fonte di verità, così le due route non si contraddicono.
     _blocco_g, _status_g, trial_info = _gate_trial_chat(token_sess, device_id, ip)
     if _blocco_g is not None:
-        return jsonify(_blocco_g), _status_g
+        return jsonify(_paywall_nella_lingua(_blocco_g, lang)), _status_g
     # ── FINE TRIAL ──────────────────────────────────────────────────────
 
 
@@ -849,6 +929,11 @@ def chiedi():
     log_id = log_evento("risposta", domanda,
                fenomeni=[f["name"] for f in contesto["fenomeni"]],
                esito="ok" if risposta else "errore_modello")
+    # PR onesta-utente: nessuna risposta dal modello = errore chiaro (503), quota rimborsata.
+    # Mai una frase di ripiego al posto della risposta (la «frase-guida» qui sotto resta solo
+    # per una risposta vera ma troppo corta).
+    if not risposta or (isinstance(risposta, str) and not risposta.strip()):
+        return jsonify(_errore_ai_non_disponibile(trial_info, lang)), 503
     # nodi navigabili: i prodotti/discipline collegati ai fenomeni trovati (per l'esploratore)
     connessi = []
     visti = set()
@@ -907,7 +992,9 @@ def chiedi():
 
     # FRASE-GUIDA (revisori): se la domanda era ambigua e non c'è una risposta vera ma solo
     # suggerimenti connessi, aggiungo una frase che guida l'utente invece di dare card "a caso".
-    if (not risposta or len(risposta.strip()) < 20) and connessi:
+    # PR onesta-utente: solo se la pagina può mostrare davvero dei collegamenti (navigabili):
+    # altrimenti la frase finiva sui due punti e poi niente. Così resta la risposta vera.
+    if len(risposta.strip()) < 20 and any(isinstance(c, dict) and c.get("navigabile") for c in connessi):
         # Primo contatto accogliente: non un muro ("la domanda è generica"), ma accolgo,
         # dichiaro cosa mi serve per essere preciso, e propongo da dove partire (i suggerimenti
         # qui sotto). Il rigore resta: per dare numeri servono una tecnica/un punto esatti.
@@ -1001,16 +1088,38 @@ def chiedi_stream():
     else:
         _blocco, _status, _tinfo = _gate_trial_chat(_tok_s, device_id, _ip_s)
         if _blocco is not None:
-            return jsonify(_blocco), _status
+            return jsonify(_paywall_nella_lingua(_blocco, lang)), _status
     # Modello per fascia: Pro -> Sonnet (fine), gratis -> Haiku (~10x piu economico; il banco
     # e' groundato sul grafo, quindi il modello spiega e non "sa", e Haiku regge bene). Default
     # prudente = gratis/Haiku (se il gate non ha potuto dire il piano, non spendo da Sonnet).
     _e_pro = (_tinfo or {}).get("piano") == "pro"
     _mod_banco = GW._MODEL_SONNET if _e_pro else GW._MODEL_HAIKU
 
+    # PR onesta-utente: è arrivata una risposta VERA (testo del modello o risultato di uno
+    # strumento)? Se no, niente «done» muto: errore chiaro e quota rimborsata.
+    _risposta = {"vera": False}
+    _WIDGET_RISPOSTA = ("download", "menu_anteprima", "costo_voce", "calcolatore")
+
     def sse(d):
         import json as _j
+        if (d.get("tipo") == "token" and (d.get("delta") or "").strip()) or (
+                d.get("tipo") == "widget" and d.get("widget") in _WIDGET_RISPOSTA):
+            _risposta["vera"] = True
         return "data: " + _j.dumps(d, ensure_ascii=False) + "\n\n"
+
+    def _fine_senza_risposta(e=None):
+        """Evento d'errore per una richiesta senza risposta vera (rimborsa la quota). Con
+        un'eccezione: dettaglio nel log protetto e codice di riferimento nel messaggio (PR
+        errori-generici), mai il testo dell'eccezione."""
+        d = _errore_ai_non_disponibile(_tinfo, lang)
+        msg = d["messaggio"]
+        if e is not None:
+            from errori_interni import errore_con_rif
+            _rif = errore_con_rif(e, lang, "chiedi/stream senza risposta")[1]
+            msg += " " + {"it": "Codice di riferimento: ", "en": "Reference code: ",
+                          "es": "Código de referencia: "}.get(lang, "Codice di riferimento: ") + _rif
+        return sse({"tipo": "error", "codice": d["codice"], "messaggio": msg,
+                    "quota_rimborsata": d["quota_rimborsata"]})
 
     def genera():
         import json as _j
@@ -1319,6 +1428,10 @@ def chiedi_stream():
                             yield sse({"tipo": "token", "delta": ev["delta"]})
                         elif ev["tipo"] == "stop":
                             break
+            if not _risposta["vera"] and not _collaudo:
+                # il modello non ha scritto nulla: niente card di contorno, niente «done» muto
+                yield _fine_senza_risposta()
+                return
             if fen_ids:
                 yield sse({"tipo": "widget", "widget": "fenomeno", "id": fen_ids[0]})
             if _collaudo:
@@ -1333,6 +1446,9 @@ def chiedi_stream():
                                "esito_server": "errore", "errore": _testo_errore(e)})
                 except Exception:
                     pass
+            if not _risposta["vera"] and not _collaudo:
+                yield _fine_senza_risposta(e)
+                return
             yield sse({"tipo": "error", "messaggio": _testo_errore(e)})
 
     # ── STEP 2 · PORTA A — orchestratore unificato, dietro FEATURE FLAG (OFF di default).
@@ -1416,7 +1532,16 @@ def chiedi_stream():
     _po_on = os.environ.get("MATTER_ORCHESTRATORE_PAGINA", "off").strip().lower() in ("on", "1", "true")
     _po_dev = os.environ.get("MATTER_ORCHESTRATORE_PAGINA_DEVICE", "").strip()
     _gen_scelto = genera_orch if (_po_on or (_po_dev and device_id == _po_dev)) else genera
-    return Response(stream_with_context(_gen_scelto()), mimetype="text/event-stream",
+
+    def _con_rimborso():
+        # rete di sicurezza (orchestratore, client che chiude prima): se alla fine non è
+        # arrivata nessuna risposta vera, la quota di questa richiesta si rimborsa
+        try:
+            yield from _gen_scelto()
+        finally:
+            if not _risposta["vera"] and not _collaudo:
+                _rimborsa_trial((_tinfo or {}).get("trial_row_id"))
+    return Response(stream_with_context(_con_rimborso()), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

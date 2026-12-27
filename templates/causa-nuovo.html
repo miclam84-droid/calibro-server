@@ -732,10 +732,11 @@ window.I18N_DICT = {
   function showMsgHtml(html, kind){ if(!msgEl) return; msgEl.hidden=false; msgEl.className="media-msg"+(kind?(" "+kind):""); msgEl.innerHTML=html; }
   function clearMsg(){ if(msgEl){ msgEl.hidden=true; msgEl.textContent=""; msgEl.className="media-msg"; } }
 
+  // PR onesta-utente: il piano Pro non è ancora attivabile (pagina Account): niente invito ad
+  // «accedere» per averlo, solo lo stato vero.
   function proMsg(){
     showMsgHtml(
-      LL({it:"Questa funzione è disponibile nel piano <b>Pro</b>. ", en:"This feature is available on the <b>Pro</b> plan. ", es:"Esta función está disponible en el plan <b>Pro</b>. "})
-      + '<a href="'+ACCOUNT_URL+'">'+LL({it:"Accedi o registrati", en:"Sign in or register", es:"Inicia sesión o regístrate"})+'</a>.',
+      LL({it:"<b>Matter Pro: in arrivo.</b> Voce e foto arriveranno con il piano Pro, che non è ancora attivabile.", en:"<b>Matter Pro: coming soon.</b> Voice and photo will arrive with the Pro plan, which can't be activated yet.", es:"<b>Matter Pro: próximamente.</b> La voz y la foto llegarán con el plan Pro, que todavía no se puede activar."}),
       "err"
     );
   }
