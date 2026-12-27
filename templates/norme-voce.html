@@ -1,0 +1,22 @@
+<article class="voce{% if v.scaduta %} voce-scaduta{% endif %}" id="v-{{ v.id }}" data-id="{{ v.id }}" data-paese="{{ v.paese }}" data-obbligo="{{ v.obbligo }}" data-stato="{{ v.stato }}">
+  <div class="v-meta"><span class="sigla">{{ v.sigla }}</span> {{ v.area or v.ambito }} · {{ v.tema }}</div>
+  <h2 class="v-titolo" lang="it">{{ v.titolo }}</h2>
+  <p class="v-atto"><a class="fonte" href="{{ v.url }}" target="_blank" rel="noopener noreferrer">{{ v.atto }}</a>{% if v.data %} · <time>{{ v.data }}</time>{% endif %}</p>
+  <div class="badges">
+    <span class="badge b-obbligo {% if v.scaduta %}o-scaduta{% elif v.obbligo == 'ORDINANZA TEMPORANEA' %}o-ordinanza{% elif v.obbligo == 'LEGGE' %}o-legge{% else %}o-guida{% endif %}">{{ v.obbligo_badge }}</span>
+    <span class="badge b-stato s-{{ v.stato }}">{{ v.stato_badge }}</span>
+  </div>
+  <p class="v-sintesi" lang="{{ v.sintesi_lang }}">{{ v.sintesi }}</p>
+  {% if v.solo_it %}<p class="v-nota" data-i18n="solo_it">{{ t.solo_it }}</p>{% endif %}
+  {% for a in v.altre %}
+  <details class="v-altra"><summary>{{ a.etichetta }}</summary><p lang="{{ a.lang }}">{{ a.testo }}</p></details>
+  {% endfor %}
+  <details class="v-det">
+    <summary><span data-i18n="vigenza">{{ t.vigenza }}</span>{% if v.articoli %} · <span data-i18n="articoli">{{ t.articoli }}</span>{% endif %}</summary>
+    <dl>
+      {% if v.articoli %}<dt data-i18n="articoli">{{ t.articoli }}</dt><dd>{{ v.articoli }}</dd>{% endif %}
+      <dt><span data-i18n="vigenza">{{ t.vigenza }}</span> <span data-i18n="nota_in_it">{{ t.nota_in_it }}</span></dt><dd lang="it">{{ v.vigenza }}</dd>
+      {% if v.nota_verifica %}<dt><span data-i18n="nota_verifica">{{ t.nota_verifica }}</span> <span data-i18n="nota_in_it">{{ t.nota_in_it }}</span></dt><dd lang="it">{{ v.nota_verifica }}</dd>{% endif %}
+    </dl>
+  </details>
+</article>

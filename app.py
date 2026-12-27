@@ -188,6 +188,7 @@ from routes.analizza import bp_analizza; app.register_blueprint(bp_analizza)  # 
 from routes.planner_nuovo import bp_planner_nuovo; app.register_blueprint(bp_planner_nuovo)  # FRONTEND: Planner /planner-nuovo (ricollega matter-planner.js + /v1/planner/genera, isolata)
 from routes.menu_builder_nuovo import bp_menu_builder_nuovo; app.register_blueprint(bp_menu_builder_nuovo)  # FRONTEND: Menu Builder ricco /menu-builder-nuovo (ricollega matter-menubuilder.js, diventa IL Menu, isolata)
 from routes.protocolli_nuovo import bp_protocolli_nuovo; app.register_blueprint(bp_protocolli_nuovo)  # FRONTEND: Libreria Protocolli /protocolli-nuovo (ricollega ~600 schede sorgentate, badge provenienza onesto, stampa banco, isolata)
+from routes.norme import bp_norme; app.register_blueprint(bp_norme)  # HACCP: pagina Norme /norme (sola lettura da data/normativa/normativa.json: niente DB, niente AI, IT/EN/ES, isolata)
 from routes.pagina_quaderno import bp_pag_quaderno; app.register_blueprint(bp_pag_quaderno)  # Ondata 4: schermo Quaderno (archivio unico)  # Ondata 4: schermo Quaderno (archivio unico)
 from routes.pagina_community import bp_pag_community; app.register_blueprint(bp_pag_community)  # /vetrina RIMOSSA (Michele 22/12): rimanda 302 alla home /nuovo
 from routes.menu_builder import bp_menu as menu_builder_bp; app.register_blueprint(menu_builder_bp)

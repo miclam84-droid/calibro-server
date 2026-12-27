@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ t.titolo_pagina }}</title>
+<meta name="description" content="{{ t.lead }}">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<script>
+  /* TEMA ADATTIVO: identico alle altre pagine matter3: carta chiara di giorno, scura dalle 19 alle 7. */
+  (function(){try{
+    function _mtTema(){var hh=new Date().getHours();document.documentElement.setAttribute('data-theme',(hh>=19||hh<7)?'dark':'light');}
+    _mtTema();
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)_mtTema();});
+    window.addEventListener('pageshow',_mtTema);
+    window.addEventListener('focus',_mtTema);
+    setInterval(_mtTema,60000);
+  }catch(e){}})();
+</script>
+<link rel="stylesheet" href="/static/matter3.css?v=5">
+<style>
+  /* NORME: solo lo stretto necessario oltre matter3.css (stessi token delle altre pagine). */
+  .testa{margin-top:22px}
+  .testa h1{font-size:26px}
+  .lead{font-size:13.5px; color:var(--ink-soft); line-height:1.5; margin:8px 0 0}
+  .avviso{margin-top:16px; background:var(--panel); border:1px solid var(--riga); border-left:4px solid var(--ocra);
+          border-radius:var(--r-sm); padding:12px 14px; font-size:13.5px; line-height:1.5}
+  .avviso b{font-weight:700}
+  .avviso p{margin:0}
+  .avviso p + p{margin-top:6px}
+  .avviso .agg{font-size:12.5px; color:var(--ink-soft)}
+
+  .filtri{margin-top:18px; display:grid; grid-template-columns:1fr; gap:10px}
+  @media (min-width:600px){ .filtri{grid-template-columns:1fr 1fr 1fr auto; align-items:end} }
+  .filtri label{display:block; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.08em;
+                color:var(--ink-soft); margin:0 0 4px}
+  .filtri select{width:100%; min-width:0; font-family:var(--sans); font-size:16px; color:var(--ink);
+                 background:var(--surface); border:1px solid var(--riga); border-radius:var(--r-sm);
+                 padding:10px 12px; box-shadow:var(--shadow-sm)}
+  .filtri select:focus{outline:2px solid var(--verde); outline-offset:1px}
+  .filtri select:disabled{opacity:.55}
+  .filtri .btn{padding:10px 16px; font-size:14px}
+  .nota-area{font-size:12.5px; color:var(--ink-soft); margin:8px 2px 0; line-height:1.45}
+
+  #conta{font-size:12.5px; color:var(--ink-soft); margin:16px 2px 12px}
+  #conta b{color:var(--ink); font-weight:600}
+  .stato{margin-top:16px; background:var(--panel); border:1px dashed var(--riga); border-radius:var(--r);
+         padding:22px 16px; font-size:14px; color:var(--ink-soft); text-align:center; line-height:1.5}
+
+  .voce{background:var(--surface); border:1px solid var(--riga); border-radius:var(--r); box-shadow:var(--shadow-sm);
+        padding:14px 15px; margin:0 0 10px; overflow-wrap:anywhere}
+  .v-meta{font-size:11px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.07em; font-weight:600}
+  .sigla{display:inline-block; font-variant-numeric:tabular-nums; border:1px solid var(--riga); border-radius:6px;
+         padding:0 5px; margin-right:4px; color:var(--ink)}
+  .v-titolo{font-family:var(--display); font-weight:700; font-size:16px; line-height:1.3; margin:6px 0 0}
+  .v-atto{font-size:13.5px; line-height:1.45; margin:6px 0 0}
+  .v-atto a{color:var(--verde-testo); font-weight:600}
+  .v-atto time{color:var(--ink-soft); white-space:nowrap}
+  .badges{display:flex; flex-wrap:wrap; gap:6px; margin-top:9px}
+  .badge{font-size:12px; font-weight:600; padding:3px 10px; border-radius:var(--r-pill); border:1px solid var(--riga);
+         background:var(--panel); color:var(--ink); line-height:1.35}
+  .o-legge{border-color:var(--verde); color:var(--verde-testo); background:transparent}
+  .o-ordinanza{border-color:var(--ocra); color:var(--ocra-testo); background:transparent}
+  .o-scaduta{border-color:var(--oxblood); color:var(--oxblood); background:transparent}
+  :root[data-theme="dark"] .o-scaduta{color:#e3958f}
+  .s-VERIFICATO{color:var(--verde-testo)}
+  .s-VERIFICATO_COPIA_NON_UFFICIALE{color:var(--ocra-testo)}
+  .s-SOLO_FONTE_SECONDARIA{color:var(--oxblood)}
+  :root[data-theme="dark"] .s-SOLO_FONTE_SECONDARIA{color:#e3958f}
+  .v-sintesi{font-size:14px; line-height:1.5; margin:10px 0 0}
+  .v-nota{font-size:12px; color:var(--ink-soft); margin:4px 0 0; font-style:italic}
+  .v-altra{margin-top:6px; font-size:13px}
+  .v-altra summary, .v-det summary{cursor:pointer; color:var(--verde-testo); font-weight:600; font-size:12.5px}
+  .v-altra p{margin:6px 0 0; line-height:1.45}
+  .v-det{margin-top:6px}
+  .v-det dl{margin:6px 0 0; font-size:12.5px; line-height:1.45}
+  .v-det dt{font-weight:600; color:var(--ink-soft); margin-top:6px}
+  .v-det dd{margin:2px 0 0}
+
+  .limiti{margin-top:20px; font-size:13px; color:var(--ink-soft); line-height:1.5; border-top:1px solid var(--riga); padding-top:14px}
+  .limiti h2{font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.14em; margin:0 0 6px}
+  .limiti ul{margin:0; padding-left:18px}
+  .scadute{margin-top:20px}
+  .scadute > summary{cursor:pointer; font-family:var(--display); font-weight:700; font-size:16px; padding:6px 0}
+  .scadute > p{font-size:13px; color:var(--ink-soft); line-height:1.5; margin:4px 0 12px}
+  .scadute .voce{opacity:.85}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="MatterBench, home"><span>Matter</span><span class="bench">Bench</span></a>
+    <span class="eyebrow" data-i18n="eyebrow">{{ t.eyebrow }}</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="testa">
+    <h1 data-i18n="h1">{{ t.h1 }}</h1>
+    <p class="lead" data-i18n="lead">{{ t.lead }}</p>
+  </section>
+
+  <div class="avviso" role="note" id="avviso">
+    <p><b data-i18n="avviso_t">{{ t.avviso_t }}</b> <span data-i18n="avviso">{{ t.avviso }}</span></p>
+    <p class="agg"><span data-i18n="aggiornato">{{ t.aggiornato }}</span> <time>{{ aggiornato }}</time>.</p>
+  </div>
+
+  <form class="filtri" id="filtri" method="get" action="/norme">
+    <input type="hidden" name="lang" value="{{ lang }}">
+    <div>
+      <label for="f-paese" data-i18n="f_paese">{{ t.f_paese }}</label>
+      <select id="f-paese" name="paese">
+        {% if not p.paese %}<option value="" selected data-i18n="f_scegli">{{ t.f_scegli }}</option>{% endif %}
+        {% for o in opz_paesi %}<option value="{{ o.v }}"{% if o.v == p.paese %} selected{% endif %}>{{ o.n }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="f-area" data-i18n="f_area">{{ t.f_area }}</label>
+      <select id="f-area" name="area"{% if not p.paese %} disabled{% endif %}>
+        <option value=""{% if not p.area %} selected{% endif %} data-i18n="f_tutte">{{ t.f_tutte }}</option>
+        {% if opz_aree %}<option value="{{ solo_nazionali }}"{% if p.area == solo_nazionali %} selected{% endif %} data-i18n="f_nazionali">{{ t.f_nazionali }}</option>{% endif %}
+        {% for a in opz_aree %}<option value="{{ a }}"{% if a == p.area %} selected{% endif %}>{{ a }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="f-tema" data-i18n="f_tema">{{ t.f_tema }}</label>
+      <select id="f-tema" name="tema"{% if not p.paese %} disabled{% endif %}>
+        <option value=""{% if not p.tema %} selected{% endif %} data-i18n="f_tutti">{{ t.f_tutti }}</option>
+        {% for o in opz_temi %}<option value="{{ o.v }}"{% if o.v == p.tema %} selected{% endif %}>{{ o.n }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn" type="submit" id="f-applica" data-i18n="f_applica">{{ t.f_applica }}</button>
+  </form>
+  {% if opz_aree %}<p class="nota-area" data-i18n="f_nota_area">{{ t.f_nota_area }}</p>{% endif %}
+
+  {% if not p.paese %}
+  <div class="stato" id="scegli-paese" data-i18n="scegli_paese">{{ t.scegli_paese }}</div>
+  {% else %}
+  <div id="conta" aria-live="polite"><b>{{ attive|length }}</b> {{ t.conta_1 if attive|length == 1 else t.conta_n }}</div>
+  <div id="lista">
+    {% for v in attive %}{% include "norme-voce.html" %}{% else %}
+    <div class="stato" data-i18n="nessuna">{{ t.nessuna }}</div>
+    {% endfor %}
+  </div>
+
+  {% if limiti %}
+  <section class="limiti" id="limiti">
+    <h2 data-i18n="limiti_t">{{ t.limiti_t }}</h2>
+    <ul>{% for l in limiti %}<li>{{ l }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {% if scadute %}
+  <details class="scadute" id="scadute">
+    <summary><span data-i18n="scadute_t">{{ t.scadute_t }}</span> ({{ scadute|length }})</summary>
+    <p data-i18n="scadute_d">{{ t.scadute_d }}</p>
+    {% for v in scadute %}{% include "norme-voce.html" %}{% endfor %}
+  </details>
+  {% endif %}
+  {% endif %}
+</main>
+
+<script>
+  window.I18N_DICT = {{ i18n|tojson }};
+  window.I18N_TITLE = window.I18N_DICT.titolo_pagina;
+  /* La pagina è disegnata dal server nella lingua di ?lang=. Se la lingua dell'utente
+     (scelta salvata o lingua del dispositivo) è un'altra, o se la cambia con il bottone,
+     si ricarica con ?lang= giusto: così filtri predefiniti e sintesi seguono la lingua. */
+  window.onI18nApply = function(lang){
+    var server = {{ lang|tojson }};
+    if (lang === server) return;
+    try{
+      var u = new URL(location.href);
+      u.searchParams.set("lang", lang);
+      location.replace(u.toString());
+    }catch(e){ /* niente URL API: resta la pagina del server */ }
+  };
+</script>
+<script src="/static/i18n-nuovo.js"></script>
+<script>
+(function(){
+  /* Filtri: si applicano appena cambiano (il bottone resta per chi non ha JavaScript).
+     Cambiando paese, regione e tema si azzerano: dipendono dal paese. */
+  var f = document.getElementById("filtri");
+  if (!f) return;
+  var paese = document.getElementById("f-paese");
+  var area = document.getElementById("f-area");
+  var tema = document.getElementById("f-tema");
+  paese.addEventListener("change", function(){
+    area.value = ""; tema.value = "";
+    f.submit();
+  });
+  area.addEventListener("change", function(){ f.submit(); });
+  tema.addEventListener("change", function(){ f.submit(); });
+})();
+</script>
+<footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
+<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">
+<a href="/privacy" style="color:inherit;text-decoration:none">Privacy</a>
+<a href="/cookie-policy" style="color:inherit;text-decoration:none">Cookie</a>
+<a href="/termini" style="color:inherit;text-decoration:none">Termini</a>
+<a href="/trust" style="color:inherit;text-decoration:none">Trust</a>
+</div>
+<div style="margin-top:8px">Matter — la scienza del mestiere</div>
+</footer>
+</body>
+</html>
