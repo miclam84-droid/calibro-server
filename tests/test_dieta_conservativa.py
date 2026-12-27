@@ -242,17 +242,7 @@ _CORPUS = MARE + CARNE + [
 ]
 
 
-# Unica eccezione (registro del revisore 27/12, PR #867): su master «avocado» perdeva vegano e
-# vegetariano per la radice «oca» trovata dentro la parola (vedi _RADICI_A_INIZIO_PAROLA). L'avocado
-# è un frutto (Persea americana), un solo ingrediente senza nulla di animale: è vegano davvero.
-# La focaccia NON è un'eccezione: resta non vegana/vegetariana (regola «composizione ignota»).
-_ECCEZIONI_27_12 = {("avocado",): {"vegano", "vegetariano"}}
-
-
-@pytest.mark.parametrize("ingredienti", _CORPUS)
-def test_mai_meno_severo_di_master(ingredienti):
-    prima = _master(ingredienti)
-    ammessi = _ECCEZIONI_27_12.get(tuple(ingredienti), set())
-    for dopo in (deduci_dieta(ingredienti), deduci_dieta(ingredienti, nome_piatto="Piatto")):
-        for k, v in dopo.items():
-            assert not (v and not prima[k]) or k in ammessi, (ingredienti, k)
+# Il confronto «mai meno severo di master» ora è in tests/test_mai_meno_severo_master_congelato.py,
+# contro gli esiti VERI di master b51ce06 congelati in tests/dati/ (revisione interna #867, D5): la
+# copia della logica di master qui sopra (_master) usava il motore allergeni del ramo. I casi a un
+# solo ingrediente di _CORPUS sono nel corpus congelato.

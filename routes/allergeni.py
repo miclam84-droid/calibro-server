@@ -120,7 +120,7 @@ _MAPPA = {
     # 13 lupini
     13: ("lupin",),
     # 14 molluschi
-    14: ("cozz", "vongol", "ostric", "calamar", "seppi", "polpo", "polip", "moscardini", "lumache",
+    14: ("vongol", "ostric", "calamar", "seppi", "polpo", "polip", "moscardini", "lumache",
          "lumaca", "totan", "cannolicchi", "fasolar", "capesant", "capasant", "cappesant",
          "cappasant", "escargot", "frutti di mare", "mollusch",
          # ramo allergeni-misti-mare: nomi di molluschi bivalvi che cominciano con radici di
@@ -135,9 +135,13 @@ _MAPPA = {
 # falsi positivi ("decorata"/"dorata" → orata, "calici" → alici, "sardegna" → sarde,
 # "stelline" → telline, "pasticceria" → astice).
 _MAPPA_PAROLA = {
+    # revisione interna #867 (D4): pane in inglese. A parola intera: «sweetbreads» (animelle) no.
+    1: (r"\bbreads?\b", r"\bbreadcrumbs?\b", r"\bcrumbs?\b"),
     2: (r"\bastic[ei]\b",),
     4: (r"\borat[ae]\b", r"\balici\b", r"\bsarde\b"),
-    14: (r"\btellin",),
+    # revisione interna #867 (D2): «cozz» solo a inizio parola, regola MIRATA al falso Molluschi di
+    # «scozzese» («whisky scozzese», «salmone scozzese»); «cozze», «pepata di cozze» restano
+    14: (r"\btellin", r"\bcozz"),
 }
 
 # FALSE-FRIEND: nomi composti che contengono una sottostringa-allergene ma NON sono quell'allergene
@@ -208,15 +212,23 @@ _SEMI_DI = r"(?:sem[ei]\s+(?:di\s+|d'))?"
 # «pasta al wasabi» / «spaghetti al wasabi» (pasta condita) restano Glutine.
 _RE_WASABI_IN_PASTA = r"\bwasabi\s*\(?\s*in\s+pasta\b"
 # 27/12: radici corte trovate DENTRO un'altra parola (match a sottostringa), con un caso concreto:
-# «orzo» in «scorzone» (tartufo estivo, Tuber aestivum) e «scorzonera» (ortaggio); «cozz» in
-# «scozzese» («whisky scozzese» = Molluschi!); «nocciol» in «snocciolate»/«denocciolate» (olive
-# senza nocciolo); «pane» in «japanese». Si toglie la parola: decide quello che resta.
+# «orzo» in «scorzone» (tartufo estivo, Tuber aestivum) e «scorzonera» (ortaggio); «nocciol» in
+# «snocciolate»/«denocciolate» (olive senza nocciolo). Si toglie la parola: decide quello che resta.
+# «cozz» in «scozzese»: regola mirata in _MAPPA_PAROLA (revisione interna #867, D2), la parola resta.
+# «pane» in «japanese»: NESSUNA regola (revisione interna #867, D4): toglierla faceva perdere il
+# Glutine a «japanese soy sauce», «japanese curry»…; resta il Glutine prudente come su master.
 _RE_RADICI_DENTRO = (
     (r"\bscorzon(?:e|i)\b", " tartufo "),
     (r"\bscorzoner[ae]\b", " radice "),
-    (r"\bscozzes[ei]\b", " "),
     (r"\b(?:s|de)nocciolat\w*", " "),
-    (r"\bjapanese\b", " giapponese "),
+)
+# revisione interna #867 (D2): uova alla scozzese / Scotch egg = uovo sodo avvolto nella salsiccia e
+# impanato nel pangrattato: Uova e Glutine certi (e non vegetariano: _RE_DIETA_CARNE).
+# (D4): curry giapponese = addensato con un roux di farina di frumento: Glutine certo, la scelta
+# prudente (esistono versioni senza glutine: le dichiara il ristoratore).
+_RE_PIATTI_ESPLICITI = (
+    (r"\buova\s+alla\s+scozzese\b|\bscotch\s+eggs?\b", " uova salsiccia pangrattato "),
+    (r"\bjapanese\s+curry\b|\bcurry\s+giappones[ei]\b", " roux curry "),
 )
 _RE_FF_NON_RICONOSCE = _RE_FF_NON_RICONOSCE | {_RE_WASABI_IN_PASTA} | {p for p, _r in _RE_RADICI_DENTRO}
 # 27/12 (#860 lato allergeni): uova di pesce, molluschi e crostacei non sono «Uova» (All. II punto 3
@@ -235,6 +247,7 @@ _RE_FALSE_FRIEND = (
     (r"\blatte\s+vegetale", " bevanda vegetale"),
     (r"\b(?:farina|semola|amido)\s+(?:di\s+|d')" + _SEMI_DI + r"(?=" + _FARINE_SENZA_GLUTINE + r")", " "),
     (_RE_WASABI_IN_PASTA, " wasabi "),
+    *_RE_PIATTI_ESPLICITI,
     *_RE_RADICI_DENTRO,
     # «pasta di» + vegetale/condimento NON è pasta di grano (difetto noto 23/12: «pasta di
     # peperoncino» → Glutine). Regole ESPLICITE, una radice per riga di significato: si toglie
@@ -1454,13 +1467,15 @@ _LATTICINI_UOVA = ("uovo", "uova", "tuorlo", "albume", "latte", "burro", "panna"
 _NON_VEGANO = _CARNE + _PESCE + _LATTICINI_UOVA
 # 27/12 (registro del revisore): radici corte che a sottostringa negli ingredienti toglievano il
 # bollino per una parola che le contiene: «oca» in avocado, focaccia, tapioca, caciocavallo, tocai;
-# «pollo» in cipollotto; «astic» in pasticcera; «tellin» in Valtellina; «cozz» in scozzese; «grana»
-# in melagrana; «uova»/«uovo» in nuova/nuovo. Queste valgono solo a inizio parola («petto d'oca»,
+# «pollo» in cipollotto; «astic» in pasticcera; «cozz» in scozzese; «grana» in melagrana;
+# «uova»/«uovo» in nuova/nuovo. NON «tellin» (revisione interna #867, D1): a inizio parola i
+# «tortellini in brodo/ai funghi/di zucca» diventavano vegani; resta a sottostringa come su master
+# (Valtellina perde il bollino come prima). Queste valgono solo a inizio parola («petto d'oca»,
 # «brodo di pollo» restano). Per le radici di pesce e uova resta comunque la rete degli allergeni
-# certi (astice, telline, cozze, uova, grana danno l'allergene). NON «orata» («dorata»,
+# certi (astice, cozze, uova, grana danno l'allergene). NON «orata» («dorata»,
 # «decorata»): a inizio parola «torta decorata» e «panatura dorata» diventerebbero vegane, ma la
 # loro composizione non è nota (uova, burro): resta a sottostringa, il bollino resta tolto.
-_RADICI_A_INIZIO_PAROLA = frozenset(("oca", "pollo", "astic", "tellin", "cozz", "grana", "uova", "uovo"))
+_RADICI_A_INIZIO_PAROLA = frozenset(("oca", "pollo", "astic", "cozz", "grana", "uova", "uovo"))
 _NON_VEGETARIANO = _CARNE + _PESCE
 
 # NOMI GENERICI O DI MARCA (revisore 19/12, corsia veloce): dal solo nome non si conosce la
@@ -1565,6 +1580,9 @@ _RE_DIETA_CARNE = re.compile(
     r"\bascolan\w*|\bnizzard\w*|\bcaesar\b|\bmilanese\b|"
     r"\b(?:ziti|paccheri|mezzani|candele|pasta|ragù|sugo|salsa)\s+(?:alla\s+)?genovese\b|"
     r"\bcocciniglia\b|\bcarminio\b|\be\s?120\b|"
+    # revisione interna #867: uova alla scozzese / Scotch egg (salsiccia); tortellini in brodo
+    # (ricetta depositata a Bologna: maiale, prosciutto, mortadella, vedi _RE_COMPOSIZIONE_IGNOTA_VOCE)
+    r"\buova\s+alla\s+scozzese\b|\bscotch\s+eggs?\b|\btortellin\w*\s+in\s+brodo\b|"
     r"\b(?:polpett|cotolett|scaloppin|spezzatin|tortellin|cappellett|agnolott|anolin|ripien)\w*\b"
     + _DIETA_SPEC + r"|\b(?:ham)?burger\b" + _DIETA_SPEC + r"(?<!veg burger)(?<!veggie burger)")
 # formaggi e altri prodotti animali che non sono carne né pesce: tolgono solo il vegano
@@ -1579,9 +1597,22 @@ _RE_DIETA_NON_VEGANO = re.compile(
 # Corretta la radice, la regola diventa esplicita, come per il cornetto: tra gli INGREDIENTI vegano e
 # vegetariano non si affermano («non determinabile»), per «focaccia», «focaccia barese/genovese/di
 # Recco»… Non vale per il nome del piatto: se la focaccia si prepara, decidono gli ingredienti
-# dichiarati («Focaccia alle olive» con farina, acqua, olio, sale). Non vale per «farina/lievito
-# per focaccia» o «da focaccia», che non sono la focaccia.
-_RE_COMPOSIZIONE_IGNOTA_VOCE = re.compile(r"(?<!per )(?<!da )\bfocacc\w*")
+# dichiarati («Focaccia alle olive» con farina, acqua, olio, sale). Non vale per «farina/semola/
+# lievito per (da) focaccia», che non sono la focaccia; «impasto/pasta/base/preparato per focaccia»
+# invece sì, è la focaccia stessa (revisione interna #867, D3).
+# PASTA RIPIENA come voce (revisione interna #867, D1): senza il ripieno dichiarato non si sa cosa
+# c'è dentro (carne, formaggio, uova nella sfoglia). Tortellini, cappelletti, agnolotti, anolini,
+# cappellacci, ravioli, tortelli/tortelloni, mezzelune, culurgiones, casoncelli/casunziei, pansoti →
+# vegano e vegetariano «non determinabile», qualunque parola segua («in brodo», «ai funghi», «di
+# zucca»). I tortellini restano anche «no» (radice «tellin», _RE_DIETA_CARNE): il ripieno della
+# ricetta depositata a Bologna (Dotta Confraternita del Tortellino e Accademia Italiana della Cucina,
+# atto notarile 1974; Camera di Commercio di Bologna 2008) è lombo di maiale, prosciutto crudo,
+# mortadella, Parmigiano Reggiano, uova (fonte: focus.it, «Tortellini: dal mito dell'ombelico di
+# Venere alla vera ricetta depositata con atto notarile»).
+_RE_COMPOSIZIONE_IGNOTA_VOCE = re.compile(
+    r"\bfocacc\w*|\b(?:tortell|cappellett|cappellacc|agnolott|anolin|raviol|mezzelun|culurgion|"
+    r"casoncell|casunzie|pansot)\w*|\bplin\b")
+_RE_NON_LA_FOCACCIA = re.compile(r"\b(?:farina|farine|semola|lievito)\s+(?:per|da)\s+$")
 _DIETA_MOTIVI = {
     "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",
     "solo_nome": "solo il nome del piatto, senza ingredienti",
@@ -1628,8 +1659,9 @@ def analizza_dieta(ingredienti, nome_piatto=""):
             _segna(k, "non_determinabile", chiave, "" if chiave == "solo_nome" else v["ingrediente"])
     for k in negati:
         _segna(k, "non_determinabile", "nome")
-    m = _RE_COMPOSIZIONE_IGNOTA_VOCE.search(testo_ing)
-    if m:
+    for m in _RE_COMPOSIZIONE_IGNOTA_VOCE.finditer(testo_ing):
+        if m.group(0).startswith("focacc") and _RE_NON_LA_FOCACCIA.search(testo_ing[:m.start()]):
+            continue
         for k in ("vegetariano", "vegano"):
             _segna(k, "non_determinabile", "nome", m.group(0).strip())
     # vegano / vegetariano: radici, generici, allergeni animali

@@ -8,6 +8,7 @@
   4. «wasabi in pasta» dava Glutine (scattava «pasta»);
   5. radici corte trovate dentro altre parole: «oca» in avocado/focaccia/tapioca/caciocavallo,
      «pollo» in cipollotto, «orzo» in scorzone, «cozz» in scozzese, «nocciol» in snocciolate…
+     («pane» in «japanese» resta Glutine prudente: revisione interna #867, D4)
 Ogni caso «prima» qui sotto falliva su master b51ce06. Niente DB."""
 import pytest
 
@@ -162,7 +163,6 @@ def test_pasta_condita_col_wasabi_resta_pasta(nome):
     ("whisky scozzese", 14),              # «cozz» dentro «scozzese»
     ("olive snocciolate", 8),             # «nocciol» dentro «snocciolate»
     ("olive denocciolate", 8),
-    ("Mai Tai, Japanese cocktail", 1),    # «pane» dentro «japanese»
 ])
 def test_radici_corte_non_danno_allergeni_finti(nome, assente):
     assert assente not in _certi(nome), nome
@@ -196,7 +196,8 @@ def test_vegano_non_tolto_da_radici_dentro_le_parole(nome):
     assert analizza_dieta([nome])["stato"]["vegano"] == "si", nome
 
 
-@pytest.mark.parametrize("nome,radice", [("valtellina casera dop", "tellin"), ("friulano (tocai)", "oca")])
+# «tellin» NON passa a inizio parola (revisione interna #867, D1): Valtellina resta come su master
+@pytest.mark.parametrize("nome,radice", [("friulano (tocai)", "oca")])
 def test_radice_dentro_la_parola_non_e_un_motivo(nome, radice):
     motivi = analizza_dieta([nome])["motivi"]["vegetariano"]
     assert not any(f"«{radice}»" in m for m in motivi), motivi

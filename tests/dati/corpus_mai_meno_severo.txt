@@ -1,0 +1,1107 @@
+, 
+/v1/allergeni/deduci
+/v1/dieta/deduci
+/v1/ricetta/r1/allergeni
+2 uova
+3uova
+Benedictine
+Cacciucco
+Coca-Cola
+Crema pasticcera
+E120
+E410
+E412
+Egg, whole, raw, fresh
+El restaurador debe verificar y confirmar
+Focaccia
+Focaccia alle olive
+Focaccia genovese
+Glen scozzese
+Grana Padano DOP
+Il ristoratore deve verificare e confermare
+Insalata della casa
+Insalata di avocado
+Insalata di mare
+Japanese
+Japanese panko
+Lea & Perrins
+Linguine
+Mai Tai, Japanese cocktail
+Paella
+Piatto
+Pollo al curry
+Polpette di melanzane
+Possibile
+Ravioli di ricotta
+Scotch egg
+Spaghetti aglio e olio
+Spaghetti alle vongole
+Spaghetti allo scoglio
+TESTING
+The restaurateur must check and confirm
+UOVA
+Uova
+Valtellina
+Valtellina casera
+Wasabi in pasta
+Worcester sauce
+Worcestershire sauce
+Zucchine ripiene
+Zucchine ripiene di riso
+acciughe
+aceto balsamico
+aceto di mele
+acqua
+acqua panna
+acqua tonica
+addensante (farina di semi di guar)
+addensante: farina di semi di carrube
+advocaat
+affettati
+aglio
+agnolotti
+agnolotti al sugo d'arrosto
+agnolotti del plin
+aioli
+albicocche secche
+albume
+albume d'uovo
+albume in brick
+albumi
+alici
+allergeni
+amaretti
+amaretto
+amatriciana
+amido di frumento
+amido di mais
+amido di semi di mais
+amido di tapioca
+anacardi
+anchovies
+anchovy
+anchovy paste
+angostura
+anguilla
+anolini
+anolini in brodo
+antipasto di mare
+aperol
+arachidi
+aringa affumicata
+asiago
+astice
+astice blu
+astici
+avocado
+avocado e gamberi
+avocado hass
+baba
+babà
+baccalà
+bagoong
+baileys
+base per focaccia
+basilico
+bastoncini di surimi
+bellini
+besciamella
+bevanda di soia
+bianco d'uovo
+bignè
+birra
+biscotti
+bisque
+blended scotch
+bloody mary
+bottarga
+bottarga di muggine
+bottarga di tonno
+bouillabaisse
+bread
+bread crumbs
+breadcrumbs
+bresaola della Valtellina
+brioche
+brodetto
+brodo di astice
+brodo di pollo
+bruschetta
+bubble tea
+bucatini
+bulgur
+burger
+burrata
+burro
+burro chiarificato
+burro di arachidi
+burro di cacao
+burro di mandorle
+cacao
+cacao amaro
+cacciucco
+cacciucco alla livornese
+cacio
+cacio e pepe
+caciocavallo
+caciocavallo podolico
+caciocavallo silano
+caciotta
+caffè
+caffè d'orzo
+caffè moka
+caffè papua nuova guinea
+calamarata
+calamari
+caldeirada
+campari
+candele
+canditi
+cannella
+cannelloni
+cannolicchi
+cannolo siciliano
+canocchie
+cantucci
+capesante
+capocollo
+cappellacci
+cappellacci di zucca
+cappelletti
+cappelletti al ragù
+cappelletti di magro
+cappelletti in brodo
+capperi
+caramelle di pasta
+carbonara
+cardamomo
+carioca
+carne alla pizzaiola
+carote
+carruba
+carrube
+carrube in polvere
+caseinato di sodio
+casoncelli
+castagne
+casunziei
+categoria
+caviale
+ceci
+cheese
+chiodi di garofano
+chorizo
+ciabatta
+cialda
+cicale di mare
+ciccioli d'oca
+ciliegie snocciolate
+cioccolato
+cioccolato al latte
+cioccolato bianco
+cioccolato fondente
+cioppino
+cipolla
+cipolla dorata
+cipolla nuova
+cipolline borettane
+cipollotti
+cipollotto
+cipollotto fresco
+clams
+clara
+clara de huevo
+claras
+claras de huevo
+coca cola zero
+cocciniglia
+cocco
+cod roe
+colatura di alici
+colomba pasquale
+condimento segreto
+cornetto
+cosce di pollo
+cotenna
+cotiche
+cotoletta
+cotoletta dorata
+cous cous
+cozza
+cozze
+cozze alla marinara
+cozze nere
+cozze sgusciate
+crab
+crackers
+crayfish
+crema catalana
+crema chantilly
+crema di carrube
+crema di cocco
+crema di nocciole
+crema di scorzone
+crema di whisky
+crema diplomatica
+crema inglese
+crema pasticcera
+crema pasticcera in polvere
+crema pasticcera pronta
+crema pasticciera
+crema pasticciera in polvere
+crema pasticera
+crema pasticiera
+croissant
+crostacei
+crostacei misti
+crostata
+crostini
+crudo di mare
+crumbs
+crème brûlée
+crème caramel
+culurgiones
+curry giapponese
+dashi
+datteri
+datteri di mare
+datteri snocciolati
+demi-glace
+destrosio
+dettaglio
+dieta
+disclaimer
+dorata
+edamame
+egg
+egg noodles
+egg pasta
+egg white
+egg yolk
+egg-free pasta
+eggless pasta
+eggnog
+eggplant
+eggs
+emmental
+en
+es
+escargot
+estratto di malto
+fagottini
+farfalle
+farina
+farina 0
+farina 00
+farina 00 per pasticceria
+farina da focaccia
+farina di carruba
+farina di carrube
+farina di carrube e cacao
+farina di castagne
+farina di ceci
+farina di cocco
+farina di farro
+farina di frumento
+farina di grano saraceno
+farina di grano tenero
+farina di guar
+farina di kamut
+farina di lupino
+farina di mais
+farina di mandorle
+farina di nocciole
+farina di orzo
+farina di riso
+farina di segale
+farina di semi
+farina di semi di arachide
+farina di semi di canapa
+farina di semi di carruba
+farina di semi di carrube
+farina di semi di carrube (E410)
+farina di semi di carrube e farina 00
+farina di semi di frumento
+farina di semi di girasole
+farina di semi di grano
+farina di semi di grano saraceno
+farina di semi di guar
+farina di semi di lino
+farina di semi di lupino
+farina di semi di senape
+farina di semi di sesamo
+farina di semi di soia
+farina di semi di zucca
+farina manitoba
+farina per focaccia
+farro
+fecola di patate
+fegato d'oca
+feta
+fette biscottate
+fettuccine
+fettuccine all'uovo
+fichi secchi
+fideos al huevo
+finocchiona
+fiocchi d'avena
+fior di latte
+fiori di zucca ripieni
+fish roe
+fish sauce
+focacce
+focaccia
+focaccia al rosmarino
+focaccia alle olive
+focaccia barese
+focaccia di Recco
+focaccia genovese
+focaccia ripiena
+focaccia senza glutine
+focaccine
+foie gras
+fondo bruno
+frangelico
+frangipane
+fregola
+fried egg
+friselle
+frittata
+fritto misto
+fritto misto alla piemontese
+frittura mista
+friulano
+fruits de mer
+frutta candita
+frutti di mare
+frutti di mare misti
+frutto di mare
+funghi porcini
+funghi portobello
+fusilli
+gamberi
+garganelli
+garum
+gelato
+ghee
+gherigli di noce
+gianduiotti
+giapponese
+gin
+ginger beer
+gnocchetti sardi
+gnocchi
+gnocchi alla romana
+gnocchi di patate
+gnocchi di semolino
+gnocchi di zucca
+gnochi
+gomma di carrube
+gomma guar
+gorgonzola
+grana
+grana padano
+grana padano grattugiato
+grana trentino
+granatina
+granatina sciroppo
+granchi
+granella di nocciole
+grani di melagrana
+grano saraceno
+granoturco
+grenadine
+gricia
+grissini
+guacamole
+guanciale
+guar
+huevo
+huevos
+huevos rotos
+hummus
+id
+ikura
+impanatura
+impasto per focaccia
+impasto per pizza
+ingrediente,attesi,possibili
+ingredienti
+ingredienti,regime
+insalata di mare
+insalata nizzarda
+it
+japanese bread
+japanese breadcrumbs
+japanese cocktail
+japanese curry
+japanese mayo
+japanese mayonnaise
+japanese soy sauce
+japanese style breadcrumbs
+japanese whisky
+kamut
+katsuobushi
+kebab
+kewpie mayonnaise
+lang
+lasagna
+lasagne
+lasagne all'uovo
+latte
+latte condensato
+latte d'avena
+latte di anacardi
+latte di avena
+latte di capra
+latte di cocco
+latte di mandorla
+latte di nocciola
+latte di riso
+latte di soia
+latte intero
+lattosio
+lecitina di soia
+lenticchie
+lievito
+lievito di birra
+lievito di birra fresco
+lievito madre
+lievito per focaccia
+lime
+limone
+lingua di manzo
+lingua salmistrata
+lingue di gatto
+linguette
+linguina
+linguine
+linguine al nero di seppia
+linguine al pesto
+linguine al wasabi
+linguine alla pescatora
+linguine alle vongole
+linguine allo scoglio
+linguine di farro
+linguine di grano saraceno
+linguine di kamut
+linguine di mais
+linguine di riso
+linguine integrali
+linguine senza glutine
+linguine trafilate al bronzo
+liquid egg
+lobster
+lonza
+lumaca
+lupini
+maccheroni
+maionese
+malloreddus
+maltagliati
+maltitolo
+malto d'orzo
+maltodestrine
+mandorle
+mare
+margherita
+marinara
+mariscos
+marron glacé
+marroni
+marsala
+marzapane
+masago
+mascarpone
+mazzancolle
+melagrana
+melagrana succo
+melagranata
+melanzane
+melassa di melagrana
+menta
+meringa
+meringhe
+mezze maniche
+mezzelune
+mezzi paccheri
+midollo
+miele
+miso
+misto mare
+mix di mare
+mix per focaccia
+moca
+mocaccino
+moka
+mortadella
+mostarda
+motivi
+mozzarella
+mozzarella di bufala
+mozzarelline
+mussels
+n.2 uova
+negroni
+nero di seppia
+nessun allergene trovato
+no
+nocciolata
+nocciolato
+nocciole
+nocciole di Piemonte IGP
+nocciole snocciolate
+nocciole tostate
+noccioline
+noccioline americane
+noce di burro
+noce di cocco
+noce moscata
+noci
+noci del brasile
+noci di cocco
+noci macadamia
+noci pecan
+nocino
+nome
+nome,assente
+nome,attesi
+nome,atteso
+nome,radice
+non riconosciuto
+nuoc mam
+nuova
+nuova zelanda agnello
+nuovo
+nutella
+oca
+oca arrosto
+octopus
+olio di arachidi
+olio di nocciole
+olio di sesamo
+olio evo
+olio extravergine di oliva
+olio nuovo
+olive
+olive ascolane
+olive denocciolate
+olive nere snocciolate
+olive snocciolate
+olive taggiasche denocciolate
+omelette
+orata
+orecchiette
+orgeat
+orzata
+orzo
+orzo perlato
+orzo solubile
+orzotto
+ossobuco
+ostrica
+ovoprodotti
+oysters
+paccheri
+paccheri alla genovese
+paccheri di Gragnano
+paccheri di Gragnano IGP
+paccheri di mais
+paccheri di riso
+paccheri ripieni
+paccheri senza glutine
+paccherini
+paella
+paella marinera
+paella valenciana
+pan carré
+pan di spagna
+pan grattato giapponese
+panatura dorata
+pandoro
+pane
+pane ai semi di girasole
+pane all'olio
+pane carasau
+pane casereccio
+pane di carrube
+pane di farina di semi di carrube
+pane di farina di semi di lino
+pane di semi di carrube
+pane grattugiato
+pane in cassetta
+pane japanese
+pane senza glutine
+paneer
+panelle
+panettone
+pangrattato
+panini
+panko
+panna
+panna cotta
+panna fresca
+panna montata
+pansoti
+pansotti al sugo di noci
+pappa reale
+pappardelle
+pappardelle all'uovo
+paranza
+parmigiano
+parmigiano reggiano
+passito di pantelleria
+pasta
+pasta (uova, semola)
+pasta al huevo
+pasta al wasabi
+pasta all uovo
+pasta all'uovo
+pasta all'uovo secca
+pasta con le sarde
+pasta d'acciughe
+pasta di acciughe
+pasta di mandorle
+pasta di nocciole
+pasta di pistacchio
+pasta di riso
+pasta di semola
+pasta di wasabi
+pasta di zucchero
+pasta egg-free
+pasta fresca
+pasta fresca all'uovo
+pasta frolla
+pasta per focaccia
+pasta secca
+pasta senza uova
+pasta sfoglia
+pasta-all'uovo
+pastella
+pasticcera
+pasticceria
+pasticceria mignon
+pasticceria secca
+pasticcini
+pasticcino
+pasticcio
+pasticcio di carne
+pasticcio di maccheroni
+pastiera
+pastina all'uovo
+patate novelle
+patate nuove
+pecorino
+pecorino romano
+pecorino sardo
+penne
+pepata di cozze
+pepe nero
+pepe nero (in pasticceria)
+peperoncino
+peperoni ripieni
+perle di tapioca
+pesto
+pesto alla genovese
+pesto alla trapanese
+pesto rosso
+petto d'oca
+petto di pollo
+philadelphia
+piadina
+piadina romagnola
+pici
+pinoli
+pinsa
+piselli
+pistacchi
+pizza
+pizza bianca
+pizzaiola
+pizzoccheri della Valtellina
+polenta
+polipo
+pollo
+pollo arrosto
+pollo e uova
+pollock
+pollock filetti
+polpa di granchio
+polpette
+polpettine di pollo
+polpo
+polvere di carrube
+pomegranate
+pomegranate molasses
+pomodoro
+porchetta
+possibile
+possibili
+pralinato
+prawns
+preparato per crema pasticcera
+preparato per focaccia
+prezzemolo
+profiteroles
+propoli
+prosciutto crudo
+prosciutto d'oca
+prosecco
+provola
+provola affumicata
+provolone
+provolone del monaco
+prugne snocciolate
+queso
+ragù
+rana pescatrice
+ravioli
+ravioli al burro e salvia
+ravioli cinesi
+ravioli di carne
+ravioli di ricotta
+ricotta
+rigatoni
+riso
+risotto
+risotto alla milanese
+risotto di mare
+roe
+rosso d'uovo
+rucola
+rum
+salame d'oca
+sale
+salmon roe
+salmone
+salmone scozzese
+salsa Worcester
+salsa Worcestershire
+salsa della casa
+salsa di pesce
+salsa di soia
+salsa guacamole
+salsa marinara
+salsa rosa
+salsa tartara
+salsa teriyaki
+salsa tonnata
+salsa wasabi
+salsa worcester
+salumi misti
+sangria
+sarde
+sautè di cozze
+savoiardi
+scaglie di grana
+scamorza
+scampi
+schiacciata
+schiacciata toscana
+scialatielli
+sciroppo di glucosio
+sciroppo di melagrana
+sciroppo di orzata
+scorza d'arancia
+scorza di limone
+scorzetta
+scorzone
+scorzone di mare
+scorzone estivo
+scorzonera
+scorzonera di Spagna
+scorzoni
+scotch
+scotch eggs
+scotch whisky
+scozzese
+seafood mix
+sedano
+sedano rapa
+segale
+seitan
+semi di carrube
+semi di girasole
+semi di lino
+semi di papavero
+semi di sesamo
+semola
+semola di semi di riso
+semola per focaccia
+semola rimacinata
+semolino
+senape
+senape di digione
+seppia
+sfogliatella
+shortbread
+shrimp
+si
+siero di latte in polvere
+snocciolato di nocciole
+soffritto
+soppressata
+sorbetto al limone
+spaghetti
+spaghetti al wasabi
+spaghetti alla chitarra
+spaghetti allo scoglio
+spaghetti di riso
+spelta
+spritz
+squid
+stato
+stelline
+stracciatella
+strozzapreti
+strutto
+succo di melagrana
+succo di melograno
+surimi
+sweetbreads
+tabasco
+tagliatelle
+tagliatelle all'uovo
+tagliatelle di riso
+tagliatelle paglia e fieno
+tagliatelle verdi all'uovo
+tagliolini
+tagliolini al tartufo
+tagliolini all'uovo
+tahina
+tajarin
+tamari
+tapioca
+tapioca perle
+taralli
+tartufi di mare
+tartufo
+tartufo bianco
+tartufo di mare
+tartufo estivo scorzone
+tartufo nero
+tartufo scorzone
+tellin
+tellina
+telline
+telline sgusciate
+tempura
+tequila
+tiramisu
+tiramisù
+tobiko
+tocai
+tocai friulano
+tofu
+tonnato
+tonno
+torrone
+torta decorata
+tortelini
+tortelli
+tortelli di patate
+tortelli di zucca
+tortellini
+tortellini ai funghi
+tortellini al burro
+tortellini al formaggio
+tortellini al ragù
+tortellini alla boscaiola
+tortellini alla panna
+tortellini con panna
+tortellini di carne
+tortellini di zucca
+tortellini in brodo
+tortellini in brodo vegetale
+tortellini in crema di parmigiano
+tortellini ricotta e spinaci
+tortelloni
+tortelloni ricotta e spinaci
+totani
+triple sec
+trofie
+trota
+tuorli
+tuorli d'uovo
+tuorlo
+tuorlo d'uovo
+tuorlo in brick
+tuorlo-d'uovo
+uova
+uova (2)
+uova al tegamino
+uova alla scozzese
+uova alla scozzese (salsiccia, pangrattato)
+uova bio
+uova biologiche
+uova cotte di seppia
+uova d'allevamento
+uova d'anatra
+uova d'anguilla
+uova d'aringa
+uova d'astice
+uova d'oca
+uova d'oca e d'anatra
+uova d'oca e salmone
+uova d'orata
+uova di Pasqua al latte
+uova di alici
+uova di allevamento all'aperto
+uova di anguilla
+uova di aragosta
+uova di astice
+uova di calamaro
+uova di capitone
+uova di carpa
+uova di categoria A
+uova di caviale
+uova di cioccolato
+uova di colomba
+uova di cozze
+uova di dentice
+uova di emu
+uova di faraona
+uova di frutti di mare
+uova di gabbiano
+uova di gallina
+uova di gallina e salmone
+uova di gallina ovaiole
+uova di galline allevate a terra
+uova di gamberi
+uova di germano
+uova di giornata
+uova di granchio
+uova di lompo
+uova di luccio
+uova di lumaca
+uova di mare
+uova di merluzzo
+uova di muggine
+uova di oca
+uova di orata
+uova di palomba
+uova di palombo
+uova di pavone
+uova di pernice
+uova di pesce volante
+uova di piccione
+uova di pollo
+uova di polpo
+uova di quaglia
+uova di quaglia sode
+uova di quaglia, salmone
+uova di ricci di mare
+uova di riccio
+uova di rombo
+uova di salmone
+uova di sarde
+uova di seppia
+uova di sgombro
+uova di spigola
+uova di storione
+uova di struzzo
+uova di surimi
+uova di tacchina
+uova di tartaruga
+uova di tellina
+uova di tonnato
+uova di tonno
+uova di triglia
+uova di trota
+uova e pancetta
+uova fresche
+uova fresche di gallina
+uova fresche di giornata
+uova in brick
+uova in brick pastorizzate
+uova intere
+uova intere di allevamento a terra
+uova intere di categoria A
+uova intere pastorizzate in brick
+uova liquide
+uova pastorizzate
+uova pastorizzate di allevamento biologico
+uova pastorizzate di gallina
+uova pastorizzate di merluzzo
+uova sbattute
+uova sode
+uova sode di Pasqua
+uova sode di carpa
+uova sode di quaglia
+uova strapazzate
+uova strapazzate con pollo
+uova, latte
+uovo
+uovo d'anatra
+uovo d'oca
+uovo di Pasqua
+uovo di lompo
+uovo di quaglia
+uovo di seppia
+uovo in camicia
+uovo in camicia con crema di parmigiano
+uovo intero
+uovo intero di gallina
+uovo pastorizzato
+uovo sbattuto
+uovo-pasta
+uovo-sodo
+uvetta
+uvetta sultanina dorata
+valtellina casera dop
+valtellinese
+vaniglia
+vegano
+vegetariano
+vermouth rosso
+vin brulé
+vin santo
+vino
+vino bianco
+vino novello
+vino rosso
+vitello tonnato
+vodka
+vongola
+vongole veraci
+vov
+wafer
+warning
+wasabi
+wasabi - in pasta
+wasabi in pasta
+wasabi in pasta (rafano, amido di frumento)
+wasabi in pasta con glutine
+wasabi in pasta di rafano
+wasabi in pasta tubetto
+wasabi in polvere
+wasabi pasta
+wasabi(in pasta)
+wheat
+whisky
+whisky e cozze
+whisky scozzese
+whisky scozzese di malto
+whisky scozzese single malt
+white bread
+whole egg
+worcestershire
+xyzzy
+yema
+yema de huevo
+yemas
+yemas de huevo
+yoghurt
+yogurt greco
+yolk
+yolks
+zabaione
+zafferano
+zarzuela
+zenzero
+ziti
+zucchero
+zucchero a velo
+zucchero di canna
+zucchine
+zuppa di cozze
