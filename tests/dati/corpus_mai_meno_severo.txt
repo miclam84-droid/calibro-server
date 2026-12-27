@@ -2,11 +2,14 @@
 /v1/allergeni/deduci
 /v1/dieta/deduci
 /v1/ricetta/r1/allergeni
+0% glutine
 2 uova
 3uova
 Benedictine
+COZZE
 Cacciucco
 Coca-Cola
+Cozze
 Crema pasticcera
 E120
 E410
@@ -33,7 +36,10 @@ Pollo al curry
 Polpette di melanzane
 Possibile
 Ravioli di ricotta
+SENZA GLUTINE
+Scotch Egg
 Scotch egg
+Senza Glutine
 Spaghetti aglio e olio
 Spaghetti alle Cozze
 Spaghetti alle vongole
@@ -51,6 +57,8 @@ Worcester sauce
 Worcestershire sauce
 Zucchine ripiene
 Zucchine ripiene di riso
+a basso contenuto di glutine
+a ridotto contenuto di glutine
 acciughe
 aceto balsamico
 aceto di mele
@@ -62,6 +70,7 @@ addensante: farina di semi di carrube
 advocaat
 affettati
 aglio
+agnello scozzese
 agnolotti
 agnolotti al plin
 agnolotti al sugo d'arrosto
@@ -128,8 +137,15 @@ bianchetti
 bianco d'uovo
 bignè
 birra
+birra a basso contenuto di glutine
+birra deglutinata
+birra gluten free
+birra senza glutine
 biscotti
+biscotti scozzesi
+biscotti senza glutine aggiunto
 biscotti senza glutine con uova
+biscuit crumbs
 bisque
 bizcocho
 blanc d'oeuf
@@ -156,6 +172,7 @@ brodo di pollo
 bruschetta
 bubble tea
 bucatini
+bucatini all'amatriciana
 bulgur
 burger
 burrata
@@ -192,6 +209,7 @@ cangrejo
 cannella
 cannelloni
 cannelloni di magro
+cannelloni ripieni
 cannolicchi
 cannolo siciliano
 canocchie
@@ -263,6 +281,8 @@ cod roe
 colatura di alici
 colatura di alici di Cetara
 colomba pasquale
+con poco glutine
+conchiglioni ripieni
 condimento segreto
 contiene glutine
 cookie crumbs
@@ -277,9 +297,16 @@ cous cous
 cozza
 cozze
 cozze alla marinara
+cozze alla scozzese
+cozze di Taranto
+cozze e vongole
+cozze gratinate
 cozze nere
 cozze pelose
+cozze scozzese
+cozze scozzesi
 cozze sgusciate
+cozzette
 crab
 crackers
 crayfish
@@ -312,6 +339,7 @@ crostini
 crudo di mare
 crumble
 crumbs
+crumbs di biscotto
 crumbs of feta
 crème brûlée
 crème caramel
@@ -327,6 +355,7 @@ dashi
 datteri
 datteri di mare
 datteri snocciolati
+deglutinato
 demi-glace
 destrosio
 dettaglio
@@ -361,6 +390,8 @@ en
 ensaimada
 es
 escargot
+esente da glutine
+esente glutine
 estratto di malto
 fagottini
 farfalle
@@ -387,6 +418,7 @@ farina di mandorle
 farina di nocciole
 farina di orzo
 farina di riso
+farina di riso senza glutine
 farina di segale
 farina di semi
 farina di semi di arachide
@@ -416,6 +448,7 @@ fegato d'oca
 feta
 fette biscottate
 fettuccine
+fettuccine Alfredo
 fettuccine all'uovo
 fichi secchi
 fideos al huevo
@@ -443,6 +476,8 @@ formaggio senza lattosio
 formaggio vegano
 frangelico
 frangipane
+free from gluten
+free of gluten
 fregola
 fried egg
 friselle
@@ -480,13 +515,28 @@ gin
 ginger beer
 gingerbread
 gluten
+gluten  free
 gluten free
 gluten free breadcrumbs
+gluten removed
 gluten-free
 gluten-free bread
+glutenfree
+glutenfrei
+glutine
+glutine 0 %
+glutine 0%
+glutine < 20 ppm
+glutine <20 ppm
+glutine assente
 glutine di frumento
+glutine inferiore a 20 ppm
+glutine rimosso
+glutine vitale di frumento
+glutine: assente
 gnocchetti sardi
 gnocchi
+gnocchi al pomodoro
 gnocchi alla romana
 gnocchi alla sorrentina
 gnocchi di patate
@@ -496,6 +546,7 @@ gnochi
 gomma di carrube
 gomma guar
 gorgonzola
+graham cracker crumbs
 grana
 grana padano
 grana padano grattugiato
@@ -557,7 +608,9 @@ lait
 lang
 langostinos
 lasagna
+lasagna vegetariana
 lasagne
+lasagne al forno
 lasagne all'uovo
 lasagne ripiene
 latte
@@ -578,6 +631,9 @@ leche
 leche sin lactosa
 lecitina di soia
 lenticchie
+libero da glutine
+libre de gluten
+libre de glúten
 lievito
 lievito di birra
 lievito di birra fresco
@@ -591,9 +647,11 @@ lingue di gatto
 linguette
 linguina
 linguine
+linguine al limone
 linguine al nero di seppia
 linguine al pesto
 linguine al wasabi
+linguine alla Nerano
 linguine alla pescatora
 linguine alle vongole
 linguine allo scoglio
@@ -610,6 +668,7 @@ linguine trafilate al bronzo
 liquid egg
 lobster
 lonza
+low gluten
 lumaca
 lupini
 lupini di mare
@@ -626,6 +685,7 @@ malto d'orzo
 maltodestrine
 mandorle
 mantequilla
+manzo scozzese
 mare
 margarina
 margherita
@@ -653,6 +713,7 @@ merengue
 meringa
 meringhe
 mezze maniche
+mezze maniche alla carbonara
 mezzelune
 mezzelune di ricotta
 mezzi paccheri
@@ -681,11 +742,15 @@ mussels
 n.2 uova
 nata
 natillas
+naturalmente privo di glutine
+naturalmente senza glutine
 navajas
 negroni
 nero di seppia
 nessun allergene trovato
 no
+no gluten
+no glutine
 nocciolata
 nocciolato
 nocciole
@@ -711,6 +776,7 @@ nome,assente
 nome,attesi
 nome,atteso
 nome,radice
+non contiene glutine
 non riconosciuto
 nougat
 nuoc mam
@@ -725,6 +791,8 @@ oca arrosto
 octopus
 oeuf
 oeufs
+ohne Gluten
+ohne gluten
 olio di arachidi
 olio di nocciole
 olio di sesamo
@@ -761,19 +829,24 @@ paccheri
 paccheri ai frutti di mare
 paccheri al forno
 paccheri al pomodoro
+paccheri al ragù
 paccheri alla Nerano
 paccheri alla genovese
 paccheri alla sorrentina
 paccheri allo scarpariello
+paccheri con le cozze
 paccheri con ricotta
 paccheri di Gragnano
 paccheri di Gragnano IGP
+paccheri di gragnano IGP
 paccheri di mais
 paccheri di riso
+paccheri e patate
 paccheri gratinati
 paccheri ripieni
 paccheri ripieni al forno
 paccheri ripieni alla sorrentina
+paccheri ripieni di ricotta
 paccheri ripieni in bianco
 paccheri senza glutine
 paccherini
@@ -790,6 +863,7 @@ pan sin gluten
 panatura dorata
 pandoro
 pane
+pane a basso contenuto di glutine
 pane ai semi di girasole
 pane all'olio
 pane carasau
@@ -801,7 +875,9 @@ pane di semi di carrube
 pane grattugiato
 pane in cassetta
 pane japanese
+pane no glutine
 pane senza glutine
+pane zero glutine
 paneer
 panelle
 panettone
@@ -809,6 +885,7 @@ pangrattato
 pangrattato senza glutine
 panini
 panko
+panko crumbs
 panna
 panna cotta
 panna di soia
@@ -827,41 +904,79 @@ parmigiano reggiano
 passito di pantelleria
 pasta
 pasta (uova, semola)
+pasta aglio olio e peperoncino
+pasta al burro
 pasta al forno
 pasta al huevo
+pasta al pesto
+pasta al pomodoro
+pasta al ragù
+pasta al sugo
+pasta al tonno
 pasta al wasabi
 pasta all uovo
 pasta all'amatriciana
 pasta all'uovo
 pasta all'uovo secca
+pasta alla carbonara
+pasta alla genovese
+pasta alla gricia
 pasta alla norma
+pasta alla puttanesca
+pasta brisé
 pasta brisée
+pasta cacio e pepe
+pasta choux
 pasta con le sarde
+pasta corta
 pasta d'acciughe
 pasta di acciughe
+pasta di grano duro
 pasta di mandorle
 pasta di nocciole
+pasta di olive
 pasta di pistacchio
 pasta di riso
+pasta di salame
 pasta di semola
+pasta di sesamo
 pasta di wasabi
 pasta di zucchero
+pasta e broccoli
+pasta e cavolfiore
 pasta e ceci
+pasta e cozze
 pasta e fagioli
+pasta e lenticchie
+pasta e patate
+pasta e piselli
+pasta e provola
+pasta e zucca
 pasta egg-free
 pasta farcita
+pasta free from gluten
 pasta fresca
 pasta fresca all'uovo
+pasta fresca di semola
 pasta fresca senza uova
 pasta fresca sin huevo
 pasta frolla
+pasta gluten free
+pasta in bianco
+pasta integrale
+pasta lunga
 pasta madre
+pasta mista
+pasta no glutine
+pasta patate e provola
 pasta per focaccia
 pasta ripiena
 pasta secca
+pasta senza glutine
 pasta senza glutine e senza uova
 pasta senza uova
 pasta sfoglia
+pasta zero glutine
 pasta-all'uovo
 pastella
 pasticcera
@@ -884,7 +999,9 @@ pecorino sardo
 penne
 penne al pomodoro
 penne all'arrabbiata
+penne alla vodka
 penne farcite
+pennette al salmone
 pepata di cozze
 pepe nero
 pepe nero (in pasticceria)
@@ -933,6 +1050,7 @@ pomegranate molasses
 pomodoro
 porchetta
 porras
+porridge scozzese
 possibile
 possibili
 pralinato
@@ -941,7 +1059,9 @@ prawns
 preparato per crema pasticcera
 preparato per dolci senza glutine
 preparato per focaccia
+preparato senza glutine
 prezzemolo
+privo del glutine
 profiteroles
 propoli
 prosciutto crudo
@@ -954,6 +1074,8 @@ provolone del monaco
 prugne snocciolate
 pulpo a la gallega
 purpetielli
+può contenere glutine
+può contenere tracce di glutine
 pâtes aux oeufs
 queso
 queso sin lactosa
@@ -975,6 +1097,7 @@ ricci di mare
 ricotta
 ricotta di pecora
 rigatoni
+rigatoni al ragù
 rigatoni alla sorrentina
 rigatoni ripieni
 riso
@@ -1002,6 +1125,7 @@ salsa della casa
 salsa di pesce
 salsa di pomodoro senza glutine
 salsa di soia
+salsa di soia senza glutine
 salsa guacamole
 salsa marinara
 salsa rosa
@@ -1012,10 +1136,12 @@ salsa wasabi
 salsa worcester
 salumi misti
 sangria
+sans gluten
 sans oeufs
 sarde
 sarde a beccafico
 sautè di cozze
+sauté di cozze
 savoiardi
 scaglie di grana
 scamorza
@@ -1024,6 +1150,7 @@ scarpariello
 schiacciata
 schiacciata toscana
 scialatielli
+scialatielli ai frutti di mare
 scialatielli senza glutine
 sciroppo di glucosio
 sciroppo di melagrana
@@ -1041,12 +1168,16 @@ scotch
 scotch eggs
 scotch whisky
 scozzese
+scozzesi
 scrambled eggs with cheese
 seafood mix
 sedano
 sedano rapa
 segale
 seitan
+seitan (glutine di frumento)
+sem gluten
+sem glúten
 semi di carrube
 semi di girasole
 semi di lino
@@ -1059,24 +1190,30 @@ semola rimacinata
 semolino
 senape
 senape di digione
+senza  glutine
 senza crostacei
 senza frutta a guscio
 senza glutine
+senza glutine aggiunto
 senza glutine con farina 00
 senza latte e con uova
 senza latticini
 senza lattosio
+senza tracce di glutine
 senza uova e con latte
+senza-glutine
 sepia a la plancha
 seppia
 sfogliatella
 sfogliatella senza glutine
 shortbread
+shortbread scozzese
 shrimp
 si
 siero di latte in polvere
 sin frutos secos
 sin gluten
+sin glúten
 sin huevos
 sin lactosa
 sin lácteos
@@ -1089,6 +1226,7 @@ sostituto dell'uovo
 spaghetti
 spaghetti aglio e olio
 spaghetti aglio, olio e peperoncino
+spaghetti al pesto
 spaghetti al pomodoro
 spaghetti al wasabi
 spaghetti alla Nerano
@@ -1098,6 +1236,8 @@ spaghetti alla puttanesca
 spaghetti alle vongole
 spaghetti allo scarpariello
 spaghetti allo scoglio
+spaghetti con le cozze
+spaghetti cozze e pecorino
 spaghetti di riso
 spaghetti integrali
 spaghetti ripieni
@@ -1108,6 +1248,7 @@ spritz
 squid
 stato
 stelline
+stelline in brodo
 stoccafisso
 stracciatella
 strozzapreti
@@ -1119,6 +1260,7 @@ surimi
 sweetbreads
 tabasco
 tagliatelle
+tagliatelle al ragù
 tagliatelle all'uovo
 tagliatelle di riso
 tagliatelle paglia e fieno
@@ -1129,10 +1271,13 @@ tagliolini al tartufo
 tagliolini all'uovo
 tahina
 tajarin
+tajarin al tartufo
 tamari
+tamari senza glutine
 tapioca
 tapioca perle
 taralli
+tartan scozzese
 tartufi di mare
 tartufo
 tartufo bianco
@@ -1159,6 +1304,7 @@ torrone
 torrone alle nocciole
 torta decorata
 torta di nocciole senza glutine
+torta scozzese
 tortano
 tortelini
 tortellacci
@@ -1307,8 +1453,10 @@ uova pastorizzate di allevamento biologico
 uova pastorizzate di gallina
 uova pastorizzate di merluzzo
 uova sbattute
+uova scozzesi
 uova senza glutine
 uova sode
+uova sode alla scozzese
 uova sode di Pasqua
 uova sode di carpa
 uova sode di quaglia
@@ -1316,6 +1464,7 @@ uova strapazzate
 uova strapazzate con pollo
 uova, latte
 uovo
+uovo alla scozzese
 uovo d'anatra
 uovo d'oca
 uovo di Pasqua
@@ -1328,6 +1477,8 @@ uovo intero
 uovo intero di gallina
 uovo pastorizzato
 uovo sbattuto
+uovo scozzese
+uovo sodo alla scozzese
 uovo vegano
 uovo-pasta
 uovo-sodo
@@ -1339,6 +1490,7 @@ vaniglia
 vegan cheese
 vegano
 vegetariano
+vermicelli alle vongole
 vermouth rosso
 vin brulé
 vin santo
@@ -1356,10 +1508,13 @@ warning
 wasabi
 wasabi - in pasta
 wasabi in pasta
+wasabi in pasta (con glutine)
 wasabi in pasta (rafano, amido di frumento)
 wasabi in pasta con glutine
 wasabi in pasta di rafano
+wasabi in pasta senza glutine
 wasabi in pasta tubetto
+wasabi in pasta, contiene glutine
 wasabi in polvere
 wasabi pasta
 wasabi(in pasta)
@@ -1369,8 +1524,10 @@ whisky e cozze
 whisky scozzese
 whisky scozzese di malto
 whisky scozzese single malt
+whiskyscozzese
 white bread
 whole egg
+without gluten
 worcestershire
 xyzzy
 yema
@@ -1389,7 +1546,9 @@ zamburiñas
 zarzuela
 zenzero
 zeppole senza uova
+zero glutine
 ziti
+ziti spezzati
 zucchero
 zucchero a velo
 zucchero di canna

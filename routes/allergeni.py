@@ -244,7 +244,9 @@ _RE_RADICI_DENTRO = (
 # (D4): curry giapponese = addensato con un roux di farina di frumento: Glutine certo, la scelta
 # prudente (esistono versioni senza glutine: le dichiara il ristoratore).
 _RE_PIATTI_ESPLICITI = (
-    (r"\buova\s+alla\s+scozzese\b|\bscotch\s+eggs?\b", " uova salsiccia pangrattato "),
+    # verifica interna #867 (N7): tutte le varianti («uovo/uova (sode) (alla) scozzese/i», «scotch eggs»)
+    (_RE_UOVA_SCOZZESI := r"\buov[ao]\s+(?:sod[aeio]\s+)?(?:alla\s+)?scozzes[ei]\b|\bscotch\s+eggs?\b",
+     " uova salsiccia pangrattato "),
     (r"\bjapanese\s+curry\b|\bcurry\s+giappones[ei]\b", " roux curry "),
 )
 _RE_FF_NON_RICONOSCE = _RE_FF_NON_RICONOSCE | {_RE_WASABI_IN_PASTA} | {p for p, _r in _RE_RADICI_DENTRO}
@@ -1200,10 +1202,13 @@ def _testa(nome):
 # Glutine ma restano da verificare.
 _RE_PAROLE_STRANIERE = re.compile(r"\b(?:claras?\s+de\s+huevos?|eggs?|huevos?|yolks?|yemas?|breads?|breadcrumbs?|"
                                   r"crumbs?|glutine|gluten)\b")
-_RE_CONNETTIVI = re.compile(r"\b(?:de|del|al|of|the|and|y|e|di|d)\b|[^a-zàâäèéêëìîïòóôöùûüç' ]")
+# «%» resta (verifica interna #867, N8): «glutine 0%», «0% glutine» non sono negazioni note → da verificare
+_RE_CONNETTIVI = re.compile(r"\b(?:de|del|al|of|the|and|y|e|di|d)\b|[^a-zàâäèéêëìîïòóôöùûüç' %]")
 
 
 def _riconosciuto(nome):
+    if _pasta_da_verificare(nome):
+        return False
     basso = " " + (nome or "").lower() + " "
     if _RE_PAROLE_STRANIERE.search(basso):
         resto = _RE_CONNETTIVI.sub(" ", _RE_PAROLE_STRANIERE.sub(" ", basso)).strip()
@@ -1323,14 +1328,27 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
                                    + list(_generici(nome_piatto, nomi).items())):
         if aid not in certi and aid not in possibili:
             possibili[aid] = (termine, motivo)
+    # verifica interna #867, giro 2 (N6): formato di pasta + «ripien…/farcit…» = pasta ripiena: Uova e
+    # Latte possibili come tortellini e ravioli
+    for nome in nomi:
+        norm = _normalizza(nome)[0]
+        m = _RE_RIPIENO.search(norm) if _RE_FORMATO_PASTA.search(norm) else None
+        if m:
+            for aid, motivo in ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)):
+                if aid not in certi and aid not in possibili:
+                    possibili[aid] = (nome.strip(), motivo)
     insufficiente, visti = [], set()
     for nome in nomi:
         chiave = nome.lower()
         if chiave in visti:
             continue
         visti.add(chiave)
+        norm = _normalizza(chiave)[0]
         if (_RE_COMPOSTO.search(" " + chiave + " ") or _RE_COMPOSTO_LIQUORI.search(" " + chiave + " ")
-                or _testa(chiave).startswith(_TESTE_COMPOSTO)):
+                or _testa(chiave).startswith(_TESTE_COMPOSTO)
+                # N6: pasta ripiena (il ripieno non è dichiarato) e «crumbs» da solo = prodotto composto
+                or _RE_COMPOSTO_PASTA.search(" " + chiave + " ")
+                or (_RE_FORMATO_PASTA.search(norm) and _RE_RIPIENO.search(norm))):
             insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_COMPOSTO, lang)})
         elif not _riconosciuto(nome):
             insufficiente.append({"ingrediente": nome,
@@ -1655,7 +1673,7 @@ _RE_DIETA_CARNE = re.compile(
     r"\bcocciniglia\b|\bcarminio\b|\be\s?120\b|"
     # revisione interna #867: uova alla scozzese / Scotch egg (salsiccia); tortellini in brodo
     # (ricetta depositata a Bologna: maiale, prosciutto, mortadella, vedi _RE_COMPOSIZIONE_IGNOTA_VOCE)
-    r"\buova\s+alla\s+scozzese\b|\bscotch\s+eggs?\b|\btortellin\w*\s+in\s+brodo\b|"
+    + _RE_UOVA_SCOZZESI + r"|\btortellin\w*\s+in\s+brodo\b|"
     r"\b(?:polpett|cotolett|scaloppin|spezzatin|tortellin|cappellett|agnolott|anolin|ripien)\w*\b"
     + _DIETA_SPEC + r"|\b(?:ham)?burger\b" + _DIETA_SPEC + r"(?<!veg burger)(?<!veggie burger)")
 # formaggi e altri prodotti animali che non sono carne né pesce: tolgono solo il vegano
@@ -1699,7 +1717,7 @@ _RE_COMPOSIZIONE_IGNOTA_VOCE = re.compile(
 _RE_FORMATO_PASTA = re.compile(
     r"\b(?:mezz[ei]\s+)?(?:pasta|spaghett\w*|penne|pennette|rigaton\w*|tonnarell\w*|linguin\w*|paccher\w*|"
     r"gnocc\w*|lasagn\w*|tagliatell\w*|fettuccin\w*|pappardell\w*|tagliolin\w*|tajarin|stellin\w*|"
-    r"bucatin\w*|vermicell\w*|capellin\w*)\b")
+    r"bucatin\w*|vermicell\w*|capellin\w*|conchiglion\w*)\b")
 _RE_RIPIENO = re.compile(r"\b(?:ripien|farcit)\w*")
 _RE_QUALIFICATORI_PASTA = re.compile(
     r"\btrafilat\w*\s+al\s+bronzo\b|\bintegral[ei]\b|\bsecc[ahie]\b|\bdi\s+semola(?:\s+di\s+grano\s+duro)?\b|"
@@ -1708,20 +1726,48 @@ _RE_SEPARATORI_PASTA = re.compile(
     r"[,;/()]|\s(?:e|ed|con|al|alla|alle|allo|ai|agli|in|a)\s|\b(?:all|d)'")
 
 
-def _pezzi_ignoti_pasta(voce):
-    """Pezzi non riconosciuti accanto a un formato di pasta (N2), [] se tutto è riconosciuto."""
+def _pezzi_pasta(voce):
+    """I pezzi accanto a un formato di pasta (tolti il formato e i qualificatori dell'impasto), oppure
+    None se il testo normalizzato non contiene un formato."""
     testo = _normalizza(voce)[0]
     if not _RE_FORMATO_PASTA.search(testo):
-        return []
+        return None
     resto = _RE_QUALIFICATORI_PASTA.sub(" ", _RE_FORMATO_PASTA.sub(" ", testo))
-    ignoti = []
+    pezzi = []
     for pezzo in _RE_SEPARATORI_PASTA.split(" " + resto + " "):
         parole = [w for w in re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", pezzo or "") if w not in _PAROLE_DA_SALTARE]
-        if parole and not _riconosciuto(" ".join(parole)):
-            ignoti.append(" ".join(parole))
-    return ignoti
+        if parole:
+            pezzi.append(" ".join(parole))
+    return pezzi
 
 
+def _pezzi_ignoti_pasta(voce):
+    """Pezzi non riconosciuti accanto a un formato di pasta (N2), [] se tutto è riconosciuto."""
+    return [p for p in (_pezzi_pasta(voce) or []) if not _riconosciuto(p)]
+
+
+# verifica interna #867, giro 2 (N6): l'esito ALLERGENI non deve essere più «sicuro» di master. Un
+# formato di pasta con ripieno, o con pezzi non riconosciuti («alla Nerano», «al forno», «alla
+# genovese»…), resta «da verificare» (informazione insufficiente), come su master quando il formato non
+# era riconosciuto. Per i due formati nuovi di questa PR (linguine, paccheri: su master sempre «da
+# verificare») resta sufficiente SOLO il formato da solo o con i qualificatori dell'impasto: «paccheri
+# al pomodoro», «linguine al limone», «paccheri e patate» restano da verificare come su master.
+_RE_FORMATI_NUOVI = re.compile(r"\b(?:mezz[ei]\s+)?(?:linguin\w*|paccher\w*)\b")
+
+
+def _pasta_da_verificare(voce):
+    pezzi = _pezzi_pasta(voce)
+    if pezzi is None:
+        return False
+    norm = _normalizza(voce)[0]
+    if _RE_RIPIENO.search(norm) or (pezzi and _RE_FORMATI_NUOVI.search(norm)):
+        return True
+    return any(not _riconosciuto(p) for p in pezzi)
+
+
+_RE_COMPOSTO_PASTA = re.compile(
+    r"\b(?:tortell|cappellett|cappellacc|agnolott|anolin|raviol|mezzelun|culurgion|casoncell|casunzie|"
+    r"pansot|cannellon)\w*|\bplin\b|(?<!bread )\bcrumbs?\b")
 _RE_NON_LA_FOCACCIA = re.compile(r"\b(?:farina|farine|semola|lievito)\s+(?:per|da)\s+$")
 _DIETA_MOTIVI = {
     "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",

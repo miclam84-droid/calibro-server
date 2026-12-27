@@ -6,7 +6,8 @@ Uso (da una copia del repo ferma su master b51ce06, mai dal ramo):
         tests/dati/riferimento_master_b51ce06.json
 
 Per ogni nome del corpus salva gli esiti VERI del motore di master: allergeni certi, possibili,
-informazione insufficiente e stato dei quattro regimi (senza e con nome del piatto). Il test poi
+informazione insufficiente («da verificare»), presenza dell'avviso e stato dei quattro regimi (senza e
+con nome del piatto). Il test poi
 confronta il ramo con questo file, non con una copia della logica di master."""
 import json
 import sys
@@ -22,6 +23,7 @@ def main(radice, corpus, uscita):
         out[n] = {"certi": sorted(r["allergeni"]),
                   "possibili": sorted(p["id"] for p in r["possibili"]),
                   "insufficiente": bool(r["informazione_insufficiente"]),
+                  "avviso": bool(r["warning"]),
                   "dieta": analizza_dieta([n])["stato"],
                   "dieta_con_nome": analizza_dieta([n], nome_piatto="Piatto")["stato"]}
     with open(uscita, "w", encoding="utf-8") as f:       # una riga per nome: diff leggibili

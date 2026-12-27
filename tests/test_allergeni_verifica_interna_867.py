@@ -106,3 +106,62 @@ def test_crumbs_composizione_ignota(nome):
 @pytest.mark.parametrize("nome", ["bread crumbs", "breadcrumbs"])
 def test_bread_crumbs_come_pangrattato(nome):
     assert 1 in _certi(nome) and _stato(nome)["vegano"] == "si", nome
+
+
+# ── Verifica interna, giro 2 (b44bcea): N6-N8 ─────────────────────────────────────────────
+def _insuff(nome):
+    return bool(analizza_allergeni([nome])["informazione_insufficiente"])
+
+
+def _presenti(nome):
+    r = analizza_allergeni([nome])
+    return set(r["allergeni"]) | {p["id"] for p in r["possibili"]}
+
+
+@pytest.mark.parametrize("nome", ["paccheri ripieni", "paccheri ripieni al forno", "paccheri ripieni in bianco",
+                                  "paccheri ripieni alla sorrentina", "linguine ripiene al forno",
+                                  "mezzi paccheri ripieni al forno", "conchiglioni ripieni", "pasta ripiena",
+                                  "rigatoni ripieni", "penne farcite"])
+def test_n6_formato_ripieno_uova_latte_possibili_e_da_verificare(nome):
+    assert {3, 7} <= _presenti(nome), nome
+    assert _insuff(nome), nome
+
+
+@pytest.mark.parametrize("nome", ["tortellini", "cappelletti", "ravioli", "agnolotti", "tortelli di zucca",
+                                  "culurgiones", "tortellini senza glutine", "crumbs"])
+def test_n6_pasta_ripiena_e_crumbs_restano_da_verificare(nome):
+    assert _insuff(nome), nome
+
+
+@pytest.mark.parametrize("nome", ["paccheri alla genovese", "paccheri alla Nerano", "paccheri alla sorrentina",
+                                  "paccheri gratinati", "paccheri al forno", "linguine alla Nerano",
+                                  "spaghetti alla Nerano", "pasta al forno", "linguine al limone",
+                                  "paccheri e patate", "paccheri al pomodoro", "linguine allo scoglio",
+                                  "paccheri di Gragnano"])
+def test_n6_formato_con_altre_parole_resta_da_verificare(nome):
+    # niente esito più «sicuro» di master: le parti non riconosciute restano da verificare
+    assert _insuff(nome), nome
+    assert 1 in _certi(nome), nome
+
+
+@pytest.mark.parametrize("nome", ["linguine", "paccheri", "mezzi paccheri", "paccherini", "linguine integrali",
+                                  "linguine trafilate al bronzo", "spaghetti", "spaghetti al pomodoro",
+                                  "spaghetti aglio e olio"])
+def test_n6_formato_da_solo_o_con_ingredienti_noti_resta_sufficiente(nome):
+    assert not _insuff(nome), nome
+
+
+@pytest.mark.parametrize("nome", ["uovo alla scozzese", "uovo scozzese", "uova scozzesi", "uova sode alla scozzese",
+                                  "uovo sodo alla scozzese", "Scotch Egg", "scotch eggs", "uova alla scozzese"])
+def test_n7_varianti_uova_alla_scozzese(nome):
+    assert {1, 3} <= _certi(nome) and 14 not in _certi(nome), nome
+    st = _stato(nome)
+    assert st["vegetariano"] == "no" and st["vegano"] == "no", (nome, st)
+
+
+@pytest.mark.parametrize("nome", ["glutine 0%", "0% glutine", "glutine 0 %"])
+def test_n8_glutine_zero_per_cento_non_e_una_negazione_nota(nome):
+    assert 1 in _certi(nome), nome
+    st = _stato(nome)
+    assert "si" not in (st["vegano"], st["vegetariano"], st["senza_lattosio"]), (nome, st)
+    assert _insuff(nome), nome
