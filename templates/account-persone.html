@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Persone — Matter Bench</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/matter3.css?v=5">
+<style>
+  /* HACCP T1 — Account → Persone: locali, membri, ruoli, inviti. Dati solo da /v1/locali con la
+     sessione; testo dell'utente e del server sempre con textContent, mai HTML. Tocchi ≥ 44 px. */
+  .pe-titolo{font-family:var(--display);font-weight:800;font-size:22px;margin:8px 0 0;color:var(--ink)}
+  .pe-intro{font-size:14px;color:var(--ink-soft);line-height:1.5;margin:8px 0 0}
+  .pe-card{margin-top:14px;background:var(--panel);border:1px solid var(--riga);border-radius:var(--r);padding:13px 14px}
+  .pe-card h2{font-family:var(--sans);font-weight:700;font-size:16px;margin:0;color:var(--ink);overflow-wrap:anywhere}
+  .pe-card h3{font-family:var(--sans);font-weight:700;font-size:14px;margin:16px 0 0;color:var(--ink)}
+  .pe-riga{font-size:13px;color:var(--ink-soft);line-height:1.5;margin:6px 0 0;overflow-wrap:anywhere}
+  .pe-chip{display:inline-block;font-size:12px;font-weight:600;border-radius:var(--r-pill);padding:3px 10px;background:var(--tint);color:var(--ink-soft);margin-top:6px}
+  .pe-membro{border-top:1px solid var(--riga);padding:10px 0 0;margin-top:10px}
+  .pe-az{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .pe-az .btn, .pe-form .btn{flex:1 1 140px;justify-content:center}
+  .btn, .pe-campo, .pe-sel{min-height:44px;box-sizing:border-box}
+  .pe-campo, .pe-sel{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--riga);border-radius:var(--r-sm);background:#fff;color:var(--ink)}
+  .pe-form label{display:block;font-size:13px;font-weight:600;color:var(--ink);margin:10px 0 4px}
+  .pe-rosso{background:var(--oxblood);border-color:var(--oxblood);color:#fff}
+  .pe-link{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all;background:var(--tint);padding:8px;border-radius:var(--r-sm);margin-top:8px}
+  .pe-msg{margin-top:14px;font-size:14px;line-height:1.5;color:var(--ink)}
+  .pe-msg.err{color:var(--oxblood)}
+  .pe-indietro{display:inline-flex;align-items:center;min-height:44px;font-weight:600;font-size:14px;color:var(--verde-testo);background:none;border:0;padding:0;cursor:pointer}
+  /* tocchi ≥ 44 px anche per il selettore della lingua e i collegamenti della testata (solo qui) */
+  #lang-switch{min-height:44px;min-width:44px}
+  .pe-briciola{display:inline-flex;align-items:center;min-height:44px;min-width:44px}
+  .topbar .wm{display:inline-flex;align-items:center;min-height:44px}
+  [hidden]{display:none !important}
+</style>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0E5A4F">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="Matter Bench — home">Matter<span class="bench">Bench</span></a>
+    <span class="eyebrow" data-i18n="tagline">la scienza del mestiere</span>
+  </div>
+</header>
+<main class="wrap">
+  <section class="section" aria-labelledby="pe-t">
+    <span class="eyebrow"><a class="pe-briciola" href="/account" data-i18n="pe_account">Account</a></span>
+    <h1 class="pe-titolo" id="pe-t" data-i18n="pe_titolo">Persone</h1>
+    <p class="pe-intro" data-i18n="pe_intro">Le persone del tuo locale e il loro ruolo. Ognuno entra con il proprio account, mai con un account in comune. In questa versione ci sono solo persone e ruoli: i registri non ci sono ancora.</p>
+    <div class="pe-msg" id="pe-msg" hidden role="status" aria-live="polite"></div>
+    <div id="pe-invito" hidden></div>
+    <div id="pe-vista" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+window.I18N_TITLE = {it:"Persone — Matter Bench", en:"People — Matter Bench", es:"Personas — Matter Bench"};
+window.I18N_DICT = {
+  tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
+  pe_account: {it:"Account", en:"Account", es:"Cuenta"},
+  pe_titolo: {it:"Persone", en:"People", es:"Personas"},
+  pe_intro: {it:"Le persone del tuo locale e il loro ruolo. Ognuno entra con il proprio account, mai con un account in comune. In questa versione ci sono solo persone e ruoli: i registri non ci sono ancora.",
+             en:"The people in your business and their role. Everyone signs in with their own account, never with a shared account. This version only has people and roles: records are not available yet.",
+             es:"Las personas de tu local y su rol. Cada una entra con su propia cuenta, nunca con una cuenta compartida. En esta versión solo hay personas y roles: los registros todavía no están disponibles."}
+};
+</script>
+<script src="/static/i18n-nuovo.js?v=2"></script>
+<script>
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function LL(o){ return (typeof window._L === "function") ? window._L(o) : o.it; }
+  function tok(){ try{ return localStorage.getItem("matter_token") || ""; }catch(e){ return ""; } }
+  function el(tag, cls, txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+  function bottone(txt, cls, fn){ var b=el("button", "btn" + (cls ? " " + cls : ""), txt); b.type="button"; b.addEventListener("click", fn); return b; }
+  function msg(t, err){ var m=$("pe-msg"); m.hidden=!t; m.textContent=t||""; m.className="pe-msg"+(err?" err":""); }
+  function data(iso){ if(!iso) return "—"; try{ return new Date(iso).toLocaleDateString(window._lang||"it"); }catch(e){ return iso; } }
+
+  var RUOLI = {
+    titolare_osa: {it:"Titolare (OSA, firma)", en:"Owner (food business operator, signs)", es:"Titular (operador alimentario, firma)"},
+    responsabile_haccp: {it:"Responsabile HACCP", en:"HACCP manager", es:"Responsable APPCC (HACCP)"},
+    operatore: {it:"Operatore", en:"Operator", es:"Operario"},
+    verificatore: {it:"Verificatore", en:"Verifier", es:"Verificador"},
+    consulente_lettura: {it:"Consulente (sola lettura)", en:"Consultant (read only)", es:"Consultor (solo lectura)"}
+  };
+  var TIPI = {
+    bar: {it:"Bar", en:"Bar", es:"Bar"}, ristorante: {it:"Ristorante", en:"Restaurant", es:"Restaurante"},
+    pizzeria: {it:"Pizzeria", en:"Pizzeria", es:"Pizzería"},
+    panificio_pasticceria: {it:"Panificio / pasticceria", en:"Bakery / pastry shop", es:"Panadería / pastelería"},
+    gelateria: {it:"Gelateria", en:"Ice-cream shop", es:"Heladería"}, gastronomia: {it:"Gastronomia", en:"Delicatessen", es:"Charcutería / comida preparada"},
+    altro: {it:"Altro", en:"Other", es:"Otro"}
+  };
+  var T = {
+    accedi: {it:"Accedi da Account per vedere le persone dei tuoi locali.", en:"Sign in from Account to see the people in your businesses.", es:"Inicia sesión desde Cuenta para ver a las personas de tus locales."},
+    err: {it:"Non è stato possibile completare l'operazione. Riprova tra poco.", en:"The operation could not be completed. Try again shortly.", es:"No se ha podido completar la operación. Inténtalo en breve."},
+    nessuno: {it:"Non fai ancora parte di nessun locale.", en:"You are not a member of any business yet.", es:"Todavía no formas parte de ningún local."},
+    nuovo: {it:"Nuovo locale", en:"New business", es:"Nuevo local"},
+    nome: {it:"Nome del locale", en:"Business name", es:"Nombre del local"},
+    indirizzo: {it:"Indirizzo (facoltativo)", en:"Address (optional)", es:"Dirección (opcional)"},
+    tipo: {it:"Tipo di attività", en:"Type of business", es:"Tipo de actividad"},
+    crea: {it:"Crea il locale (diventi titolare)", en:"Create the business (you become owner)", es:"Crear el local (pasas a ser titular)"},
+    apri: {it:"Apri", en:"Open", es:"Abrir"},
+    indietro: {it:"← I miei locali", en:"← My businesses", es:"← Mis locales"},
+    tuo_ruolo: {it:"Il tuo ruolo: ", en:"Your role: ", es:"Tu rol: "},
+    membri: {it:"Persone", en:"People", es:"Personas"},
+    tu: {it:" (tu)", en:" (you)", es:" (tú)"},
+    dal: {it:"dal ", en:"since ", es:"desde "},
+    salva_ruolo: {it:"Cambia ruolo", en:"Change role", es:"Cambiar rol"},
+    rimuovi: {it:"Rimuovi", en:"Remove", es:"Quitar"},
+    conferma_rimuovi: {it:"Togliere questa persona dal locale?", en:"Remove this person from the business?", es:"¿Quitar a esta persona del local?"},
+    si: {it:"Sì, conferma", en:"Yes, confirm", es:"Sí, confirmar"},
+    annulla: {it:"Annulla", en:"Cancel", es:"Cancelar"},
+    invita: {it:"Invita una persona", en:"Invite a person", es:"Invitar a una persona"},
+    email: {it:"Email della persona", en:"Person's email", es:"Email de la persona"},
+    ruolo: {it:"Ruolo", en:"Role", es:"Rol"},
+    crea_invito: {it:"Crea l'invito", en:"Create the invitation", es:"Crear la invitación"},
+    link_spiega: {it:"Copia questo link e mandalo alla persona. Vale 7 giorni, una volta sola, e solo per chi accede con l'email indicata.", en:"Copy this link and send it to the person. It is valid for 7 days, once, and only for whoever signs in with that email.", es:"Copia este enlace y envíalo a la persona. Vale 7 días, una sola vez, y solo para quien inicie sesión con ese email."},
+    email_inviata: {it:"Abbiamo anche mandato l'invito per email.", en:"We also sent the invitation by email.", es:"También hemos enviado la invitación por email."},
+    copia: {it:"Copia il link", en:"Copy the link", es:"Copiar el enlace"},
+    copiato: {it:"Link copiato.", en:"Link copied.", es:"Enlace copiado."},
+    inviti: {it:"Inviti in attesa", en:"Pending invitations", es:"Invitaciones pendientes"},
+    scade: {it:"scade il ", en:"expires on ", es:"caduca el "},
+    scaduto: {it:"scaduto", en:"expired", es:"caducada"},
+    revoca: {it:"Revoca", en:"Revoke", es:"Revocar"},
+    esci: {it:"Esci dal locale", en:"Leave the business", es:"Salir del local"},
+    conferma_esci: {it:"Uscire da questo locale? Per rientrare serve un nuovo invito.", en:"Leave this business? You will need a new invitation to come back.", es:"¿Salir de este local? Para volver necesitarás una nueva invitación."},
+    hai_invito: {it:"Hai ricevuto un invito a un locale. Accettandolo entri con il tuo account e con il ruolo scelto da chi ti ha invitato.", en:"You received an invitation to a business. If you accept, you join with your account and the role chosen by whoever invited you.", es:"Has recibido una invitación a un local. Si la aceptas, entras con tu cuenta y con el rol elegido por quien te invitó."},
+    accetta: {it:"Accetta l'invito", en:"Accept the invitation", es:"Aceptar la invitación"},
+    accettato: {it:"Invito accettato: ora fai parte di ", en:"Invitation accepted: you are now a member of ", es:"Invitación aceptada: ahora formas parte de "},
+    fatto: {it:"Fatto.", en:"Done.", es:"Hecho."}
+  };
+
+  var stato = {csrf:"", locali:null, aperto:null, dettaglio:null, invito:null, link:null};
+
+  // token d'invito: solo nel frammento (#), letto e tolto subito dall'indirizzo
+  (function(){
+    var m = /(?:^#|&)invito=(minv1_[A-Za-z0-9_-]{43})/.exec(location.hash || "");
+    if(m){ stato.invito = m[1]; try{ history.replaceState(null, "", location.pathname); }catch(e){} }
+  })();
+
+  function chiama(metodo, url, corpo){
+    var h = {"Authorization": "Bearer " + tok()};
+    var o = {method: metodo, headers: h};
+    if(metodo === "POST"){ h["Content-Type"] = "application/json"; h["X-CSRF-Token"] = stato.csrf;
+      o.body = JSON.stringify(Object.assign({lang: window._lang || "it"}, corpo || {})); }
+    return fetch(url, o).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; });
+    });
+  }
+  function errore(res){ msg(res && res.j && res.j.errore ? res.j.errore : LL(T.err), true); }
+
+  function selezione(opzioni, valore, etichette){
+    var s = el("select", "pe-sel");
+    opzioni.forEach(function(v){ var o = el("option", null, etichette[v] ? LL(etichette[v]) : v); o.value = v; if(v === valore) o.selected = true; s.appendChild(o); });
+    return s;
+  }
+  function campo(id, etichetta, nodo){ var w = el("div"); var l = el("label", null, etichetta); l.htmlFor = id; nodo.id = id; w.appendChild(l); w.appendChild(nodo); return w; }
+
+  function render(){
+    var v = $("pe-vista"); v.textContent = "";
+    renderInvito();
+    if(stato.locali === null) return;
+    if(stato.aperto && stato.dettaglio){ renderDettaglio(v); return; }
+    if(!stato.locali.length) v.appendChild(el("p", "pe-intro", LL(T.nessuno)));
+    stato.locali.forEach(function(l){
+      var c = el("div", "pe-card");
+      c.appendChild(el("h2", null, l.nome));
+      c.appendChild(el("span", "pe-chip", RUOLI[l.ruolo] ? LL(RUOLI[l.ruolo]) : l.ruolo));
+      c.appendChild(el("p", "pe-riga", (TIPI[l.tipo_attivita] ? LL(TIPI[l.tipo_attivita]) : l.tipo_attivita) + (l.indirizzo ? " · " + l.indirizzo : "")));
+      var az = el("div", "pe-az"); var b = bottone(LL(T.apri), "", function(){ apri(l.id); }); b.id = "pe-apri-" + l.id;
+      az.appendChild(b); c.appendChild(az); v.appendChild(c);
+    });
+    // nuovo locale
+    var f = el("form", "pe-card pe-form"); f.id = "pe-nuovo";
+    f.appendChild(el("h2", null, LL(T.nuovo)));
+    var nome = el("input", "pe-campo"); nome.maxLength = 120; nome.required = true; nome.autocomplete = "organization";
+    var ind = el("input", "pe-campo"); ind.maxLength = 300; ind.autocomplete = "street-address";
+    var tipo = selezione(Object.keys(TIPI), "altro", TIPI);
+    f.appendChild(campo("pe-nome", LL(T.nome), nome)); f.appendChild(campo("pe-ind", LL(T.indirizzo), ind)); f.appendChild(campo("pe-tipo", LL(T.tipo), tipo));
+    var az2 = el("div", "pe-az"); var crea = el("button", "btn", LL(T.crea)); crea.type = "submit"; crea.id = "pe-crea"; az2.appendChild(crea); f.appendChild(az2);
+    f.addEventListener("submit", function(ev){
+      ev.preventDefault(); crea.disabled = true;
+      chiama("POST", "/v1/locali", {nome: nome.value, indirizzo: ind.value, tipo_attivita: tipo.value}).then(function(res){
+        crea.disabled = false;
+        if(res.s === 201){ msg(LL(T.fatto)); carica(res.j.locale.id); } else errore(res);
+      }).catch(function(){ crea.disabled = false; msg(LL(T.err), true); });
+    });
+    v.appendChild(f);
+  }
+
+  function renderInvito(){
+    var box = $("pe-invito"); box.textContent = ""; box.hidden = !stato.invito;
+    if(!stato.invito) return;
+    var c = el("div", "pe-card"); c.appendChild(el("p", "pe-riga", LL(T.hai_invito)));
+    var az = el("div", "pe-az");
+    var b = bottone(LL(T.accetta), "", function(){
+      b.disabled = true;
+      chiama("POST", "/v1/locali/inviti/accetta", {token: stato.invito}).then(function(res){
+        if(res.s === 200){ stato.invito = null; msg(LL(T.accettato) + res.j.locale.nome + "."); carica(res.j.locale.id); }
+        else { b.disabled = false; if(res.s === 404 || res.s === 409) stato.invito = null; errore(res); render(); }
+      }).catch(function(){ b.disabled = false; msg(LL(T.err), true); });
+    });
+    b.id = "pe-accetta"; az.appendChild(b); c.appendChild(az); box.appendChild(c);
+  }
+
+  function renderDettaglio(v){
+    var d = stato.dettaglio, p = d.permessi;
+    var ind = bottone(LL(T.indietro), "", function(){ stato.aperto = null; stato.dettaglio = null; stato.link = null; render(); });
+    ind.className = "pe-indietro"; v.appendChild(ind);
+    var c = el("div", "pe-card");
+    c.appendChild(el("h2", null, d.locale.nome));
+    c.appendChild(el("p", "pe-riga", LL(T.tuo_ruolo) + (RUOLI[d.ruolo] ? LL(RUOLI[d.ruolo]) : d.ruolo)));
+    c.appendChild(el("h3", null, LL(T.membri) + " (" + d.membri.length + ")"));
+    d.membri.forEach(function(m){
+      var r = el("div", "pe-membro");
+      r.appendChild(el("p", "pe-riga", m.email_mascherata + (m.sei_tu ? LL(T.tu) : "")));
+      r.appendChild(el("span", "pe-chip", (RUOLI[m.ruolo] ? LL(RUOLI[m.ruolo]) : m.ruolo) + " · " + LL(T.dal) + data(m.dal)));
+      var az = el("div", "pe-az");
+      if(p.cambia_ruolo){
+        var s = selezione(Object.keys(RUOLI), m.ruolo, RUOLI); s.setAttribute("aria-label", LL(T.ruolo)); s.id = "pe-ruolo-" + m.id;
+        var w = el("div"); w.style.flex = "1 1 100%"; w.appendChild(s); az.appendChild(w);
+        az.appendChild(bottone(LL(T.salva_ruolo), "btn--ghost", function(){
+          chiama("POST", "/v1/locali/" + d.locale.id + "/membri/" + m.id + "/ruolo", {ruolo: s.value}).then(function(res){
+            if(res.s === 200){ msg(LL(T.fatto)); apri(d.locale.id); } else errore(res);
+          }).catch(function(){ msg(LL(T.err), true); });
+        }));
+      }
+      if(!m.sei_tu && p.rimuove.indexOf(m.ruolo) >= 0){
+        az.appendChild(bottone(LL(T.rimuovi), "pe-rosso", function(){
+          conferma(az, LL(T.conferma_rimuovi), "/v1/locali/" + d.locale.id + "/membri/" + m.id + "/rimuovi");
+        }));
+      }
+      if(az.childNodes.length) r.appendChild(az);
+      c.appendChild(r);
+    });
+    v.appendChild(c);
+
+    if(p.invita.length){
+      var f = el("form", "pe-card pe-form"); f.id = "pe-invita";
+      f.appendChild(el("h2", null, LL(T.invita)));
+      var em = el("input", "pe-campo"); em.type = "email"; em.maxLength = 254; em.required = true; em.autocomplete = "off";
+      var ru = selezione(p.invita.filter(function(x){ return RUOLI[x]; }).sort(function(a, b){ return Object.keys(RUOLI).indexOf(a) - Object.keys(RUOLI).indexOf(b); }), "operatore", RUOLI);
+      f.appendChild(campo("pe-email", LL(T.email), em)); f.appendChild(campo("pe-ruolo-inv", LL(T.ruolo), ru));
+      var az = el("div", "pe-az"); var go = el("button", "btn", LL(T.crea_invito)); go.type = "submit"; go.id = "pe-crea-invito"; az.appendChild(go); f.appendChild(az);
+      if(stato.link){
+        f.appendChild(el("p", "pe-riga", LL(T.link_spiega) + (stato.link.inviata ? " " + LL(T.email_inviata) : "")));
+        var lk = el("div", "pe-link", stato.link.url); lk.id = "pe-link"; f.appendChild(lk);
+        var az3 = el("div", "pe-az");
+        az3.appendChild(bottone(LL(T.copia), "btn--ghost", function(){
+          var u = stato.link.url;
+          (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function(){ msg(LL(T.copiato)); })
+            .catch(function(){ try{ var r = document.createRange(); r.selectNodeContents(lk); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }catch(e){} });
+        }));
+        f.appendChild(az3);
+      }
+      f.addEventListener("submit", function(ev){
+        ev.preventDefault(); go.disabled = true;
+        chiama("POST", "/v1/locali/" + d.locale.id + "/inviti", {email: em.value, ruolo: ru.value}).then(function(res){
+          go.disabled = false;
+          if(res.s === 201){ stato.link = {url: res.j.link, inviata: res.j.email_inviata === true}; apri(d.locale.id, true); } else errore(res);
+        }).catch(function(){ go.disabled = false; msg(LL(T.err), true); });
+      });
+      v.appendChild(f);
+    }
+
+    if(d.inviti && d.inviti.length){
+      var ci = el("div", "pe-card"); ci.appendChild(el("h2", null, LL(T.inviti)));
+      d.inviti.forEach(function(i){
+        var r = el("div", "pe-membro");
+        r.appendChild(el("p", "pe-riga", i.email_mascherata + " · " + (RUOLI[i.ruolo] ? LL(RUOLI[i.ruolo]) : i.ruolo)));
+        r.appendChild(el("span", "pe-chip", i.scaduto ? LL(T.scaduto) : LL(T.scade) + data(i.scade_il)));
+        if(p.invita.indexOf(i.ruolo) >= 0){
+          var az = el("div", "pe-az");
+          az.appendChild(bottone(LL(T.revoca), "btn--ghost", function(){
+            chiama("POST", "/v1/locali/" + d.locale.id + "/inviti/" + i.id + "/revoca", {}).then(function(res){
+              if(res.s === 200){ msg(LL(T.fatto)); apri(d.locale.id); } else errore(res);
+            }).catch(function(){ msg(LL(T.err), true); });
+          }));
+          r.appendChild(az);
+        }
+        ci.appendChild(r);
+      });
+      v.appendChild(ci);
+    }
+
+    var ce = el("div", "pe-card"); var aze = el("div", "pe-az");
+    var be = bottone(LL(T.esci), "pe-rosso", function(){ conferma(aze, LL(T.conferma_esci), "/v1/locali/" + d.locale.id + "/esci", true); });
+    be.id = "pe-esci"; aze.appendChild(be); ce.appendChild(aze); v.appendChild(ce);
+  }
+
+  // due passi dentro la pagina, nessuna finestra del browser
+  function conferma(box, domanda, url, torna){
+    box.textContent = "";
+    box.appendChild(el("p", "pe-riga", domanda));
+    box.appendChild(bottone(LL(T.annulla), "btn--ghost", render));
+    var si = bottone(LL(T.si), "pe-rosso", function(){
+      si.disabled = true;
+      chiama("POST", url, {}).then(function(res){
+        if(res.s === 200){ msg(LL(T.fatto)); if(torna){ stato.aperto = null; stato.dettaglio = null; carica(); } else apri(stato.aperto); }
+        else { si.disabled = false; errore(res); }
+      }).catch(function(){ si.disabled = false; msg(LL(T.err), true); });
+    });
+    si.id = "pe-si"; box.appendChild(si);
+  }
+
+  function apri(id, tieniLink){
+    if(!tieniLink) stato.link = null;
+    chiama("GET", "/v1/locali/" + id).then(function(res){
+      if(res.s === 200){ stato.aperto = id; stato.dettaglio = res.j; render(); return; }
+      stato.aperto = null; stato.dettaglio = null; errore(res); carica();
+    }).catch(function(){ msg(LL(T.err), true); });
+  }
+
+  function carica(apriId){
+    if(!tok()){ msg(LL(T.accedi)); return; }
+    chiama("GET", "/v1/locali").then(function(res){
+      if(res.s === 200){ stato.csrf = res.j.csrf || ""; stato.locali = res.j.locali || []; if(apriId) apri(apriId); else render(); return; }
+      msg(res.s === 401 ? LL(T.accedi) : (res.j.errore || LL(T.err)), res.s !== 401);
+    }).catch(function(){ msg(LL(T.err), true); });
+  }
+  window.onI18nApply = function(){ render(); };
+  carica();
+})();
+</script>
+</body>
+</html>

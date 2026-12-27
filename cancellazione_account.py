@@ -58,6 +58,11 @@ TABELLE_ACCOUNT = ("assistente_uso", "quota_account", "quota_turni")
 TABELLE_COLLEGAMENTO = ("collegamento", "collegamento_token", "collegamento_richiesta",
                         "collegamento_accessi", "collegamento_limiti", "collegamento_avviso_reset")
 
+# HACCP T1 (sql/haccp_t1_locale.sql, routes/persone_locale.py): nessuna chiave esterna verso utenti.
+# Decisione M8 del titolare: il locale e i suoi registri restano al locale anche se una persona
+# cancella l'account; dell'account si tolgono i riferimenti (id) e gli inviti aperti alla sua email.
+TABELLE_LOCALE = ("locale", "locale_membro", "locale_invito", "locale_limiti")
+
 # Promemoria leggibile (va nel corpo della PR e nei test): cosa succede a ogni tabella.
 ELENCO_DECISIONI = {
     "log_domande": "supporto → CANCELLA (testo libero); altri tipi → ANONIMIZZA "
@@ -87,6 +92,12 @@ ELENCO_DECISIONI = {
                             "data, categoria, endpoint, esito, codice, durata)",
     "collegamento_limiti": "CANCELLA i contatori dei collegamenti dell'account",
     "collegamento_avviso_reset": "CANCELLA (avviso dopo il reset della password, riserve di M2)",
+    "locale": "RESTA al locale (M8); creato_da = NULL",
+    "locale_membro": "ANONIMIZZA: appartenenze attive chiuse (stato account_cancellato, al = ora), "
+                     "user_id e chiuso_da = NULL; restano locale, ruolo e date (M8)",
+    "locale_invito": "CANCELLA gli inviti aperti all'email dell'account (se ADMIN_SECRET c'è: l'email è "
+                     "salvata solo come HMAC); creato_da e usato_da = NULL negli altri",
+    "locale_limiti": "CANCELLA i contatori dell'account (azione, crea, accetta)",
     "sessioni": "CANCELLA",
     "utenti": "CANCELLA la riga (per ultima, dopo sessioni)",
 }
@@ -117,7 +128,8 @@ MESSAGGI = {
                "Cifra (se ci sei entrato con questo account), Resend (le email inviate, comprese le richieste di "
                "supporto arrivate alla nostra casella), Railway (registri del server). Lì i dati restano per i "
                "tempi di quei servizi e degli obblighi di legge: per chiederne la cancellazione scrivi a "
-               "privacy@matterlab.app."),
+               "privacy@matterlab.app. Se facevi parte di un locale in Matter, il locale e le sue registrazioni "
+               "restano al locale, che deve conservarle: lì il tuo account non compare più."),
         "errore": ("Non è stato possibile cancellare l'account: nessun dato è stato cancellato. "
                    "Riprova tra poco o scrivi a privacy@matterlab.app."),
         "autenticazione": "autenticazione richiesta",
@@ -141,7 +153,8 @@ MESSAGGI = {
                "services keep: Stripe (payments), Cifra (if you signed in to it with this account), Resend (emails "
                "sent, including support requests that reached our inbox), Railway (server logs). There the data "
                "remains for those services' own periods and for legal obligations: to ask for its deletion, write "
-               "to privacy@matterlab.app."),
+               "to privacy@matterlab.app. If you were a member of a business in Matter, the business and its "
+               "records stay with the business, which must keep them: your account no longer appears there."),
         "errore": ("The account could not be deleted: no data has been deleted. "
                    "Try again shortly or write to privacy@matterlab.app."),
         "autenticazione": "authentication required",
@@ -165,7 +178,8 @@ MESSAGGI = {
                "Stripe (pagos), Cifra (si entraste con esta cuenta), Resend (los emails enviados, incluidas las "
                "solicitudes de soporte que llegaron a nuestro buzón), Railway (registros del servidor). Allí los "
                "datos se mantienen durante los plazos de esos servicios y de las obligaciones legales: para pedir "
-               "su eliminación escribe a privacy@matterlab.app."),
+               "su eliminación escribe a privacy@matterlab.app. Si formabas parte de un local en Matter, el local "
+               "y sus registros se quedan en el local, que debe conservarlos: allí tu cuenta ya no aparece."),
         "errore": ("No se ha podido eliminar la cuenta: no se ha eliminado ningún dato. "
                    "Inténtalo de nuevo en un momento o escribe a privacy@matterlab.app."),
         "autenticazione": "autenticación requerida",
@@ -230,7 +244,7 @@ def cancella_dati_account(cur, user_id):
     tutte = (["utenti", "sessioni", "log_domande", "conversazioni", "esperimenti", "menu",
               "trial_chat", "trial_uso", "app_logs", "funnel_eventi", "ai_usage_log",
               "verifica_email", "reset_token", "sso_tokens", "stripe_events"]
-             + list(TABELLE_COLLEGAMENTO)
+             + list(TABELLE_COLLEGAMENTO) + list(TABELLE_LOCALE)
              + list(TABELLE_CHIAVE_UTENTE) + list(TABELLE_DISPOSITIVO) + list(TABELLE_ACCOUNT))
     col = _colonne_presenti(cur, tutte)
 
@@ -362,6 +376,40 @@ def cancella_dati_account(cur, user_id):
     if ha("collegamento_avviso_reset", "user_id"):
         esegui("collegamento_avviso_reset", "DELETE FROM collegamento_avviso_reset WHERE user_id = %s",
                (int(uid),))
+
+    # 7-bis) HACCP T1: il locale resta (M8), l'account sparisce dalle sue righe.
+    if ha("locale_membro", "user_id", "stato", "al", "chiuso_da"):
+        esegui("locale_membro (attive, chiuse e anonimizzate)",
+               "UPDATE locale_membro SET stato = 'account_cancellato', al = now(), user_id = NULL "
+               "WHERE user_id = %s AND stato = 'attivo'", (int(uid),))
+        esegui("locale_membro (storiche, anonimizzate)",
+               "UPDATE locale_membro SET user_id = NULL WHERE user_id = %s", (int(uid),))
+        esegui("locale_membro (chiuso_da, anonimizzate)",
+               "UPDATE locale_membro SET chiuso_da = NULL WHERE chiuso_da = %s", (int(uid),))
+    if ha("locale", "creato_da"):
+        esegui("locale (creato_da, anonimizzate)", "UPDATE locale SET creato_da = NULL WHERE creato_da = %s",
+               (int(uid),))
+    if ha("locale_invito", "creato_da", "usato_da", "email_hmac", "usato_il"):
+        esegui("locale_invito (creato_da, anonimizzate)",
+               "UPDATE locale_invito SET creato_da = NULL WHERE creato_da = %s", (int(uid),))
+        esegui("locale_invito (usato_da, anonimizzate)",
+               "UPDATE locale_invito SET usato_da = NULL WHERE usato_da = %s", (int(uid),))
+        hmac_email = None
+        if email:
+            try:
+                from routes.persone_locale import email_hmac as _email_hmac, _ChiaveMancante
+                try:
+                    hmac_email = _email_hmac(email)
+                except _ChiaveMancante:
+                    hmac_email = None   # senza ADMIN_SECRET non si riconoscono: scadono da soli (7 giorni)
+            except ImportError:
+                hmac_email = None
+        if hmac_email:
+            esegui("locale_invito (aperti all'email dell'account, cancellati)",
+                   "DELETE FROM locale_invito WHERE email_hmac = %s AND usato_il IS NULL", (hmac_email,))
+    if ha("locale_limiti", "chiave"):
+        esegui("locale_limiti", "DELETE FROM locale_limiti WHERE chiave = ANY(%s)",
+               (["azione:" + uid, "crea:" + uid, "accetta:" + uid],))
 
     # 8) Sessioni (dopo aver usato i token) e infine l'account.
     if ha("sessioni", "user_id"):
