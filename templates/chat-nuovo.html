@@ -771,6 +771,7 @@ window.I18N_DICT = {
   // bloccante /chiedi, così la chat non è MAI peggio di prima.
   function provaStreaming(domanda, payload, pensa){
     var acc = "", bolla = null, errore = false, chiuso = false, fallbackFatto = false, fileFatto = false;
+    var erroreMsg = "";   // messaggio dell'evento error del server (con codice di riferimento)
     var ctrl = (window.AbortController ? new AbortController() : null), idle = null;
     // ── MOTORE DI COMPOSE ──────────────────────────────────────────────────────
     // acc = testo autoritativo dal server. mostrati = quanti caratteri ho già rivelato.
@@ -873,6 +874,7 @@ window.I18N_DICT = {
         if(bolla && fonteCorrente === "web") marcaFonte(bolla, "web");
       } else if(ev.tipo === "error"){
         errore = true;
+        if(typeof ev.messaggio === "string" && ev.messaggio.trim()) erroreMsg = ev.messaggio.trim();
       } else if(ev.tipo === "widget" && ev.widget === "download" && ev.id){
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
         fileFatto = true;
@@ -901,6 +903,18 @@ window.I18N_DICT = {
     function finalizza(){
       stopIdle();
       if(chiuso || fallbackFatto) return;
+      if(!acc && !fileFatto && erroreMsg){
+        // revisione interna #870 (P3, UI-6): il server ha detto cosa è successo (servizio giù,
+        // quota rimborsata, codice di riferimento). Si mostra quel messaggio, con «Riprova»;
+        // niente ripiego silenzioso su /chiedi, che sarebbe un secondo tentativo AI e perderebbe
+        // il codice.
+        chiuso = true;
+        if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
+        aggiungiErrore(erroreMsg, function(){ inviaDomanda(domanda, false); });
+        bloccaInvio(false);
+        try{ input.focus(); }catch(_e){}
+        return;
+      }
       if(!acc && !fileFatto){ fallback(); return; }   // niente testo né file → fallback onesto
       chiuso = true;
       streamFinito = true; tickCompose();             // lascio finire la rivelazione, poi render pulito

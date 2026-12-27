@@ -569,6 +569,43 @@
     confAll.appendChild(ul);
     confAll.hidden = false;
   }
+  /* Ciò che il pannello ha MOSTRATO per questo piatto (revisione interna #870, P1): allergeni
+     certi, possibili e bollini. Il server lo confronta con lo stato salvato adesso: se nel
+     frattempo sono cambiati (altra scheda, altro dispositivo) risponde 409 e non salva nulla. */
+  function firmaMostrata(v) {
+    var dieta = {};
+    Object.keys(NOMI_DIETA).forEach(function (k) { dieta[k] = !!(v.dieta && v.dieta[k]); });
+    return {
+      allergeni: (v.certi || []).map(function (a) { return a.id; }),
+      possibili: (v.possibili || []).map(function (p) { return p.id; }),
+      dieta: dieta
+    };
+  }
+  function avvisoConf(testo) {
+    if (!confAll) return;
+    var p = document.createElement("p");
+    p.className = "conf-err conf-err--alto"; p.setAttribute("role", "alert");
+    p.textContent = testo;
+    var intro = confAll.querySelector(".conf-intro");
+    if (intro && intro.nextSibling) confAll.insertBefore(p, intro.nextSibling);
+    else confAll.insertBefore(p, confAll.firstChild);
+  }
+  /* 409: lo stato mostrato non è più quello salvato. Si ricarica dal server e si mostra il nuovo
+     stato, con il motivo in alto; la conferma vecchia non è stata salvata. */
+  function ricaricaConferme(motivo) {
+    var eraStale = confAll.classList.contains("is-stale");
+    fetch("/v1/menu/" + encodeURIComponent(stato.mid), { headers: hdrId({ "Accept": "application/json" }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, body: d }; }); })
+      .then(function (res) {
+        if (res.ok && res.body && Array.isArray(res.body.allergeni_voci)) {
+          renderConferme(res.body.allergeni_voci);
+          if (eraStale) invalidaSalvataggio();
+          aggiornaAnteprimaSoft();
+        }
+        avvisoConf(motivo);
+      })
+      .catch(function () { avvisoConf(motivo); });
+  }
   function inviaConferma(v, conferma, btn, li) {
     if (!stato.mid || confAll.classList.contains("is-stale")) {
       var e0 = li.querySelector(".conf-err");
@@ -581,7 +618,9 @@
     fetch("/v1/menu/" + encodeURIComponent(stato.mid) + "/allergeni/conferma", {
       method: "POST",
       headers: hdrId({ "Content-Type": "application/json", "Accept": "application/json" }),
-      body: JSON.stringify({ indice: v.indice, impronta: v.impronta, conferma: conferma, lingua: lang() })
+      body: JSON.stringify(conferma
+        ? { indice: v.indice, impronta: v.impronta, conferma: true, mostrato: firmaMostrata(v), lingua: lang() }
+        : { indice: v.indice, impronta: v.impronta, conferma: false, lingua: lang() })
     })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, body: d }; }); })
       .then(function (res) {
@@ -590,6 +629,11 @@
           // «fatta» solo dopo la risposta del server (UI-5)
           renderConferme(d.allergeni_voci);
           aggiornaAnteprimaSoft();
+          return;
+        }
+        if (res.status === 409) {
+          // il piatto o i suoi allergeni sono cambiati: niente salvato, si mostra lo stato nuovo
+          ricaricaConferme((d && d.errore) ? String(d.errore) : L({ it: "Il piatto è cambiato: la conferma non è stata salvata. Ricontrolla lo stato aggiornato.", en: "The dish changed: the confirmation was not saved. Check the updated state.", es: "El plato ha cambiado: la confirmación no se ha guardado. Revisa el estado actualizado." }));
           return;
         }
         btn.disabled = false; btn.textContent = orig;

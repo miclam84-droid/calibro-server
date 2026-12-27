@@ -175,7 +175,9 @@ def test_editor_conferma_e_carta_dichiara_solo_il_piatto_confermato(browser, s):
                 ("d:" + DEV_TEL,))
     mid, voci = cur.fetchone()
     c.close()
-    assert voci[0]["allergeni_conferma"]["da"] == "d:" + DEV_TEL and voci[0]["allergeni_conferma"]["il"]
+    # revisione interna #870 (P3): impronta del dispositivo, non il suo uuid
+    assert voci[0]["allergeni_conferma"]["da"] == mb._impronta_chi("d:" + DEV_TEL)
+    assert voci[0]["allergeni_conferma"]["il"] and DEV_TEL not in json.dumps(voci)
     p.goto(s["base"] + f"/carta/{mid}?template=essenziale")
     testo = p.inner_text("body")
     assert testo.count("allergeni in verifica: chiedere al personale") == 2
@@ -183,6 +185,57 @@ def test_editor_conferma_e_carta_dichiara_solo_il_piatto_confermato(browser, s):
     assert "Allergeni dichiarati dal ristoratore" in testo
     _senza_scroll_orizzontale(p)
     _foto(p, "dopo-carta-pubblica-un-piatto-confermato_tel_it.png")
+    assert errori == []
+    ctx.close()
+
+
+def test_editor_conferma_di_uno_stato_vecchio_409_e_ricarica(browser, s):
+    """Revisione interna #870 (P1): l'editor mostra il tiramisù con glutine, uova e latte; da
+    un'altra scheda gli allergeni scritti a mano diventano glutine e latte (stessa impronta).
+    «Confermo» dalla prima scheda: 409, niente salvato, il pannello ricarica e mostra lo stato
+    nuovo con il motivo; la carta pubblica non dichiara nulla."""
+    ctx, p, errori = _telefono(browser, s)
+    p.goto(s["base"] + "/menu-nuovo?lang=it")
+    for v in VOCI[:1]:
+        p.fill("#vl-nome", v["nome"])
+        p.fill("#vl-sezione", v["sezione"])
+        p.fill("#vl-prezzo", v["prezzo"])
+        p.fill("#vl-desc", v["descrizione"])
+        p.click("#vl-add")
+    p.click("#btn-salva")
+    p.wait_for_selector("#conf-all:not([hidden])")
+    assert "Glutine, Uova, Latte" in p.inner_text("#conf-all")
+    c = s["nuova"]()
+    cur = c.cursor()
+    cur.execute("SELECT id FROM menu WHERE proprietario=%s ORDER BY aggiornato_il DESC LIMIT 1",
+                ("d:" + DEV_TEL,))
+    mid = cur.fetchone()[0]
+    c.close()
+    h = {"X-Device-Id": DEV_TEL}
+    voci = s["c"].get(f"/v1/menu/{mid}", headers=h).get_json()["voci"]
+    voci[0].pop("allergeni_fonte", None)
+    voci[0]["allergeni"] = [1, 7]                          # «altra scheda»: scritti a mano
+    r = s["c"].post(f"/v1/menu/{mid}/salva", headers=h, json={"voci": voci})
+    assert r.status_code == 200 and r.get_json()["allergeni_voci"][0]["fonte"] == "ristoratore"
+    risposte = []
+    p.on("response", lambda resp: risposte.append(resp.status) if "/allergeni/conferma" in resp.url else None)
+    p.click("#conf-all .conf-btn[data-indice='0']")
+    p.wait_for_selector("#conf-all .conf-err--alto")
+    pannello = p.inner_text("#conf-all")
+    assert risposte == [409]
+    assert "sono cambiati da quando li hai visti" in pannello and "NON è stata salvata" in pannello
+    assert "Glutine, Latte" in pannello and "Glutine, Uova, Latte" not in pannello   # stato nuovo
+    assert "Confermato il" not in pannello and p.locator("#conf-all .conf-voce.is-ok").count() == 0
+    c = s["nuova"]()
+    cur = c.cursor()
+    cur.execute("SELECT voci FROM menu WHERE id=%s", (mid,))
+    assert "allergeni_conferma" not in cur.fetchone()[0][0]
+    c.close()
+    _senza_scroll_orizzontale(p)
+    _foto(p, "dopo-editor-409-stato-nuovo_tel_it.png", intera=False)
+    p.goto(s["base"] + f"/carta/{mid}?template=essenziale")
+    testo = p.inner_text("body")
+    assert "Allergeni dichiarati dal ristoratore" not in testo and p.locator("sup.al").count() == 0
     assert errori == []
     ctx.close()
 
@@ -211,6 +264,38 @@ def test_chat_ai_giu_errore_chiaro_e_quota_intatta(browser, s, monkeypatch):
     assert _righe_trial(s) == 0
     _senza_scroll_orizzontale(p)
     _foto(p, "dopo-chat-servizio-giu_tel_it.png", intera=False)
+    assert errori == []
+    ctx.close()
+
+
+def test_chat_stream_errore_mostra_il_messaggio_con_codice_senza_ripiego(browser, s, monkeypatch):
+    """Revisione interna #870 (P3, UI-6): l'evento error dello stream porta il messaggio del server
+    (servizio giù, quota, codice di riferimento). La pagina lo mostra così com'è, con «Riprova», e
+    NON ripiega su /chiedi (secondo tentativo AI, codice perso)."""
+    def stream_rotto(*a, **k):
+        raise ValueError("ANTHROPIC_API_KEY non configurata")
+        yield  # pragma: no cover
+
+    def call_rotta(*a, **k):
+        raise ValueError("ANTHROPIC_API_KEY non configurata")
+    monkeypatch.setattr(GW, "_anthropic_stream", stream_rotto)
+    monkeypatch.setattr(GW, "_anthropic_call", call_rotta)
+    ctx, p, errori = _telefono(browser, s)
+    chiamate = []
+    p.on("request", lambda req: chiamate.append(req.url.split("?")[0].replace(s["base"], ""))
+         if req.method == "POST" else None)
+    p.goto(s["base"] + "/chiedi-nuovo?lang=it")
+    p.fill("#domanda", "Perché il sour è troppo dolce?")
+    p.click("#invia")
+    p.wait_for_selector(".bolla--errore")
+    err = p.inner_text(".bolla--errore")
+    assert "Il servizio di risposta non è disponibile in questo momento" in err
+    assert "Codice di riferimento: " in err
+    assert "ANTHROPIC_API_KEY" not in err
+    assert p.locator(".bolla--errore .bolla--errore-retry").count() == 1
+    assert chiamate.count("/chiedi/stream") == 1 and "/chiedi" not in chiamate
+    assert _righe_trial(s) == 0
+    _senza_scroll_orizzontale(p)
     assert errori == []
     ctx.close()
 

@@ -753,15 +753,22 @@ def menu_salva(mid):
     negato = _nega_se_non_proprietario(mid, chi)
     if negato is not None:
         return negato
-    body = request.get_json(force=True, silent=True) or {}
+    body = _corpo_oggetto()
+    if body is None:
+        return _risposta_corpo_non_valido()
     c = _conn(); cur = c.cursor()
     try:
         da_riconfermare = []
         _lingua_s = body.get("lingua")
         if isinstance(body.get("voci"), list):
             # RICALCOLO LATO SERVER (revisore 19/12): stessa analisi di /crea, sugli ingredienti
-            # che arrivano adesso; il menu salvato serve solo per le dichiarazioni a mano.
-            cur.execute("SELECT lingua, voci FROM menu WHERE id=%s", (mid,))
+            # che arrivano adesso; il menu salvato serve per le dichiarazioni a mano e le conferme.
+            # FOR UPDATE (revisione interna #870, P2): la riga resta bloccata fino al commit, così
+            # una conferma o una revoca concorrente non si perde (prima: lettura senza lock, e una
+            # revoca committata fra questa lettura e l'UPDATE veniva sovrascritta dalla conferma
+            # vecchia). Stesso filtro sul proprietario dell'UPDATE.
+            cur.execute("SELECT lingua, voci FROM menu WHERE id=%s AND proprietario=%s FOR UPDATE",
+                        (mid, chi))
             _rs = cur.fetchone()
             _salvate = (_rs[1] if _rs and isinstance(_rs[1], list)
                         else (json.loads(_rs[1]) if _rs and _rs[1] else []))
@@ -804,10 +811,85 @@ def menu_salva(mid):
         _release(c)
 
 
+_ERR_CORPO = {"it": "Richiesta non valida: il corpo deve essere un oggetto JSON.",
+              "en": "Invalid request: the body must be a JSON object.",
+              "es": "Solicitud no válida: el cuerpo debe ser un objeto JSON."}
+
+
+def _corpo_oggetto():
+    """Revisione interna #870 (P2, SEC-11): il corpo JSON delle rotte che scrivono deve essere un
+    oggetto. Lista, stringa, numero, null o testo non JSON = None, e la rotta risponde 400 (prima
+    `[1,2]` dava 500 per un AttributeError fuori dal try)."""
+    body = request.get_json(force=True, silent=True)
+    return body if isinstance(body, dict) else None
+
+
+def _risposta_corpo_non_valido():
+    lingua = request.args.get("lang")
+    lingua = lingua if lingua in _ERR_CORPO else "it"
+    return jsonify({"errore": _ERR_CORPO[lingua], "codice": "dati_non_validi"}), 400
+
+
+def _impronta_chi(chi):
+    """Chi ha confermato, come si salva in `allergeni_conferma.da` (revisione interna #870, P3).
+    Per l'anonimo il proprietario è «d:<uuid del dispositivo>», e quell'uuid è la sua credenziale:
+    nel JSON della voce va solo un'impronta (SHA-256, 16 cifre esadecimali), che basta a dire che
+    la conferma viene da quel dispositivo senza conservarne il valore. L'id dell'account («u:<id>»)
+    non è una credenziale e resta com'è."""
+    chi = str(chi or "")
+    if chi.startswith("d:"):
+        return "d:sha256:" + hashlib.sha256(chi.encode("utf-8")).hexdigest()[:16]
+    return chi
+
+
+_CHIAVI_MOSTRATO = ("allergeni", "possibili", "dieta")
+
+
+def _firma_mostrata(m):
+    """Ciò che l'editor ha MOSTRATO al ristoratore per il piatto che conferma (revisione interna
+    #870, P1): {allergeni: [id certi], possibili: [id], dieta: {vegano, vegetariano, senza_glutine,
+    senza_lattosio: bool}}. Ritorna la forma normalizzata (id ordinati e senza doppioni), oppure
+    None se manca o è malformata. Niente coercizioni: «1» non è 1, 1 non è True."""
+    if not isinstance(m, dict) or set(m) != set(_CHIAVI_MOSTRATO):
+        return None
+    out = {}
+    for k in ("allergeni", "possibili"):
+        lista = m.get(k)
+        if not isinstance(lista, list) or len(lista) > 64:
+            return None
+        if any(isinstance(x, bool) or not isinstance(x, int) or abs(x) > 10**6 for x in lista):
+            return None
+        out[k] = sorted(set(lista))
+    d = m.get("dieta")
+    if (not isinstance(d, dict) or set(d) != set(_DIETA_NESSUNA)
+            or any(not isinstance(x, bool) for x in d.values())):
+        return None
+    out["dieta"] = {k: d[k] for k in sorted(_DIETA_NESSUNA)}
+    return out
+
+
+def _parte_mostrabile(firma):
+    """Dalla firma del server, le parti che l'editor mostra (stesso formato di _firma_mostrata)."""
+    return {k: firma.get(k) for k in _CHIAVI_MOSTRATO}
+
+
 _ERR_CONFERMA = {
-    "dati": {"it": "Richiesta non valida: serve il numero della voce e la sua impronta.",
-             "en": "Invalid request: the item number and its fingerprint are needed.",
-             "es": "Solicitud no válida: hacen falta el número del elemento y su huella."},
+    "dati": {"it": "Richiesta non valida: servono il numero della voce, la sua impronta e, per "
+                   "confermare, gli allergeni e i bollini mostrati.",
+             "en": "Invalid request: the item number, its fingerprint and, to confirm, the allergens "
+                   "and labels shown are needed.",
+             "es": "Solicitud no válida: hacen falta el número del elemento, su huella y, para "
+                   "confirmar, los alérgenos y distintivos mostrados."},
+    "mostrato_diverso": {
+        "it": "Gli allergeni o i bollini di questo piatto sono cambiati da quando li hai visti (forse "
+              "da un'altra scheda o da un altro dispositivo): la conferma NON è stata salvata. Qui "
+              "sotto trovi lo stato aggiornato: ricontrollalo e conferma di nuovo.",
+        "en": "This dish's allergens or labels changed since you saw them (perhaps from another tab "
+              "or device): the confirmation was NOT saved. The updated state is shown below: check "
+              "it and confirm again.",
+        "es": "Los alérgenos o los distintivos de este plato han cambiado desde que los viste (quizá "
+              "desde otra pestaña u otro dispositivo): la confirmación NO se ha guardado. Abajo "
+              "tienes el estado actualizado: revísalo y vuelve a confirmar."},
     "cambiata": {"it": "Questo piatto è cambiato dopo l'ultimo salvataggio: salva di nuovo la carta e "
                        "ricontrolla gli allergeni prima di confermare.",
                  "en": "This dish changed after the last save: save the menu again and check the "
@@ -839,12 +921,19 @@ def menu_conferma_allergeni(mid):
     negato = _nega_se_non_proprietario(mid, chi)
     if negato is not None:
         return negato
-    body = request.get_json(force=True, silent=True) or {}
+    body = _corpo_oggetto()
+    if body is None:
+        return _risposta_corpo_non_valido()
     lingua = body.get("lingua") if body.get("lingua") in ("it", "en", "es") else "it"
     indice, impronta = body.get("indice"), body.get("impronta")
     conferma = body.get("conferma", True)
+    # P1 (revisione interna #870): per confermare il client manda ciò che l'editor ha MOSTRATO
+    # (allergeni certi, possibili, bollini). Il ritiro non lo richiede: togliere una conferma è
+    # sempre il lato prudente.
+    mostrato = _firma_mostrata(body.get("mostrato")) if conferma is True else None
     if (isinstance(indice, bool) or not isinstance(indice, int) or indice < 0
-            or not isinstance(impronta, str) or not impronta or not isinstance(conferma, bool)):
+            or not isinstance(impronta, str) or not impronta or not isinstance(conferma, bool)
+            or (conferma and mostrato is None)):
         return jsonify({"errore": _ERR_CONFERMA["dati"][lingua], "codice": "dati_non_validi"}), 400
     c = _conn(); cur = c.cursor()
     try:
@@ -868,12 +957,20 @@ def menu_conferma_allergeni(mid):
             c.rollback()
             return jsonify({"errore": _ERR_CONFERMA["cambiata"][lingua],
                             "codice": "piatto_cambiato"}), 409
+        firma = _firma_allergeni(v)          # ricalcolata qui, sulla riga bloccata
+        if conferma and _parte_mostrabile(firma) != mostrato:
+            # stesso piatto, ma allergeni o bollini diversi da quelli che il ristoratore ha visto
+            # (allergeni a mano cambiati da un'altra scheda, motore diete cambiato): non si
+            # conferma alla cieca, niente si salva (ALL-1, UI-5)
+            c.rollback()
+            return jsonify({"errore": _ERR_CONFERMA["mostrato_diverso"][lingua],
+                            "codice": "allergeni_cambiati"}), 409
         if conferma:
             from datetime import datetime, timezone
             v["allergeni_conferma"] = {
-                "da": chi,
+                "da": _impronta_chi(chi),
                 "il": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-                "firma": _firma_allergeni(v),
+                "firma": firma,
             }
         else:
             v.pop("allergeni_conferma", None)

@@ -18,6 +18,7 @@ from datetime import datetime
 import pytest
 
 import routes.menu_builder as mb
+from conferma_carta_aiuto import mostrato as _mostrato
 from test_g1_menu_proprietario import DEV_A, DISP_A, DISP_B, UTENTE_A, FakeDB, _crea_app
 
 TEMPLATE = ["essenziale", "osteria", "rivista", "griglia", "scena"]
@@ -75,7 +76,10 @@ def _stato(cli, mid, headers=DISP_A):
 
 
 def _conferma(cli, mid, indice, headers=DISP_A, **extra):
-    imp = extra.pop("impronta", None) or _stato(cli, mid, headers)[indice]["impronta"]
+    """Come il pulsante dell'editor: impronta e ciò che il pannello mostra (revisione #870, P1)."""
+    st = _stato(cli, mid, headers)[indice]
+    imp = extra.pop("impronta", None) or st["impronta"]
+    extra.setdefault("mostrato", _mostrato(st))
     return cli.post(f"/v1/menu/{mid}/allergeni/conferma", headers=headers,
                     json={"indice": indice, "impronta": imp, **extra})
 
@@ -141,7 +145,9 @@ def test_conferma_salvata_con_chi_e_quando(menu):
     r = _conferma(cli, mid, 0)
     assert r.status_code == 200, r.get_json()
     c = fdb.righe[mid]["voci"][0]["allergeni_conferma"]
-    assert c["da"] == "d:" + DEV_A
+    # revisione interna #870 (P3): per l'anonimo solo l'impronta del dispositivo, mai il suo uuid
+    assert c["da"] == mb._impronta_chi("d:" + DEV_A) and c["da"].startswith("d:sha256:")
+    assert DEV_A not in json.dumps(fdb.righe[mid]["voci"])
     assert datetime.fromisoformat(c["il"]).utcoffset().total_seconds() == 0     # UTC
     assert c["firma"]["allergeni"] == [1, 3, 7] and c["firma"]["impronta"].startswith("sha256:")
     stato = r.get_json()["allergeni_voci"]
@@ -249,7 +255,8 @@ def test_voce_non_analizzata_non_si_conferma(menu, lingua):
     stato = _stato(cli, mid)[0]
     assert stato["confermabile"] is False and stato["stato"] == "non_analizzata"
     r = cli.post(f"/v1/menu/{mid}/allergeni/conferma", headers=DISP_A,
-                 json={"indice": 0, "impronta": mb._impronta_voce(fdb.righe[mid]["voci"][0])})
+                 json={"indice": 0, "impronta": mb._impronta_voce(fdb.righe[mid]["voci"][0]),
+                       "mostrato": _mostrato(stato)})
     assert r.status_code == 409 and r.get_json()["codice"] == "non_confermabile"
     assert "non" in r.get_json()["errore"] or "no" in r.get_json()["errore"]
     assert "allergeni_conferma" not in fdb.righe[mid]["voci"][0]
@@ -365,3 +372,205 @@ def test_menu_di_prima_numeri_vecchi_non_dichiarati(menu):
     assert '<sup class="al">' not in html and _bollini(html) == []
     assert 'class="non-analizzata"' in html                    # segno già approvato (#797)
     assert json.dumps(fdb.righe["menu-vecchio0002"]["voci"][0]["allergeni"]) == "[1, 3, 7]"   # dato intatto
+
+
+# ═════════ 7. revisione interna #870 (27/12): correzioni ═════════
+# P1 conferma alla cieca: il client manda ciò che l'editor ha MOSTRATO, il server lo confronta con
+#    lo stato salvato adesso e, se diverso, 409 senza salvare.
+# P2 «dieta» nella firma: un cambio di bollini con allergeni invariati fa decadere la conferma.
+# P2 /salva legge con FOR UPDATE (qui la regressione sul testo della query; la prova con due
+#    transazioni vere è in tests/test_onesta_conferma_concorrenza_pg.py).
+# P2 corpo JSON che non è un oggetto: 400, non 500, sia in conferma sia in /salva.
+# P3 «da»: per l'anonimo l'impronta del dispositivo (vedi test_conferma_salvata_con_chi_e_quando).
+
+ZUPPA_SEDANO = {"nome": "Zuppa del giorno", "prezzo": "8", "allergeni": [9]}     # sedano, a mano
+MOSTRATO_DIVERSO = {"it": "sono cambiati da quando li hai visti", "en": "changed since you saw them",
+                    "es": "han cambiado desde que los viste"}
+
+
+@pytest.mark.parametrize("lingua", LINGUE)
+def test_due_schede_conferma_di_cio_che_non_si_e_visto_409(menu, lingua):
+    """Scenario del revisore: la scheda 1 mostra la zuppa con sedano; dalla scheda 2 gli allergeni
+    scritti a mano diventano glutine + latte (nome invariato, quindi stessa impronta); «Confermo»
+    dalla scheda 1 deve dare 409 e la carta pubblica non deve dire «confermati»."""
+    cli, fdb = menu
+    mid, b = _crea(cli, voci=[ZUPPA_SEDANO], lingua=lingua)
+    visto = b["allergeni_voci"][0]                                   # scheda 1
+    assert visto["fonte"] == "ristoratore" and [a["id"] for a in visto["certi"]] == [9]
+    r = cli.post(f"/v1/menu/{mid}/salva", headers=DISP_A,              # scheda 2
+                 json={"voci": [dict(ZUPPA_SEDANO, allergeni=[1, 7])]})
+    assert r.status_code == 200
+    assert r.get_json()["allergeni_voci"][0]["impronta"] == visto["impronta"]   # impronta uguale
+    r = cli.post(f"/v1/menu/{mid}/allergeni/conferma", headers=DISP_A,
+                 json={"indice": 0, "impronta": visto["impronta"], "mostrato": _mostrato(visto),
+                       "lingua": lingua})
+    assert r.status_code == 409, r.get_json()
+    assert r.get_json()["codice"] == "allergeni_cambiati"
+    assert MOSTRATO_DIVERSO[lingua] in r.get_json()["errore"]
+    assert "allergeni_conferma" not in fdb.righe[mid]["voci"][0]      # niente salvato
+    html = _carta(cli, mid)
+    assert DICHIARATI[lingua] not in html and '<sup class="al">' not in html
+    assert html.count('class="in-verifica"') == 1
+    # l'editor ricarica (GET) e conferma ciò che ora vede: passa, e la carta dichiara 1,7
+    nuovo = _stato(cli, mid)[0]
+    assert [a["id"] for a in nuovo["certi"]] == [1, 7]
+    assert _conferma(cli, mid, 0).status_code == 200
+    assert 'Zuppa del giorno<sup class="al">1,7</sup>' in _carta(cli, mid)
+
+
+@pytest.mark.parametrize("parte", ["allergeni", "possibili", "dieta"])
+def test_ogni_parte_mostrata_diversa_409(menu, parte):
+    """Ogni parte di ciò che si è visto conta: certi, possibili e bollini."""
+    cli, fdb = menu
+    mid, _b = _crea(cli, voci=[CREPE])
+    st = _stato(cli, mid)[0]
+    m = _mostrato(st)
+    if parte == "allergeni":
+        m["allergeni"] = m["allergeni"][:-1]
+    elif parte == "possibili":
+        m["possibili"] = m["possibili"] + [12]
+    else:
+        m["dieta"] = dict(m["dieta"], vegetariano=not m["dieta"]["vegetariano"])
+    r = _conferma(cli, mid, 0, mostrato=m)
+    assert r.status_code == 409 and r.get_json()["codice"] == "allergeni_cambiati"
+    assert "allergeni_conferma" not in fdb.righe[mid]["voci"][0]
+
+
+def test_mostrato_uguale_in_altro_ordine_passa(menu):
+    cli, _fdb = menu
+    mid, _b = _crea(cli, voci=[CREPE])
+    m = _mostrato(_stato(cli, mid)[0])
+    m["allergeni"] = list(reversed(m["allergeni"])) + m["allergeni"][:1]     # ordine e doppione
+    assert _conferma(cli, mid, 0, mostrato=m).status_code == 200
+
+
+_DIETA_OK = {"vegano": False, "vegetariano": True, "senza_glutine": False, "senza_lattosio": False}
+
+
+@pytest.mark.parametrize("mostrato", [
+    "manca", None, [], "x", {"allergeni": [1, 3, 7], "possibili": []},
+    {"allergeni": [1, 3, 7], "possibili": [], "dieta": _DIETA_OK, "altro": 1},
+    {"allergeni": ["1", 3, 7], "possibili": [], "dieta": _DIETA_OK},
+    {"allergeni": [True, 3, 7], "possibili": [], "dieta": _DIETA_OK},
+    {"allergeni": [1.0, 3, 7], "possibili": [], "dieta": _DIETA_OK},
+    {"allergeni": "1,3,7", "possibili": [], "dieta": _DIETA_OK},
+    {"allergeni": [1, 3, 7], "possibili": None, "dieta": _DIETA_OK},
+    {"allergeni": [1, 3, 7], "possibili": [], "dieta": {"vegano": False}},
+    {"allergeni": [1, 3, 7], "possibili": [], "dieta": dict(_DIETA_OK, vegano=0)},
+])
+def test_mostrato_mancante_o_malformato_400(menu, mostrato):
+    cli, fdb = menu
+    mid, _b = _crea(cli)
+    st = _stato(cli, mid)[0]
+    corpo = {"indice": 0, "impronta": st["impronta"]}
+    if mostrato != "manca":
+        corpo["mostrato"] = mostrato
+    r = cli.post(f"/v1/menu/{mid}/allergeni/conferma", headers=DISP_A, json=corpo)
+    assert r.status_code == 400 and r.get_json()["codice"] == "dati_non_validi"
+    assert all("allergeni_conferma" not in v for v in fdb.righe[mid]["voci"])
+
+
+def test_ritiro_senza_mostrato_si_fa(menu):
+    """Ritirare è sempre il lato prudente: non serve ciò che si è visto."""
+    cli, fdb = menu
+    mid, _b = _crea(cli)
+    assert _conferma(cli, mid, 0).status_code == 200
+    imp = _stato(cli, mid)[0]["impronta"]
+    r = cli.post(f"/v1/menu/{mid}/allergeni/conferma", headers=DISP_A,
+                 json={"indice": 0, "impronta": imp, "conferma": False})
+    assert r.status_code == 200
+    assert "allergeni_conferma" not in fdb.righe[mid]["voci"][0]
+
+
+def test_cambio_dei_bollini_con_allergeni_invariati_fa_decadere_la_conferma(menu, monkeypatch):
+    """P2: dopo un cambio del motore diete i bollini cambiano e gli allergeni no (la carne non è un
+    allergene). Se «dieta» uscisse dalla firma, la conferma resterebbe su bollini mai visti."""
+    import routes.allergeni as ra
+    cli, fdb = menu
+    mid, _b = _crea(cli, voci=[PATATE])
+    prima = _stato(cli, mid)[0]
+    assert prima["dieta"]["vegano"] is True
+    assert _conferma(cli, mid, 0).status_code == 200
+    assert "vegano" in _carta(cli, mid).lower()
+    # motore diete «nuovo»: stesse patate, nessun bollino
+    monkeypatch.setattr(ra, "deduci_dieta", lambda *a, **k: dict(mb._DIETA_NESSUNA))
+    r = cli.post(f"/v1/menu/{mid}/salva", headers=DISP_A, json={"voci": [dict(PATATE)]})
+    assert r.status_code == 200
+    dopo = r.get_json()["allergeni_voci"][0]
+    # allergeni, possibili, stato e impronta identici: cambia SOLO la dieta
+    for k in ("certi", "possibili", "stato", "impronta"):
+        assert dopo[k] == prima[k], k
+    assert dopo["dieta"]["vegano"] is False
+    assert dopo["confermata"] is False
+    assert "allergeni_conferma" not in fdb.righe[mid]["voci"][0]
+    html = _carta(cli, mid)
+    assert 'class="in-verifica"' in html and _bollini(html) == []
+
+
+def test_dieta_manomessa_nel_db_nessuna_dichiarazione(menu):
+    cli, fdb = menu
+    mid, _b = _crea(cli, voci=[PATATE])
+    assert _conferma(cli, mid, 0).status_code == 200
+    fdb.righe[mid]["voci"][0]["dieta"]["vegano"] = False             # solo il bollino
+    assert mb.conferma_valida(fdb.righe[mid]["voci"][0]) is False
+    assert 'class="in-verifica"' in _carta(cli, mid)
+
+
+@pytest.mark.parametrize("rotta", ["conferma", "salva"])
+@pytest.mark.parametrize("dati", ["[1,2]", '"x"', "null", "5", "nonjson", ""])
+def test_corpo_che_non_e_un_oggetto_400(menu, rotta, dati):
+    """P2 (SEC-11): prima `[1,2]` e `"x"` davano 500 (AttributeError fuori dal try)."""
+    cli, fdb = menu
+    mid, _b = _crea(cli)
+    _conferma(cli, mid, 0)
+    prima = json.dumps(fdb.righe[mid], sort_keys=True, default=str)
+    url = f"/v1/menu/{mid}/allergeni/conferma" if rotta == "conferma" else f"/v1/menu/{mid}/salva"
+    r = cli.post(url, headers=DISP_A, data=dati, content_type="application/json")
+    assert r.status_code == 400, (dati, r.status_code, r.get_data(as_text=True)[:200])
+    assert r.get_json()["codice"] == "dati_non_validi"
+    assert "Traceback" not in r.get_data(as_text=True)
+    assert json.dumps(fdb.righe[mid], sort_keys=True, default=str) == prima
+
+
+def test_corpo_non_oggetto_da_un_estraneo_resta_404(menu):
+    """L'ordine dei controlli non rivela nulla: chi non è il proprietario ha 404 anche con un
+    corpo malformato."""
+    cli, _fdb = menu
+    mid, _b = _crea(cli)
+    for url in (f"/v1/menu/{mid}/allergeni/conferma", f"/v1/menu/{mid}/salva"):
+        r = cli.post(url, headers=DISP_B, data="[1,2]", content_type="application/json")
+        assert r.status_code == 404
+
+
+def _query_eseguite(monkeypatch):
+    import test_g1_menu_proprietario as g1
+    viste = []
+    originale = g1.FakeCursor.execute
+
+    def registra(self, sql, params=()):
+        viste.append(" ".join(sql.split()))
+        return originale(self, sql, params)
+    monkeypatch.setattr(g1.FakeCursor, "execute", registra)
+    return viste
+
+
+@pytest.mark.parametrize("rotta", ["salva", "conferma"])
+def test_le_voci_si_leggono_bloccate_prima_di_scriverle(menu, monkeypatch, rotta):
+    """P2 (regressione sul testo, TEST-5: non dimostra l'assenza di corse). /salva e la conferma
+    leggono le voci con SELECT … FOR UPDATE, filtrato sul proprietario, nella stessa transazione
+    dell'UPDATE. La prova con due transazioni vere su PostgreSQL è nel file _concorrenza_pg."""
+    cli, _fdb = menu
+    mid, _b = _crea(cli)
+    st = _stato(cli, mid)[0]
+    viste = _query_eseguite(monkeypatch)
+    if rotta == "salva":
+        r = cli.post(f"/v1/menu/{mid}/salva", headers=DISP_A, json={"voci": [dict(v) for v in VOCI]})
+    else:
+        r = cli.post(f"/v1/menu/{mid}/allergeni/conferma", headers=DISP_A,
+                     json={"indice": 0, "impronta": st["impronta"], "mostrato": _mostrato(st)})
+    assert r.status_code == 200
+    letture = [i for i, q in enumerate(viste) if q.startswith("SELECT lingua, voci FROM menu")]
+    scritture = [i for i, q in enumerate(viste) if q.startswith("UPDATE menu SET")]
+    assert len(letture) == 1 and len(scritture) == 1 and letture[0] < scritture[0]
+    assert viste[letture[0]] == ("SELECT lingua, voci FROM menu WHERE id=%s AND proprietario=%s "
+                                 "FOR UPDATE")
