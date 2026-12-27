@@ -32,11 +32,23 @@ INTESTAZIONE_GROUNDING = (
 # guide di dominio, scheda aperta). Nessun blocco si presenta come «certificato» o «verificato»:
 # una ricetta del database non è verificata numero per numero (CONT-25), le guide di dominio non
 # hanno fonte, le misure del Quaderno sono dell'utente. Il manifest dell'app non porta numeri
-# scientifici (solo conteggi delle sezioni) e resta com'è.
+# scientifici (solo conteggi delle sezioni); la riga delle ricette è MANIFEST_RICETTE, qui sotto.
 STATO_RICETTA = "numeri della ricetta: orientativi, fonte solo se scritta accanto, altrimenti non verificati"
 STATO_MEMORIA = "misurate dall'utente: sono dati suoi, non verificati da Matter"
 STATO_GUIDA = ("(Numeri di questa nota: orientativi di mestiere, fonte non indicata, non verificati: "
                "non presentarli come regola né come verificati.)")
+# Scheda aperta in /chiedi (revisione interna #786, 28/12: costanti, così entrano nell'impronta del
+# collaudo esteso). Il food cost del Planner NON è un dato dell'utente: lo calcola Matter (api.py,
+# _food_cost_da_ingredienti) dalle grammature delle ricette e dai prezzi: quelli inseriti dall'utente
+# dove ci sono, altrimenti i prezzi di riferimento di Matter (grafo, ISMEA). AI-3, CONT-2.
+STATO_SCHEDA_FENOMENO = "numero bersaglio della scheda, orientativo"
+STATO_SCHEDA_INGREDIENTE = "numeri della scheda: orientativi, fonte non indicata, non verificati"
+STATO_PLANNER = ("calcolato da Matter dai prezzi inseriti dall'utente e, dove mancano, dai prezzi di "
+                 "riferimento di Matter; stima non verificata")
+# Manifest: CONT-25 — una ricetta presente nel database non è «certificata», e il numero delle ricette
+# cambia coi lotti: niente conteggio fisso non verificato (era «454 ricette certificate»).
+MANIFEST_RICETTE = ("• RICETTE: ricette dell'archivio con punto critico e numeri (presenti nel database, "
+                    "non verificate una per una su fonte). Generatore di ricette professionali.\n")
 
 # Mappa delle sezioni dell'app (data/mappa_sezioni.json): fonte unica dell'assistente
 # di prodotto (campo `assistente` = risposta; `quando_e_rilevante` = trigger di navigazione).
@@ -146,7 +158,7 @@ def _contesto_ricette_abbinamenti(db, domanda):
     import re
     d = (domanda or "").lower()
     parti = []
-    # 1) RICETTE: se la domanda cita un piatto noto, aggiungo la ricetta certificata come riferimento
+    # 1) RICETTE: se la domanda cita un piatto noto, aggiungo la ricetta del database come riferimento
     try:
         # estraggo parole significative (>3 lettere), cerco un match sul nome ricetta
         parole = [w for w in re.findall(r"[a-zàèéìòù]{4,}", d)
@@ -351,7 +363,7 @@ _APP_MANIFEST = (
     "• ATLANTE: 148 fenomeni scientifici + 31 tecniche avanzate di laboratorio (fat washing, koji, "
     "nixtamalizzazione, cold brew...). Ogni fenomeno ha numero-bersaglio, errori da banco, tecniche.\n"
     "• FLAVOUR NETWORK: abbinamenti tra 1.530 ingredienti per composti aromatici condivisi (il perché molecolare).\n"
-    "• RICETTE: 454 ricette certificate con punto critico e numeri. Generatore di ricette professionali.\n"
+    + MANIFEST_RICETTE +
     "• MENU BUILDER: crea menu e carte dei vini con food cost.\n"
     "• QUADERNO: salva le tue misure e le ritrova; la chat le ricorda.\n"
     "• DISCIPLINE: bar, panificazione, pasticceria, cucina, caffetteria, gelateria, vino, birra."
@@ -751,7 +763,7 @@ def chiedi():
         if fen:
             _ctx_txt = f"[L'utente sta studiando la scheda del fenomeno '{fen}'"
             if tgt:
-                _ctx_txt += f" (numero bersaglio della scheda, orientativo: {tgt})"
+                _ctx_txt += f" ({STATO_SCHEDA_FENOMENO}: {tgt})"
             _ctx_txt += ". Rispondi restando su questo fenomeno, applicandolo al suo caso specifico.] "
             domanda_arricchita = _ctx_txt + domanda
         # CONTESTO RICETTA: se l'utente ha aperto/creato una ricetta e clicca "chiedi",
@@ -789,7 +801,7 @@ def chiedi():
                 _dtxt = (" Dialoga con: " + ", ".join(_dial[:6]) + ".") if isinstance(_dial,list) and _dial else ""
                 _ftxt = (" Fenomeni collegati: " + ", ".join(_fen_i[:4]) + ".") if isinstance(_fen_i,list) and _fen_i else ""
                 _ctx_i = (f"[L'utente sta esplorando l'ingrediente '{_nome_i}' nel Laboratorio "
-                          "(numeri della scheda: orientativi, fonte non indicata, non verificati)."
+                          f"({STATO_SCHEDA_INGREDIENTE})."
                           + (f" {_car}." if _car else "")
                           + (f" Uso tipico: {_uso}." if _uso else "")
                           + _dtxt + _ftxt
@@ -805,7 +817,7 @@ def chiedi():
                 _elenco = ", ".join([str(x) for x in _ric_p[:15]])
                 if _n_piatti > 15: _elenco += f" (e altri {_n_piatti-15})"
                 _fc = plan_ctx.get("food_cost_giorno")
-                _fc_txt = f" Food cost medio (dal suo Planner, dato suo non verificato): {_fc} euro/giorno." if _fc else ""
+                _fc_txt = f" Food cost medio ({STATO_PLANNER}): {_fc} euro/giorno." if _fc else ""
                 _ctx_p = (f"[L'utente ha pianificato un menu di {_n_piatti} piatti nel Planner: {_elenco}."
                           + _fc_txt
                           + " Rispondi su QUESTO menu concreto (food cost, varieta', bilanciamento,"

@@ -72,11 +72,10 @@ def test_istruzioni_chiedono_di_rispettare_lo_stato_del_numero(lang, frase):
     assert sistema.count(frase) == 1
 
 
-def test_regole_con_numeri_senza_fonte_dichiarate_orientative():
+def test_regole_con_numeri_senza_fonte_tolte():
+    # 28/12, revisione interna: non etichettate ma tolte (registro R786-01/02); vedi test_786_revisione_interna
     sistema, _ = _parti("it")
-    for inizio in ("4. Pasta madre: pH ottimale 4.2-4.5", "5. Latte per cappuccino: temperatura target 65-68°C"):
-        riga = next(r for r in sistema.split("\n") if r.startswith(inizio))
-        assert "valore orientativo" in riga and "fonte non indicata" in riga, riga
+    assert "Pasta madre: pH ottimale" not in sistema and "Latte per cappuccino: temperatura target" not in sistema
 
 
 def test_sicurezza_e_q3q4_invariate():
@@ -117,7 +116,8 @@ def test_parametri_fisici_fonte_riga_per_riga():
     _, utente = _parti("it", CONTESTO_FINTO)
     riga_con = next(r for r in utente.split("\n") if "Ingrediente con fonte" in r)
     riga_senza = next(r for r in utente.split("\n") if "Ingrediente senza fonte" in r)
-    assert "fonte indicata: Ente di prova" in riga_con and "non verificat" not in riga_con
+    assert "fonte indicata per il prodotto, non valore per valore: Ente di prova" in riga_con
+    assert "non verificat" not in riga_con
     assert "fonte non indicata (non verificato)" in riga_senza
 
 
@@ -250,7 +250,8 @@ def test_rotte_nessuna_formula_di_certezza_e_ogni_blocco_con_lo_stato(app_client
     ({"ingrediente": {"nome": "Ingrediente di prova", "caratteristica": "valore 26 unità"}},
      "nel Laboratorio (numeri della scheda: orientativi, fonte non indicata, non verificati)."),
     ({"planner": {"ricette": ["Piatto di prova"], "food_cost_giorno": 27}},
-     "Food cost medio (dal suo Planner, dato suo non verificato): 27 euro/giorno."),
+     "Food cost medio (calcolato da Matter dai prezzi inseriti dall'utente e, dove mancano, dai prezzi di "
+     "riferimento di Matter; stima non verificata): 27 euro/giorno."),
 ])
 def test_scheda_aperta_porta_lo_stato_dei_suoi_numeri(app_client, monkeypatch, scheda, atteso):
     p = _prompt_chiedi(app_client, monkeypatch, contesto=scheda)

@@ -375,7 +375,7 @@ def cerca_contesto(db, termine, domanda=""):
             fisici = {}
             for k in ("ph_min","ph_max","ph_note","aw_min","aw_max",
                       "acidita_titolabile_pct","acidita_titolabile_g_l",
-                      "coagulazione_t","t_sicurezza","variabilita",
+                      "coagulazione_t","t_sicurezza","t_sicurezza_fonte","variabilita",
                       "abv_pct","abv_min","abv_max",
                       "tds_pct","tds_pct_min","tds_pct_max",
                       "ey_pct_min","ey_pct_max",
@@ -494,6 +494,48 @@ STATO_NUMERI_ERRORI = "Errori possibili e loro causa (orientativi, fonte non ind
 STATO_NUMERI_FISICI = ("\n### Parametri fisici ingredienti (dal dataset Matter; valori orientativi: la fonte "
                        "vale solo dove è indicata, senza fonte non verificati):")
 FONTE_NON_INDICATA = " · fonte non indicata (non verificato)"
+# La fonte di un prodotto nel grafo è un campo unico per tutta la riga (es. «USDA FSIS» accanto a pH,
+# Aw e temperatura): non dice quale valore copre. Si scrive così, mai come fonte di ogni valore.
+FONTE_DELLA_RIGA = " · fonte indicata per il prodotto, non valore per valore: "
+
+# Stato «verificato» (V): NON esiste nei dati di oggi. Per dire che un numero è verificato servirebbe,
+# accanto al singolo valore, un campo con fonte puntuale + condizioni + significato del valore; nessun
+# nodo, arco, ricetta o nota del grounding lo ha (le fonti sono per riga o assenti). Quindi nessun
+# blocco del prompt usa «verificato»: tutti i numeri escono come orientativi, con fonte della riga,
+# o non verificati. È voluto. Introdurre V richiede prima quel campo nei dati (decisione separata).
+
+# Valori di sicurezza alimentare (HACCP-1, HACCP-3, regola B): mai sotto «valori orientativi» né
+# coperti dalla fonte della riga. Blocco proprio, regola bloccante, fonte per singolo valore.
+# Chiave del valore → (etichetta, chiave della sua fonte puntuale). Oggi nessun dato ha la fonte
+# puntuale: ogni valore esce come «limite di sicurezza: fonte da verificare, segui il tuo piano HACCP».
+# «t_conservazione» NON è qui: può essere di qualità (vino in cantina) o di sicurezza (catena del
+# freddo) e il dato non lo dice; resta fra i parametri orientativi (caso non coperto, segnalato).
+VALORI_SICUREZZA = {"t_sicurezza": ("T sicurezza", "t_sicurezza_fonte")}
+TITOLO_SICUREZZA = (
+    "\n### Valori di sicurezza alimentare (BLOCCANTI: non sono valori orientativi né di qualità e non si "
+    "tarano al banco; la fonte del prodotto non vale per questi valori; senza tempo di mantenimento, "
+    "condizioni e fonte puntuale non dicono che un alimento è sicuro: dillo e rimanda al piano HACCP "
+    "del locale):"
+)
+SICUREZZA_SENZA_FONTE = "limite di sicurezza: fonte da verificare, segui il tuo piano HACCP"
+SICUREZZA_FONTE_PUNTUALE = "fonte puntuale: "
+
+# Regole IT al posto delle vecchie «REGOLE SCIENTIFICHE INVIOLABILI» (revisione interna #786, 28/12).
+# Niente «inviolabili»: sono correzioni di errori ricorrenti, non valori certi. Le regole di sicurezza
+# restano BLOCCANTI, senza numeri: un limite si dà solo con la fonte puntuale accanto.
+REGOLE_SCIENTIFICHE_TITOLO = "REGOLE SCIENTIFICHE (correzioni di errori ricorrenti da non ripetere):"
+REGOLA_VALORI_DISCORDI = (
+    "4. Se un valore scritto in queste istruzioni e un valore del contesto o dei valori di riferimento "
+    "non concordano per lo stesso caso, di' che i valori non concordano e riportali tutti e due: non "
+    "scartarne uno e non sceglierne uno in silenzio."
+)
+REGOLA_SICUREZZA_BLOCCANTE = (
+    "5. Le regole di sicurezza alimentare qui sotto (sicurezza microbiologica, valori di sicurezza del "
+    "contesto, nota HACCP) sono BLOCCANTI: valgono sopra ogni valore di qualità, di ricetta o "
+    "orientativo e non si allentano per dare una risposta più comoda. Non danno numeri: un limite di "
+    "sicurezza si dà solo con la sua fonte puntuale scritta accanto, altrimenti si rimanda al piano "
+    "HACCP del locale."
+)
 
 
 def costruisci_prompt(domanda, contesto, lang="it"):
@@ -531,8 +573,15 @@ def costruisci_prompt(domanda, contesto, lang="it"):
     fisici = contesto.get("prodotti_fisici", [])
     if fisici:
         righe_f = [STATO_NUMERI_FISICI]
+        righe_s = []
         for p in fisici:
             nome = p.get("nome", "?")
+            # valori di sicurezza: blocco a parte (TITOLO_SICUREZZA), mai fra gli orientativi
+            for chiave, (etichetta, chiave_fonte) in VALORI_SICUREZZA.items():
+                if chiave in p:
+                    fonte_v = p.get(chiave_fonte)
+                    righe_s.append(f"  {nome}: {etichetta} {p[chiave]} · "
+                                   + (SICUREZZA_FONTE_PUNTUALE + str(fonte_v) if fonte_v else SICUREZZA_SENZA_FONTE))
             r = f"  {nome}:"
             if "ph_min" in p and "ph_max" in p:
                 r += f" pH {p['ph_min']}-{p['ph_max']}"
@@ -544,8 +593,6 @@ def costruisci_prompt(domanda, contesto, lang="it"):
                 r += f" · Aw {p['aw_min']}-{p.get('aw_max','?')}"
             if "coagulazione_t" in p:
                 r += f" · coagulazione: {p['coagulazione_t']}"
-            if "t_sicurezza" in p:
-                r += f" · T sicurezza: {p['t_sicurezza']}"
             if "acidita_titolabile_pct" in p:
                 r += f" · acidità titolabile: {p['acidita_titolabile_pct']}%"
             if p.get("segreto"):
@@ -588,12 +635,17 @@ def costruisci_prompt(domanda, contesto, lang="it"):
                 r += f" · acidità libera max: {p['acidita_libera_pct_max']}%"
             if "note" in p:
                 r += f" · note: {p['note']}"
+            if r == f"  {nome}:":
+                continue                    # solo valori di sicurezza: stanno nel loro blocco
             if p.get("fonte"):
-                r += f" · fonte indicata: {p['fonte']}"
+                r += FONTE_DELLA_RIGA + str(p["fonte"])
             else:
                 r += FONTE_NON_INDICATA
             righe_f.append(r)
-        contesto_txt += "\n".join(righe_f)
+        if len(righe_f) > 1:
+            contesto_txt += "\n".join(righe_f)
+        if righe_s:
+            contesto_txt += "\n".join([TITOLO_SICUREZZA] + righe_s)
 
     if lang == "en":
         regole = (
@@ -827,12 +879,16 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "3:2:1 pende sul dolce». Poi il perché, in righe dense. Poi, se utile, cosa provare al banco. Se "
             "un valore manca o è orientativo, dillo in poche parole, senza spiegare da dove vengono i dati. Niente cappello di cortesia: la prima riga È già la risposta. "
             "Usa il grassetto SOLO per il numero/la leva chiave, non a pioggia.\n"
-            "REGOLE SCIENTIFICHE INVIOLABILI:\n"
+            # Revisione interna #786 (28/12): le vecchie regole 4 (pH della pasta madre) e 5 (latte del
+            # cappuccino) erano numeri senza fonte che facevano scartare valori del grounding: tolte e
+            # messe nel registro delle affermazioni da verificare (R786-01, R786-02). Al loro posto la
+            # regola sulle divergenze (4) e quella che rende bloccanti le regole di sicurezza (5).
+            + REGOLE_SCIENTIFICHE_TITOLO + "\n"
             "1. Il glutine NON contiene collagene — sono proteine diverse\n"
             "2. Acido citrico e malico NON sono volatili — non evaporano con la cottura\n"
             "3. Q10 si applica solo a reazioni biologiche/enzimatiche — NON al rilassamento glutinico\n"
-            "4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2 (valore orientativo, fonte non indicata)\n"
-            "5. Latte per cappuccino: temperatura target 65-68°C, non 60-65°C (valore orientativo, fonte non indicata)\n"
+            + REGOLA_VALORI_DISCORDI + "\n"
+            + REGOLA_SICUREZZA_BLOCCANTE + "\n"
             "6. I terpeni precipitano per separazione di fase — NON polimerizzano\n"
             "7. Nella pasta madre prevale Kazachstania humilis, non Saccharomyces cerevisiae\n"
             "8. Il calore latente di fusione del ghiaccio (334 J/g) non c'entra con la crosta in padella\n"

@@ -84,6 +84,7 @@ def esegui():
                                "deploy": os.environ.get("RAILWAY_DEPLOYMENT_ID") or "",
                                "domande_sha256": sha, "varianti_sha256": C.VARIANTI_SHA256,
                                "candidata_gia_in_uso": C.candidata_gia_in_uso(),
+                               "impronta_testo_sha256": C.impronta_testo_sha256(variante),
                                "modello": modello, "variante": variante, "ripetizioni": ripetizioni,
                                "orchestratore_pagina": os.environ.get("MATTER_ORCHESTRATORE_PAGINA", "off"),
                                "database": "sola lettura", "registro_costi": "non scritto"},

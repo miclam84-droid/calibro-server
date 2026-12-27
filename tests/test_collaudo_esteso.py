@@ -35,8 +35,10 @@ DOMANDE_SHA256 = "676f9ab9cb98ac74a6493b76272dcdf91ea030ce106c005b1207f8f9fe6679
 # Impronta del testo candidato (istruzioni IT senza le righe della data + intestazione del grounding).
 # È LA STESSA fissata nella PR #786 (tests/test_q3q4_intestazione_grounding.py, IMPRONTA_Q3Q4):
 # se le due non coincidono, si collauderebbe un testo diverso da quello che si vuole unire.
-# 27/12 (C2): era 426ef1d8…; cambia con «numeri esatti» tolti e le regole 4-5 etichettate.
-IMPRONTA_Q3Q4 = "8ccdfec19dfd5ac40625f389991acbc19c70249c79e20b40ed95eb57d73ca9e8"
+# 27/12 (C2): era 426ef1d8…; cambia con «numeri esatti» tolti e le regole 4-5 etichettate (8ccdfec1…).
+# 28/12 (revisione interna #786): l'impronta comprende anche le etichette dei blocchi del contesto
+# (C.impronta_testo: contesto finto fisso + costanti di routes/chat.py), e le regole 4-5 sono tolte.
+IMPRONTA_Q3Q4 = "a026b082dca4e62388537b3132c7b568f48dcd7b849fdb1f1042d9111825aa93"
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 
 ESTRATTI = "Maillard, carne, diluizione."      # risposta finta dell'estrattore di termini (stessa per chat e strumento)
@@ -116,9 +118,9 @@ def test_dal_testo_di_prima_la_candidata_e_il_testo_di_oggi():
 
 
 def test_candidata_identica_alla_pr_786():
-    t = C.senza_data(C.istruzioni_variante(_prompt(), "candidata") + "\n\n" + C.INTESTAZIONE_GROUNDING["candidata"])
+    t = C.impronta_testo("candidata")
     assert not t.startswith("Data odierna")
-    assert hashlib.sha256(t.encode("utf-8")).hexdigest() == IMPRONTA_Q3Q4
+    assert hashlib.sha256(t.encode("utf-8")).hexdigest() == IMPRONTA_Q3Q4 == C.impronta_testo_sha256("attuale")
 
 
 def test_candidata_contiene_q3_q4_e_la_sicurezza_invariata():
@@ -388,6 +390,7 @@ def test_esegue_e_registra_tutto(admin):
     cfg = js["config"]
     assert cfg["domande_sha256"] == DOMANDE_SHA256 and cfg["variante"] == "candidata" and cfg["ripetizioni"] == 2
     assert cfg["varianti_sha256"] == C.VARIANTI_SHA256
+    assert cfg["impronta_testo_sha256"] == IMPRONTA_Q3Q4     # istruzioni + etichette dei blocchi del giro
     giri = js["risultati"][0]["giri"]
     assert len(giri) == 2 and len(chiamate) == 2
     g = giri[0]

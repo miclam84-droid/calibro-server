@@ -96,8 +96,11 @@ def test_intestazione_coerente_con_le_istruzioni():
 # Se cambia qui, deve cambiare anche là, altrimenti si collauderebbe un testo diverso da questo.
 # Le due righe con la data e i prodotti di stagione cambiano ogni giorno: si tolgono prima dell'impronta.
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
-# 27/12 (C2): era 426ef1d8…; cambia con «numeri esatti» tolti e le regole 4-5 etichettate.
-IMPRONTA_Q3Q4 = "8ccdfec19dfd5ac40625f389991acbc19c70249c79e20b40ed95eb57d73ca9e8"
+# 27/12 (C2): era 426ef1d8…; cambia con «numeri esatti» tolti e le regole 4-5 etichettate (8ccdfec1…).
+# 28/12 (revisione interna #786): copre anche le etichette dei blocchi del contesto, che lo strumento
+# prende dal codice in esecuzione: prompt su un contesto finto fisso che passa per ogni blocco di
+# ai.costruisci_prompt + le costanti dei blocchi di routes/chat.py (intestazione compresa).
+IMPRONTA_Q3Q4 = "a026b082dca4e62388537b3132c7b568f48dcd7b849fdb1f1042d9111825aa93"
 
 
 def _senza_data(testo):
@@ -105,8 +108,11 @@ def _senza_data(testo):
 
 
 def _testo_per_impronta():
-    return _senza_data(ai.costruisci_prompt(DOMANDA_IMPRONTA, {"fenomeni": []}, lang="it")
-                       + "\n\n" + RC.INTESTAZIONE_GROUNDING)
+    import collaudo_esteso as C
+    t = _senza_data(ai.costruisci_prompt(DOMANDA_IMPRONTA, C.CONTESTO_IMPRONTA, lang="it")
+                    + "\n\n" + "\n".join(f"{k}={getattr(RC, k)}" for k in C.ETICHETTE_CHAT))
+    assert t == C.impronta_testo()            # lo strumento calcola la stessa impronta
+    return t
 
 
 def test_impronta_condivisa_con_lo_strumento_di_collaudo():

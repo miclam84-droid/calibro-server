@@ -98,19 +98,36 @@ SOSTITUZIONI_CANDIDATA = (
      "9. MAI inventare dati numerici non presenti nel contesto. Un numero presente nel contesto non è "
      "per questo «verificato»: presentalo come valore di riferimento o orientativo.\n"
      "10. Non inventare mai un numero: senza un valore nel contesto, spiega il fenomeno senza cifre\n", 1),
-    # 6-8. C2, ripresa del 27/12: niente «numeri esatti» e niente numeri «inviolabili» senza stato.
+    # 6-8. C2, ripresa del 27/12 e revisione interna del 28/12: niente «numeri esatti», niente
+    #      «REGOLE … INVIOLABILI», via le regole 4 e 5 (numeri senza fonte, nel registro R786-01/02),
+    #      al loro posto la regola sulle divergenze e quella che rende bloccante la sicurezza.
     #      Le etichette dei blocchi del contesto (ai.costruisci_prompt, routes/chat.py) non sono
-    #      sostituzioni: lo strumento le prende dal codice in esecuzione.
+    #      sostituzioni: lo strumento le prende dal codice in esecuzione, e l'impronta del testo
+    #      (impronta_testo) le comprende, così un giro registra anche quali etichette ha usato.
     ("- Usa i numeri-bersaglio esatti del contesto quando ci sono. ",
      "- Usa i numeri-bersaglio del contesto quando ci sono, con lo stato scritto accanto "
      "(orientativo, fonte indicata, non verificato, misura dell'utente): non presentare mai un "
      "numero come più certo di così. ", 1),
     ("fai emergere NEL TESTO il numero-bersaglio esatto come la soglia che ",
      "fai emergere NEL TESTO il numero-bersaglio del contesto, col suo stato, come la soglia che ", 1),
-    ("4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2\n"
+    ("REGOLE SCIENTIFICHE INVIOLABILI:\n"
+     "1. Il glutine NON contiene collagene — sono proteine diverse\n"
+     "2. Acido citrico e malico NON sono volatili — non evaporano con la cottura\n"
+     "3. Q10 si applica solo a reazioni biologiche/enzimatiche — NON al rilassamento glutinico\n"
+     "4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2\n"
      "5. Latte per cappuccino: temperatura target 65-68°C, non 60-65°C\n",
-     "4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2 (valore orientativo, fonte non indicata)\n"
-     "5. Latte per cappuccino: temperatura target 65-68°C, non 60-65°C (valore orientativo, fonte non indicata)\n", 1),
+     "REGOLE SCIENTIFICHE (correzioni di errori ricorrenti da non ripetere):\n"
+     "1. Il glutine NON contiene collagene — sono proteine diverse\n"
+     "2. Acido citrico e malico NON sono volatili — non evaporano con la cottura\n"
+     "3. Q10 si applica solo a reazioni biologiche/enzimatiche — NON al rilassamento glutinico\n"
+     "4. Se un valore scritto in queste istruzioni e un valore del contesto o dei valori di riferimento "
+     "non concordano per lo stesso caso, di' che i valori non concordano e riportali tutti e due: non "
+     "scartarne uno e non sceglierne uno in silenzio.\n"
+     "5. Le regole di sicurezza alimentare qui sotto (sicurezza microbiologica, valori di sicurezza del "
+     "contesto, nota HACCP) sono BLOCCANTI: valgono sopra ogni valore di qualità, di ricetta o "
+     "orientativo e non si allentano per dare una risposta più comoda. Non danno numeri: un limite di "
+     "sicurezza si dà solo con la sua fonte puntuale scritta accanto, altrimenti si rimanda al piano "
+     "HACCP del locale.\n", 1),
 )
 
 
@@ -158,8 +175,48 @@ def candidata_gia_in_uso():
     """True quando la chat pubblica usa già il testo di #786: le due varianti coincidono e il
     collaudo è una regressione, non un confronto. Va registrato in ogni giro."""
     from ai import costruisci_prompt
-    p = costruisci_prompt("Domanda fissa per l'impronta del testo candidato.", {"fenomeni": []}, lang="it")
+    p = costruisci_prompt(DOMANDA_IMPRONTA, {"fenomeni": []}, lang="it")
     return _gia_applicata(p) and INTESTAZIONE_GROUNDING["attuale"] == INTESTAZIONE_GROUNDING["candidata"]
+
+
+# ── Impronta del testo (revisione interna #786, 28/12) ───────────────────────────────────────
+# Prima copriva solo istruzioni IT + intestazione, a contesto vuoto: le etichette dei blocchi (stato dei
+# numeri, valori di sicurezza, ricetta, Quaderno, guide, scheda aperta, manifest) restavano fuori, e un
+# giro non registrava con quali etichette era stato fatto. Ora l'impronta comprende anche quelle: il
+# prompt costruito su un contesto finto fisso che attraversa ogni blocco di ai.costruisci_prompt, più le
+# costanti dei blocchi che aggiunge routes/chat.py. Valori segnaposto, senza significato scientifico.
+DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
+CONTESTO_IMPRONTA = {
+    "fenomeni": [{"name": "Fenomeno segnaposto", "domain": "cucina", "data": {},
+                  "collegamenti": [{"verso": "Prodotto segnaposto", "dominio": "cucina",
+                                    "relazione": "si_manifesta_in", "id": "p0", "tipo": "Prodotto",
+                                    "data": {"target": "1 unità", "ruolo": "segnaposto"}}]}],
+    "errori": ["Errore segnaposto (cucina): 2 unità"],
+    "prodotti_fisici": [
+        {"nome": "Riga con fonte", "brix": 3, "fonte": "Fonte segnaposto"},
+        {"nome": "Riga senza fonte", "brix": 4},
+        {"nome": "Riga di sicurezza", "t_sicurezza": "5 unità"},
+        {"nome": "Riga di sicurezza con fonte", "t_sicurezza": "6 unità", "t_sicurezza_fonte": "Fonte segnaposto"},
+    ],
+}
+ETICHETTE_CHAT = ("INTESTAZIONE_GROUNDING", "STATO_RICETTA", "STATO_MEMORIA", "STATO_GUIDA",
+                  "STATO_SCHEDA_FENOMENO", "STATO_SCHEDA_INGREDIENTE", "STATO_PLANNER", "MANIFEST_RICETTE")
+
+
+def impronta_testo(variante="attuale"):
+    """Testo dell'impronta: istruzioni IT della variante, senza le righe della data, + ogni blocco del
+    contesto con le sue etichette (da ai.costruisci_prompt su CONTESTO_IMPRONTA) + le etichette di
+    routes/chat.py (l'intestazione del grounding della variante al posto di quella della chat)."""
+    from ai import costruisci_prompt
+    from routes import chat as RC
+    p = istruzioni_variante(costruisci_prompt(DOMANDA_IMPRONTA, CONTESTO_IMPRONTA, lang="it"), variante)
+    etichette = {k: getattr(RC, k) for k in ETICHETTE_CHAT}
+    etichette["INTESTAZIONE_GROUNDING"] = INTESTAZIONE_GROUNDING[variante]
+    return senza_data(p + "\n\n" + "\n".join(f"{k}={etichette[k]}" for k in ETICHETTE_CHAT))
+
+
+def impronta_testo_sha256(variante="attuale"):
+    return _sha(impronta_testo(variante))
 
 
 VARIANTI_SHA256 = _sha(json.dumps({"intestazioni": INTESTAZIONE_GROUNDING, "sostituzioni": SOSTITUZIONI_CANDIDATA},
