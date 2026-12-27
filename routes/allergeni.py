@@ -2,6 +2,7 @@
 Deduzione DETERMINISTICA dagli ingredienti (non AI: su una cosa legale non si può "dimenticare"
 un allergene). Vantaggio su One2One: deduciamo dagli ingredienti reali, non da una foto del menu.
 I 14 allergeni sono un ENUM FISSO UE, non modificabile."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import re
 
 from flask import Blueprint, request, jsonify
@@ -47,7 +48,25 @@ _MAPPA = {
         "pastell", "impanat", "panatura", "tempura", "lievito madre",
         # 23/12: formati di pasta secca, per legge di semola di grano duro (DPR 187/2001, art. 6)
         # se non è scritto altro («senza glutine», «di riso»…)
-        "rigatoni", "tonnarell"),
+        "rigatoni", "tonnarell",
+        # anomalie su master (verifica interna #867, giro 3): prodotti da forno fatti per definizione con
+        # farina di grano, prima non riconosciuti; «porridge» = fiocchi d'avena (All. II punto 1; prima
+        # risultava «senza glutine: sì» perché comincia come «porr», il porro). «cake» copre plumcake,
+        # cupcake, cheesecake, pancake («rice cake», gallette di riso: falso positivo prudente).
+        "ciambell", "cake", "muffin", "waffle", "crêpe", "crepe", "cookie", "shortbread", "frollin",
+        "porridge",
+        # giro 4: castagnole = farina, uova, burro (prima senza glutine: «castagn», la castagna)
+        "castagnol",
+        # 27/12 (registro del revisore): «linguine» non dava Glutine. Stessa base di legge dei
+        # rigatoni. «linguin» e non «lingu»: «lingua di manzo» non è pasta. «paccher»: formato
+        # citato tra le non regressioni, anch'esso assente. Gli altri formati mancanti (fusilli,
+        # farfalle, orecchiette…) restano «da verificare»: vedi la descrizione della PR.
+        "linguin", "paccher",
+        # anomalia su master (revisione interna #867): la pasta ripiena non dava Glutine fuori da
+        # «tortellin»/«ravioli» nel nome del piatto («cappelletti in brodo»: senza glutine sì). La
+        # sfoglia è di farina di grano (o semola, culurgiones): Glutine certo.
+        "tortell", "cappellett", "cappellacc", "agnolott", "anolin", "raviol", "mezzelun",
+        "casoncell", "casunzie", "pansot", "culurgion"),
     # NON qui (revisore 19/12 notte, glutine POSSIBILE, vedi _POSSIBILI): salsa di soia, shoyu,
     # teriyaki, worcestershire: dipende dalla formulazione.
     # 2 crostacei
@@ -55,7 +74,7 @@ _MAPPA = {
         "cicala di mare", "cicale di mare", "krill"),
     # 3 uova
     3: ("uovo", "uova", "tuorl", "album", "maionese", "frittat", "omelette", "zabaione", "mering",
-        "pasta all'uovo", "carbonara", "tiramis", "crema pasticcera", "pan di spagna", "savoiard",
+        "pasta all'uovo", "carbonara", "tiramis", "crema pastic", "pan di spagna", "savoiard",
         "pappardell", "tagliolin", "tajarin", "tonnat", "salsa tartara", "salsa rosa", "advocaat",
         "vov", "bign", "profiterol", "pastiera", "colomba", "panettone", "pandoro", "brioche",
         "babà", "sfogliatell", "amaretti", "frangipan", "cantucc", "frolla", "crostat",
@@ -79,7 +98,8 @@ _MAPPA = {
         "stracciatell", "feta", "emmental", "emmenthal", "asiago", "robiola", "crescenza",
         "squacquer", "camembert", "cheddar", "halloumi", "montasio", "ghee", "kefir", "lattos",
         "caseina", "caseinat", "latticin", "crème fraîche", "creme fraiche", "chantilly",
-        "besciamella", "gelato", "crema di latte", "crema pasticcera", "crème caramel",
+        # «crema pastic»: anche «pasticciera», «pasticera» (anomalia su master: senza Latte)
+        "besciamella", "gelato", "crema di latte", "crema pastic", "crème caramel",
         "creme caramel", "crema catalana", "crème brûl", "creme brul", "tiramis", "bign",
         "profiterol", "pastiera", "colomba", "panettone", "pandoro", "brioche", "babà",
         "sfogliatell", "cannol", "frangipan", "frolla", "crostat", "baileys",
@@ -116,14 +136,32 @@ _MAPPA = {
     # 14 molluschi
     14: ("cozz", "vongol", "ostric", "calamar", "seppi", "polpo", "polip", "moscardini", "lumache",
          "lumaca", "totan", "cannolicchi", "fasolar", "capesant", "capasant", "cappesant",
-         "cappasant", "escargot", "frutti di mare", "mollusch"),
+         "cappasant", "escargot", "frutti di mare", "mollusch",
+         # ramo allergeni-misti-mare: nomi di molluschi bivalvi che cominciano con radici di
+         # «senza allergeni» (tartufo, dattero) e prima risultavano riconosciuti senza allergeni:
+         # tartufo di mare = Venus verrucosa, dattero di mare = Lithophaga lithophaga (bivalvi).
+         # «frutto di mare» (singolare) come «frutti di mare».
+         "tartufi di mare", "tartufo di mare", "datteri di mare", "dattero di mare",
+         "frutto di mare"),
 }
 
 # Parole che valgono solo come PAROLA INTERA (o a inizio parola): a sottostringa darebbero
 # falsi positivi ("decorata"/"dorata" → orata, "calici" → alici, "sardegna" → sarde,
 # "stelline" → telline, "pasticceria" → astice).
 _MAPPA_PAROLA = {
+    # revisione interna #867 (D4): pane in inglese. A parola intera: «sweetbreads» (animelle) no.
+    # «toast» (pane in cassetta) a parola intera: «toasted», «tostato» no (verifica interna #867, giro 3)
+    1: (r"\bbreads?\b", r"\bbreadcrumbs?\b", r"\bcrumbs?\b", r"\btoasts?\b",
+        # verifica interna #867 (N4): la parola «glutine»/«gluten» esplicita dà sempre Glutine certo
+        # («wasabi in pasta con glutine», «contiene glutine», «tracce di glutine»), tranne se negata
+        # («senza glutine», «privo di glutine», «senza tracce di glutine», «sin gluten», «gluten free»)
+        r"(?<!senza )(?<!privo di )(?<!priva di )(?<!privi di )(?<!prive di )(?<!senza tracce di )\bglutine\b",
+        r"(?<!sin )(?<!sans )(?<!senza )\bgluten\b(?!\s*-?\s*free)"),
     2: (r"\bastic[ei]\b",),
+    # anomalia su master (revisione interna #867): uova in inglese e spagnolo non riconosciute
+    # («pasta al huevo» vegana). A parola intera: «eggplant» (melanzana) no. «clara» da sola NO: in
+    # Spagna è anche birra con limonata (glutine); vale solo «clara(s) de huevo».
+    3: (r"\beggs?\b", r"\bhuevos?\b", r"\byolks?\b", r"\byemas?\b"),
     4: (r"\borat[ae]\b", r"\balici\b", r"\bsarde\b"),
     14: (r"\btellin",),
 }
@@ -183,13 +221,67 @@ _RE_FF_NON_RICONOSCE = frozenset((_RE_PASTA_CURRY, _RE_PASTA_NON_GRANO, _RE_SEMO
 # avena, farro, kamut e ibridi). Un solo elenco, usato da «farina/semola/amido di …» qui sotto e
 # dalla precedenza del «pane» (_pane_senza_glutine). #831, quarto commit: cicerchia = legume
 # (Lathyrus sativus).
+# 27/12 (registro del revisore): «farina di semi di carrube» dava Glutine. Due cause: il «semi di»
+# in mezzo (ora facoltativo, _SEMI_DI, nelle tre regole che usano l'elenco) e il singolare
+# «carruba» («carrube» → «carrub»). «guar»: farina di semi di guar (E412, Cyamopsis tetragonoloba,
+# un legume), l'addensante che si usa accanto alla carruba (vedi nuova_materia_prima.py).
 _FARINE_SENZA_GLUTINE = (r"riso|mais|ceci|mandorl|cocco|castagn|grano saraceno|lupin|canapa|tapioca|"
-                         r"patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|pistacch|carrube|lenticch|"
-                         r"piselli|fave|manioca|cicerch")
+                         r"patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|pistacch|carrub|lenticch|"
+                         r"piselli|fave|manioca|cicerch|guar")
+_SEMI_DI = r"(?:sem[ei]\s+(?:di\s+|d'))?"
+# 27/12: «wasabi in pasta» dava Glutine (scattava «pasta»). Come «pasta di wasabi» (già in
+# _RE_PASTA_NON_GRANO) si toglie solo il falso «pasta = grano»: il wasabi resta da verificare.
+# «pasta al wasabi» / «spaghetti al wasabi» (pasta condita) restano Glutine.
+_RE_WASABI_IN_PASTA = r"\bwasabi\s*\(?\s*in\s+pasta\b"
+# 27/12: radici corte trovate DENTRO un'altra parola (match a sottostringa), con un caso concreto:
+# «orzo» in «scorzone» (tartufo estivo, Tuber aestivum) e «scorzonera» (ortaggio); «nocciol» in
+# «snocciolate»/«denocciolate» (olive senza nocciolo). Si toglie la parola: decide quello che resta.
+# «cozz» in «scozzese» (verifica interna #867, N3): «cozz» resta a SOTTOSTRINGA come su master, così
+# «SpaghettiCozze», «spaghetticozze» non perdono i Molluschi (per gli allergeni il falso positivo è
+# accettabile, il falso negativo no); si neutralizza solo «scozzese/i» → «scozia», DOPO la regola delle
+# uova alla scozzese (_RE_PIATTI_ESPLICITI), che quindi vede ancora la parola.
+# «pane» in «japanese»: NESSUNA regola (revisione interna #867, D4): toglierla faceva perdere il
+# Glutine a «japanese soy sauce», «japanese curry»…; resta il Glutine prudente come su master.
+_RE_RADICI_DENTRO = (
+    (r"\bscorzon(?:e|i)\b", " tartufo "),
+    (r"\bscorzoner[ae]\b", " radice "),
+    (r"\b(?:s|de)nocciolat\w*", " "),
+    (r"scozzes[ei]\b", "scozia"),
+)
+# revisione interna #867 (D2): uova alla scozzese / Scotch egg = uovo sodo avvolto nella salsiccia e
+# impanato nel pangrattato: Uova e Glutine certi (e non vegetariano: _RE_DIETA_CARNE).
+# (D4): curry giapponese = addensato con un roux di farina di frumento: Glutine certo, la scelta
+# prudente (esistono versioni senza glutine: le dichiara il ristoratore).
+_RE_PIATTI_ESPLICITI = (
+    # verifica interna #867 (N7): tutte le varianti («uovo/uova (sode) (alla) scozzese/i», «scotch eggs»)
+    # giro 3 (P1-b): anche di quaglia («uova (sode) di quaglia alla scozzese», «scotch quail eggs»)
+    # giro 4: anche «strapazzate/fritte … alla scozzese» (prudente). Solo aggettivi elencati: «uova di
+    # salmone scozzese» resta Pesce
+    (_RE_UOVA_SCOZZESI := r"\buov[ao]\s+(?:(?:sod[aeio]|strapazzat[aeio]|fritt[aeio]|di\s+quaglia)\s+){0,2}"
+                          r"(?:alla\s+)?scozzes[ei]\b|"
+                          r"\bscotch\s+(?:quail\s+)?eggs?\b",
+     " uova salsiccia pangrattato "),
+    (r"\bjapanese\s+curry\b|\bcurry\s+giappones[ei]\b", " roux curry "),
+)
+_RE_FF_NON_RICONOSCE = _RE_FF_NON_RICONOSCE | {_RE_WASABI_IN_PASTA} | {p for p, _r in _RE_RADICI_DENTRO}
+# 27/12 (#860 lato allergeni): uova di pesce, molluschi e crostacei non sono «Uova» (All. II punto 3
+# = uova di volatili). Prima solo «uova di» + sei nomi: «uovo di lompo» (singolare), «uova d'aringa»
+# e le specie fuori elenco («uova di merluzzo», «di seppia», «di gamberi»…) davano Uova, a volte
+# senza Pesce. Ora: (a) nomi espliciti → «pesce» (lompo e muggine non sono nella mappa Pesce;
+# muggine = bottarga di muggine, Mugil cephalus); (b) «uova di» + una specie che il motore già
+# riconosce come Crostacei/Pesce/Molluschi (stesse radici di _MAPPA e _MAPPA_PAROLA, a inizio
+# parola) → si toglie «uova di» e decide la specie. Una specie che il motore non conosce («uova di
+# carpa») resta Uova come prima: nel dubbio non si toglie un allergene.
+_RE_UOVA_DI = r"\buov[ao]\s+(?:di\s+|d')"
+_SPECIE_MARE = "|".join([re.escape(k) for aid in (2, 4, 14) for k in _MAPPA[aid]]
+                        + [p.replace(r"\b", "", 1) for aid in (2, 4, 14) for p in _MAPPA_PAROLA[aid]])
 _RE_FALSE_FRIEND = (
     (r"\b(?:latte|burro)\s+(?:di\s+|d')(?=" + _VEGETALI + r")", " "),
     (r"\blatte\s+vegetale", " bevanda vegetale"),
-    (r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?=" + _FARINE_SENZA_GLUTINE + r")", " "),
+    (r"\b(?:farina|semola|amido)\s+(?:di\s+|d')" + _SEMI_DI + r"(?=" + _FARINE_SENZA_GLUTINE + r")", " "),
+    (_RE_WASABI_IN_PASTA, " wasabi "),
+    *_RE_PIATTI_ESPLICITI,
+    *_RE_RADICI_DENTRO,
     # «pasta di» + vegetale/condimento NON è pasta di grano (difetto noto 23/12: «pasta di
     # peperoncino» → Glutine). Regole ESPLICITE, una radice per riga di significato: si toglie
     # «pasta di» e resta l'ingrediente, che porta il SUO allergene (sesamo → Sesamo, acciughe →
@@ -217,7 +309,7 @@ _RE_FALSE_FRIEND = (
       r"ananas|banan\w*|cilieg\w*|papaya|kiwi)\s+(?:mist[ie]\s+)?(?:disidratat\w*|essiccat\w*)"),
      " frutta disidratata "),
     # spaghetti/vermicelli/noodles DI RISO: farina di riso e acqua, come «noodles di riso»
-    ((r"\b(?:spaghetti(?:ni)?|vermicelli|tagliatelle|fettuccine|tagliolini|capellini|noodles?)\s+"
+    ((r"\b(?:spaghetti(?:ni)?|vermicelli|tagliatelle|fettuccine|tagliolini|capellini|linguine|noodles?)\s+"
       r"(?:di\s+|d')riso\b"), " riso "),
     # #831 secondo giro: tipo di ragù dal nome (vedi _POSSIBILI «ragù…»)
     (r"\brag(?:ù|u'|u)\s+(?:alla\s+|di\s+carne\s+alla\s+)?bolognese\b", " ragubolognese "),
@@ -226,13 +318,24 @@ _RE_FALSE_FRIEND = (
     (r"\brag(?:ù|u'|u)\s+(?:alla\s+)?genovese\b", " ragugenovese "),
     (r"\brag(?:u'|u)\b", " ragù "),
     # uova di pesce: Allegato II punto 3 = uova di volatili; le uova di pesce sono "pesce"
-    (r"\buova\s+di\s+(?:lompo|salmone|pesce|trota|storione|aringa)", " pesce "),
-    (r"\buova\s+di\s+ricci", " echinoderma "),
+    # 27/12: anche «uovo» e «d'», più «muggine»; poi le specie già riconosciute (vedi _SPECIE_MARE)
+    (_RE_UOVA_DI + r"(?:lompo|salmone|pesce|trota|storione|aringa|muggine)", " pesce "),
+    (_RE_UOVA_DI + r"ricci", " echinoderma "),
+    (_RE_UOVA_DI + r"(?=" + _SPECIE_MARE + r")", " "),
 )
 
 # Motivo comune per i nomi generici o di marca (revisore 19/12 sera).
 _MOTIVO_MARCA = "varia secondo marca/ricetta: verificare l'etichetta del prodotto usato"
 
+_MOTIVO_RIPIENA = "pasta ripiena: la sfoglia è spesso all'uovo, altre volte solo farina e acqua: verificare la ricetta o l'etichetta"
+_MOTIVO_RIPIENA_LATTE = "pasta ripiena: il ripieno contiene spesso formaggio (parmigiano, ricotta, pecorino): verificare la ricetta o l'etichetta"
+_MOTIVO_FORNO_UOVA = "prodotto da forno: di solito contiene uova, ma esistono versioni senza: verificare la ricetta o l'etichetta"
+_MOTIVO_FORNO_LATTE = "prodotto da forno: di solito contiene burro o latte, ma esistono versioni senza: verificare la ricetta o l'etichetta"
+_MOTIVO_PORRIDGE = "il porridge si cuoce in acqua o nel latte: verificare la ricetta"
+_MOTIVO_ARANCINI = "riso con ripieno e panatura che variano (formaggio, ragù, uova, pangrattato): verificare la ricetta"
+_MOTIVO_SCAROLA = "la pizza di scarola napoletana ha di solito acciughe (con olive e capperi): verificare la ricetta"
+_MOTIVO_GNOCCHI = "gli gnocchi di patate spesso contengono uovo, altri solo patate e farina: verificare la ricetta o l'etichetta"
+_MOTIVO_GNOCCHI_ROMANA = "gli gnocchi alla romana si fanno di solito con semolino cotto nel latte, burro e formaggio: verificare la ricetta"
 # POSSIBILI: prodotti composti la cui composizione VARIA per marca o ricetta. L'allergene non
 # viene affermato ma segnalato nel warning come "possibile, da verificare sull'etichetta".
 # chiave → ((id, motivo), ...)
@@ -274,7 +377,7 @@ _POSSIBILI = {
     "aïoli": ((3, "molte versioni sono a base di maionese"),),
     "vov": ((12, "contiene vino Marsala"),),
     "zabaion": ((12, "di solito si fa con vino Marsala"),),
-    "crema pasticc": ((1, "si addensa con farina o con amido: dipende dalla ricetta"),),
+    "crema pastic": ((1, "si addensa con farina o con amido: dipende dalla ricetta"),),
     "chantilly": ((3, "all'italiana contiene crema pasticcera"),),
     "pasta sfoglia": ((7, "con burro (latte) o con margarina: dipende dalla ricetta"),),
     "cornett": ((3, "di solito contiene uova"), (7, "di solito contiene burro o latte")),
@@ -283,6 +386,10 @@ _POSSIBILI = {
     "soffritt": ((9, "il soffritto classico contiene sedano"),),
     "bloody mary": ((4, "la salsa Worcestershire contiene acciughe"),
                     (9, "spesso sale al sedano o gambo di sedano")),
+    # «frutti di mare»: regola della #824, NON spostata in _GENERICI (26/12): vale su tutto il testo,
+    # nome del piatto compreso, anche con elenco chiuso o specie negli ingredienti. Spostarla
+    # renderebbe meno severa «Orata all'acqua pazza con frutti di mare» (orata, vongole, cozze):
+    # decisione lasciata al revisore
     "frutti di mare": ((2, "il misto può contenere crostacei"),),
     "candit": ((12, "la frutta candita è spesso trattata con solfiti"),),
     # 23/12 (#831), vedi _RE_FALSE_FRIEND. Solfiti = Allegato II punto 12 (oltre 10 mg/kg o
@@ -350,6 +457,40 @@ _POSSIBILI = {
                   (1, "prodotto composto: molte versioni contengono frumento o orzo; verificare "
                       "l'etichetta")),
     # tonnarelli: formato romano, spesso all'uovo (il glutine è certo, vedi _MAPPA 1)
+    # anomalie su master (revisione interna #867): pasta ripiena senza Uova; gnocchi vegani
+    "tortell": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "cappellett": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "cappellacc": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "agnolott": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "anolin": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "raviol": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "mezzelun": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "casoncell": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "casunzie": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "pansot": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "culurgion": ((7, _MOTIVO_RIPIENA_LATTE),),
+    "gnocc": ((3, _MOTIVO_GNOCCHI),),
+    # prodotti da forno generici (verifica interna #867, giro 3): «biscotti», «torta» erano vegani
+    "biscott": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "torta": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "ciambell": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "cake": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "muffin": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "waffle": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "crêpe": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "crepe": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "cookie": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "shortbread": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "frollin": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "porridge": ((7, _MOTIVO_PORRIDGE),),
+    # giro 4 (già su master)
+    "tarallucc": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "castagnol": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "arancin": ((1, _MOTIVO_ARANCINI), (3, _MOTIVO_ARANCINI), (7, _MOTIVO_ARANCINI)),
+    "supplì": ((1, _MOTIVO_ARANCINI), (3, _MOTIVO_ARANCINI), (7, _MOTIVO_ARANCINI)),
+    "suppli ": ((1, _MOTIVO_ARANCINI), (3, _MOTIVO_ARANCINI), (7, _MOTIVO_ARANCINI)),
+    "pizza di scarola": ((4, _MOTIVO_SCAROLA),),
+    "gnocchi alla romana": ((7, _MOTIVO_GNOCCHI_ROMANA),),
     "tonnarell": ((3, "molti tonnarelli sono pasta all'uovo, altri solo semola e acqua: verificare "
                       "la ricetta o l'etichetta"),),
     # «pasta di curry» (il testo normalizzato la chiama «miscela curry», vedi _RE_PASTA_CURRY):
@@ -368,14 +509,136 @@ _POSSIBILI = {
 _ETICHETTE = {
     "crema di nocciol": "crema di nocciole", "crema alla nocciol": "crema alla nocciola",
     "giandu": "gianduia", "cioccolat": "cioccolato", "zabaion": "zabaione",
-    "crema pasticc": "crema pasticcera", "cornett": "cornetto", "mortadell": "mortadella",
+    "crema pastic": "crema pasticcera", "cornett": "cornetto", "mortadell": "mortadella",
     "soffritt": "soffritto", "candit": "canditi", "worcester": "salsa Worcestershire",
     "torron": "torrone",
+    "biscott": "biscotti", "ciambell": "ciambella", "frollin": "frollini",
+    "tortell": "tortellini/tortelli", "cappellett": "cappelletti", "cappellacc": "cappellacci",
+    "agnolott": "agnolotti", "anolin": "anolini", "raviol": "ravioli", "mezzelun": "mezzelune",
+    "casoncell": "casoncelli", "casunzie": "casunziei", "pansot": "pansoti", "gnocc": "gnocchi",
+    "culurgion": "culurgiones",
     "tonnarell": "tonnarelli", "miscela curry": "pasta di curry",
     "ciliegie conservate": "ciliegie al maraschino",
     "ragubolognese": "ragù alla bolognese", "ragunapoletano": "ragù napoletano",
     "ragugenovese": "ragù alla genovese",
 }
+
+# ── INGREDIENTI GENERICI O MISTI (ramo allergeni-misti-mare, difetto del giro in produzione 23/12:
+# nel Planner rigoroso, escludendo i crostacei, restava «Brodetto all'anconetana» come verificato
+# perché «pesce misto 1 kg» dava solo Pesce). Un nome generico o misto NON dimostra l'assenza degli
+# allergeni che il misto può contenere: «non trovato» ≠ «verificato» (stesso principio della #831).
+# Pesce resta CERTO dove la parola «pesce» c'è (regola di sempre); crostacei e molluschi (e il pesce
+# dove non è nominato) diventano POSSIBILI. Nessun allergene certo nuovo, nessuno tolto, nessun
+# ingrediente diventa «riconosciuto»: le regole aggiungono solo possibili (_generici).
+# Dove si applicano:
+# - in un INGREDIENTE: sempre, tranne quando tra parentesi c'è la composizione esplicita CHIUSA
+#   (_composizione_esplicita, revisore 26/12): ogni voce riconosciuta dal motore come ingrediente
+#   (con o senza allergeni, non solo i «senza allergeni»), nessuna voce a sua volta generica, e per
+#   i misti di mare ogni voce è una specie di mare (dà Crostacei, Pesce o Molluschi). Allora decidono
+#   le voci, e i loro allergeni restano applicati («pesce misto (gamberetti, calamari, alici)» →
+#   Crostacei, Pesce e Molluschi CERTI). «es.», «ecc.», «circa», «e altro», «tra cui», «misto»,
+#   «vari», «…» dentro la parentesi = elenco aperto, la regola vale;
+# - nel NOME del piatto: famiglia «mare» solo se gli ingredienti non nominano nessuna specie di mare
+#   (tolte le parole generiche: «pesce», «pesce misto», «frutti di mare»…): «Spaghetti allo scoglio»
+#   con aglio e prezzemolo → possibili; con «cozze, vongole» decidono gli ingredienti (il nome non
+#   prevale sulla composizione riconosciuta, revisore 23/12). Le altre famiglie dal nome solo se il
+#   piatto non ha ingredienti.
+_MOTIVO_MARE = {
+    2: ("nome generico o misto di mare: non dice quali specie contiene e può comprendere crostacei; "
+        "verificare la ricetta o il prodotto usato"),
+    14: ("nome generico o misto di mare: non dice quali specie contiene e può comprendere molluschi; "
+         "verificare la ricetta o il prodotto usato"),
+    4: ("nome generico o misto di mare: non dice quali specie contiene e può comprendere pesce; "
+        "verificare la ricetta o il prodotto usato"),
+}
+_MARE_CPM = tuple((i, _MOTIVO_MARE[i]) for i in (2, 4, 14))     # crostacei, pesce, molluschi
+_MARE_CM = tuple((i, _MOTIVO_MARE[i]) for i in (2, 14))         # crostacei, molluschi
+# (famiglia, regex sul testo normalizzato minuscolo, possibili). Il termine nel warning è il testo
+# trovato. Regole a liste POSITIVE, a confini di parola («amarena», «Marsala», «maremmana» non sono
+# «mare»; «pesca», «pesche» non sono «pesce»). Casi limite dichiarati (revisore 26/12, test in
+# tests/test_allergeni_generici_misti.py):
+# - «cicale di mare» (Squilla mantis, canocchia) = CROSTACEO certo (_MAPPA[2]), mai mollusco;
+# - «ricci di mare» = ECHINODERMI (phylum Echinodermata): non sono crostacei (All. II, punto 2), né
+#   pesci (punto 4), né molluschi (punto 14) del Reg. UE 1169/2011, e non sono tra i 14 allergeni.
+#   Per il motore: nessuna famiglia di mare, né certa né possibile; l'ingrediente resta «non
+#   riconosciuto / da verificare» come prima (riconoscerlo senza allergeni renderebbe meno severe
+#   ricette della copia: decisione lasciata al revisore). Nessuna regola «di mare» li prende;
+# - «acqua di mare» = acqua e sale: nessun avviso da misto mare (nessuna regola la prende);
+# - «paella valenciana» (composizione tipica: riso, pollo, coniglio, fagiolini, garrofó; senza pesce
+#   né frutti di mare. Composizione d'uso, senza fonte normativa qui) ≠ paella generica o «marinera»;
+#   «riso per paella», «padella per paella» non sono la paella (_RE_NON_GENERICO).
+_GENERICI = (
+    # pesce misto, misto mare, mix di pesce
+    ("mare", re.compile(r"\bpesc[ei]\s+mist[oi]\b|\bmist[oi]\s*(?:di\s+)?(?:mare|pesce|pesci)\b|"
+                        r"\bmix\s+(?:di\s+)?(?:mare|pesce)\b"), _MARE_CPM),
+    # pescato del giorno / locale / fresco (non «branzino appena pescato»: lì decide il branzino)
+    ("mare", re.compile(r"^\s*pescato\b|\bil\s+pescato\b|\bpescato\s+(?:del|della|di|locale|fresco|misto)\b"),
+     _MARE_CPM),
+    # zuppa, brodo, fumetto, fondo, sugo, crema, vellutata di pesce o di mare; fumetto da solo (in
+    # cucina = brodo di pesce)
+    ("mare", re.compile(r"\b(?:zupp[ae]|brod[oi]|fumett[oi]|fond[oi]|sugh?[oi]|ragù|crem[ae]|vellutat[ae])"
+                        r"\s+di\s+(?:pesce|pesci|mare)\b|"
+                        r"\bfumett[oi]\b(?!\s+di\s+(?:carne|verdur\w*|funghi|pollo|manzo|vitello))"),
+     _MARE_CPM),
+    # zuppe di pesce col loro nome. «brodetto» non nel senso romano: «abbacchio/agnello AL brodetto»,
+    # «brodetto pasquale» sono carne e uova
+    ("mare", re.compile(r"(?<!\bal )\bbrodett[oi]\b(?!\s+(?:pasquale|di\s+carne|d'agnello|di\s+agnello|"
+                        r"di\s+abbacchio))|\bcacciucc\w*|\bbouillabaisse\b|\bcioppino\b|\bcaldeirada\b|"
+                        r"\bzarzuela\b"), _MARE_CPM),
+    # paella (non la valenciana, di carne) e «a la marinera»
+    ("mare", re.compile(r"\bpaella\b(?!\s+(?:alla\s+)?valencian[ao])|\bmarinera\b"), _MARE_CPM),
+    # fritto misto senza specificazione (non piemontese/ascolano/di terra/di verdure), fritto o
+    # frittura di mare/di pesce/di paranza
+    ("mare", re.compile(r"\bfritt(?:o|i|ura|ure|urina)\s+mist[oaie]\b(?!\s+(?:alla\s+piemontese|piemontese|"
+                        r"all'ascolana|ascolan\w*|di\s+terra|di\s+verdur\w*|vegetal\w*|di\s+carne|dolce))|"
+                        r"\bfritt(?:o|i|ura|ure|urina)\s+(?:mist[oaie]\s+)?di\s+(?:mare|pesce|paranza)\b|"
+                        r"\bparanza\b"), _MARE_CPM),
+    # «… di mare» per piatti e preparazioni (insalata, antipasto, crudo, risotto, spaghetti…),
+    # «allo scoglio», «alla pescatora», «seafood»
+    ("mare", re.compile(r"\b(?:insalat|antipast|crud|carpacc|tartare|grigliat|tris|degustazion|risott|"
+                        r"spaghett|linguin|paccher|tagliolin|scialatiell|fregol|pasta|piatt|plateau|"
+                        r"tagliere|sapori)\w*\s+di\s+mare\b|\bscogli[oe]\b|\bpescator[ae]\b|\bseafood\b"),
+     _MARE_CPM),
+    # frutti di mare, fruits de mer, mariscos, bisque: molluschi e crostacei, non pesce («frutti di
+    # mare» aveva già Molluschi certi e Crostacei possibili: invariato)
+    ("mare", re.compile(r"\bfrutt[oi]\s+di\s+mare\b|\bfruits?\s+de\s+mer\b|\bmariscos?\b|\bbisque\b"),
+     _MARE_CM),
+    # frutta secca: le arachidi sono un allergene distinto (Allegato II, punto 5) e nei misti possono
+    # esserci; «frutta secca» nell'uso comune indica anche la frutta essiccata (uvetta, albicocche e
+    # fichi secchi), che l'app già considera con Solfiti certi quando è nominata
+    ("frutta_secca", re.compile(r"\bfrutta\s+secca\b|\bfrutti\s+secchi\b|\bnoci\s+mist\w*|"
+                                r"\bfrutta\s+a\s+guscio\s+mist\w*|\bmixed\s+nuts\b"),
+     ((5, "nome generico: un misto di frutta secca può comprendere arachidi, allergene distinto dalla "
+          "frutta a guscio; verificare la ricetta o l'etichetta"),
+      (12, "nome generico: «frutta secca» indica anche la frutta essiccata (uvetta, albicocche o fichi "
+           "secchi), che può essere trattata con solfiti; verificare la ricetta o l'etichetta"))),
+    # cereali senza nome: possono essere frumento, orzo, avena, segale, farro (Allegato II, punto 1)
+    ("cereali", re.compile(r"\bcereal[ie]\b(?!\s+senza\s+glutine)|\bmulticereal\w*"),
+     ((1, "nome generico: i cereali possono comprendere frumento, orzo, avena, segale o farro; "
+          "verificare la ricetta o l'etichetta"),)),
+    # semi misti: il sesamo (Allegato II, punto 11) è tra i semi più usati nei misti
+    ("semi", re.compile(r"\bsemi\s+mist\w*|\bmix\s+(?:di\s+)?semi\b|\bsemi\s+assortit\w*"),
+     ((11, "nome generico: un misto di semi può comprendere sesamo; verificare la ricetta o "
+           "l'etichetta"),)),
+)
+# parole generiche di mare (per decidere se gli ingredienti nominano una specie): le regole «mare»
+# sopra più «pesce/pesci» da soli (non «pesce spada», «pesce persico»…: sono specie)
+_RE_MARE_GENERICO = re.compile(
+    "|".join(rx.pattern for fam, rx, _v in _GENERICI if fam == "mare")
+    + r"|\bpesc[ei]\b(?!\s+(?:spada|persico|san\s+pietro|gatto|sciabola|serra|balestra|pilota|prete|lupo))")
+# elenco tra parentesi APERTO: non è la composizione
+_RE_PARENTESI = re.compile(r"\(([^)]*)\)")
+# revisore 26/12: «misto/vari» dentro la parentesi, «tra cui», «incluso», «soprattutto», i puntini
+# = elenco APERTO (le voci sono esempi, non la composizione)
+_RE_ELENCO_APERTO = re.compile(r"\b(?:es|ad\s+es|esempio|esempi|p\s*es|tipo|come|simil\w*|scelta|ecc|"
+                               r"eccetera|etc|vari\w*|mist\w*|assortit\w*|altr[oiae]|qualsiasi|qualunque|"
+                               r"stagione|disponibil\w*|mercato|giorno|piacere|secondo|circa|qb|q|"
+                               r"tra\s+cui|fra\s+cui|inclus\w*|compres\w*|soprattutto|principalmente|"
+                               r"prevalentemente|anche|più|cos[iì]\s+via)\b|…|\.\.")
+# preparazioni o attrezzi che nominano un piatto generico senza esserlo: si tolgono prima delle
+# regole («riso per paella» è riso bomba, non una paella)
+_RE_NON_GENERICO = re.compile(r"\b(?:riso|padell\w*|pentol\w*|tegam\w*|paellera)\s+(?:per|da)\s+"
+                              r"(?:la\s+)?paella\b")
 
 
 # AMBIGUI (revisore 19/12 notte): termini che in italiano possono voler dire allergeni DIVERSI.
@@ -540,6 +803,45 @@ _MOTIVO_MARCA_TR = {
           "utilizado",
 }
 _MOTIVI_TR = {
+    _MOTIVO_RIPIENA:
+        ("filled pasta: the dough is often made with egg, other times only flour and water: check the "
+         "recipe or the label",
+         "pasta rellena: la masa suele llevar huevo, otras veces solo harina y agua: comprobar la "
+         "elaboración o la etiqueta"),
+    _MOTIVO_RIPIENA_LATTE:
+        ("filled pasta: the filling often contains cheese (parmesan, ricotta, pecorino): check the "
+         "recipe or the label",
+         "pasta rellena: el relleno suele llevar queso (parmesano, ricotta, pecorino): comprobar la "
+         "elaboración o la etiqueta"),
+    _MOTIVO_FORNO_UOVA:
+        ("baked good: usually contains eggs, but egg-free versions exist: check the recipe or the label",
+         "producto de horno: suele llevar huevo, pero hay versiones sin: comprobar la elaboración o la "
+         "etiqueta"),
+    _MOTIVO_FORNO_LATTE:
+        ("baked good: usually contains butter or milk, but versions without exist: check the recipe or "
+         "the label",
+         "producto de horno: suele llevar mantequilla o leche, pero hay versiones sin: comprobar la "
+         "elaboración o la etiqueta"),
+    _MOTIVO_ARANCINI:
+        ("rice with a filling and coating that vary (cheese, meat sauce, egg, breadcrumbs): check the recipe",
+         "arroz con relleno y rebozado que varían (queso, ragú, huevo, pan rallado): comprobar la "
+         "elaboración"),
+    _MOTIVO_SCAROLA:
+        ("Neapolitan escarole pizza usually contains anchovies (with olives and capers): check the recipe",
+         "la pizza de escarola napolitana suele llevar anchoas (con aceitunas y alcaparras): comprobar la "
+         "elaboración"),
+    _MOTIVO_PORRIDGE:
+        ("porridge is cooked in water or in milk: check the recipe",
+         "el porridge se cuece en agua o en leche: comprobar la elaboración"),
+    _MOTIVO_GNOCCHI:
+        ("potato gnocchi often contain egg, others only potato and flour: check the recipe or the label",
+         "los ñoquis de patata suelen llevar huevo, otros solo patata y harina: comprobar la elaboración "
+         "o la etiqueta"),
+    _MOTIVO_GNOCCHI_ROMANA:
+        ("gnocchi alla romana are usually made with semolina cooked in milk, butter and cheese: check "
+         "the recipe",
+         "los ñoquis a la romana suelen hacerse con sémola cocida en leche, mantequilla y queso: "
+         "comprobar la elaboración"),
     "alcune tamari contengono frumento":
         ("some tamari contain wheat", "algunas salsas tamari contienen trigo"),
     "il pesto classico contiene formaggio, ma esistono pesti senza latte: verificare":
@@ -745,6 +1047,45 @@ _MOTIVI_TR = {
     "prodotto composto: molte miscele di curry contengono senape; verificare l'etichetta":
         ("compound product: many curry blends contain mustard; check the label",
          "producto compuesto: muchas mezclas de curry llevan mostaza; comprobar la etiqueta"),
+    # ramo allergeni-misti-mare (_GENERICI)
+    _MOTIVO_MARE[2]:
+        ("generic name or seafood mix: it does not say which species it contains and may include "
+         "crustaceans; check the recipe or the product used",
+         "nombre genérico o mezcla de mar: no dice qué especies lleva y puede incluir crustáceos; "
+         "comprobar la elaboración o el producto utilizado"),
+    _MOTIVO_MARE[14]:
+        ("generic name or seafood mix: it does not say which species it contains and may include "
+         "molluscs; check the recipe or the product used",
+         "nombre genérico o mezcla de mar: no dice qué especies lleva y puede incluir moluscos; "
+         "comprobar la elaboración o el producto utilizado"),
+    _MOTIVO_MARE[4]:
+        ("generic name or seafood mix: it does not say which species it contains and may include "
+         "fish; check the recipe or the product used",
+         "nombre genérico o mezcla de mar: no dice qué especies lleva y puede incluir pescado; "
+         "comprobar la elaboración o el producto utilizado"),
+    "nome generico: un misto di frutta secca può comprendere arachidi, allergene distinto dalla "
+    "frutta a guscio; verificare la ricetta o l'etichetta":
+        ("generic name: a mix of nuts may include peanuts, an allergen distinct from tree nuts; "
+         "check the recipe or the label",
+         "nombre genérico: una mezcla de frutos secos puede incluir cacahuetes, alérgeno distinto de "
+         "los frutos de cáscara; comprobar la elaboración o la etiqueta"),
+    "nome generico: «frutta secca» indica anche la frutta essiccata (uvetta, albicocche o fichi "
+    "secchi), che può essere trattata con solfiti; verificare la ricetta o l'etichetta":
+        ("generic name: in Italian «frutta secca» also means dried fruit (raisins, dried apricots or "
+         "figs), which may be treated with sulphites; check the recipe or the label",
+         "nombre genérico: en italiano «frutta secca» también indica la fruta desecada (pasas, "
+         "orejones o higos secos), que puede tratarse con sulfitos; comprobar la elaboración o la "
+         "etiqueta"),
+    "nome generico: i cereali possono comprendere frumento, orzo, avena, segale o farro; "
+    "verificare la ricetta o l'etichetta":
+        ("generic name: cereals may include wheat, barley, oats, rye or spelt; check the recipe or "
+         "the label",
+         "nombre genérico: los cereales pueden incluir trigo, cebada, avena, centeno o espelta; "
+         "comprobar la elaboración o la etiqueta"),
+    "nome generico: un misto di semi può comprendere sesamo; verificare la ricetta o l'etichetta":
+        ("generic name: a seed mix may include sesame; check the recipe or the label",
+         "nombre genérico: una mezcla de semillas puede incluir sésamo; comprobar la elaboración o "
+         "la etiqueta"),
     _MOTIVO_NOCCIOLINE:
         ("ambiguous term: specify peanuts or tree nuts",
          "término ambiguo: especificar cacahuetes o frutos de cáscara"),
@@ -861,8 +1202,8 @@ def _certi(testo):
 # indica la farina usata (es. l'ingrediente «pane di cicerchia» da solo) → Glutine POSSIBILE.
 # Un «pane» senza indicazione di farina resta com'era: Glutine certo.
 _RE_PANE_SG = re.compile(r"\bpan[ei]\s+(?:di\s+|d'|al\s+|alla\s+|ai\s+|alle\s+)(?:farina\s+(?:di\s+|d'))?"
-                         r"(?:" + _FARINE_SENZA_GLUTINE + r")\w*")
-_RE_FARINA_SG = re.compile(r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?:" + _FARINE_SENZA_GLUTINE + r")")
+                         + _SEMI_DI + r"(?:" + _FARINE_SENZA_GLUTINE + r")\w*")
+_RE_FARINA_SG = re.compile(r"\b(?:farina|semola|amido)\s+(?:di\s+|d')" + _SEMI_DI + r"(?:" + _FARINE_SENZA_GLUTINE + r")")
 _RE_PANE = re.compile(r"\bpan[ei]\b")
 
 
@@ -913,7 +1254,27 @@ def _testa(nome):
     return " ".join(parole)
 
 
+# Parole inglesi/spagnole riconosciute SOLO per il loro allergene (revisione interna #867: egg,
+# huevo, yolk, yema, clara; bread, breadcrumbs, crumbs). Danno l'allergene, ma non rendono
+# «riconosciuto» il resto del nome: «egg noodles», «fideos al huevo», «huevos rotos», «milk bread»
+# restano da verificare (prima del controllo: senza glutine / vegetariano / senza lattosio «sì»).
+# Anche «glutine»/«gluten» (verifica interna #867, N4): «salsa con glutine», «contiene glutine» danno
+# Glutine ma restano da verificare.
+_RE_PAROLE_STRANIERE = re.compile(r"\b(?:claras?\s+de\s+huevos?|eggs?|huevos?|yolks?|yemas?|breads?|breadcrumbs?|"
+                                  r"crumbs?|glutine|gluten)\b")
+# «%» resta (verifica interna #867, N8): «glutine 0%», «0% glutine» non sono negazioni note → da verificare
+_RE_CONNETTIVI = re.compile(r"\b(?:de|del|al|of|the|and|y|e|di|d)\b|[^a-zàâäèéêëìîïòóôöùûüç' %]")
+
+
 def _riconosciuto(nome):
+    if _pasta_da_verificare(nome):
+        return False
+    basso = " " + (nome or "").lower() + " "
+    if _RE_PAROLE_STRANIERE.search(basso):
+        resto = _RE_CONNETTIVI.sub(" ", _RE_PAROLE_STRANIERE.sub(" ", basso)).strip()
+        if resto and re.search(r"\b(?:glutine|gluten)\b", basso):
+            return False        # giro 3 (P2-b): «glutine di mais/riso», «glutine di frumento» da verificare
+        return True if not resto else _riconosciuto(resto)
     testo, ambigui, sostituito = _normalizza(nome)
     if ambigui or sostituito or _certi(testo) or _possibili(testo):
         return True
@@ -926,8 +1287,84 @@ def _riconosciuto(nome):
         parole = parole[2:]
     if not parole:
         return False
+    # revisore 26/12 (PR #841): un nome generico di mare non è un ingrediente semplice noto, anche se
+    # comincia con una radice dei «senza allergeni» («pescato» con «pesca» frutta, «insalata di
+    # mare» con «insalat», «pomodorini allo scoglio» con «pomodor»): resta da verificare
+    if any(rx.search(_RE_NON_GENERICO.sub(" ", testo)) for fam, rx, _v in _GENERICI if fam == "mare"):
+        return False
     resto = " ".join(parole)
     return any(resto.startswith(r) for r in _NOTI_SENZA_ALLERGENI)
+
+
+def _specie_di_mare(testo):
+    """Vero se il testo (normalizzato) nomina una specie di mare: tolte le parole generiche
+    (_RE_MARE_GENERICO: «pesce» da solo, «pesce misto», «frutti di mare»…), resta qualcosa che dà
+    Crostacei, Pesce o Molluschi. Stesso criterio per il nome del piatto e per le voci tra parentesi."""
+    return bool(_certi(_RE_MARE_GENERICO.sub(" ", testo)) & {2, 4, 14})
+
+
+def _composizione_esplicita(nome, famiglia=None):
+    """Vero se OGNI parentesi dell'ingrediente è un elenco CHIUSO che dichiara la composizione
+    (revisore 26/12, PR #841). Allora per la `famiglia` decidono le voci, non la parola generica; gli
+    allergeni delle voci restano applicati (le voci fanno parte del testo analizzato da _certi e
+    _possibili). Condizioni, tutte necessarie:
+      1. c'è almeno una parentesi, e nessuna parentesi ha un segno di elenco aperto («es.», «circa»,
+         «ecc.», «e altro», «tra cui», «misto», «vari», «…»: _RE_ELENCO_APERTO);
+      2. ogni voce è RICONOSCIUTA dal motore come ingrediente (_riconosciuto: con allergeni, come
+         «gamberetti», o senza, come «limone»): una voce ignota («zorbaflex») o una quantità
+         («1 kg») = elenco non chiuso;
+      3. nessuna voce è a sua volta un nome generico (_GENERICI: «pescato del giorno», «insalata di
+         mare», «frutta secca»…);
+      4. per i misti di mare (famiglia «mare») ogni voce è una specie di mare (_specie_di_mare): una
+         voce che il motore conosce solo come cibo di terra («datteri» = frutto) non chiude un misto
+         di pesce («pesce misto (gamberi, datteri)» resta con i Molluschi possibili)."""
+    testo = (nome or "").lower()
+    gruppi = _RE_PARENTESI.findall(testo)
+    if not gruppi:
+        return False
+    for gruppo in gruppi:
+        if _RE_ELENCO_APERTO.search(gruppo):
+            return False
+        voci = [v.strip() for v in re.split(r",|;|/|\s+(?:e|o|oppure|ed)\s+", gruppo) if v.strip()]
+        if not voci:
+            return False
+        for voce in voci:
+            norm = _RE_NON_GENERICO.sub(" ", _normalizza(voce)[0])
+            if not _riconosciuto(voce):
+                return False
+            if any(rx.search(norm) for _f, rx, _v in _GENERICI):
+                return False
+            if famiglia == "mare" and not _specie_di_mare(norm):
+                return False
+    return True
+
+
+def _generici(nome_piatto, nomi):
+    """Allergeni POSSIBILI da ingredienti generici o misti (_GENERICI): {id: (termine, motivo)}.
+    Non tocca i certi: aggiunge solo possibili."""
+    trovati = {}
+
+    def _aggiungi(testo, famiglie):
+        for fam, rx, voci in _GENERICI:
+            m = rx.search(testo) if fam in famiglie else None
+            if m:
+                for aid, motivo in voci:
+                    trovati.setdefault(aid, (m.group(0).strip(), motivo))
+
+    tutte = {fam for fam, _rx, _v in _GENERICI}
+    testi = [_RE_NON_GENERICO.sub(" ", _normalizza(n)[0]) for n in nomi]
+    for n, t in zip(nomi, testi):
+        _aggiungi(t, {fam for fam in tutte if not _composizione_esplicita(n, fam)})
+    nome = _RE_NON_GENERICO.sub(" ", _normalizza(nome_piatto or "")[0])
+    if nome.strip():
+        # il nome conta solo se gli ingredienti non nominano nessuna specie di mare. Le specie di un
+        # elenco APERTO tra parentesi («pesce crudo (es. branzino, gamberi)») sono esempi, non la
+        # composizione: non contano
+        def _senza_esempi(t):
+            return _RE_PARENTESI.sub(lambda m: " " if _RE_ELENCO_APERTO.search(m.group(1)) else m.group(0), t)
+        specie = any(_specie_di_mare(_senza_esempi(t)) for t in testi)
+        _aggiungi(nome, tutte if not nomi else (set() if specie else {"mare"}))
+    return trovati
 
 
 def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
@@ -949,17 +1386,31 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
         certi.discard(1)
         if termine_pane:
             possibili[1] = (termine_pane, _MOTIVO_PANE_SG)
-    for aid, (termine, motivo) in list(ambigui.items()) + list(_possibili(testo).items()):
+    for aid, (termine, motivo) in (list(ambigui.items()) + list(_possibili(testo).items())
+                                   + list(_generici(nome_piatto, nomi).items())):
         if aid not in certi and aid not in possibili:
             possibili[aid] = (termine, motivo)
+    # verifica interna #867, giro 2 (N6): formato di pasta + «ripien…/farcit…» = pasta ripiena: Uova e
+    # Latte possibili come tortellini e ravioli
+    for nome in nomi:
+        norm = _normalizza(nome)[0]
+        m = _RE_RIPIENO.search(norm) if _RE_FORMATO_PASTA.search(norm) else None
+        if m:
+            for aid, motivo in ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)):
+                if aid not in certi and aid not in possibili:
+                    possibili[aid] = (nome.strip(), motivo)
     insufficiente, visti = [], set()
     for nome in nomi:
         chiave = nome.lower()
         if chiave in visti:
             continue
         visti.add(chiave)
+        norm = _normalizza(chiave)[0]
         if (_RE_COMPOSTO.search(" " + chiave + " ") or _RE_COMPOSTO_LIQUORI.search(" " + chiave + " ")
-                or _testa(chiave).startswith(_TESTE_COMPOSTO)):
+                or _testa(chiave).startswith(_TESTE_COMPOSTO)
+                # N6: pasta ripiena (il ripieno non è dichiarato) e «crumbs» da solo = prodotto composto
+                or _composto_ignoto(chiave)
+                or (_RE_FORMATO_PASTA.search(norm) and _RE_RIPIENO.search(norm))):
             insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_COMPOSTO, lang)})
         elif not _riconosciuto(nome):
             insufficiente.append({"ingrediente": nome,
@@ -1021,13 +1472,21 @@ _DISCLAIMER_VUOTO = {
     "en": "No allergen found: this does not mean the dish is free of allergens.",
     "es": "No se ha encontrado ningún alérgeno: no significa que el plato no los contenga.",
 }
+# revisore 26/12 (PR #841): «un avviso di possibile presenza non equivale a una dichiarazione legale
+# di presenza o di assenza; la fonte decisiva resta la composizione reale e documentata»
 _DISCLAIMER_INCOMPLETO = {
     "it": "Attenzione: «allergeni» elenca solo quelli certi; ci sono allergeni possibili o "
-          "ingredienti da verificare (vedi «warning»). Controllare le etichette prima di dichiarare.",
+          "ingredienti da verificare (vedi «warning»). Controllare le etichette prima di dichiarare. "
+          "Un allergene possibile non è una dichiarazione di presenza né di assenza: decide la "
+          "composizione reale e documentata del prodotto usato.",
     "en": "Warning: «allergeni» lists only the certain ones; there are possible allergens or "
-          "ingredients to check (see «warning»). Check the labels before declaring.",
+          "ingredients to check (see «warning»). Check the labels before declaring. "
+          "A possible allergen is not a declaration of presence or absence: the actual, documented "
+          "composition of the product used decides.",
     "es": "Atención: «allergeni» solo enumera los seguros; hay alérgenos posibles o ingredientes "
-          "por verificar (ver «warning»). Comprobar las etiquetas antes de declarar.",
+          "por verificar (ver «warning»). Comprobar las etiquetas antes de declarar. "
+          "Un alérgeno posible no es una declaración de presencia ni de ausencia: decide la "
+          "composición real y documentada del producto utilizado.",
 }
 _DISCLAIMER_NON_CALCOLATI = {
     "it": "Allergeni non calcolati: non vuol dire che non ce ne siano. Il ristoratore deve "
@@ -1129,7 +1588,7 @@ def allergeni_ricetta(rid):
         # Allergene omesso per un errore = responsabilita' legale. Mai 200 senza allergeni dedotti.
         return jsonify({"stato": "error",
                         "errore": "impossibile dedurre gli allergeni (errore interno): riprova",
-                        "dettaglio": str(e)[:120],
+                        "dettaglio": _testo_errore(e),
                         "disclaimer": _DISCLAIMER_NON_CALCOLATI[lang]}), 500
 
 
@@ -1159,6 +1618,17 @@ _LATTICINI_UOVA = ("uovo", "uova", "tuorlo", "albume", "latte", "burro", "panna"
     "burrata", "stracciatella", "taleggio", "asiago", "emmental", "groviera", "robiola", "crescenza",
     "squacquer", "feta", "halloumi", "ghee", "kefir", "stracchino", "caciotta", "toma")
 _NON_VEGANO = _CARNE + _PESCE + _LATTICINI_UOVA
+# 27/12 (registro del revisore): radici corte che a sottostringa negli ingredienti toglievano il
+# bollino per una parola che le contiene: «oca» in avocado, focaccia, tapioca, caciocavallo, tocai;
+# «pollo» in cipollotto; «astic» in pasticcera; «cozz» in scozzese; «grana» in melagrana;
+# «uova»/«uovo» in nuova/nuovo. NON «tellin» (revisione interna #867, D1): a inizio parola i
+# «tortellini in brodo/ai funghi/di zucca» diventavano vegani; resta a sottostringa come su master
+# (Valtellina perde il bollino come prima). Queste valgono solo a inizio parola («petto d'oca»,
+# «brodo di pollo» restano). Per le radici di pesce e uova resta comunque la rete degli allergeni
+# certi (astice, cozze, uova, grana danno l'allergene). NON «orata» («dorata»,
+# «decorata»): a inizio parola «torta decorata» e «panatura dorata» diventerebbero vegane, ma la
+# loro composizione non è nota (uova, burro): resta a sottostringa, il bollino resta tolto.
+_RADICI_A_INIZIO_PAROLA = frozenset(("oca", "pollo", "astic", "cozz", "grana", "uova", "uovo"))
 _NON_VEGETARIANO = _CARNE + _PESCE
 
 # NOMI GENERICI O DI MARCA (revisore 19/12, corsia veloce): dal solo nome non si conosce la
@@ -1223,43 +1693,308 @@ def _regimi_non_affermabili(testo):
     return negati
 
 
-def deduci_dieta(ingredienti):
-    """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio."""
-    testo = ""
-    for ing in (ingredienti or []):
-        nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
-        testo += " " + nome.lower()
-    r = analizza_allergeni(ingredienti)
+# ── DIETE CONSERVATIVE (ramo diete-conservative, difetto trovato con la #841) ─────────────────
+# Prima «vegano/vegetariano» si davano per ESCLUSIONE: bastava che nel testo non ci fosse una radice
+# delle liste qui sopra. Così «insalata di mare» (riconosciuta come «insalat»), «paella», «cacciucco»
+# (non riconosciuti) e qualunque ingrediente ignoto risultavano vegani. Una dieta dichiarata deve
+# essere conservativa come gli allergeni: «non trovato» ≠ «vegano». Regole nuove, che possono solo
+# TOGLIERE un bollino (mai darne uno che prima non c'era):
+#  1. ogni ingrediente deve essere riconosciuto (nessuna voce in «informazione_insufficiente» di
+#     analizza_allergeni: non riconosciuto o prodotto composto) → altrimenti «non determinabile»;
+#  2. un allergene POSSIBILE di origine animale toglie il bollino come già fa il certo: 2, 3, 4, 7,
+#     14 per il vegano; crostacei (2), pesce (4), molluschi (14) anche per il vegetariano (prima il
+#     vegetariano non guardava gli allergeni: «cacciucco» con Pesce certo restava vegetariano);
+#  3. nomi generici di mare (stesso elenco della #841, qui senza eccezioni: la paella valenciana e
+#     il brodetto romano sono di carne), di carne e salumi, di formaggio (solo vegano) escludono;
+#  4. il nome del piatto, se passato, conta come gli ingredienti (radici, generici, allergeni).
+# Stato per regime: «si» | «no» (escluso da un ingrediente, un allergene o un nome) | «non
+# determinabile» (manca un dato). Il bollino (booleano, forma di sempre) è vero solo con «si».
+_RE_DIETA_MARE = re.compile(
+    r"\bpesc[ei]\s+mist[oi]\b|\bmist[oi]\s*(?:di\s+)?(?:mare|pesce|pesci)\b|\bmix\s+(?:di\s+)?(?:mare|pesce)\b|"
+    r"\bpescat[oi]\b|\bbrodett[oi]\b|\bcacciucc\w*|\bbouillabaisse\b|\bcioppino\b|\bcaldeirada\b|"
+    r"\bzarzuela\b|\bpaella\b|\bmarinera\b|\bparanza\b|"
+    r"\bfritt(?:o|i|ura|ure|urina)\s+mist[oaie]\b(?!\s+(?:di\s+verdur\w*|vegetal\w*|dolce))|"
+    r"\b(?:insalat|antipast|crud|carpacc|tartare|grigliat|tris|degustazion|risott|spaghett|linguin|"
+    r"paccher|tagliolin|scialatiell|fregol|pasta|piatt|plateau|tagliere|sapori|zupp|brod|sugh?|ragù|"
+    r"crem|vellutat|fond)\w*\s+di\s+mare\b|\bscogli[oe]\b|\bpescator[ae]\b|\bseafood\b|"
+    r"\bfrutt[oi]\s+di\s+mare\b|\bfruits?\s+de\s+mer\b|\bmariscos?\b|\bbisque\b|"
+    r"\b(?:tartuf|datter)[oi]\s+di\s+mare\b|\bbagoong\b")
+# preparazioni senza composizione dichiarata il cui ripieno/condimento tipico è carne o pesce:
+# valgono solo se NON seguite da «di/al/con…» (lì decide quello che segue: «polpette di melanzane»)
+_DIETA_SPEC = r"(?!\s+(?:di|d'|al|alla|alle|ai|agli|allo|con|in)\b)"
+_RE_DIETA_CARNE = re.compile(
+    r"\bragù\b|\bragu\b|\bsalum[ie]\b|\baffettat[io]\b|\binsaccat\w*|\bcapocoll\w*|\bsoppressat\w*|"
+    r"\bfinocchiona\b|\bsalamin[oi]\b|\bchorizo\b|\bjam[oó]n\b|\bpata\s+negra\b|\bporchett\w*|"
+    r"\bciauscol\w*|\bcacciatorin\w*|\bcoppa\s+(?:di\s+testa|piacentin\w*|stagionat\w*)|\blonza\b|"
+    r"\bossobuc\w*|\bossibuch\w*|\bsaltimbocca\b|\bbrasato\b|\bbollito\s+misto\b|\barrosticin\w*|"
+    r"\bkebab\b|\bgyros\b|\bshawarma\b|\bd[oö]ner\b|\bfondo\s+bruno\b|\bdemi[- ]?glace\b|"
+    r"\bglace\s+de\s+viande\b|\bjus\b|\bmidollo\b|\bfrattaglie\b|\bnervett\w*|\blampredott\w*|"
+    r"\bpajata\b|\bcoten\w*|\bcotic[ah]\w*|\bcassoeula\b|\bcasoeula\b|\bamatrician\w*|\bgricia\b|\bputtanesc\w*|"
+    r"\bascolan\w*|\bnizzard\w*|\bcaesar\b|\bmilanese\b|"
+    r"\b(?:ziti|paccheri|mezzani|candele|pasta|ragù|sugo|salsa)\s+(?:alla\s+)?genovese\b|"
+    r"\bcocciniglia\b|\bcarminio\b|\be\s?120\b|"
+    # revisione interna #867: uova alla scozzese / Scotch egg (salsiccia); tortellini in brodo
+    # (ricetta depositata a Bologna: maiale, prosciutto, mortadella, vedi _RE_COMPOSIZIONE_IGNOTA_VOCE)
+    + _RE_UOVA_SCOZZESI + r"|\btortellin\w*\s+in\s+brodo\b|"
+    r"\b(?:polpett|cotolett|scaloppin|spezzatin|tortellin|cappellett|agnolott|anolin|ripien)\w*\b"
+    + _DIETA_SPEC + r"|\b(?:ham)?burger\b" + _DIETA_SPEC + r"(?<!veg burger)(?<!veggie burger)")
+# formaggi e altri prodotti animali che non sono carne né pesce: tolgono solo il vegano
+_RE_DIETA_NON_VEGANO = re.compile(
+    r"\bcacio\b|\bcaprino\b|\bbrie\b|\bcamembert\b|\bcheddar\b|\bphiladelphia\b|\bquartirolo\b|"
+    r"\bmontasio\b|\bcastelmagno\b|\bprovol\w*|\bbufala\b|\bprimosale\b|\btomin[oi]\b|\braclette\b|"
+    r"\bgruy[eè]re\b|\bparmesan\b|\bmanchego\b|\bpaneer\b|\blabneh\b|\bquark\b|\bskyr\b|"
+    r"\bcheese\b|\bqueso\b|\bfonduta\b|\bbesciamell\w*|\bformaggin\w*|\bsottilett\w*|\blatticin\w*|"
+    r"\bcasear\w*|\bpappa\s+reale\b|\bpropoli\b|\bcera\s+d'api\b")
+# FOCACCIA COME VOCE (revisore 27/12, PR #867): una focaccia comprata o già fatta può contenere strutto,
+# latte o burro. Su master risultava «non vegana» solo per sbaglio (la radice «oca» dentro la parola).
+# Corretta la radice, la regola diventa esplicita, come per il cornetto: tra gli INGREDIENTI vegano e
+# vegetariano non si affermano («non determinabile»), per «focaccia», «focaccia barese/genovese/di
+# Recco»… Non vale per il nome del piatto: se la focaccia si prepara, decidono gli ingredienti
+# dichiarati («Focaccia alle olive» con farina, acqua, olio, sale). Non vale per «farina/semola/
+# lievito per (da) focaccia», che non sono la focaccia; «impasto/pasta/base/preparato per focaccia»
+# invece sì, è la focaccia stessa (revisione interna #867, D3).
+# PASTA RIPIENA come voce (revisione interna #867, D1): senza il ripieno dichiarato non si sa cosa
+# c'è dentro (carne, formaggio, uova nella sfoglia). Tortellini, cappelletti, agnolotti, anolini,
+# cappellacci, ravioli, tortelli/tortelloni, mezzelune, culurgiones, casoncelli/casunziei, pansoti →
+# vegano e vegetariano «non determinabile», qualunque parola segua («in brodo», «ai funghi», «di
+# zucca»). I tortellini restano anche «no» (radice «tellin», _RE_DIETA_CARNE): il ripieno della
+# ricetta depositata a Bologna (Dotta Confraternita del Tortellino e Accademia Italiana della Cucina,
+# atto notarile 1974; Camera di Commercio di Bologna 2008) è lombo di maiale, prosciutto crudo,
+# mortadella, Parmigiano Reggiano, uova (fonte: focus.it, «Tortellini: dal mito dell'ombelico di
+# Venere alla vera ricetta depositata con atto notarile»).
+# UNA SOLA LISTA (verifica interna #867, giro 6): ogni radice di prodotto a composizione ignota
+# (focaccia, pasta ripiena, prodotti da forno, pizza, taralli, arancini…), con un esempio. Il codice
+# costruisce da qui sia la regola dieta (_RE_COMPOSIZIONE_IGNOTA_VOCE) sia quella «da verificare»
+# (_RE_COMPOSTO_PASTA); il test di principio legge la stessa lista. Le radici valgono anche DENTRO la
+# parola (minifocaccia, superpansoti, miniravioli, minipizza, cialdine…), come in _MAPPA/_POSSIBILI.
+# Confini mantenuti solo dove servono: «plin» (dentro «discipline»), «crumbs» non dopo «bread»,
+# «toast» a fine parola («toasted» no), «supplì» non «supplizio», «cialde» non di caffè, «pizza/pizze»
+# a fine parola perché «pizzaiola» è il sugo (pomodoro, aglio, origano), non una pizza. «torta» vale
+# anche con suffisso (giro 7: tortano, tortaccia, tortata).
+_RADICI_COMPOSTE = (
+    (r"focacc\w*", "focaccia"),
+    # pasta ripiena (D1)
+    (r"tortell\w*", "tortellini"), (r"cappellett\w*", "cappelletti"), (r"cappellacc\w*", "cappellacci"),
+    (r"agnolott\w*", "agnolotti"), (r"anolin\w*", "anolini"), (r"raviol\w*", "ravioli"),
+    (r"mezzelun\w*", "mezzelune"), (r"culurgion\w*", "culurgiones"), (r"casoncell\w*", "casoncelli"),
+    (r"casunzie\w*", "casunziei"), (r"pansot\w*", "pansoti"), (r"cannellon\w*", "cannelloni"),
+    (r"\bplin\b", "plin"),
+    # briciole (N5)
+    (r"(?<!bread )(?<!bread)crumbs?\b", "crumbs"),
+    # prodotti da forno generici, porridge, toast (giro 3-5)
+    (r"biscott\w*", "biscotti"), (r"tort[ae]\w*", "torta"), (r"toasts?\b", "toast"),
+    (r"ciambell\w*", "ciambella"), (r"muffin\w*", "muffin"), (r"waffle\w*", "waffle"),
+    (r"cr[eê]pe\w*", "crêpe"), (r"cookie\w*", "cookie"), (r"shortbread\w*", "shortbread"),
+    (r"frollin\w*", "frollini"), (r"porridge\w*", "porridge"), (r"tarallucc\w*", "tarallucci"),
+    (r"castagnol\w*", "castagnole"), (r"cake\w*", "cake"),
+    # pizza, taralli, arancini/supplì, piadina, pancarrè, wafer, cialde, crackers (giro 4)
+    (r"pizz[ae]\b", "pizza"), (r"taral\w*", "taralli"), (r"arancin\w*", "arancini"),
+    (r"suppl[iì](?!zi)\w*", "supplì"), (r"piadin\w*", "piadina"), (r"pan\s?carr\w*", "pancarrè"),
+    (r"pane\s+in\s+cassett\w*", "pane in cassetta"), (r"wafer\w*", "wafer"),
+    (r"(?<!caffè in )(?<!caffe in )ciald\w*\b(?!\s+(?:di\s+|da\s+)?caff)", "cialde"),
+    (r"cracker\w*", "crackers"),
+)
+_RE_COMPOSIZIONE_IGNOTA_VOCE = re.compile("|".join(rx for rx, _e in _RADICI_COMPOSTE))
+_RE_NON_LA_FOCACCIA = re.compile(r"\b(?:farina|farine|semola|lievito)\s+(?:per|da)\s+$")
+
+
+def _composto_ignoto(testo):
+    """La prima radice di _RADICI_COMPOSTE nel testo (minuscolo), o None. «farina/semola/lievito per
+    (da) focaccia» non è la focaccia (D3)."""
+    t = " " + (testo or "").lower() + " "
+    for m in _RE_COMPOSIZIONE_IGNOTA_VOCE.finditer(t):
+        if m.group(0).startswith("focacc") and _RE_NON_LA_FOCACCIA.search(t[:m.start()]):
+            continue
+        return m.group(0)
+    return None
+
+
+# FORMATO DI PASTA + ALTRO (verifica interna #867, N1 e N2). Il formato dà il Glutine certo e rendeva
+# «riconosciuto» tutto il nome: «paccheri ripieni al forno», «spaghetti alla Nerano» (provolone),
+# «paccheri alla sorrentina» (mozzarella) risultavano vegani. Sul testo NORMALIZZATO dell'ingrediente
+# (così «pasta di mandorle», «wasabi in pasta» non sono formati):
+#  N1  formato + «ripien…/farcit…» = pasta ripiena: vegano, vegetariano, senza lattosio non determinabili;
+#  N2  tolti il formato e le sole parole che descrivono l'impasto o la forma (_RE_QUALIFICATORI_PASTA),
+#      ogni pezzo che resta (separato da «al/alla/con/e/in/…» o da virgole) deve essere un ingrediente
+#      riconosciuto; altrimenti («Nerano», «al forno», «sorrentina», «chitarra», «arrabbiata») gli
+#      stessi tre bollini non si affermano. Nessun elenco di preparazioni «vegane»: nel dubbio no.
+_RE_FORMATO_PASTA = re.compile(
+    r"\b(?:mezz[ei]\s+)?(?:pasta|spaghett\w*|penne|pennette|rigaton\w*|tonnarell\w*|linguin\w*|paccher\w*|"
+    r"gnocc\w*|lasagn\w*|tagliatell\w*|fettuccin\w*|pappardell\w*|tagliolin\w*|tajarin|stellin\w*|"
+    r"bucatin\w*|vermicell\w*|capellin\w*|conchiglion\w*)\b")
+_RE_RIPIENO = re.compile(r"\b(?:ripien|farcit)\w*")
+_RE_QUALIFICATORI_PASTA = re.compile(
+    r"\btrafilat\w*\s+al\s+bronzo\b|\bintegral[ei]\b|\bsecc[ahie]\b|\bdi\s+semola(?:\s+di\s+grano\s+duro)?\b|"
+    r"\bdi\s+grano\s+duro\b|\bcort[aei]\b|\blungh?[aei]\b")
+_RE_SEPARATORI_PASTA = re.compile(
+    r"[,;/()]|\s(?:e|ed|con|al|alla|alle|allo|ai|agli|in|a)\s|\b(?:all|d)'")
+
+
+def _pezzi_pasta(voce):
+    """I pezzi accanto a un formato di pasta (tolti il formato e i qualificatori dell'impasto), oppure
+    None se il testo normalizzato non contiene un formato."""
+    testo = _normalizza(voce)[0]
+    if not _RE_FORMATO_PASTA.search(testo):
+        return None
+    resto = _RE_QUALIFICATORI_PASTA.sub(" ", _RE_FORMATO_PASTA.sub(" ", testo))
+    pezzi = []
+    for pezzo in _RE_SEPARATORI_PASTA.split(" " + resto + " "):
+        parole = [w for w in re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", pezzo or "") if w not in _PAROLE_DA_SALTARE]
+        if parole:
+            pezzi.append(" ".join(parole))
+    return pezzi
+
+
+def _pezzi_ignoti_pasta(voce):
+    """Pezzi non riconosciuti accanto a un formato di pasta (N2), [] se tutto è riconosciuto."""
+    return [p for p in (_pezzi_pasta(voce) or []) if not _riconosciuto(p)]
+
+
+# verifica interna #867, giro 2 (N6): l'esito ALLERGENI non deve essere più «sicuro» di master. Un
+# formato di pasta con ripieno, o con pezzi non riconosciuti («alla Nerano», «al forno», «alla
+# genovese»…), resta «da verificare» (informazione insufficiente), come su master quando il formato non
+# era riconosciuto. Per i due formati nuovi di questa PR (linguine, paccheri: su master sempre «da
+# verificare») resta sufficiente SOLO il formato da solo o con i qualificatori dell'impasto: «paccheri
+# al pomodoro», «linguine al limone», «paccheri e patate» restano da verificare come su master.
+_RE_FORMATI_NUOVI = re.compile(r"\b(?:mezz[ei]\s+)?(?:linguin\w*|paccher\w*)\b")
+
+
+def _pasta_da_verificare(voce):
+    pezzi = _pezzi_pasta(voce)
+    if pezzi is None:
+        return False
+    norm = _normalizza(voce)[0]
+    if _RE_RIPIENO.search(norm) or (pezzi and _RE_FORMATI_NUOVI.search(norm)):
+        return True
+    return any(not _riconosciuto(p) for p in pezzi)
+
+
+_RE_COMPOSTO_PASTA = _RE_COMPOSIZIONE_IGNOTA_VOCE     # stessa lista (giro 6), vedi _RADICI_COMPOSTE
+_DIETA_MOTIVI = {
+    "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",
+    "solo_nome": "solo il nome del piatto, senza ingredienti",
+    "vuoto": "nessun ingrediente",
+    "possibile": "allergene possibile",
+    "certo": "allergene presente",
+    "nome": "nome di piatto composto: dal solo nome non si afferma",
+    "mare": "nome generico di mare",
+    "carne": "nome generico di carne, salumi o ripieno non dichiarato",
+    "formaggio": "formaggio o altro prodotto di origine animale",
+    "radice": "ingrediente di origine animale",
+}
+
+
+def analizza_dieta(ingredienti, nome_piatto=""):
+    """Regimi con stato e motivi: {"dieta": {vegano, vegetariano, senza_glutine, senza_lattosio},
+    "stato": {regime: "si"|"no"|"non_determinabile"}, "motivi": {regime: [motivo, …]}}.
+    Il bollino è vero SOLO con stato «si». Vedi DIETE CONSERVATIVE qui sopra."""
+    nomi = _nomi_ingredienti(ingredienti)
+    testo_ing = " " + " ".join(n.lower() for n in nomi) + " "
+    nome_low = " " + (nome_piatto or "").lower() + " "
+    testo = nome_low + testo_ing
+    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto or "")
+    certi = set(r["allergeni"])
+    possibili = {p["id"] for p in r["possibili"]}
     negati = _regimi_non_affermabili(testo)
-    # un allergene POSSIBILE o un ingrediente senza etichetta NON garantisce il "senza"
-    # (revisore 19/12 notte: niente falso senso di sicurezza). Al massimo si perde un badge.
-    non_garantiti = set(r["allergeni"]) | {p["id"] for p in r["possibili"]}
-    incerto = bool(r["informazione_insufficiente"])
-    # Coerenza (corsia veloce 19/12, #806): se il sistema stesso deduce un allergene di origine
-    # animale (2 crostacei, 3 uova, 4 pesce, 7 latte, 14 molluschi), «vegano» non si afferma.
-    # #807: il vegano si nega dal nome SOLO se la riga di quel nome lo dice, con il suo motivo
-    # (nessuna regola generale «niente lattosio/vegetariano → niente vegano», revisore 19/12 notte).
-    vegano = (not any(k in testo for k in _NON_VEGANO)
-              and not _nomi_composizione_ignota(testo)
-              and not (set(r["allergeni"]) & {2, 3, 4, 7, 14})
-              and "vegano" not in negati)
-    vegetariano = not any(k in testo for k in _NON_VEGETARIANO) and "vegetariano" not in negati
-    senza_glutine = 1 not in non_garantiti and not incerto and "senza_glutine" not in negati
-    senza_lattosio = 7 not in non_garantiti and not incerto and "senza_lattosio" not in negati
-    return {"vegano": vegano, "vegetariano": vegetariano or vegano,
-            "senza_glutine": senza_glutine, "senza_lattosio": senza_lattosio}
+    stato = {k: "si" for k in ("vegano", "vegetariano", "senza_glutine", "senza_lattosio")}
+    motivi = {k: [] for k in stato}
+
+    def _segna(regime, nuovo, chiave, dettaglio=""):
+        if nuovo == "no" or stato[regime] == "si":
+            stato[regime] = nuovo
+        m = _DIETA_MOTIVI[chiave] + (f" («{dettaglio}»)" if dettaglio else "")
+        if m not in motivi[regime]:
+            motivi[regime].append(m)
+
+    # manca un dato → nessun regime è determinabile
+    if not nomi and not (nome_piatto or "").strip():
+        for k in stato:
+            _segna(k, "non_determinabile", "vuoto")
+    for v in r["informazione_insufficiente"]:
+        chiave = "solo_nome" if not nomi else "sconosciuto"
+        for k in stato:
+            _segna(k, "non_determinabile", chiave, "" if chiave == "solo_nome" else v["ingrediente"])
+    for k in negati:
+        _segna(k, "non_determinabile", "nome")
+    for m in (x for x in _RE_COMPOSIZIONE_IGNOTA_VOCE.finditer(testo_ing)
+              if not (x.group(0).startswith("focacc") and _RE_NON_LA_FOCACCIA.search(testo_ing[:x.start()]))):
+        regimi = ("vegetariano", "vegano") + (("senza_lattosio",) if m.group(0).startswith("crumb") else ())
+        for k in regimi:                    # briciole di torta/biscotto: spesso con burro (N5)
+            _segna(k, "non_determinabile", "nome", m.group(0).strip())
+    for voce in nomi:
+        norm = _normalizza(voce)[0]
+        if not _RE_FORMATO_PASTA.search(norm):
+            continue
+        motivi_pasta = ([_RE_RIPIENO.search(norm).group(0)] if _RE_RIPIENO.search(norm) else []) \
+            + _pezzi_ignoti_pasta(voce)
+        for dettaglio in motivi_pasta:
+            for k in ("vegetariano", "vegano", "senza_lattosio"):
+                _segna(k, "non_determinabile", "nome", dettaglio)
+    # vegano / vegetariano: radici, generici, allergeni animali
+    # radici: negli ingredienti a sottostringa (come da sempre: nessun bollino torna vero); nel
+    # NOME solo a inizio parola, perché il nome non c'era e a sottostringa darebbe «oca» in
+    # «focaccia», «astic» in «pasticcera», «tellin» in «tortellini»
+    def _radice(r):
+        if r in _RADICI_A_INIZIO_PAROLA:
+            return re.search(r"(?<![a-zàâäèéêëìîïòóôöùûüç])" + re.escape(r), testo)
+        return r in testo_ing or re.search(r"(?<![a-zàâäèéêëìîïòóôöùûüç])" + re.escape(r), nome_low)
+    for radice in _CARNE + _PESCE:
+        if _radice(radice):
+            _segna("vegetariano", "no", "radice", radice)
+            _segna("vegano", "no", "radice", radice)
+    for radice in _LATTICINI_UOVA:
+        if _radice(radice):
+            _segna("vegano", "no", "radice", radice)
+    for nome_gen in _nomi_composizione_ignota(testo):
+        _segna("vegano", "non_determinabile", "nome", nome_gen)
+    for rx, chiave, regimi in ((_RE_DIETA_MARE, "mare", ("vegetariano", "vegano")),
+                               (_RE_DIETA_CARNE, "carne", ("vegetariano", "vegano")),
+                               (_RE_DIETA_NON_VEGANO, "formaggio", ("vegano",))):
+        m = rx.search(testo)
+        if m:
+            for k in regimi:
+                _segna(k, "no", chiave, m.group(0).strip())
+    for aid in sorted(certi & {2, 3, 4, 7, 14}):
+        _segna("vegano", "no", "certo", f"#{aid}")
+        if aid in (2, 4, 14):
+            _segna("vegetariano", "no", "certo", f"#{aid}")
+    for aid in sorted((possibili - certi) & {2, 3, 4, 7, 14}):
+        _segna("vegano", "non_determinabile", "possibile", f"#{aid}")
+        if aid in (2, 4, 14):
+            _segna("vegetariano", "non_determinabile", "possibile", f"#{aid}")
+    # senza glutine / senza lattosio: come prima (certo → no, possibile → non determinabile)
+    for aid, k in ((1, "senza_glutine"), (7, "senza_lattosio")):
+        if aid in certi:
+            _segna(k, "no", "certo", f"#{aid}")
+        elif aid in possibili:
+            _segna(k, "non_determinabile", "possibile", f"#{aid}")
+    # un regime non vegetariano non è vegano (e il vegano, se «si», implica il vegetariano)
+    if stato["vegetariano"] != "si" and stato["vegano"] == "si":
+        stato["vegano"] = stato["vegetariano"]
+        motivi["vegano"] = list(motivi["vegetariano"])
+    return {"dieta": {k: v == "si" for k, v in stato.items()}, "stato": stato, "motivi": motivi}
+
+
+def deduci_dieta(ingredienti, nome_piatto=""):
+    """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio.
+    Forma di sempre (4 booleani). Vero = affermabile; falso = escluso OPPURE non determinabile
+    (il dettaglio è in analizza_dieta). `nome_piatto` facoltativo: se c'è, conta anche lui."""
+    return analizza_dieta(ingredienti, nome_piatto=nome_piatto)["dieta"]
 
 
 @bp_allergeni.route("/v1/dieta/deduci", methods=["POST"])
 def dieta_deduci():
-    """Deduce i regimi dietetici da una lista di ingredienti. Body: {ingredienti:[...]}
-    Come One2One ma dagli ingredienti reali. Per i filtri 'Senza glutine/lattosio', 'Vegano'."""
+    """Deduce i regimi dietetici da una lista di ingredienti. Body: {ingredienti:[...], nome_piatto?}
+    Come One2One ma dagli ingredienti reali. Per i filtri 'Senza glutine/lattosio', 'Vegano'.
+    `dieta` = booleani di sempre; `stato_dieta` = si/no/non_determinabile, `motivi_dieta` = perché."""
     body = request.json or {}
     ingredienti = body.get("ingredienti", [])
     if ingredienti and not isinstance(ingredienti, list):
         return jsonify({"errore": "'ingredienti' deve essere una lista"}), 400
     if not ingredienti:
         return jsonify({"errore": "ingredienti mancanti"}), 400
-    dieta = deduci_dieta(ingredienti)
-    return jsonify({"dieta": dieta,
-                    "disclaimer": "Deduzione automatica. Il ristoratore verifica e conferma."})
+    nome_piatto = body.get("nome_piatto", "")
+    a = analizza_dieta(ingredienti, nome_piatto=nome_piatto if isinstance(nome_piatto, str) else "")
+    return jsonify({"dieta": a["dieta"], "stato_dieta": a["stato"], "motivi_dieta": a["motivi"],
+                    "disclaimer": "Deduzione automatica. Il ristoratore verifica e conferma. "
+                                  "Un regime non determinabile non è affermato."})

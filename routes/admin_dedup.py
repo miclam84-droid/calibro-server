@@ -20,10 +20,12 @@
 # Uso:  /admin/dedup-nodi            (anteprima, NON scrive)
 #       /admin/dedup-nodi?esegui=1   (scrive, in transazione)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from routes.admin import _admin_ok
+from eredita_composti import composti_bloccati
 
 bp_dedup = Blueprint("admin_dedup", __name__)
 
@@ -152,6 +154,11 @@ def dedup_nodi():
                 if not esiste(dup):
                     rep["saltati"].append({"id": dup, "motivo": "assorbito inesistente (gia' fuso?)"})
                     continue
+                if composti_bloccati(cur, c) or composti_bloccati(cur, dup):
+                    # lotto 14 (revisore 25/12): la fusione sposterebbe archi contiene_composto
+                    # su/da un nodo svuotato dalla bonifica. Si rinvia: decide il revisore.
+                    rep["saltati"].append({"id": dup, "motivo": "composti_stato non_disponibile su uno dei due nodi (lotto 14)"})
+                    continue
                 rep["assorbiti"].append({"id": dup, "archi": archi(dup)})
                 if esegui:
                     cur.execute("""INSERT INTO edges (from_id,to_id,relation,data)
@@ -198,7 +205,7 @@ def dedup_nodi():
         except Exception:
             pass
         import traceback
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:600]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         cur.close()
         _release_conn(conn)

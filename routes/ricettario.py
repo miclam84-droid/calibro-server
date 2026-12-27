@@ -1,6 +1,7 @@
 """Ricettario canonico: le 454 ricette certificate Matter, navigabili e cercabili.
 SEPARATO dal Quaderno (che è il patrimonio dell'utente). Questo è il patrimonio Matter.
 Endpoint leggero: solo i campi per la griglia + foto/blueprint + fenomeno + numero-bersaglio."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 from db import carica_grafo
 import json
@@ -83,7 +84,7 @@ def ricettario_canonico():
                         "filtri": {"disciplina": disciplina, "fenomeno": fenomeno, "q": q}})
     except Exception as e:
         # Onestà dei dati: un errore DB/server non si traveste da 200 con lista vuota.
-        return jsonify({"ricette": [], "errore": str(e)[:100]}), 500
+        return jsonify({"ricette": [], "errore": _testo_errore(e)}), 500
 
 
 @bp_ricettario.route("/v1/ricettario/discipline", methods=["GET"])
@@ -97,7 +98,7 @@ def ricettario_discipline():
         return jsonify({"discipline": disc, "totale_ricette": sum(d["n"] for d in disc)})
     except Exception as e:
         # Onestà dei dati: errore DB/server -> 500, non 200 con lista vuota.
-        return jsonify({"discipline": [], "errore": str(e)[:100]}), 500
+        return jsonify({"discipline": [], "errore": _testo_errore(e)}), 500
 
 
 @bp_ricettario.route("/v1/ricetta/<rid>/completa", methods=["GET"])
@@ -180,4 +181,4 @@ def ricetta_completa(rid):
         return jsonify({"ricetta": r})
     except Exception as e:
         # Onestà dei dati: errore DB/server -> 500. Il "non trovata" resta 404 (sopra).
-        return jsonify({"errore": str(e)[:120]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500

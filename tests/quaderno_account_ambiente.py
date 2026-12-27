@@ -102,9 +102,10 @@ def nuovo_db(pg):
     nome = c.get_dsn_parameters()["dbname"]
     cur = c.cursor()
     cur.execute("CREATE TABLE ricette (id TEXT PRIMARY KEY, nome TEXT NOT NULL, portata TEXT, "
-                "ingredienti JSONB, porzioni INTEGER)")
+                "ingredienti JSONB, porzioni INTEGER, disciplina TEXT)")
     for rid, nome_r, portata, ingr, porz in RICETTE_PROVA:
-        cur.execute("INSERT INTO ricette VALUES (%s,%s,%s,%s,%s)", (rid, nome_r, portata, json.dumps(ingr), porz))
+        cur.execute("INSERT INTO ricette VALUES (%s,%s,%s,%s,%s,%s)",
+                    (rid, nome_r, portata, json.dumps(ingr), porz, "cucina"))
     c.commit()
     c.close()
     dsn = "postgresql://%s@%s:%s/%s" % (pg["user"], pg["host"], pg["port"], nome)

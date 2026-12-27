@@ -5,6 +5,7 @@
 # abbinamenti aromatici (analogia) e sensoriali (contrasto).
 # L'AI compone, ma i numeri e i fenomeni vengono dal grafo — non inventati.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json as _j
 import logging
 import random
@@ -496,9 +497,9 @@ def genera_ricetta(db, richiesta, disciplina="cucina", lang="it"):
                 )
         return ricetta
     except _j.JSONDecodeError as e:
-        return {"errore": f"JSON non valido: {e}", "raw": raw[:300] if 'raw' in dir() else ""}
+        return {"errore": _testo_errore(e), "raw": raw[:300] if 'raw' in dir() else ""}
     except Exception as e:
-        return {"errore": str(e)}
+        return {"errore": _testo_errore(e)}
 
 
 
@@ -562,7 +563,7 @@ def genera_twist(ricetta_madre, modifica, lang="it"):
         variante["disciplina"] = ricetta_madre.get("disciplina","")
         return variante
     except Exception as e:
-        return {"errore":str(e)}
+        return {"errore":_testo_errore(e)}
 
 
 def traduci_campi_ricetta(ricetta, lang):

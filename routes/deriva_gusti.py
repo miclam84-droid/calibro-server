@@ -6,6 +6,7 @@
 # Non tocca gli altri assi, non tocca le varieta' rare/DOP. Curve tarate (van Langeveld), dichiarate.
 # Spec: claude/SPEC-PIPELINE-DERIVAZIONE-GUSTO-USDA.md
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 import time
@@ -441,4 +442,4 @@ def deriva_gusti_usda():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500

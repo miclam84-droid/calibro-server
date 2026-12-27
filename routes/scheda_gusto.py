@@ -6,6 +6,7 @@
 # Grammatica (SPEC-DESIGN): provenienza visibile per asse (derivato/stimato/non mappato),
 # "non mappato" MAI sostituito con zero. derivato = verde pieno; stimato = ocra desaturato.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -143,7 +144,7 @@ def profilo_gusto(nome):
             if conn: conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_scheda.route("/v1/aroma/<path:nome>", methods=["GET"])
@@ -155,7 +156,7 @@ def aroma_endpoint(nome):
         import aromi
         a = aromi.aroma_di(nome)
     except Exception as e:
-        return jsonify({"trovato": False, "errore": str(e)[:120]}), 500
+        return jsonify({"trovato": False, "errore": _testo_errore(e)}), 500
     if not a:
         return jsonify({"trovato": False, "nome_cercato": nome})
     return jsonify({"trovato": True, "aroma": a})
@@ -169,7 +170,7 @@ def piccante_endpoint(nome):
         import piccante
         p = piccante.piccante_di(nome, request.args.get('lang','it'))
     except Exception as e:
-        return jsonify({"trovato": False, "errore": str(e)[:120]}), 500
+        return jsonify({"trovato": False, "errore": _testo_errore(e)}), 500
     if not p:
         return jsonify({"trovato": False, "nome_cercato": nome})
     return jsonify({"trovato": True, "piccante": p})
@@ -183,7 +184,7 @@ def astringente_endpoint(nome):
         import astringente
         a = astringente.astringente_di(nome, request.args.get('lang','it'))
     except Exception as e:
-        return jsonify({"trovato": False, "errore": str(e)[:120]}), 500
+        return jsonify({"trovato": False, "errore": _testo_errore(e)}), 500
     if not a:
         return jsonify({"trovato": False, "nome_cercato": nome})
     return jsonify({"trovato": True, "astringente": a})
@@ -197,7 +198,7 @@ def amaro_endpoint(nome):
         import amaro
         a = amaro.amaro_di(nome, request.args.get('lang','it'))
     except Exception as e:
-        return jsonify({"trovato": False, "errore": str(e)[:120]}), 500
+        return jsonify({"trovato": False, "errore": _testo_errore(e)}), 500
     if not a:
         return jsonify({"trovato": False, "nome_cercato": nome})
     return jsonify({"trovato": True, "amaro": a})
@@ -211,7 +212,7 @@ def termico_endpoint(nome):
         import termico
         t = termico.termico_di(nome, request.args.get('lang','it'))
     except Exception as e:
-        return jsonify({"trovato": False, "errore": str(e)[:120]}), 500
+        return jsonify({"trovato": False, "errore": _testo_errore(e)}), 500
     if not t:
         return jsonify({"trovato": False, "nome_cercato": nome})
     return jsonify({"trovato": True, "termico": t})

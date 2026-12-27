@@ -843,7 +843,7 @@ def test_ogni_elemento_dell_elenco_e_un_endpoint_registrato():
     # (o "<funzione>" per le rotte dell'app): ogni elemento deve essere ESATTAMENTE uno di quelli
     from admin_get_sola_lettura import GET_SOLA_LETTURA
     registrati = {r.endpoint for r in _app().url_map.iter_rules()}
-    assert len(GET_SOLA_LETTURA) == 123
+    assert len(GET_SOLA_LETTURA) == 124        # +1 D0 M3: admin.admin_ponte_cifra (stato del ponte, sola lettura)
     for e in GET_SOLA_LETTURA:
         assert isinstance(e, str) and e.count(".") == 1, e
         assert e in registrati, e

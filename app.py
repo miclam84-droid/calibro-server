@@ -19,6 +19,7 @@ try:
     _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
     if _sentry_dsn:
         import sentry_sdk
+        import filtro_credenziali as _filtro_cred   # D0 M3: scrubber (nessuna dipendenza da Flask)
         sentry_sdk.init(
             dsn=_sentry_dsn,
             # traces_sample_rate basso: campiona il 10% delle richieste per le performance,
@@ -26,6 +27,10 @@ try:
             traces_sample_rate=0.1,
             send_default_pii=False,  # GDPR: niente dati personali negli errori
             environment=os.environ.get("RAILWAY_ENVIRONMENT", "production"),
+            # D0 M3: via query string, intestazioni con credenziali, token mtc1_, chiavi di
+            # servizio ed email da ogni evento e transazione (filtro_credenziali.py).
+            before_send=_filtro_cred.pulisci_evento,
+            before_send_transaction=_filtro_cred.pulisci_transazione,
         )
 except Exception:
     pass  # Sentry non deve mai impedire l'avvio dell'app
@@ -176,12 +181,14 @@ from routes.componi_nuovo import bp_componi_nuovo; app.register_blueprint(bp_com
 from routes.menu_nuovo import bp_menu_nuovo; app.register_blueprint(bp_menu_nuovo)  # FRONTEND R4b: Menu /menu-nuovo (assembla le preparazioni salvate, niente voci inventate, isolata)
 from routes.causa_nuovo import bp_causa_nuovo; app.register_blueprint(bp_causa_nuovo)  # FRONTEND R4b: Causa /causa-nuovo (percorso diagnostico, ipotesi non certezze, isolata)
 from routes.account_nuovo import bp_account_nuovo; app.register_blueprint(bp_account_nuovo)  # FRONTEND: Account /account (iscrizione, accesso, verifica email, reset password; aggancia auth_routes esistenti, isolata)
+from routes.collegamento_rotte import bp_collegamento; app.register_blueprint(bp_collegamento)  # D0 M2: consenso, scambio, rinnovo, revoca del collegamento Matter–Cifra; pagine /collega, /account/collegamenti, /account/sicurezza
 from routes.foto_nuovo import bp_foto_nuovo; app.register_blueprint(bp_foto_nuovo)  # FRONTEND R5: foto ingredienti /v1/foto-ingrediente-nuovo (isolato dal FE vecchio; su cerca_immagine, credito sempre, {url:null} onesto)
 from routes.chat_nuovo import bp_chat_nuovo; app.register_blueprint(bp_chat_nuovo)  # FRONTEND R6: "Chiedi a Matter" /chiedi-nuovo (chat anonima sul backend esistente POST /chiedi con X-Device-Id, errori onesti, isolata)
 from routes.analizza import bp_analizza; app.register_blueprint(bp_analizza)  # FRONTEND: "Analizza la tua preparazione" /analizza (ingresso strutturato ingredienti+passaggi -> compone domanda e riusa POST /chiedi; nessun motore nuovo, isolata)
 from routes.planner_nuovo import bp_planner_nuovo; app.register_blueprint(bp_planner_nuovo)  # FRONTEND: Planner /planner-nuovo (ricollega matter-planner.js + /v1/planner/genera, isolata)
 from routes.menu_builder_nuovo import bp_menu_builder_nuovo; app.register_blueprint(bp_menu_builder_nuovo)  # FRONTEND: Menu Builder ricco /menu-builder-nuovo (ricollega matter-menubuilder.js, diventa IL Menu, isolata)
 from routes.protocolli_nuovo import bp_protocolli_nuovo; app.register_blueprint(bp_protocolli_nuovo)  # FRONTEND: Libreria Protocolli /protocolli-nuovo (ricollega ~600 schede sorgentate, badge provenienza onesto, stampa banco, isolata)
+from routes.norme import bp_norme; app.register_blueprint(bp_norme)  # HACCP: pagina Norme /norme (sola lettura da data/normativa/normativa.json: niente DB, niente AI, IT/EN/ES, isolata)
 from routes.pagina_quaderno import bp_pag_quaderno; app.register_blueprint(bp_pag_quaderno)  # Ondata 4: schermo Quaderno (archivio unico)  # Ondata 4: schermo Quaderno (archivio unico)
 from routes.pagina_community import bp_pag_community; app.register_blueprint(bp_pag_community)  # /vetrina RIMOSSA (Michele 22/12): rimanda 302 alla home /nuovo
 from routes.menu_builder import bp_menu as menu_builder_bp; app.register_blueprint(menu_builder_bp)
@@ -281,25 +288,22 @@ def _oss_teardown(exc):
 def _handle_uncaught(e):
     """Handler globale: qualsiasi eccezione non gestita non restituisce più
     uno stack trace crudo, ma una risposta pulita. JSON per le API, testo per il resto.
-    L'eccezione è già loggata da teardown_request."""
+    L'eccezione si registra qui (errori_interni.registra: log del server ripulito + Sentry)."""
     from werkzeug.exceptions import HTTPException
     # lascio passare i 4xx voluti (404, 403, 400...) senza trasformarli
     if isinstance(e, HTTPException) and e.code and e.code < 500:
         return e
-    # registro l'eccezione su Sentry PRIMA di restituire la risposta pulita.
-    # (l'handler cattura tutto, quindi senza questo Sentry non vedrebbe l'errore)
-    try:
-        import sentry_sdk
-        sentry_sdk.capture_exception(e)
-    except Exception:
-        pass
+    # PR errori-generici: il dettaglio (ripulito) va nel log del server e su Sentry con un codice
+    # di riferimento; al client solo il messaggio generico nella sua lingua, con lo stesso codice.
+    import errori_interni as _ei
+    msg, rif = _ei.errore_con_rif(e)
     try:
         p = request.path or ""
     except Exception:
         p = ""
     if p.startswith("/v1/") or p in ("/chiedi", "/calcola", "/nodo") or p.startswith("/api/"):
-        return jsonify({"errore": "Si è verificato un problema temporaneo. Riprova tra poco."}), 500
-    return "Si è verificato un problema temporaneo. Riprova tra poco.", 500
+        return jsonify({"errore": msg, "rif": rif}), 500
+    return msg, 500
 
 
 _PAGINA_404 = """<!doctype html><html lang="it"><head><meta charset="utf-8">
@@ -664,6 +668,109 @@ def init_db():
     else:
         click.echo("DATABASE_URL non impostato — skip")
 
+@app.cli.command("migra-collegamento")
+@click.option("--prova", is_flag=True, help="Esegue tutto in una transazione e la annulla.")
+def migra_collegamento(prova):
+    """D0 M1: crea (idempotente) le 6 tabelle del collegamento Matter–Cifra (la sesta dalle riserve di M2).
+    SOLO a mano e SOLO con autorizzazione esplicita: dalla Console Railway
+    `flask migra-collegamento --prova`, poi `flask migra-collegamento`. Non parte all'avvio."""
+    import collegamento as _coll
+    import config as _cfg
+    if not _cfg.DATABASE_URL:
+        click.echo("DATABASE_URL non impostato — nessuna modifica")
+        return
+    from db import connessione
+    with connessione() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = current_schema() AND table_name = ANY(%s)", (list(_coll.TABELLE),))
+        prima = sorted(r[0] for r in cur.fetchall())
+        _coll.assicura_schema(cur)
+        # IF NOT EXISTS salta in silenzio una tabella già esistente con un'altra struttura:
+        # prima di dichiarare riuscito si confronta la struttura VERA con quella attesa.
+        differenze = _coll.verifica_schema(cur)
+        if differenze:
+            conn.rollback()
+            click.echo("ERRORE: le tabelle del collegamento esistono ma con una struttura diversa da "
+                       "quella attesa. Nessuna modifica salvata (annullato tutto). Non correggo da solo: "
+                       "serve una decisione a mano. Differenze:\n  - " + "\n  - ".join(differenze), err=True)
+            raise SystemExit(1)
+        if prova:
+            conn.rollback()
+            click.echo("PROVA: annullato. Struttura verificata. Tabelle già presenti: %s"
+                       % (", ".join(prima) or "nessuna"))
+            return
+        conn.commit()
+    click.echo("OK: tabelle del collegamento presenti e con la struttura attesa (%s). Già c'erano: %s"
+               % (", ".join(_coll.TABELLE), ", ".join(prima) or "nessuna"))
+
+@app.cli.command("migra-difesa-composti")
+@click.option("--prova", is_flag=True, help="Esegue tutto in una transazione e la annulla.")
+@click.option("--annulla", is_flag=True, help="Toglie trigger e funzioni (nessun dato coinvolto).")
+def migra_difesa_composti(prova, annulla):
+    """Lotto 14 (revisore 26/12): trigger su edges che rifiuta archi contiene_composto da/verso un nodo
+    con composti_stato 'non_disponibile'. Idempotente. SOLO a mano e SOLO con autorizzazione esplicita:
+    `flask migra-difesa-composti --prova`, poi senza --prova. Non parte all'avvio. Tocca solo il catalogo."""
+    import eredita_composti as _ec
+    import config as _cfg
+    if not _cfg.DATABASE_URL:
+        click.echo("DATABASE_URL non impostato — nessuna modifica")
+        return
+    from db import connessione
+    with connessione() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT current_schema()")
+        schema = cur.fetchone()[0]
+        if annulla:
+            _ec.annulla_difesa(cur)
+            esito = "trigger e funzioni tolti"
+        else:
+            _ec.assicura_difesa(cur)
+            differenze = _ec.verifica_difesa(cur)
+            if differenze:
+                conn.rollback()
+                click.echo("ERRORE: la difesa nel database non risulta come nel codice. Nessuna modifica "
+                           "salvata (annullato tutto).\n  - " + "\n  - ".join(differenze), err=True)
+                raise SystemExit(1)
+            esito = ("trigger %s attivo su %s.edges; archi contiene_composto gia' presenti su nodi bloccati: %d"
+                     % (_ec.TRIGGER, schema, _ec.archi_gia_in_conflitto(cur)))
+        if prova:
+            conn.rollback()
+            click.echo("PROVA: annullato. " + esito + ". MD5 migrazione " + _ec.md5_migrazione())
+            return
+        conn.commit()
+    click.echo("OK: " + esito + ". MD5 migrazione " + _ec.md5_migrazione())
+
+@app.cli.command("pulisci-registro-collegamento")
+@click.option("--prova", is_flag=True, help="Conta soltanto: non cancella niente.")
+def pulisci_registro_collegamento(prova):
+    """Riserva 3 del revisore su M2: conservazione del registro accessi del collegamento.
+    Cancella le righe di collegamento_accessi più vecchie di CONSERVAZIONE_REGISTRO_GIORNI (180,
+    provvisorio) e i contatori dei limiti scaduti (più vecchi di un'ora). SOLO a mano, dalla
+    Console Railway: `flask pulisci-registro-collegamento --prova`, poi senza --prova. NON è
+    pianificato: nessun cron lo lancia."""
+    import collegamento as _coll
+    import config as _cfg
+    if not _cfg.DATABASE_URL:
+        click.echo("DATABASE_URL non impostato — nessuna modifica")
+        return
+    from db import connessione
+    with connessione() as conn:
+        cur = conn.cursor()
+        n = _coll.pulisci_registro(cur, prova=prova)
+        if prova:
+            cur.execute("SELECT count(*) FROM collegamento_limiti WHERE finestra < now() - INTERVAL '1 hour'")
+            m = cur.fetchone()[0]
+            conn.rollback()
+            click.echo("PROVA: da cancellare %d righe del registro (più vecchie di %d giorni) e %d contatori "
+                       "scaduti. Nessuna modifica." % (n, _coll.CONSERVAZIONE_REGISTRO_GIORNI, m))
+            return
+        _coll.pulisci_limiti(cur)
+        m = cur.rowcount
+        conn.commit()
+    click.echo("OK: cancellate %d righe del registro (più vecchie di %d giorni) e %d contatori scaduti."
+               % (n, _coll.CONSERVAZIONE_REGISTRO_GIORNI, m))
+
 @app.cli.command("import-usda")
 def import_usda():
     """DS4 — Importa parametri fisici da USDA FoodData Central.
@@ -998,6 +1105,11 @@ def import_pubchem():
             # Archi verso nodi Ahn corrispondenti
             for ingr in meta["ingr"]:
                 ahn_id = "ahn_" + ingr.lower().replace(" ", "_")
+                # lotto 14: niente composti su un nodo con composti_stato='non_disponibile'
+                from eredita_composti import composti_bloccati
+                if composti_bloccati(cur, ahn_id):
+                    click.echo(f"  saltato {ahn_id}: composti_stato non_disponibile")
+                    continue
                 cur.execute("""
                     INSERT INTO edges (from_id, to_id, relation, data)
                     VALUES (%s, %s, 'contiene_composto', '{}')
@@ -1233,6 +1345,14 @@ _PREZZI_ISMEA = {
 
 
 
+
+# ── D0 M3: credenziali MAI nell'indirizzo (D0 v2 §2.8). Ultimo involucro di app.wsgi_app: la
+#    richiesta con «mtc1_» o con la chiave di servizio nell'indirizzo è rifiutata (400) e il token
+#    revocato PRIMA di Flask (routing, before_request, app_logs, gestori di errore). Limite
+#    dichiarato in filtro_credenziali.py: non copre il log dell'edge di Railway né il middleware
+#    WSGI di Sentry attorno a Flask.__call__ (coperto dallo scrubber).
+from filtro_credenziali import FiltroCredenzialiURL as _FiltroCredenzialiURL
+app.wsgi_app = _FiltroCredenzialiURL(app.wsgi_app)
 
 
 if __name__ == "__main__":

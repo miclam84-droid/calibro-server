@@ -13,6 +13,7 @@
 #  GET  /v1/verifiche/<nodo_id>      -> le MIE verifiche su quel nodo (overlay)
 #  GET  /v1/proprieta-effettive/<id> -> base del sistema (normalizzata) + il mio overlay
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -154,7 +155,7 @@ def registra_verifica():
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -189,7 +190,7 @@ def verifiche(nodo_id):
         cur.close()
         return jsonify({"nodo_id": nodo_id, "verifiche": corrente, "storico": storico})
     except Exception as e:
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -233,6 +234,6 @@ def proprieta_effettive(nodo_id):
             "nota": "stato: derivato/stimato = base di sistema; corretto/verificato = tua verifica.",
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)

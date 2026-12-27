@@ -1,6 +1,7 @@
 """Sistema immagini ricette: foto vera se c'è, altrimenti l'illustrazione BLUEPRINT del
 fenomeno dominante (16 macro-famiglie, coerenti con l'identità Matter Bench).
 Ogni ricetta ha SEMPRE un'immagine: nessun vuoto, zero costi, zero foto AI grottesche."""
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn, carica_grafo
 from config import DATABASE_URL
@@ -129,7 +130,7 @@ def immagine_ricetta(rid):
         except Exception: pass
         # Onestà dei dati: un errore DB/server non si traveste da 200 con il blueprint di default
         # (indistinguibile da un fallback legittimo). Il "db non disponibile" resta 200 sopra.
-        return jsonify({"tipo": "blueprint", "famiglia": _FAMIGLIA_DEFAULT, "errore": str(e)[:80]}), 500
+        return jsonify({"tipo": "blueprint", "famiglia": _FAMIGLIA_DEFAULT, "errore": _testo_errore(e)}), 500
 
 
 @bp_img.route("/v1/blueprint/famiglie", methods=["GET"])

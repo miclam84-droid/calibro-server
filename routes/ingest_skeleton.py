@@ -27,6 +27,7 @@
 # I PARSER e la logica fill-only sono funzioni PURE, testate senza rete né DB
 # (tests/test_ingest_skeleton.py).
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import re
 import json
@@ -279,7 +280,7 @@ def ingest_wikidata_skeleton():
         try:
             famiglia_qid, _ = _risolvi_famiglia_qid(nome_sci)
         except Exception as e:
-            return jsonify({"errore": f"risoluzione famiglia fallita: {str(e)[:120]}"}), 502
+            return jsonify({"errore": f"risoluzione famiglia fallita: {_testo_errore(e)}"}), 502
         famiglia_nome = nome_sci
     if not famiglia_qid:
         return jsonify({
@@ -304,7 +305,7 @@ def ingest_wikidata_skeleton():
     except Exception as e:
         return jsonify({
             "errore": "Wikidata SPARQL (WDQS) non raggiungibile adesso",
-            "dettaglio": str(e)[:160],
+            "dettaglio": _testo_errore(e),
             "nota": ("Il servizio query di Wikidata è a volte in rate-limit/outage. "
                      "La macchina è a posto: riprova più tardi. Il nome famiglia è "
                      "comunque stato risolto."),
@@ -376,7 +377,7 @@ def ingest_wikidata_skeleton():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 def _anteprima(nodo_tuple):

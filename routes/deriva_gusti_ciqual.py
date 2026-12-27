@@ -11,6 +11,7 @@
 # ["nutrienti_meta"], fill-only) con i SOLI campi che la tabella CIQUAL normalizzata
 # contiene davvero — vedi _pannello_nutrienti() per quali e perché.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import csv
 import json
@@ -904,7 +905,7 @@ def deriva_gusti_ciqual():
                 conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_gusti_ciqual.route("/admin/audit-nomi-ambigui-ciqual")
@@ -965,7 +966,7 @@ def audit_nomi_ambigui_ciqual():
             if conn: conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_gusti_ciqual.route("/admin/disambigua-nodo", methods=["GET", "POST"])
@@ -1098,7 +1099,7 @@ def disambigua_nodo():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_gusti_ciqual.route("/admin/copertura-gusti")
@@ -1171,7 +1172,7 @@ def copertura_gusti():
                 conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_gusti_ciqual.route("/admin/nodi-doppioni")
@@ -1227,7 +1228,7 @@ def nodi_doppioni():
             if conn: conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_gusti_ciqual.route("/admin/ampiezza-candidati")
@@ -1276,7 +1277,7 @@ def ampiezza_candidati():
             "candidati": candidati,
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         try:
             if conn:

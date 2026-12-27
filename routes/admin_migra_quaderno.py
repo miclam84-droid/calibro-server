@@ -12,6 +12,7 @@
 #  - DRY-RUN di default: senza &esegui=1 conta e basta, non scrive nulla.
 # Auth: controllo admin centrale (header X-Admin-Secret o sessione admin).
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 import hmac
@@ -194,6 +195,6 @@ def migra_quaderno():
             conn.rollback()
         except Exception:
             pass
-        return jsonify({"ok": False, "errore": str(e)[:200], "report_parziale": report}), 500
+        return jsonify({"ok": False, "errore": _testo_errore(e), "report_parziale": report}), 500
     finally:
         _release_conn(conn)

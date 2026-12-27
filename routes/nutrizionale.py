@@ -9,6 +9,7 @@
 # DETERMINISTICO dal nome (Reg. UE 1169/2011), riusando routes/allergeni.py.
 # Dove un dato non c'è: "—" / null, mai inventato. Sola lettura.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -112,14 +113,12 @@ AVVERTENZA_ALLERGENI = ("Qui compaiono solo gli allergeni certi dedotti dal nome
                         "verifica completa dell'assenza di allergeni. Controllare sempre "
                         "l'etichetta del prodotto usato.")
 
-_NOTA = ("Pannello onesto: i valori nutrizionali mostrati sono gli UNICI "
-         "realmente misurati e persistiti sul nodo (il `grezzo` compositivo "
-         "degli assi derivati, con la sua fonte). Il grafo non contiene un "
-         "pannello USDA completo (energia, proteine, carboidrati, fibre): dove "
-         "non c'è un dato si legge “—”, non si inventa uno zero. Gli "
-         "allergeni sono dedotti in modo deterministico dal nome "
-         "(Reg. UE 1169/2011), non sono un campo del nodo: il professionista "
-         "verifica e conferma.")
+# Testo mostrato in /nutrizione/<x> (rifiniture da telefono 22/12: testo neutro, stesso contenuto).
+_NOTA = ("Ogni valore mostrato riporta la sua fonte. Qui non c'è un pannello "
+         "nutrizionale completo (energia, proteine, carboidrati, fibre): dove un "
+         "valore manca si legge “—”. Gli allergeni sono ricavati dal nome "
+         "dell'ingrediente (Reg. UE 1169/2011): il professionista li verifica "
+         "e li conferma.")
 
 _NOTA_PANNELLO = ("Pannello nutrizionale derivato da USDA FoodData Central (dominio "
                   "pubblico), per 100 g di prodotto, con la fonte citata. I valori "
@@ -172,7 +171,7 @@ def _cerca_nodo(nome):
                 conn.close()
         except Exception:
             pass
-        return None, str(e)[:150]
+        return None, _testo_errore(e)
 
 
 @bp_nutri.route("/v1/nutrizionale/<path:nome>", methods=["GET"])

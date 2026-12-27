@@ -6,6 +6,7 @@
 #  /protocollo/<id>     -> pagina stampabile (design congelato) con righe per annotare a penna
 # NON tocca i motori: assembla da cio' che e' gia' salvato.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -68,7 +69,7 @@ def protocollo_json(rid):
     try:
         rec = _leggi(rid, tipo_id, chiave)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     if not rec:
         return jsonify({"trovato": False}), 404
     return jsonify({
@@ -114,7 +115,7 @@ def protocollo_pagina(rid):
     try:
         rec = _leggi(rid, tipo_id, chiave)
     except Exception as e:
-        return Response(f"<p>Errore: {str(e)[:120]}</p>", mimetype="text/html")
+        return Response(f"<p>Errore: {_testo_errore(e)}</p>", mimetype="text/html")
     if not rec:
         return Response("<p>Protocollo non trovato per questa identita'.</p>", mimetype="text/html")
     righe = _formula_righe(rec["stato_input"])

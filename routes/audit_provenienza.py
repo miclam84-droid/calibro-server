@@ -12,6 +12,7 @@
 #
 # Gate: controllo admin centrale admin_auth.admin_ok (header X-Admin-Secret o sessione admin).
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import hmac
 
@@ -215,6 +216,6 @@ def audit_provenienza():
             righe = cur.fetchall()
             cur.close()
     except Exception as e:
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
     return jsonify(audita_righe(righe))

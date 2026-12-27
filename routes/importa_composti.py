@@ -19,10 +19,12 @@
 # Uso:  /admin/importa-composti        (anteprima)
 #       /admin/importa-composti?esegui=1   (scrive)
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, re, traceback
 from flask import Blueprint, request, jsonify
 from db import _get_conn, _release_conn
 from routes.admin import _admin_ok
+from eredita_composti import composti_bloccati
 
 bp_importa_composti = Blueprint("importa_composti", __name__)
 
@@ -149,7 +151,7 @@ def importa_composti():
     try:
         dati = json.load(open(_PATH, encoding="utf-8"))
     except Exception as e:
-        return jsonify({"errore": "dataset non leggibile: " + str(e)[:150]}), 500
+        return jsonify({"errore": "dataset non leggibile: " + _testo_errore(e)}), 500
 
     conn = _get_conn()
     try:
@@ -161,6 +163,7 @@ def importa_composti():
         nodi_ing_creati = 0
         nodi_ing_arricchiti = 0
         per_ingrediente = []
+        saltati_non_disponibili = []
 
         for ing in dati.get("ingredienti", []):
             nome = ing.get("ingrediente", "")
@@ -169,6 +172,13 @@ def importa_composti():
             composti = ing.get("composti", [])
             # --- nodo ingrediente target ---
             forzato = _FORZA_NODO.get(nome.lower())
+            # lotto 14 (revisore 25/12): un nodo svuotato da una bonifica (composti_stato =
+            # 'non_disponibile') non riceve composti da un import automatico, e il suo data non
+            # viene sovrascritto. Si salta e lo si dice: per riempirlo serve una decisione esplicita.
+            candidato = forzato or _trova_ingrediente_esistente(cur, nome) or ("ing-" + _slug(nome))
+            if composti_bloccati(cur, candidato):
+                saltati_non_disponibili.append({"ingrediente": nome, "nodo": candidato})
+                continue
             if forzato:
                 nid = forzato
                 azione = "creato/corretto"
@@ -243,10 +253,11 @@ def importa_composti():
             "nota": "tasso_aggancio alto = il pairing condividera' bene i composti coi ingredienti esistenti. "
                     "I 'nuovi' sono composti che non erano nel grafo: entrano ora, condivisi appena un altro ingrediente li usa.",
             "per_ingrediente": per_ingrediente,
+            "saltati_non_disponibili": saltati_non_disponibili,
         })
     except Exception as e:
         try: conn.rollback()
         except Exception: pass
-        return jsonify({"errore": str(e)[:200], "trace": traceback.format_exc()[:400]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release_conn(conn)

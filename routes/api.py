@@ -1,6 +1,7 @@
 # ============================================================
 # routes/api.py — API scientifica: composti, abbinamenti, strumenti, STT, vision.
 # Dipende da: db, ai, contenuto, utils.
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 from flask import Blueprint, request, jsonify
 from db import carica_grafo, _dati, _get_conn, _release_conn
 from ai import estrai_entita, cerca_contesto, _haiku_raw
@@ -227,12 +228,25 @@ _PAROLE_DEBOLI = {
     "consistenza","colore","sapore","gusto","aspetto","odore","profumo","risultato","prodotto",
     "preparato","preparata","preparati","preparate","riuscito","riuscita","riuscite",
     "venuto","venuta","venuti","venute","fatto","fatta","fatti","fatte","problema","difetto","piatto",
+    # LOTTO 13 (giro 23/12): verbi e avverbi GENERICI. «separa» agganciava la chiarificazione del
+    # vino («la caseina non si separa») a una maionese impazzita: da soli non ancorano più.
+    "separa","separano","separata","separato","separati","separate","separazione","separarsi",
+    "diventa","diventano","diventato","diventata","mentre","aggiungo","aggiungi","aggiunge",
+    "aggiunto","aggiunta","aggiunti","aggiunte","aggiungere",
 }
+
+# punteggiatura -> spazio: «impazzisce:» e «l'olio» devono diventare «impazzisce» e «olio».
+_RE_PUNTEGGIATURA = re.compile(r"[^\w\s]+", re.UNICODE)
+
+
+def _tokens(testo):
+    """Testo minuscolo senza punteggiatura, spezzato in parole. Funzione pura."""
+    return _RE_PUNTEGGIATURA.sub(" ", (testo or "").lower()).split()
 
 
 def _parole_sintomo(sintomo):
-    """Parole di CONTENUTO di un sintomo (>3 lettere, non stopword). Funzione pura."""
-    return set(w for w in (sintomo or "").lower().split() if len(w) > 3 and w not in _STOP_SINTOMO)
+    """Parole di CONTENUTO di un sintomo (>3 lettere, non stopword, senza punteggiatura). Funzione pura."""
+    return set(w for w in _tokens(sintomo) if len(w) > 3 and w not in _STOP_SINTOMO)
 
 
 def _rilevanza_patrimonio(parole, sintomo_protocollo):
@@ -245,8 +259,9 @@ def _rilevanza_patrimonio(parole, sintomo_protocollo):
     bonus. Cosi' i carciofi non pescano piu' ipotesi di pasta solo perche' entrambi "duri"."""
     if not parole:
         return 0
-    s = (sintomo_protocollo or "").lower()
-    s_tok = set(s.split())
+    s_tok_l = _tokens(sintomo_protocollo)
+    s = " ".join(s_tok_l)
+    s_tok = set(s_tok_l)
     comuni = parole & s_tok
     specifiche = {p for p in comuni if p not in _PAROLE_DEBOLI}
     if specifiche:
@@ -255,6 +270,98 @@ def _rilevanza_patrimonio(parole, sintomo_protocollo):
     # nessun token specifico esatto: match debole per CONTENIMENTO, ma solo su parole
     # specifiche lunghe (>=5). Una parola generica non aggancia mai da sola.
     return sum(1 for p in parole if p not in _PAROLE_DEBOLI and len(p) >= 5 and p in s)
+
+
+_DISCIPLINE_SEMPRE = {"", "trasversale"}
+
+
+def _cause_dal_patrimonio(sintomo, disciplina, protocolli, limite=5):
+    """LOTTO 13 — cause del PATRIMONIO per /v1/diagnosi (funzione pura, testabile senza DB).
+
+    ``protocolli``: iterabile di (nome, data) dei nodi Protocollo con diagnosi.
+    Regole (giro 23/12, «la mia maionese impazzisce» → «pH troppo alto» del vino):
+    1. parole senza punteggiatura; i verbi generici (separa, diventa, aggiungo...) non ancorano;
+    2. il NOME del protocollo conta: se il sintomo nomina una parola specifica che sta nel nome di
+       un protocollo con diagnosi (maionese → «Maionese classica emulsionata»; se ne nomina più
+       d'una vale la prima nella frase), le diagnosi di quel protocollo entrano anche se il loro sintomo usa
+       altre parole («emulsione rotta»), e il nome aggiunge punteggio;
+    3. filtro per INGREDIENTE/preparazione: con una parola nominata, restano solo le diagnosi dei
+       protocolli che la portano nel nome o il cui sintomo la contiene;
+    4. filtro per DISCIPLINA (data o dedotta): restano la stessa disciplina, «trasversale» e i
+       protocolli senza disciplina; un protocollo di altra disciplina passa solo se il sintomo lo
+       nomina E il sintomo della diagnosi combacia.
+    Dedup per testo della causa, ordinate per punteggio, al massimo ``limite``."""
+    parole = _parole_sintomo(sintomo)
+    if not parole:
+        return []
+    specifiche = {p for p in parole if p not in _PAROLE_DEBOLI}
+    disc = (disciplina or "").strip().lower()
+    righe = []
+    for nome, data in (protocolli or []):
+        dd = data if isinstance(data, dict) else {}
+        diag = [dg for dg in (dd.get("diagnosi") or []) if isinstance(dg, dict)]
+        if diag:
+            righe.append((nome, dd, diag, specifiche & set(_tokens(nome))))
+    # parole del sintomo che nominano almeno un protocollo con diagnosi (l'ingrediente o la
+    # preparazione). Ne tengo UNA: la prima nella frase, di solito il soggetto. In «la mia maionese
+    # impazzisce ... aggiungo l'olio» l'àncora è «maionese», non «olio» (che è nel nome di
+    # gnocco fritto all'olio, spaghetti aglio olio, pane all'olio...).
+    nel_qualche_nome = set()
+    for _r in righe:
+        nel_qualche_nome |= _r[3]
+    nominate = set()
+    for _w in _tokens(sintomo):
+        if _w in nel_qualche_nome:
+            nominate = {_w}
+            break
+    scored = []
+    for nome, dd, diag, nel_nome_tutte in righe:
+        nel_nome = bool(nel_nome_tutte & nominate)
+        p_disc = str(dd.get("disciplina", "") or "").strip().lower()
+        in_disc = (not disc) or p_disc in _DISCIPLINE_SEMPRE or p_disc == disc
+        if not in_disc and not nel_nome:
+            continue
+        # 2 per parola: un nome che combacia pesa meno di un sintomo che combacia (3 per parola)
+        bonus_nome = 2 * len(nel_nome_tutte) if nel_nome else 0
+        for dg in diag:
+            s_dg = str(dg.get("sintomo", ""))
+            if nominate and not nel_nome and not (nominate & set(_tokens(s_dg))):
+                continue
+            sc_s = _rilevanza_patrimonio(parole, s_dg)
+            if not in_disc and sc_s <= 0:
+                continue
+            score = sc_s + bonus_nome
+            if score > 0:
+                scored.append((score, {"causa": dg.get("causa", ""), "correzione": dg.get("correzione", ""),
+                                       "da_protocollo": nome, "sintomo": dg.get("sintomo", "")}))
+    scored.sort(key=lambda t: -t[0])
+    out, visti = [], set()
+    for _sc, c in scored:
+        k = (c.get("causa") or "").strip().lower()
+        if k and k not in visti:
+            visti.add(k)
+            out.append(c)
+        if len(out) >= limite:
+            break
+    return out
+
+
+_SEGNAPOSTO_SENSORI = {"cosa osservare", "...", "vista/tatto/olfatto"}
+
+
+def _togli_segnaposto_sensori(sensori):
+    """Scarta i «sensori da controllare» che sono il segnaposto dello schema ricopiato dall'AI
+    («vista/tatto/olfatto» — «cosa osservare»): un riquadro vuoto non aiuta. Funzione pura."""
+    out = []
+    for x in (sensori or []):
+        if not isinstance(x, dict):
+            continue
+        dom = str(x.get("domanda", "") or "").strip().lower()
+        sen = str(x.get("sensore", "") or "").strip().lower()
+        if not dom or dom in _SEGNAPOSTO_SENSORI or sen in _SEGNAPOSTO_SENSORI:
+            continue
+        out.append(x)
+    return out
 
 
 def _fondi_cause(patrimonio, ai):
@@ -686,7 +793,7 @@ def genera_ricetta_endpoint():
                 risultato["id"] = rid
             except Exception as se:
                 risultato["_salvata"] = False
-                risultato["_errore_salvataggio"] = str(se)
+                risultato["_errore_salvataggio"] = _testo_errore(se)
         # evento funnel: activation (l'utente ha generato la sua prima ricetta = ha visto il valore)
         try:
             import oss
@@ -704,7 +811,7 @@ def genera_ricetta_endpoint():
         if any(k in _m for k in ["api_key","anthropic","mistral","credit","billing","rate","timeout","gateway","503","429"]):
             return _ai_giu_response()
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/v1/abbina-bevanda")
 def abbina_bevanda():
@@ -936,7 +1043,7 @@ def lievitazione_meteo():
         return jsonify(risultato)
     except Exception as e:
         import traceback
-        return jsonify({"errore": str(e), "trace": traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 @bp.route("/v1/strumenti")
 @bp.route("/v1/strumenti/<disciplina>")
@@ -1096,7 +1203,7 @@ def stt():
             return jsonify({"errore":"trascrizione vuota"}), 422
         return jsonify({"trascrizione":testo,"lang":lang})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/vision", methods=["POST"])
 def vision():
@@ -1146,7 +1253,7 @@ def vision():
         risposta = GW.route_vision(img_bytes, prompt, media_type=media_type)
         return jsonify({"analisi":risposta,"lang":lang})
     except Exception as e:
-        return jsonify({"errore":str(e)}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/composti/<ingrediente>")
 def composti_ingrediente(ingrediente):
@@ -1301,7 +1408,7 @@ def composti_ingrediente(ingrediente):
         try: _release_conn(conn)
         except Exception as _rel_err:
             print(f"[API _release_conn] rilascio connessione fallito: {_rel_err}", flush=True)
-        return jsonify({"errore": str(e), "composti": []}), 500
+        return jsonify({"errore": _testo_errore(e), "composti": []}), 500
 
 
 
@@ -1363,7 +1470,7 @@ def preparazione_per_nome(nome):
             "porzioni": r.get("porzioni","") or "",
         })
     except Exception as e:
-        return jsonify({"trovato": False, "errore": str(e)[:150]}), 500
+        return jsonify({"trovato": False, "errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/ricette")
@@ -1470,7 +1577,7 @@ def api_ricette_list():
         return jsonify(result)
     except Exception as e:
         import traceback
-        return jsonify({"errore":str(e),"type":type(e).__name__,"tb":traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/ricetta/<rid>/twist", methods=["POST"])
 def ricetta_twist(rid):
@@ -1499,7 +1606,7 @@ def ricetta_twist(rid):
         rows = db.execute("SELECT id,nome,disciplina,descrizione,ingredienti,fenomeni,tecniche,numeri,punto_critico FROM ricette WHERE id=%s", (rid,)).fetchall()
         row = rows[0] if rows else None
     except Exception as e:
-        return jsonify({"errore":f"lettura ricetta: {e}"}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
     if not row:
         return jsonify({"errore":"ricetta madre non trovata"}), 404
     def _p(v):
@@ -1540,7 +1647,7 @@ def ricetta_twist(rid):
             conn.commit(); cur.close(); _release_conn(conn)
             variante["_salvata"] = True; variante["id"] = nid
         except Exception as se:
-            variante["_salvata"] = False; variante["_errore_salvataggio"] = str(se)
+            variante["_salvata"] = False; variante["_errore_salvataggio"] = _testo_errore(se)
     return jsonify(variante)
 
 @bp.route("/v1/tecniche")
@@ -1585,7 +1692,7 @@ def api_tecniche_list():
         return jsonify(result)
     except Exception as e:
         import traceback
-        return jsonify({"errore":str(e),"tb":traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 @bp.route("/v1/tecnica/<tec_id>")
 def api_tecnica_dettaglio(tec_id):
@@ -1638,7 +1745,7 @@ def api_tecnica_dettaglio(tec_id):
         })
     except Exception as e:
         import traceback
-        return jsonify({"errore":str(e),"tb":traceback.format_exc()[-300:]}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 # ── ARRICCHIMENTO BEACHHEAD BAR: abbinamenti curati per gli spiriti chiave ──
 # Il dataset Ahn è di ingredienti alimentari, non di distillati: vodka/campari/
@@ -1992,7 +2099,7 @@ def menu_naming():
         return jsonify({"nome": nome, "ingredienti": ingredienti})
     except Exception as e:
         print(f"[NAMING ERRORE] {e}", flush=True)
-        return jsonify({"nome": "", "errore": str(e)})
+        return jsonify({"nome": "", "errore": _testo_errore(e)})
 
 
 @bp.route("/v1/menu/tecniche", methods=["POST"])
@@ -2032,7 +2139,7 @@ def menu_tecniche():
     except Exception as e:
         import traceback
         print(f"[TECNICHE ERRORE] {e}\n{traceback.format_exc()[-400:]}", flush=True)
-        return jsonify({"errore": str(e), "tecniche": []}), 500
+        return jsonify({"errore": _testo_errore(e), "tecniche": []}), 500
 
 
 @bp.route("/prezzi_mercato/<ingrediente>")
@@ -2122,7 +2229,7 @@ def foto_analisi():
         import traceback
         tb = traceback.format_exc()
         print(f"[FOTO ERRORE] {e}\n{tb}", flush=True)
-        return jsonify({"errore": str(e), "trace": tb[-600:]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 # ── 14 allergeni obbligatori UE (Reg. 1169/2011) — mappa tag OFF → nome IT ──
@@ -2365,7 +2472,7 @@ def tts():
         return Response(audio, mimetype="audio/mpeg",
                         headers={"Content-Disposition": "inline; filename=matter.mp3"})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/crea-colonna-profilo", methods=["GET", "POST"])
@@ -2390,7 +2497,7 @@ def admin_crea_colonna_profilo():
             conn.rollback(); _release_conn(conn)
         except Exception:
             pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/diag-profilo")
@@ -2405,12 +2512,12 @@ def admin_diag_profilo():
     try:
         out["utente_da_token_vuoto"] = repr(_utente_da_token(""))
     except Exception as e:
-        out["utente_da_token_vuoto"] = "CRASH: " + repr(e) + "\n" + _tb.format_exc()[-400:]
+        out["utente_da_token_vuoto"] = "CRASH: " + _testo_errore(e)
     # test 2: _profilo_default
     try:
         out["profilo_default"] = "ok" if _profilo_default() else "vuoto"
     except Exception as e:
-        out["profilo_default"] = "CRASH: " + repr(e)
+        out["profilo_default"] = "CRASH: " + _testo_errore(e)
     # test 3: query sulla colonna
     try:
         conn = _get_conn(); cur = conn.cursor()
@@ -2420,7 +2527,7 @@ def admin_diag_profilo():
     except Exception as e:
         try: conn.rollback(); _release_conn(conn)
         except Exception: pass
-        out["query_colonna"] = "CRASH: " + repr(e)[:200]
+        out["query_colonna"] = "CRASH: " + _testo_errore(e)
     return jsonify(out)
 
 
@@ -2525,7 +2632,7 @@ def admin_kpi():
     except Exception as e:
         try: conn.rollback(); _release_conn(conn)
         except Exception: pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -2775,7 +2882,7 @@ def admin_coverage():
     except Exception as e:
         try: conn.rollback(); _release_conn(conn)
         except Exception: pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/collega-orfani", methods=["POST","GET"])
@@ -2889,7 +2996,7 @@ def admin_collega_orfani():
     except Exception as e:
         try: conn.rollback(); _release_conn(conn)
         except Exception: pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/collega-tecniche", methods=["POST","GET"])
@@ -2990,7 +3097,7 @@ def admin_collega_tecniche():
     except Exception as e:
         try: conn.rollback(); _release_conn(conn)
         except Exception: pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/collega-errori", methods=["POST","GET"])
@@ -3043,7 +3150,7 @@ def admin_collega_errori():
     except Exception as e:
         try: conn.rollback(); _release_conn(conn)
         except Exception: pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/admin/collega-ponti", methods=["POST","GET"])
@@ -3098,7 +3205,7 @@ def admin_collega_ponti():
     except Exception as e:
         try: conn.rollback(); _release_conn(conn)
         except Exception: pass
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 # ── CARTA DEI VINI PER CATEGORIE (il canovaccio del sommelier) ──
@@ -3109,7 +3216,7 @@ def carta_vini_endpoint():
     try:
         from carta_vini import CARTA_VINI
     except Exception as e:
-        return jsonify({"errore": f"carta non disponibile: {e}"}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     categoria = request.args.get("categoria", "").strip()
     if categoria and categoria in CARTA_VINI:
         return jsonify({"categoria": categoria, "dettaglio": CARTA_VINI[categoria]})
@@ -3132,7 +3239,7 @@ def vino_per_piatto():
     try:
         from carta_vini import CARTA_VINI
     except Exception as e:
-        return jsonify({"errore": f"carta non disponibile: {e}"}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     # regole di dialogo: parole-chiave del piatto -> categorie di vino adatte
     REGOLE = [
         (["brasato", "selvaggina", "cinghiale", "arrosto", "stracotto", "cervo", "cacciagione", "manzo", "bistecca", "fiorentina", "costata"], ["Rossi corposi"]),
@@ -3193,7 +3300,7 @@ def birra_per_piatto_endpoint():
         return jsonify({"piatto": piatto, "birre_in_dialogo": birra_per_piatto(piatto),
                         "nota": "La birra dialoga col piatto: l'amaro del luppolo taglia il grasso, il malto richiama la Maillard."})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/dolce-per-menu", methods=["GET", "POST"])
@@ -3215,7 +3322,7 @@ def dolce_per_menu_endpoint():
         from dialogo_discipline import dolce_per_menu
         return jsonify({"menu": menu, "dessert_consigliato": dolce_per_menu(menu)})
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/creativita-bar/<spirito>")
@@ -3228,7 +3335,7 @@ def creativita_bar_endpoint(spirito):
             return jsonify({"errore": f"distillato '{spirito}' non in archivio", "disponibili": ["gin", "rum", "whisky", "tequila", "vodka", "cognac"]}), 404
         return jsonify(d)
     except Exception as e:
-        return jsonify({"errore": str(e)}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/menu/costruisci", methods=["POST"])
@@ -3246,7 +3353,7 @@ def menu_costruisci():
     try:
         import mappa_piatti
     except Exception as e:
-        return jsonify({"errore": f"mappa piatti non disponibile: {e}", "voci": []}), 500
+        return jsonify({"errore": _testo_errore(e), "voci": []}), 500
 
     # 1) trova i piatti realizzabili con questi ingredienti (match sulla firma)
     piatti = mappa_piatti.tutti_i_piatti()
@@ -3312,7 +3419,7 @@ def menu_costruisci():
                 })
         _release_conn(conn)
     except Exception as e:
-        return jsonify({"errore": f"db: {e}", "voci": []}), 500
+        return jsonify({"errore": _testo_errore(e), "voci": []}), 500
 
     # ── CREAZIONI INEDITE: dagli abbinamenti aromatici del grafo ──
     # DISATTIVATE al lancio (feature flag). Il grafo Ahn ranking-per-composti propone gli
@@ -3434,12 +3541,15 @@ def _parse_qta(q, unita=""):
     m = re.search(r"(\d+[.,]?\d*)", s)
     if not m: return None
     val = float(m.group(1).replace(",", "."))
-    u = (unita or "").lower() + " " + s
+    # PR food-cost-piatto: spazio davanti, sennò l'unità «g» passata a parte non era riconosciuta
+    # (" g" non sta in "g 3") e sotto i 10 g la dose spariva: basilico 3 g, sale 2 g → «senza dose».
+    u = " " + (unita or "").lower() + " " + s
     # pezzi: uovo ~55g, tuorlo ~18g (gestiti a monte col nome)
     if "pz" in u or "pezz" in u or " n" in u:
         return ("pz", int(val))  # segnalo che è in pezzi
     if "kg" in u or "litr" in u or " l" in u: return val
     if "mg" in u: return val / 1_000_000
+    if " cl" in u: return val / 100
     if "ml" in u or " g" in u or "gr" in u or "grammi" in u: return val / 1000
     return val / 1000 if val >= 10 else None
 
@@ -3659,7 +3769,7 @@ def _genera_in_background(job_id, richiesta, disciplina, salva, token):
             pass
         _job_set(job_id, "pronto", risultato)
     except Exception as e:
-        _job_set(job_id, "errore", {"errore": str(e)[:150]})
+        _job_set(job_id, "errore", {"errore": _testo_errore(e)})
 
 # Tetti giornalieri di /v1/genera-ricetta-async (costanti: si cambiano qui, nessuna variabile
 # d'ambiente). Per IP vale per TUTTA la rete: colleghi sullo stesso wifi (o clienti dello stesso
@@ -3828,7 +3938,7 @@ def famiglie_aromatiche(ingrediente):
         return jsonify({"ingrediente": ingrediente, "n_composti": len(composti), "famiglie": fam,
                         "famiglie_principali": [f["famiglia"] for f in fam[:3]]})
     except Exception as e:
-        return jsonify({"errore": str(e)[:120]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/v1/connessioni-conta/<ingrediente>")
@@ -3847,7 +3957,7 @@ def connessioni_conta(ingrediente):
         _cur.close(); _release_conn(_c)
         return jsonify({"ingrediente": ingrediente, "connessioni": (n[0] if n else 0)})
     except Exception as e:
-        return jsonify({"ingrediente": ingrediente, "connessioni": 0, "errore": str(e)[:80]})
+        return jsonify({"ingrediente": ingrediente, "connessioni": 0, "errore": _testo_errore(e)})
 
 
 @bp.route("/v1/quaderno/riepilogo")
@@ -3887,7 +3997,7 @@ def quaderno_riepilogo():
                 conn.rollback()
             cur.close()
     except Exception as e:
-        out["errore"] = str(e)[:80]
+        out["errore"] = _testo_errore(e)
     return jsonify(out)
 
 
@@ -4010,7 +4120,7 @@ def ponti_ingrediente(ingrediente):
                  for d, v in per_disc.items() if v]
         return jsonify({"ingrediente": ingrediente, "ponti": ponti, "n_discipline": len(ponti)})
     except Exception as e:
-        return jsonify({"ingrediente": ingrediente, "ponti": [], "errore": str(e)[:100]})
+        return jsonify({"ingrediente": ingrediente, "ponti": [], "errore": _testo_errore(e)})
 
 
 @bp.route("/v1/principi")
@@ -4048,7 +4158,7 @@ def lista_principi():
         _cur.close(); _release_conn(_c)
         return jsonify({"principi": principi, "totale": len(principi)})
     except Exception as e:
-        return jsonify({"principi": [], "totale": 0, "errore": str(e)[:100]})
+        return jsonify({"principi": [], "totale": 0, "errore": _testo_errore(e)})
 
 
 
@@ -4216,7 +4326,7 @@ def grafo_possibilita(ingrediente):
             "nota": "Grafo delle Possibilita': ruoli, non ingredienti (#263)"
         })
     except Exception as e:
-        return jsonify({"centro": ingrediente, "errore": str(e)[:120]}), 500
+        return jsonify({"centro": ingrediente, "errore": _testo_errore(e)}), 500
 
 
 @bp.route("/v1/flavour-network/<ingrediente>")
@@ -4347,7 +4457,7 @@ def ingredienti_piu_connessi():
         classifica = [{"ingrediente": nome, "connessioni": c} for nome, c in righe]
         return jsonify({"classifica": classifica, "totale": len(classifica)})
     except Exception as e:
-        return jsonify({"classifica": [], "errore": str(e)[:100]})
+        return jsonify({"classifica": [], "errore": _testo_errore(e)})
 
 
 # ── ALIAS ENDPOINT per il frontend (nomi che il frontend si aspetta) ──────────
@@ -4379,7 +4489,7 @@ def ingredienti_connessi_alias():
         _cur.close(); _release_conn(_c)
         return jsonify({"ingredienti": [{"nome": nome, "n_connessioni": c} for nome, c in righe]})
     except Exception as e:
-        return jsonify({"ingredienti": [], "errore": str(e)[:100]})
+        return jsonify({"ingredienti": [], "errore": _testo_errore(e)})
 
 
 @bp.route("/v1/oggi")
@@ -4489,6 +4599,7 @@ def _food_cost_da_ingredienti(ingr_raw, porzioni, prezzi_cache, prezzi_utente=No
     except Exception:
         ingredienti = []
     costo_totale = 0.0; validi = 0; mancanti = 0; da_tuoi = 0
+    righe = []   # PR food-cost-piatto: il dettaglio per riga, per dichiarare cosa manca (non cambia i conti)
     for i in ingredienti:
         if not isinstance(i, dict): continue
         nome_i = i.get("nome", "")
@@ -4501,11 +4612,19 @@ def _food_cost_da_ingredienti(ingr_raw, porzioni, prezzi_cache, prezzi_utente=No
                 if k in nl or nl in k: pu = v; break
             kg = kg[1] * pu if pu else None
         prezzo, fonte = _prezzo_kg_src(nome_i, prezzi_cache, prezzi_utente)
+        riga = {"nome": nome_i, "quantita": qta if qta != "" else None, "unita": unita or None,
+                "prezzo_kg": prezzo, "fonte": fonte, "costo": None, "mancante": None}
         if isinstance(kg, (int, float)) and prezzo is not None:
             costo_totale += kg * prezzo; validi += 1
+            riga["costo"] = round(kg * prezzo, 3)
             if fonte == "tuo": da_tuoi += 1
         elif prezzo is None and nome_i:
             mancanti += 1
+            riga["mancante"] = "prezzo"
+        else:
+            riga["mancante"] = "quantita"
+        if nome_i:
+            righe.append(riga)
     try:
         porz = int(re.search(r"\d+", str(porzioni)).group()) if porzioni else 4
     except Exception:
@@ -4528,49 +4647,118 @@ def _food_cost_da_ingredienti(ingr_raw, porzioni, prezzi_cache, prezzi_utente=No
     else:
         fonte_piatto = "riferimento"
     return {"costo_porzione": cp, "validi": validi, "mancanti": mancanti,
-            "copertura": round(cop, 2), "da_tuoi": da_tuoi, "fonte_piatto": fonte_piatto}
+            "copertura": round(cop, 2), "da_tuoi": da_tuoi, "fonte_piatto": fonte_piatto,
+            "righe": righe, "costo_righe_con_prezzo": round(costo_totale / porz, 2) if validi else None}
+
+def _food_cost_planner(fc):
+    """Campi food cost di un piatto del Planner, dal risultato di _food_cost_da_ingredienti.
+    Giro 23/12 (difetto A): circa 14 piatti su 90 mostravano solo «n.d.». Ora, come nel calcolatore
+    (#842), il piatto senza costo dice PERCHÉ: food_cost_motivo in
+      'prezzo_mancante' | 'dose_mancante' | 'dose_e_prezzo_mancanti' | 'troppo_pochi_dati' | 'senza_ingredienti'
+    con i nomi delle righe senza prezzo / senza dose e, se qualche riga ha prezzo e dose, il totale
+    PARZIALE delle sole righe con prezzo (dichiarato come tale: non è il costo del piatto).
+    Un costo calcolato con righe senza dose ora è anche lui «parziale» (prima lo era solo per i
+    prezzi mancanti: le dosi mancanti sparivano dal conto senza asterisco)."""
+    righe = fc.get("righe") or []
+    senza_prezzo = [r["nome"] for r in righe if r.get("mancante") == "prezzo"]
+    senza_dose = [r["nome"] for r in righe if r.get("mancante") == "quantita"]
+    out = {}
+    if fc.get("costo_porzione") is not None:
+        out["food_cost_teorico"] = fc["costo_porzione"]
+        out["food_cost_fonte"] = fc["fonte_piatto"]  # 'tuo' | 'misto' | 'riferimento'
+        if senza_prezzo or senza_dose:
+            out["food_cost_parziale"] = True
+            out["food_cost_mancanti"] = len(senza_prezzo) + len(senza_dose)
+            out["food_cost_senza_prezzo"] = senza_prezzo[:8]
+            out["food_cost_senza_dose"] = senza_dose[:8]
+        return out
+    out["food_cost_teorico"] = None
+    # Quale mancanza BLOCCA il calcolo (soglia di _food_cost_da_ingredienti: almeno 2 righe con
+    # prezzo e dose, e almeno metà delle righe con prezzo). Le righe senza dose non entrano nella
+    # copertura: pesano solo quando le righe valide sono meno di 2. Così «sale q.b.» non fa dire
+    # «dose mancante» a un piatto fermo per il prezzo dei carciofi.
+    dose_blocca = bool(senza_dose) and (fc.get("validi") or 0) < 2
+    if not righe:
+        motivo, nota = "senza_ingredienti", "ingredienti senza nome: nessun calcolo possibile"
+    elif senza_prezzo and dose_blocca:
+        motivo, nota = "dose_e_prezzo_mancanti", "mancano dosi e prezzi di alcuni ingredienti"
+    elif senza_prezzo:
+        motivo, nota = "prezzo_mancante", "manca il prezzo di alcuni ingredienti"
+    elif dose_blocca:
+        motivo, nota = "dose_mancante", "manca la dose di alcuni ingredienti"
+    else:
+        motivo, nota = "troppo_pochi_dati", "troppo pochi ingredienti con prezzo e dose per una stima"
+    out["food_cost_motivo"] = motivo
+    out["food_cost_nota"] = nota
+    out["food_cost_senza_prezzo"] = senza_prezzo[:8]
+    out["food_cost_senza_dose"] = senza_dose[:8]
+    out["food_cost_righe"] = len(righe)
+    out["food_cost_righe_con_costo"] = fc.get("validi") or 0
+    if fc.get("validi") and (fc.get("costo_righe_con_prezzo") or 0) > 0:
+        out["food_cost_totale_parziale"] = fc.get("costo_righe_con_prezzo")
+    return out
+
 
 @bp.route("/v1/menu/food-cost", methods=["POST"])
 def menu_food_cost():
     """Food cost delle voci di un menu, riusando il motore a 3 stati del Planner
     (prezzo TUO > grafo > ISMEA) con la soglia di onestà (>=50% copertura, >=2 validi).
     Ogni voce porta i suoi ingredienti con grammature; dove mancano quantità o prezzi,
-    si DICHIARA, non si approssima (precisazione revisore sul food cost)."""
+    si DICHIARA, non si approssima (precisazione revisore sul food cost).
+    PR food-cost-piatto: se una voce non ha dosi negli ingredienti ma le ha SCRITTE nella
+    descrizione («spaghetti 100 g, pomodoro 150 g»), si leggono da lì (food_cost_testo, senza AI).
+    Ogni voce porta le sue righe (prezzo mancante / quantità mancante per riga) e, se il costo non
+    passa la soglia, il totale PARZIALE delle sole righe con prezzo, dichiarato come tale."""
     from flask import request, jsonify
+    from food_cost_testo import grammature_da_testo, ha_grammature
     body = request.get_json(silent=True) or {}
     voci = body.get("voci", []) or []
+    if not isinstance(voci, list):
+        voci = []
     prezzi_cache = _carica_prezzi_cache()
     prezzi_utente = _carica_prezzi_utente()
     out = []; totale = 0.0; n_cost = 0; usa_tuoi = False
-    for v in voci:
+    for v in voci[:200]:
+        if not isinstance(v, dict):
+            continue
         nome = (v.get("nome") or "").strip() or "—"
         ingr = v.get("ingredienti") or []
         norm = []
-        for i in ingr:
+        for i in ingr if isinstance(ingr, list) else []:
             if isinstance(i, str):
                 norm.append({"nome": i})
             elif isinstance(i, dict):
                 norm.append(i)
+        da_descrizione = False
+        desc = v.get("descrizione")
+        if not ha_grammature(norm) and isinstance(desc, str) and desc.strip():
+            lette = grammature_da_testo(desc)
+            if ha_grammature(lette):
+                norm = lette; da_descrizione = True
         fc = _food_cost_da_ingredienti(norm, 1, prezzi_cache, prezzi_utente)
         cp = fc.get("costo_porzione")
+        righe = fc.get("righe") or []
+        n_ok = sum(1 for r in righe if r.get("costo") is not None)
         if cp is not None:
             totale += cp; n_cost += 1
             if fc.get("fonte_piatto") in ("tuo", "misto"):
                 usa_tuoi = True
             stato = "calcolato"
         else:
-            senza_q = True
-            for i in norm:
-                if isinstance(i, dict) and (i.get("quantita") or i.get("quantità")):
-                    senza_q = False; break
-            stato = "senza_grammature" if (senza_q or not norm) else "prezzi_insufficienti"
-        out.append({"nome": nome, "costo": cp, "stato": stato,
-                    "fonte": fc.get("fonte_piatto"), "copertura": fc.get("copertura"),
-                    "validi": fc.get("validi"), "mancanti": fc.get("mancanti")})
+            stato = "senza_grammature" if not ha_grammature(norm) else "prezzi_insufficienti"
+        voce = {"nome": nome, "costo": cp, "stato": stato,
+                "fonte": fc.get("fonte_piatto"), "copertura": fc.get("copertura"),
+                "validi": fc.get("validi"), "mancanti": fc.get("mancanti"),
+                "righe": righe, "righe_con_costo": n_ok, "righe_totali": len(righe),
+                "parziale": n_ok < len(righe),
+                "grammature_da_descrizione": da_descrizione}
+        if cp is None and n_ok:
+            voce["costo_parziale"] = fc.get("costo_righe_con_prezzo")
+        out.append(voce)
     return jsonify({
         "voci": out,
         "totale_calcolato": round(totale, 2) if n_cost else None,
-        "n_calcolate": n_cost, "n_voci": len(voci),
+        "n_calcolate": n_cost, "n_voci": len(out),
         "fonte": ("prezzi tuoi dove disponibili, poi grafo/ISMEA" if usa_tuoi
                   else "prezzi di riferimento (grafo/ISMEA orientativi)"),
         "nota": "Food cost reale dove ci sono grammature e prezzi; dove mancano, è dichiarato, mai approssimato."
@@ -4624,13 +4812,25 @@ def planner_genera():
                 return []
         _c = _pg.connect(DATABASE_URL); _cur = _c.cursor()
         # per ogni portata: piatti disponibili, con ESCLUSIONI (filtro netto) e STAGIONE (flag per preferenza)
-        piatti_per_portata = {}
-        for portata in set(slot):
-            _cur.execute("""SELECT id, nome, ingredienti, porzioni FROM ricette WHERE portata = %s
+        # PORTATA (giro 23/12, difetto A): la colonna ricette.portata ha errori di dato (Zuppa Inglese
+        # e Baklava tra i primi, salse tra i contorni). Si legge com'è e si passa da una regola
+        # esplicita (portate_planner.py): dolci -> dolce, salse/fondi/basi -> "base", che non è una
+        # portata del menu. Il database non si tocca: gli ID stanno nell'elenco per un lotto futuro.
+        from portate_planner import portata_effettiva as _portata_eff
+        _slot_set = set(slot)
+        piatti_per_portata = {p: [] for p in _slot_set}
+        portate_spostate = []   # [{"nome", "da", "a", "motivo"}]
+        for portata in _slot_set:
+            _cur.execute("""SELECT id, nome, ingredienti, porzioni, disciplina FROM ricette WHERE portata = %s
                             AND (ingredienti IS NOT NULL AND ingredienti::text NOT IN ('[]','null',''))
                             ORDER BY random() LIMIT 200""", (portata,))
-            lista = []
             for r in _cur.fetchall():
+                _eff, _motivo_p = _portata_eff(r[1], portata, r[4] if len(r) > 4 else None)
+                if _motivo_p:
+                    portate_spostate.append({"nome": r[1], "da": portata, "a": _eff, "motivo": _motivo_p})
+                if _eff not in _slot_set:
+                    continue   # una base (o un dolce senza la portata «dolce» scelta) non entra nel menu
+                lista = piatti_per_portata[_eff]
                 nomi = _nomi_ingredienti(r[2])
                 # esclusioni: allergeni col motore dell'app (tre stati), il resto per testo
                 _verifica = None
@@ -4656,7 +4856,6 @@ def planner_genera():
                             pass
                 lista.append({"id": r[0], "nome": r[1], "fuori_stagione": fuori,
                               "_ingr": r[2], "_porz": r[3], "_verifica": _verifica})
-            piatti_per_portata[portata] = lista
         # piatti fissi (lock): con un'esclusione attiva passano lo stesso controllo; se non lo
         # superano il fisso viene ignorato e lo slot si sceglie come gli altri. Un fisso non
         # verificato resta (segnato), tranne in modalità rigorosa.
@@ -4717,16 +4916,7 @@ def planner_genera():
                         sp["allergeni_verifica"] = scelto["_verifica"]
                     # food cost REALE del piatto (grammature × prezzi, in-memory)
                     fc = _food_cost_da_ingredienti(scelto.get("_ingr"), scelto.get("_porz"), prezzi_cache, prezzi_utente)
-                    if fc["costo_porzione"] is not None:
-                        sp["food_cost_teorico"] = fc["costo_porzione"]
-                        sp["food_cost_fonte"] = fc["fonte_piatto"]  # 'tuo' | 'misto' | 'riferimento'
-                        if fc["mancanti"]:
-                            sp["food_cost_parziale"] = True
-                            sp["food_cost_mancanti"] = fc["mancanti"]
-                    else:
-                        sp["food_cost_teorico"] = None
-                        sp["food_cost_nota"] = ("prezzi ingredienti insufficienti per una stima"
-                                                if fc["validi"] else "prezzi ingredienti non disponibili")
+                    sp.update(_food_cost_planner(fc))
                     slot_piatti.append(sp)
             calendario.append({"giorno_index": g, "data_target": data_g, "is_locked": str(g) in lock,
                                "slot_piatti": slot_piatti})
@@ -4747,6 +4937,11 @@ def planner_genera():
         piatti_senza = len(tutti_piatti) - piatti_con_costo
         piatti_parziali = sum(1 for sp in tutti_piatti if sp.get("food_cost_parziale"))
         piatti_prezzo_tuo = sum(1 for sp in tutti_piatti if sp.get("food_cost_fonte") in ("tuo", "misto"))
+        # perché manca il food cost (giro 23/12): conteggio per motivo, come nel calcolatore (#842)
+        senza_per_motivo = {}
+        for sp in tutti_piatti:
+            if sp.get("food_cost_teorico") is None and sp.get("food_cost_motivo"):
+                senza_per_motivo[sp["food_cost_motivo"]] = senza_per_motivo.get(sp["food_cost_motivo"], 0) + 1
         fc_totale = round(sum(costi), 2) if costi else 0.0
         fc_medio_giorno = round(fc_totale / max(giorni, 1), 2) if costi else None
         # fonte dichiarata, onesta: cambia se l'utente ha un listino proprio
@@ -4777,7 +4972,14 @@ def planner_genera():
                                            ("fuori anche loro: modalità rigorosa" if rigorosa else
                                             "restano, segnati «non verificato»")),
                                 "avvertenza": _esc_avvertenza},
-                            "piatti_esclusi_per_testo": esclusi_conta["testo"]},
+                            "piatti_esclusi_per_testo": esclusi_conta["testo"],
+                            "portate_corrette": {
+                                "spostati": len(portate_spostate),
+                                "fuori_dal_menu": sum(1 for x in portate_spostate if x["a"] not in _slot_set),
+                                "regola": ("dolci (pasticceria/gelateria o nome di un dolce) -> dolce; salse, "
+                                           "fondi, brodi e basi di pasticceria -> basi, fuori dal menu; "
+                                           "il database non viene modificato"),
+                                "esempi": portate_spostate[:12]}},
             "calendario": calendario,
             "analisi": {"n_piatti_totali": len(tutti_piatti),
                         "piatti_unici": len(set(sp.get("ricetta_id") for sp in tutti_piatti)),
@@ -4787,86 +4989,39 @@ def planner_genera():
                         "food_cost_piatti_senza_prezzo": piatti_senza,
                         "food_cost_piatti_parziali": piatti_parziali,
                         "food_cost_piatti_prezzo_tuo": piatti_prezzo_tuo,
+                        "food_cost_senza_per_motivo": senza_per_motivo,
                         "food_cost_fonte": fonte_txt}
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/v1/ricetta/<ricetta_id>/sicurezza")
 def ricetta_sicurezza(ricetta_id):
-    """Profilo di sicurezza alimentare di una ricetta (per Cifra). Calcolo fisico dagli ingredienti,
-    no AI. Stima pH, aw, shelf life, zona pericolo dal tipo di preparazione e ingredienti."""
+    """Profilo di sicurezza di una ricetta del ricettario — CONTENUTO (revisore, 19/12 notte).
+    Prima assegnava pH, Aw, durata e rischio in base a PAROLE NEL NOME (es. «pizza in teglia»
+    → 10 giorni a temperatura ambiente, rischio basso; «sott'olio» → 180 giorni a 20 °C).
+    Ora non valuta nulla e non legge il database: risponde sempre «non valutabile».
+    I campi del contratto restano presenti ma null; flag_rischio = "non_valutabile"
+    (null prima significava «nessun avviso»). Stato 200 per non rompere i client."""
     from flask import jsonify
-    import psycopg2 as _pg, json as _j
-    try:
-        _c = _pg.connect(DATABASE_URL); _cur = _c.cursor()
-        _cur.execute("SELECT nome, disciplina, ingredienti, portata FROM ricette WHERE id=%s", (ricetta_id,))
-        row = _cur.fetchone()
-        _cur.close(); _release_conn(_c)
-        if not row:
-            return jsonify({"errore": "ricetta non trovata"}), 404
-        nome, disciplina, ingredienti, portata = row
-        nl = (nome or "").lower()
-        ing_txt = str(ingredienti).lower() if ingredienti else ""
-
-        # stima parametri fisici dal tipo di preparazione (regole food safety)
-        # default: piatto cotto conservato in frigo
-        ph = 6.0; aw = 0.97; temp_max = 4; shelf = 3
-        metodo = "Frigorifero 0-4°C, contenitore chiuso"
-        rischio = "medio"
-
-        # PANE/FORNO SECCHI per primo (aw bassa, stabili) - ha priorità, evita falsi acidi
-        _e_forno = portata in ("pane",) or disciplina in ("pane","panificazione","lievitato") or any(k in nl for k in ["pane","biscott","grissini","crackers","taralli","focacc","pizza","pandoro","panettone","baguette"])
-        if _e_forno:
-            ph = 5.8; aw = 0.6; shelf = 10; temp_max = 20; rischio = "basso"
-            metodo = "Temperatura ambiente, contenitore ermetico"
-            return jsonify({"ph_stimato": ph, "aw_stimata": aw, "temperatura_conservazione_max_c": temp_max,
-                            "shelf_life_giorni": shelf, "metodo_conservazione": metodo, "zona_pericolo": False,
-                            "flag_rischio": rischio, "note_sicurezza": "Prodotto da forno stabile a temperatura ambiente. Consumare preferibilmente entro %d giorni." % shelf})
-        # ACIDI (pH basso -> più sicuro): agrumi, aceto, pomodoro, fermentati, cocktail (sour solo se drink)
-        if any(k in nl or k in ing_txt for k in ["aceto", "limone", "agrume", "marinat", "ceviche", "tiradito", "sott'aceto", "pickle", "kimchi", "fermentat", "citrico"]):
-            ph = 3.6; aw = 0.94; shelf = 5; rischio = "basso"
-        # COCKTAIL/DRINK: alcolici, acidi
-        if portata == "drink" or disciplina in ("bar", "cocktail"):
-            ph = 3.4; aw = 0.92; shelf = 3; rischio = "basso"
-            metodo = "Consumo immediato o frigo breve"
-        # DOLCI con creme/uova (rischio salmonella)
-        if portata == "dolce" and any(k in nl or k in ing_txt for k in ["crema", "uov", "mascarpone", "zabaion", "tiramis", "panna"]):
-            ph = 6.5; aw = 0.95; shelf = 2; temp_max = 4; rischio = "alto"
-            metodo = "Frigorifero 0-4°C, consumo rapido (creme a base uova)"
-
-        # CARNE/PESCE CRUDO (alto rischio)
-        if any(k in nl for k in ["tartare", "carpaccio", "crudo", "sashimi", "battuta"]):
-            ph = 6.0; aw = 0.98; shelf = 1; temp_max = 2; rischio = "alto"
-            metodo = "Frigorifero 0-2°C, consumo entro 24h (crudo)"
-        # CONSERVE/SOTT'OLIO (rischio botulino se mal fatte)
-        if any(k in nl for k in ["sott'olio", "conserva", "confettura", "marmellata"]):
-            ph = 4.0; aw = 0.85; shelf = 180; temp_max = 20; rischio = "medio"
-            metodo = "Conserva: sterilizzazione corretta essenziale (rischio botulino)"
-
-        # zona pericolo termica: true se va tenuto sotto i 4°C ed è deperibile
-        zona_pericolo = (temp_max <= 4 and rischio in ("medio", "alto"))
-
-        note = {
-            "basso": "Preparazione a rischio microbiologico contenuto.",
-            "medio": "Rispettare la catena del freddo. Deperibile.",
-            "alto": "Alto rischio microbiologico: massima igiene e consumo rapido.",
-        }.get(rischio, "")
-        note += f" Consumare entro {shelf} giorni." if shelf < 30 else ""
-
-        return jsonify({
-            "ph_stimato": ph,
-            "aw_stimata": aw,
-            "temperatura_conservazione_max_c": temp_max,
-            "shelf_life_giorni": shelf,
-            "metodo_conservazione": metodo,
-            "zona_pericolo": zona_pericolo,
-            "flag_rischio": rischio,
-            "note_sicurezza": note.strip(),
-        })
-    except Exception as e:
-        return jsonify({"errore": str(e)[:120]}), 500
+    from cifra_utils import (SICUREZZA_MOTIVO, SICUREZZA_AVVERTENZA, SICUREZZA_DISCLAIMER,
+                             SICUREZZA_FLAG_NON_VALUTABILE)
+    return jsonify({
+        "ricetta_id": ricetta_id,
+        "valutabile": False,
+        "motivo": SICUREZZA_MOTIVO,
+        "avvertenza": SICUREZZA_AVVERTENZA,
+        "ph_stimato": None,
+        "aw_stimata": None,
+        "temperatura_conservazione_max_c": None,
+        "shelf_life_giorni": None,
+        "metodo_conservazione": None,
+        "zona_pericolo": None,
+        "flag_rischio": SICUREZZA_FLAG_NON_VALUTABILE,
+        "note_sicurezza": "Non valutabile: Matter non stima la sicurezza di una ricetta dal suo nome.",
+        "disclaimer": SICUREZZA_DISCLAIMER,
+    })
 
 
 # ═══ SCORE DI SENSO CULINARIO (Board 65F #452: i composti sono una prova, non un permesso) ═══
@@ -5007,7 +5162,7 @@ def composer_prossimi():
             "suggeriti_contrasto": contrasto[:6],
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/v1/composer/obiettivo", methods=["POST"])
@@ -5072,7 +5227,7 @@ def composer_obiettivo():
             "nota": "Scegli un ingrediente-fulcro, poi usa /v1/composer/prossimi per costruire a catena."
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/v1/composer/diagnosi", methods=["POST"])
@@ -5140,7 +5295,7 @@ def composer_diagnosi():
             "food_cost_stimato_eur": round(fc_tot, 2),
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 def _fab_orchestratore(domanda, lang, account, storico_rc, energia):
@@ -5341,7 +5496,7 @@ def assistente_galileo():
             }
         return jsonify(out)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             try: conn.rollback()
@@ -5425,7 +5580,7 @@ def planner_lista_ordini():
             "nota": "Quantita' gia' maggiorate dello scarto (yield Matter). Pronte per l'ordine.",
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 # ═══ SCOPERTA MOLECOLARE SPIEGATA (Costituzione #453: mostra il PERCHE, non solo il risultato) ═══
@@ -5504,7 +5659,7 @@ def scoperta_molecolare(ingrediente):
                         "composti_condivisi":len(cond),"perche":spieg[:4],
                         "nota":"Ecco perche funzionano insieme (a livello di composti aromatici)." if cond else "Pochi composti in comune."})
     except Exception as e:
-        return jsonify({"errore":str(e)[:120]})
+        return jsonify({"errore":_testo_errore(e)})
 
 def _lang_valida(req):
     """Lingua richiesta, normalizzata. Solo it/en/es; tutto il resto -> it."""
@@ -5607,7 +5762,7 @@ def lista_protocolli():
             cur.close()
         return jsonify({"protocolli": protocolli, "totale_mostrati": len(protocolli), "per_disciplina": per_disc})
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/v1/ingrediente/<ingrediente>/protocolli")
@@ -5615,7 +5770,7 @@ def protocolli_di_ingrediente(ingrediente):
     """PROTOCOL HUB (65C #429): dato un ingrediente, gli ESPERIMENTI che puoi fare con esso.
     Ordinati per RILEVANZA: prima dove l'ingrediente è PROTAGONISTA (reagente #1 per massa),
     poi gli altri. Non una scheda: un laboratorio. Usa gli archi usa_reagente."""
-    from flask import jsonify
+    from flask import jsonify, request
     import json, re
     def _massa_g(q, u):
         try: v = float(str(q).replace(",", "."))
@@ -5686,20 +5841,134 @@ def protocolli_di_ingrediente(ingrediente):
                     "ipotesi": dd.get("ipotesi",""), "bersaglio": dd.get("bersaglio",{}),
                     "fenomeni": [ (f.get("nome") if isinstance(f, dict) else f) for f in dd.get("fenomeni",[]) ],
                     "protagonista": prot,
-                }))
+                }, (pid, nome, data)))
+            # protagonisti prima, poi per nome; cap a 32
+            cand.sort(key=lambda t: (0 if t[0] else 1, t[1]))
+            esperimenti = [c[2] for c in cand[:32]]
+            # ?dettagli=1 (lab-veloce 25/12): le schede complete dei 32 nella stessa risposta, al posto
+            # di 32 chiamate a /v1/protocollo/<id>. Stesso contenuto (stessa funzione), lingua it come
+            # la rotta singola chiamata dal Lab. Senza il parametro la risposta e' identica a prima.
+            dettagli = None
+            if request.args.get("dettagli") == "1":
+                try:
+                    dettagli = _dettagli_in_blocco(cur, [c[3] for c in cand[:32]], _lang_valida(request))
+                except Exception:
+                    dettagli = None   # il client ripiega sulle chiamate singole
             cur.close()
-        # protagonisti prima, poi per nome; cap a 32 (il client fa un fetch-dettaglio per ognuno)
-        cand.sort(key=lambda t: (0 if t[0] else 1, t[1]))
-        esperimenti = [c[2] for c in cand[:32]]
-        return jsonify({
+        risp = {
             "ingrediente": ing_nome,
             "esperimenti": esperimenti,
             "n_esperimenti": len(esperimenti),
             "n_totali": len(cand),
             "nota": "Gli esperimenti che puoi fare con questo ingrediente. Non una scheda: un laboratorio."
-        })
+        }
+        if dettagli is not None:
+            risp["dettagli"] = dettagli
+        return jsonify(risp)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
+
+
+def _dettaglio_protocollo(pid, nome, raw, lang, dati_fenomeno):
+    """La scheda di un protocollo, nella forma di /v1/protocollo/<id>. Una sola funzione per la
+    rotta singola e per i dettagli in blocco del Lab (lab-veloce 25/12): stesso contenuto per
+    costruzione. `dati_fenomeno(fid)` restituisce il data del nodo-fenomeno o None."""
+    import json
+    dd = raw if isinstance(raw, dict) else json.loads(raw)
+    dd = _vista_protocollo_lingua(dd, lang)
+    # arricchisco i fenomeni con la loro causalita (per il Composer/Diagnosi nella scheda)
+    fenomeni_ricchi = []
+    for f in dd.get("fenomeni", []):
+        if isinstance(f, str):
+            f = {"nome": f}
+        # lo slug puo stare in fenomeno_id (vecchio) o slug (il collegamento nuovo)
+        fid = f.get("fenomeno_id") or f.get("slug")
+        fen = {"nome": f.get("nome"), "causalita": f.get("causalita"), "slug": fid}
+        if fid:
+            fdd = dati_fenomeno(fid)
+            if fdd is not None:
+                if fen["causalita"] is None:
+                    fen["causalita"] = fdd.get("causalita")
+        fenomeni_ricchi.append(fen)
+    # NUOVO SCHEMA (compatibilita: i campi vecchi restano, i nuovi derivano)
+    bers = dd.get("bersaglio",{}) or {}
+    il_punto = dd.get("il_punto")  # se gia convertito, usa quello
+    if not il_punto:
+        # deriva il_punto dal bersaglio vecchio (euristica provvisoria, la ri-curatela lo raffina)
+        val = str(bers.get("valore","")).strip()
+        seg = dd.get("segnale") or (dd.get("sensori",{}) if isinstance(dd.get("sensori"),str) else "")
+        if val and seg:
+            il_punto = {"tipo":"misto","bersaglio":bers,"segnale":seg}
+        elif val:
+            il_punto = {"tipo":"bersaglio","bersaglio":bers,"segnale":""}
+        elif seg:
+            il_punto = {"tipo":"segnale","bersaglio":None,"segnale":seg}
+        else:
+            il_punto = {"tipo":"non_definito","bersaglio":None,"segnale":""}
+    return {
+        "id": pid, "nome": nome,
+        "disciplina": dd.get("disciplina",""),
+        # --- NUOVO SCHEMA ---
+        "cosa_voglio_ottenere": dd.get("cosa_voglio_ottenere") or dd.get("ipotesi",""),
+        "principio": dd.get("principio",""),
+        "variabile_critica": dd.get("variabile_critica",""),
+        "il_punto": il_punto,
+        "errori": dd.get("errori",[]),
+        "ingredienti": dd.get("ingredienti") or dd.get("reagenti",[]),
+        "fenomeni": fenomeni_ricchi,
+        "origine": ("canonica" if any(str(pid).startswith(px) for px in ("ric-cls","ric-base","ric-iba")) else "variante"),
+        "classificazione_qualita": dd.get("classificazione_qualita",""),
+        # --- VECCHI (compatibilita, non rompere il frontend attuale) ---
+        "ipotesi": dd.get("ipotesi",""),
+        "bersaglio": bers,
+        "bersaglio_fonte": dd.get("bersaglio_fonte",""),
+        "reagenti": dd.get("reagenti",[]),
+        "sensori": dd.get("sensori",{}),
+        "diagnosi": dd.get("diagnosi",[]),
+        "punto_critico": dd.get("punto_critico_originale",""),
+        "verificato": dd.get("verificato"),
+        "stato_epistemico": _stato_epistemico(dd),
+        "deriva_da_ricetta": dd.get("deriva_da_ricetta",""),
+    }
+
+
+def _dettagli_in_blocco(cur, righe, lang):
+    """Dettagli di piu' protocolli con DUE query in tutto (i protocolli li ha gia' letti chi chiama,
+    i nodi-fenomeno in una query sola). righe = [(id, nome, data)]. Un protocollo che non si
+    riesce a comporre resta fuori: il client lo chiede alla rotta singola, come prima."""
+    import json
+    fids = set()
+    for _pid, _nm, raw in righe:
+        try:
+            dd = raw if isinstance(raw, dict) else json.loads(raw)
+            for f in (dd.get("fenomeni") or []):
+                if isinstance(f, dict):
+                    fid = f.get("fenomeno_id") or f.get("slug")
+                    if fid: fids.add(fid)
+        except Exception:
+            pass
+    fen_data = {}
+    if fids:
+        cur.execute("SELECT id, data FROM nodes WHERE id = ANY(%s)", (list(fids),))
+        for fid, fraw in cur.fetchall():
+            try:
+                fen_data[fid] = fraw if isinstance(fraw, dict) else json.loads(fraw)
+            except Exception:
+                fen_data[fid] = None
+    def _fenomeno(fid):
+        if fid not in fen_data:
+            return None
+        fdd = fen_data[fid]
+        if fdd is None:
+            raise ValueError("fenomeno illeggibile")
+        return fdd
+    out = {}
+    for pid, nome, raw in righe:
+        try:
+            out[pid] = _dettaglio_protocollo(pid, nome, raw, lang, _fenomeno)
+        except Exception:
+            continue
+    return out
 
 
 @bp.route("/v1/protocollo/<pid>")
@@ -5707,7 +5976,7 @@ def leggi_protocollo(pid):
     """La SCHEDA PROTOCOLLO completa (per il frontend, board design 3). Tutti i campi dell'esperimento:
     ipotesi, variabile critica, bersaglio, reagenti, fenomeni (con causalita), sensori, diagnosi."""
     from flask import jsonify, request
-    import os, psycopg2, json
+    import json
     try:
         from db import connessione
         with connessione() as conn:
@@ -5715,67 +5984,17 @@ def leggi_protocollo(pid):
             cur.execute("SELECT id, name, data FROM nodes WHERE id=%s", (pid,))
             r = cur.fetchone()
             if not r: cur.close(); return jsonify({"errore":"protocollo non trovato"}), 404
-            dd = r[2] if isinstance(r[2], dict) else json.loads(r[2])
-            dd = _vista_protocollo_lingua(dd, _lang_valida(request))
-            # arricchisco i fenomeni con la loro causalita (per il Composer/Diagnosi nella scheda)
-            fenomeni_ricchi = []
-            for f in dd.get("fenomeni", []):
-                if isinstance(f, str):
-                    f = {"nome": f}
-                # lo slug puo stare in fenomeno_id (vecchio) o slug (il collegamento nuovo)
-                fid = f.get("fenomeno_id") or f.get("slug")
-                fen = {"nome": f.get("nome"), "causalita": f.get("causalita"), "slug": fid}
-                if fid:
-                    cur.execute("SELECT data FROM nodes WHERE id=%s", (fid,))
-                    fr = cur.fetchone()
-                    if fr:
-                        fdd = fr[0] if isinstance(fr[0], dict) else json.loads(fr[0])
-                        if fen["causalita"] is None:
-                            fen["causalita"] = fdd.get("causalita")
-                fenomeni_ricchi.append(fen)
+            def _fenomeno(fid):
+                cur.execute("SELECT data FROM nodes WHERE id=%s", (fid,))
+                fr = cur.fetchone()
+                if not fr:
+                    return None
+                return fr[0] if isinstance(fr[0], dict) else json.loads(fr[0])
+            scheda = _dettaglio_protocollo(r[0], r[1], r[2], _lang_valida(request), _fenomeno)
             cur.close()
-        # NUOVO SCHEMA (compatibilita: i campi vecchi restano, i nuovi derivano)
-        bers = dd.get("bersaglio",{}) or {}
-        il_punto = dd.get("il_punto")  # se gia convertito, usa quello
-        if not il_punto:
-            # deriva il_punto dal bersaglio vecchio (euristica provvisoria, la ri-curatela lo raffina)
-            val = str(bers.get("valore","")).strip()
-            seg = dd.get("segnale") or (dd.get("sensori",{}) if isinstance(dd.get("sensori"),str) else "")
-            if val and seg:
-                il_punto = {"tipo":"misto","bersaglio":bers,"segnale":seg}
-            elif val:
-                il_punto = {"tipo":"bersaglio","bersaglio":bers,"segnale":""}
-            elif seg:
-                il_punto = {"tipo":"segnale","bersaglio":None,"segnale":seg}
-            else:
-                il_punto = {"tipo":"non_definito","bersaglio":None,"segnale":""}
-        return jsonify({
-            "id": r[0], "nome": r[1],
-            "disciplina": dd.get("disciplina",""),
-            # --- NUOVO SCHEMA ---
-            "cosa_voglio_ottenere": dd.get("cosa_voglio_ottenere") or dd.get("ipotesi",""),
-            "principio": dd.get("principio",""),
-            "variabile_critica": dd.get("variabile_critica",""),
-            "il_punto": il_punto,
-            "errori": dd.get("errori",[]),
-            "ingredienti": dd.get("ingredienti") or dd.get("reagenti",[]),
-            "fenomeni": fenomeni_ricchi,
-            "origine": ("canonica" if any(str(pid).startswith(px) for px in ("ric-cls","ric-base","ric-iba")) else "variante"),
-            "classificazione_qualita": dd.get("classificazione_qualita",""),
-            # --- VECCHI (compatibilita, non rompere il frontend attuale) ---
-            "ipotesi": dd.get("ipotesi",""),
-            "bersaglio": bers,
-            "bersaglio_fonte": dd.get("bersaglio_fonte",""),
-            "reagenti": dd.get("reagenti",[]),
-            "sensori": dd.get("sensori",{}),
-            "diagnosi": dd.get("diagnosi",[]),
-            "punto_critico": dd.get("punto_critico_originale",""),
-            "verificato": dd.get("verificato"),
-            "stato_epistemico": _stato_epistemico(dd),
-            "deriva_da_ricetta": dd.get("deriva_da_ricetta",""),
-        })
+        return jsonify(scheda)
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 def _stato_epistemico(dd, ha_evidence=False):
@@ -5824,7 +6043,7 @@ def esperimento_del_giorno():
             "totale_completi": len(completi),
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
 
 
 @bp.route("/v1/diagnosi", methods=["POST"])
@@ -5886,31 +6105,16 @@ def diagnosi_interattiva():
     try:
         conn = _get_conn(); cur = conn.cursor()
         # 1. cerco nelle DIAGNOSI dei protocolli un sintomo simile (patrimonio esistente)
-        cur.execute("""SELECT name, data FROM nodes WHERE type='Protocollo' AND data->'diagnosi' IS NOT NULL LIMIT 500""")
-        # Match col patrimonio: RILEVANTE e LIMITATO. Prima togliamo le parole vuote ("troppo"/"poco"
-        # matchavano tutto → 150+ cause-spazzatura), poi ordiniamo per rilevanza, dedup e cap a 5.
+        # LOTTO 13: tutti i protocolli con diagnosi (prima LIMIT 500 senza ordine su ~600: alcuni
+        # restavano fuori a caso). Match col patrimonio: parole senza punteggiatura, verbi generici
+        # deboli, nome del protocollo, filtro per ingrediente e per disciplina (_cause_dal_patrimonio).
+        cur.execute("""SELECT name, data FROM nodes WHERE type='Protocollo' AND data->'diagnosi' IS NOT NULL LIMIT 5000""")
         sint_l = sintomo.lower()
-        parole = _parole_sintomo(sint_l)
-        _scored = []
+        _protocolli = []
         for nome, data in cur.fetchall():
-            dd = data if isinstance(data,dict) else json.loads(data)
-            for dg in dd.get("diagnosi",[]):
-                s = str(dg.get("sintomo","")).lower()
-                score = _rilevanza_patrimonio(parole, s)
-                if score > 0:
-                    # `sintomo` = il sintomo della ricetta che ha fatto match: è il NESSO
-                    # (perché questa ricetta genera l'ipotesi), da mostrare nel frontend.
-                    _scored.append((score, {"causa":dg.get("causa",""),"correzione":dg.get("correzione",""),
-                                            "da_protocollo":nome,"sintomo":dg.get("sintomo","")}))
-        _scored.sort(key=lambda t: -t[0])
-        cause_trovate = []
-        _visti_c = set()
-        for _sc, _c in _scored:
-            _k = (_c.get("causa") or "").strip().lower()
-            if _k and _k not in _visti_c:
-                _visti_c.add(_k); cause_trovate.append(_c)
-            if len(cause_trovate) >= 5:
-                break
+            _protocolli.append((nome, data if isinstance(data, dict) else json.loads(data)))
+        # `sintomo` di ogni causa = il sintomo della ricetta che ha fatto match: è il NESSO.
+        cause_trovate = _cause_dal_patrimonio(sintomo, disciplina, _protocolli, limite=5)
         cause_ctx = json.dumps(cause_trovate[:5],ensure_ascii=False) if cause_trovate else "nessuna nel patrimonio"
         risultato = {"sintomo_interpretato":sintomo,"fenomeno":"","cause":[],"sensori_da_controllare":[]}
         # ONESTA' DEI DATI: le cause del PATRIMONIO (da fonte) vanno SEMPRE nella risposta, anche
@@ -5983,6 +6187,8 @@ def diagnosi_interattiva():
         # il patrimonio ha diagnosi pertinenti. `risultato["cause"]` qui contiene le cause AI (o []).
         cause_ai = risultato.get("cause") if isinstance(risultato.get("cause"), list) else []
         risultato["cause"] = _fondi_cause(cause_patrimonio, cause_ai)
+        # LOTTO 13: niente riquadro «Vista — cosa osservare» vuoto (segnaposto dello schema)
+        risultato["sensori_da_controllare"] = _togli_segnaposto_sensori(risultato.get("sensori_da_controllare"))
         # Se abbiamo riconosciuto un fenomeno sorgentato dal sintomo, è LUI a comandare: nome
         # coerente + causalita_fonte verificata attaccata direttamente, saltando il lookup per
         # nome (che altrimenti potrebbe ripescare un fenomeno generico come "idratazione").
@@ -6060,7 +6266,7 @@ def diagnosi_interattiva():
             risultato["contesto_preparazione"]=contesto_prep
         return jsonify(risultato)
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             try: conn.rollback()
@@ -6134,7 +6340,7 @@ def composer_simula():
         cur.close()
         return jsonify(risultato)
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             try: conn.rollback()
@@ -6179,7 +6385,7 @@ def salva_esperimento():
         conn.commit(); cur.close()
         return jsonify({"id":eid,"nome":nome,"commit_n":commit_n,"salvato":True})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]})
+        return jsonify({"errore":_testo_errore(e)})
     finally:
         if conn is not None:
             try: conn.rollback()
@@ -6206,7 +6412,7 @@ def lista_esperimenti():
             cur.close()
         return jsonify({"esperimenti":esp,"n":len(esp)})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150],"esperimenti":[]})
+        return jsonify({"errore":_testo_errore(e),"esperimenti":[]})
 
 @bp.route("/v1/quaderno/maneggiare-la-materia")
 def maneggiare_materia():
@@ -6239,7 +6445,7 @@ def maneggiare_materia():
                              "stato":"consolidato" if riusciti>=3 and recenti.count("riuscito")>=2 else "in crescita" if riusciti>0 else "primi tentativi"})
         return jsonify({"crescita":crescita,"n_esperimenti":len(per_esp)})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]})
+        return jsonify({"errore":_testo_errore(e)})
 
 
 @bp.route("/v1/fenomeni-madre")
@@ -6272,7 +6478,7 @@ def lista_fenomeni_madre():
             cur.close()
         return jsonify({"fenomeni_madre":madre,"n":len(madre)})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150],"fenomeni_madre":[]})
+        return jsonify({"errore":_testo_errore(e),"fenomeni_madre":[]})
 
 @bp.route("/v1/fenomeno/<slug>/manifestazioni")
 def fenomeno_manifestazioni(slug):
@@ -6303,7 +6509,7 @@ def fenomeno_manifestazioni(slug):
         return jsonify({"fenomeno":slug,"manifestazioni":manif,"n_manifestazioni":len(manif),
                         "ingredienti_collegati":ingredienti})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]})
+        return jsonify({"errore":_testo_errore(e)})
 
 
 @bp.route("/v1/chat-multimodale", methods=["POST"])
@@ -6369,7 +6575,7 @@ def chat_multimodale():
             risposta = "(errore nel motore chat)"
         return jsonify({"risposta": risposta, "domanda_ricostruita": domanda, "foto_lette": n_foto})
     except Exception as e:
-        return jsonify({"errore":str(e)[:150]}), 500
+        return jsonify({"errore":_testo_errore(e)}), 500
 
 
 @bp.route("/v1/grafo-ego/<ingrediente>")
@@ -6380,6 +6586,7 @@ def grafo_ego(ingrediente):
     from flask import jsonify, request
     import os, psycopg2, json
     from db import _get_conn, _release_conn
+    from routes.criteri import perche_contrasto_nascosto as _perche_nascosto
     conn = None
     try:
         vicini = []
@@ -6404,7 +6611,7 @@ def grafo_ego(ingrediente):
                 if isinstance(a, dict) and (a.get("ingrediente") or a.get("nome")):
                     vicini.append({"nome": a.get("ingrediente") or a.get("nome"), "tipo": "analogia",
                                    "forza": round(a.get("overlap",70)/100.0,2) if a.get("overlap") else 0.7,
-                                   "perche": str(a.get("perche",""))[:100]})
+                                   "perche": ("" if _perche_nascosto(testo=a.get("perche")) else str(a.get("perche",""))[:100])})
             # 2. vicini dagli ARCHI DI ABBINAMENTO (con overlap vero + perche vero dai composti condivisi)
             if len(vicini) < 5:
                 cur.execute("""SELECT n2.name, e.data, e.relation FROM edges e
@@ -6420,6 +6627,9 @@ def grafo_ego(ingrediente):
                     # tipo vero: contrasto se la relazione lo dice, altrimenti analogia
                     tipo = "contrasto" if (rel and "contrast" in str(rel).lower()) else "analogia"
                     perche = ed.get("perche","") or ("condividono composti aromatici" if ov else "collegati nel grafo")
+                    # verdetto del revisore 25/12 (#853): i perche' della lista di esclusione non si mostrano
+                    if tipo == "contrasto" and _perche_nascosto(ed):
+                        perche = "contrasto da verificare al banco"
                     vicini.append({"nome": nv, "tipo": tipo,
                                    "forza": round(ov/100.0,2) if ov else 0.5,
                                    "perche": str(perche)[:100]})
@@ -6453,7 +6663,7 @@ def grafo_ego(ingrediente):
             "nota": "tap su un vicino per esplorarlo; i fenomeni portano alla scienza sotto"
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             try: conn.rollback()
@@ -6521,7 +6731,7 @@ def cambio_conseguenza(slug):
             "se_vuoto": "nessuna relazione verificata: Matter non inventa. Prova e misura."
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             try: conn.rollback()
@@ -6597,7 +6807,7 @@ def twist_dal_canone():
             "stato": "supportato" if cambiamenti else "sperimentale"
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             try: conn.rollback()
@@ -6692,7 +6902,7 @@ def menu_filo_conduttore():
                  f"{len(fuori_filo)} preparazioni escono dal filo: valuta se tenerle o sostituirle."))
         })
     except Exception as e:
-        return jsonify({"errore": str(e)[:150]})
+        return jsonify({"errore": _testo_errore(e)})
     finally:
         if conn is not None:
             try: conn.rollback()

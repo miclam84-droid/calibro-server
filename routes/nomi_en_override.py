@@ -12,6 +12,7 @@
 # col gate 0.6). Backup in _backup_nomi_en_override + transazione. DRY-RUN di
 # default; scrive con &esegui=1.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -120,7 +121,7 @@ def nomi_en_override():
                 conn.rollback()
             except Exception:
                 pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn is not None:
             try:

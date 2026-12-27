@@ -7,7 +7,7 @@ Senza Playwright/Chromium o senza PostgreSQL il test viene saltato.
 
 Flussi: iscrizione → email → link → collegato → esci → accesso (password sbagliata e giusta);
 Quaderno (nuovo appunto, rilettura dopo ricarica, archivia, altro dispositivo); Esperimenti → Quaderno;
-Memoria del banco (anonimo → accesso: le misure restano; altro telefono; altro utente);
+Memoria del banco (anonimo → accesso: le misure restano sul telefono fino al sì; altro telefono; altro utente);
 Chiedi (conversazioni salvate e riaperte; anonimo avvisato); Elimina account dalla pagina;
 lingua scelta che resta dopo la ricarica; Causa (attesa dichiarata IT/EN/ES, secondi, limite 60 s)."""
 import json
@@ -228,7 +228,14 @@ def test_memoria_banco_resta_dopo_l_accesso_e_va_all_utente_giusto(browser, srv)
         assert "su 3 misure" in _profilo(p, srv)
         assert "Senza account è salvata solo su questo dispositivo" in p.inner_text("#conserva-txt")
         _iscrivi(p, srv, "banco@prova.local", "password-banco-1")
-        # prima della correzione la pagina (senza token) dopo l'accesso risultava vuota
+        # PR misure-consenso: all'accesso le misure NON passano da sole; la pagina chiede
+        assert "Ancora nessun fenomeno" in _profilo(p, srv)
+        p.wait_for_selector("#banco-sposta:not([hidden]) #qd-sposta-t")
+        assert "3 misure della Memoria del banco" in p.inner_text("#banco-sposta")
+        p.click("#banco-sposta #qd-sposta-si")
+        p.wait_for_selector("#banco-sposta .qd-sposta-esito.ok")
+        # col sì la pagina (che legge col token) le mostra sull'account
+        p.wait_for_function("document.getElementById('prof').textContent.indexOf('su 3 misure') >= 0")
         assert "su 3 misure" in _profilo(p, srv)
         assert "salvata sul tuo account" in p.inner_text("#conserva-txt")
         # stesso account, altro telefono

@@ -109,7 +109,9 @@ def test_get_restituisce_grafo_e_cache_utente_legittimo(ambiente):
     # non regressione: passa anche su master (stesso contratto per l'utente legittimo)
     client, _, chiamate_ai = ambiente
     d = client.get("/v1/abbina-esteso/basilico").get_json()
-    assert d["verificati"] == [{"ingrediente": "menta", "robustezza": "marcato", "perche": "linalolo condiviso"}]
+    # dal 25/12 ogni affinita' porta anche l'origine dei suoi composti (abbinamenti-origine)
+    assert d["verificati"] == [{"ingrediente": "menta", "robustezza": "marcato", "perche": "linalolo condiviso",
+                                "origine_composti": {}, "composti_centro_ai": False}]
     assert {e["ingrediente"] for e in d["esplorativi"]} == {"pomodoro", "mozzarella"}
     assert "_avviso" in d
     assert chiamate_ai == []

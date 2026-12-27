@@ -47,6 +47,18 @@
   .conserva{font-size:13px; color:var(--soft); margin:16px 0 0; display:flex; align-items:center; gap:8px}
   .conserva .mk{flex:none}
   @media(max-width:560px){ .mir-grid{grid-template-columns:1fr; gap:10px} }
+  /* riquadro «dati scritti senza accesso su questo telefono» (static/quaderno-sposta.js) */
+  .qd-sposta{margin:0 0 14px;padding:14px 15px;border-radius:14px;border:1px solid rgba(127,127,127,.32);background:rgba(127,127,127,.07);font-size:14px;line-height:1.5;color:var(--ink)}
+  .qd-sposta-t{margin:0;font-weight:700}
+  .qd-sposta-lista{margin:8px 0 0;padding-left:18px}
+  .qd-sposta-lista li{margin:2px 0;overflow-wrap:anywhere}
+  .qd-sposta-data,.qd-sposta-altre{color:var(--soft)}
+  .qd-sposta-nota{margin:8px 0 0;font-size:13px;color:var(--soft)}
+  .qd-sposta-az{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .qd-sposta-az button{flex:1 1 180px; justify-content:center}
+  .qd-sposta-az .m-btn{white-space:normal; padding:11px 16px; font-size:14px}
+  .qd-sposta-az .m-btn--ghost{background:transparent; color:var(--ink); border:1px solid var(--rule)}
+  .qd-sposta-esito{margin:10px 0 0;font-size:13.5px}
 </style>
 </head>
 <body>
@@ -102,6 +114,8 @@
   <div class="m-block" style="border-bottom:0">
     <div class="m-label"><span class="n">02</span><h2 data-i18n="prof_h2">Il tuo profilo</h2><p class="hint" data-i18n="prof_hint">I fenomeni con tre o più misure.</p></div>
     <div class="m-body">
+      <!-- misure scritte SENZA accesso su questo telefono: passano sull'account solo col sì (PR misure-consenso) -->
+      <div id="banco-sposta" hidden></div>
       <div id="prof"></div>
     </div>
   </div>
@@ -138,6 +152,7 @@ window.I18N_DICT = {
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
 <script src="/static/numero.js?v=1"></script>
+<script src="/static/quaderno-sposta.js?v=3"></script>
 
 <script>
 var _L = window._L || function(o){ return o && o.it; };
@@ -153,9 +168,9 @@ function deviceId(){
     return d;
   }catch(e){ if(!window._volId) window._volId=_uuid(); return window._volId; }
 }
-// Con un account le misure stanno sull'account: all'accesso quelle del dispositivo ci passano
-// (routes/stato.merge_device_su_utente), quindi la pagina deve leggerle e scriverle con il token.
-// Senza token, dopo l'accesso la Memoria del banco risultava vuota (verifica da utente C9, 23/12).
+// Con un account le misure stanno sull'account, quindi la pagina le legge e le scrive con il token.
+// Quelle scritte qui SENZA accesso restano sul telefono finché l'utente non dice sì nel riquadro
+// #banco-sposta (static/quaderno-sposta.js, PR misure-consenso): niente passa da solo al login.
 function H(){ var h={'X-Device-Id': deviceId(), 'Content-Type':'application/json', 'Accept':'application/json'};
   try{ var t=localStorage.getItem('matter_token'); if(t) h['X-Token']=t; }catch(e){}
   return h; }
@@ -238,13 +253,23 @@ function dove(){
     ? _L({it:"Ogni misura resta nella tua Memoria del banco col suo contesto, salvata sul tuo account: la ritrovi accedendo da qualsiasi dispositivo.",
           en:"Every measurement stays in your Bench memory with its context, saved on your account: you'll find it signing in from any device.",
           es:"Cada medida se queda en tu Memoria de la mesa con su contexto, guardada en tu cuenta: la encuentras entrando desde cualquier dispositivo."})
-    : _L({it:"Ogni misura resta nella tua Memoria del banco col suo contesto. Senza account è salvata solo su questo dispositivo: <a href=\"/account\">accedi o crea un account</a> e le misure passano sul tuo account.",
-          en:"Every measurement stays in your Bench memory with its context. Without an account it is saved only on this device: <a href=\"/account\">sign in or create an account</a> and your measurements move to your account.",
-          es:"Cada medida se queda en tu Memoria de la mesa con su contexto. Sin cuenta se guarda solo en este dispositivo: <a href=\"/account\">entra o crea una cuenta</a> y las medidas pasan a tu cuenta."});
+    : _L({it:"Ogni misura resta nella tua Memoria del banco col suo contesto. Senza account è salvata solo su questo dispositivo: <a href=\"/account\">accedi o crea un account</a> e, se sono tue, potrai spostarle sul tuo account.",
+          en:"Every measurement stays in your Bench memory with its context. Without an account it is saved only on this device: <a href=\"/account\">sign in or create an account</a> and, if they are yours, you can move them to your account.",
+          es:"Cada medida se queda en tu Memoria de la mesa con su contexto. Sin cuenta se guarda solo en este dispositivo: <a href=\"/account\">entra o crea una cuenta</a> y, si son tuyas, podrás pasarlas a tu cuenta."});
 }
-window.onI18nApply = function(){ try{ caricaProfilo(); dove(); }catch(e){} };
+// Collegato, con misure scritte senza accesso su questo telefono: il riquadro chiede se spostarle
+// (lo stesso del Quaderno). Dopo il sì il profilo si ricarica.
+var _linguaSposta = null;   // si rimonta solo se cambia la lingua (non a ogni applicazione dei testi)
+function montaSposta(){
+  if(_linguaSposta === window._lang) return;
+  _linguaSposta = window._lang;
+  if(window.MatterQuadernoSposta) MatterQuadernoSposta.monta(document.getElementById('banco-sposta'),
+    {classeSi:'m-btn', classeNo:'m-btn m-btn--ghost', dopo:function(){ caricaProfilo(); }});
+}
+window.onI18nApply = function(){ try{ caricaProfilo(); dove(); montaSposta(); }catch(e){} };
 dove();
 caricaProfilo();
+montaSposta();
 </script>
 <footer class="mt-footer-legale" style="margin-top:48px;padding:22px 16px calc(22px + env(safe-area-inset-bottom,0px));border-top:1px solid rgba(127,127,127,.22);text-align:center;font:500 12.5px/1.6 -apple-system,system-ui,sans-serif;color:var(--ink-soft)">
 <div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">

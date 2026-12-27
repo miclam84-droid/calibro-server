@@ -278,6 +278,33 @@ def _gancio_lang(nd, lang):
     return v.strip() if isinstance(v, str) and v.strip() else ""
 
 
+def _connessioni_senza_doppioni(connessioni):
+    """Chip «Collegato a» senza doppioni (funzione pura). Gli archi «unifica» esistono spesso nei
+    due sensi (A→B e B→A): il nodo collegato è lo stesso. Tengo il primo per id del nodo e, a
+    parità di nome visibile (maiuscole/spazi a parte), il primo nome; se il primo non ha il
+    «legame» e un doppione sì, il legame passa al primo. L'ordine resta quello di arrivo."""
+    out, per_id, per_nome = [], {}, {}
+    for c in (connessioni or []):
+        if not isinstance(c, dict):
+            continue
+        nid = str(c.get("id") or "").strip()
+        nome = " ".join(str(c.get("nome") or "").lower().split())
+        gia = per_id.get(nid) if nid else None
+        if gia is None and nome:
+            gia = per_nome.get(nome)
+        if gia is not None:
+            if not gia.get("legame") and c.get("legame"):
+                gia["legame"] = c.get("legame")
+            continue
+        voce = dict(c)
+        out.append(voce)
+        if nid:
+            per_id[nid] = voce
+        if nome:
+            per_nome[nome] = voce
+    return out
+
+
 @bp.route("/lezione/<disciplina_nome>/<int:step>")
 def lezione(disciplina_nome, step):
     """FE3 — Nodo del passo corrente + scheda + quiz.
@@ -375,21 +402,24 @@ def lezione(disciplina_nome, step):
             scava["tecniche"].append({"nome": _pulisci_nome(_nome_l(row)),
                                       "nota": _dt.get("nota","")})
         # connessioni trasversali (unifica): la scoperta cross-disciplina
-        for row in db.execute("""SELECT n.name, n.domain, e.data, n.data AS ndata FROM edges e
+        _conn_righe = []
+        for row in db.execute("""SELECT n.id, n.name, n.domain, e.data, n.data AS ndata FROM edges e
                 JOIN nodes n ON n.id=e.to_id
                 WHERE e.from_id=? AND e.relation='unifica'""", (_fid,)).fetchall():
-            _d = _dati(row["data"]) if row["data"] else {}
-            scava["connessioni"].append({"nome": _pulisci_nome(_nome_l(row)),
-                                         "dominio": row["domain"] or "",
-                                         "legame": _d.get("legge_condivisa","")})
+            _conn_righe.append(row)
         # anche i ponti in entrata (unifica verso questo fenomeno)
-        for row in db.execute("""SELECT n.name, n.domain, e.data, n.data AS ndata FROM edges e
+        for row in db.execute("""SELECT n.id, n.name, n.domain, e.data, n.data AS ndata FROM edges e
                 JOIN nodes n ON n.id=e.from_id
                 WHERE e.to_id=? AND e.relation='unifica'""", (_fid,)).fetchall():
+            _conn_righe.append(row)
+        for row in _conn_righe:
             _d = _dati(row["data"]) if row["data"] else {}
-            scava["connessioni"].append({"nome": _pulisci_nome(_nome_l(row)),
+            scava["connessioni"].append({"id": row["id"], "nome": _pulisci_nome(_nome_l(row)),
                                          "dominio": row["domain"] or "",
                                          "legame": _d.get("legge_condivisa","")})
+        # LOTTO 13 (giro 23/12): un arco «unifica» A→B e il suo gemello B→A davano lo stesso
+        # chip «Collegato a» due volte. Un chip per nodo collegato (e per nome visibile).
+        scava["connessioni"] = _connessioni_senza_doppioni(scava["connessioni"])
         # strumenti (controllato_con)
         for row in db.execute("""SELECT n.name, n.data AS ndata FROM edges e
                 JOIN nodes n ON n.id=e.to_id

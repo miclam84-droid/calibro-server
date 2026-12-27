@@ -52,6 +52,12 @@ def aggiungi_al_grafo(db, ingrediente, composti):
     import re
     ing_id = "ai_" + re.sub(r"[^a-z0-9]+", "_", ingrediente.lower()).strip("_")
     collegati = 0; agganciati_esistenti = 0
+    # lotto 14 (revisore 25/12): un nodo con composti_stato='non_disponibile' non riceve composti
+    # da un percorso automatico. Si dice e ci si ferma, senza scrivere.
+    from eredita_composti import composti_bloccati
+    if composti_bloccati(db, ing_id, "?"):
+        return {"ingrediente": ingrediente, "id": ing_id, "composti_aggiunti": 0,
+                "agganciati_a_esistenti": 0, "bloccato": "composti_stato non_disponibile"}
     try:
         # gli ingredienti Ahn (con abbinamenti) sono di tipo 'Ingrediente', NON 'Prodotto'!
         db.execute("INSERT INTO nodes (id, name, type, data) VALUES (?, ?, 'Ingrediente', ?) ON CONFLICT (id) DO NOTHING",

@@ -11,7 +11,9 @@ Il risultato porta "lingua": chi lo serve sa che è già nella lingua giusta.
 """
 import contextlib
 import contextvars
+import inspect
 import math
+from decimal import Decimal, ROUND_HALF_UP
 
 import regole_uniche as R
 
@@ -170,8 +172,26 @@ TESTI = {
     "fc_vuoto_spieg": {"it": "Aggiungi gli ingredienti del piatto per vedere il costo delle materie prime.",
                        "en": "Add the dish's ingredients to see the raw material cost.",
                        "es": "Añade los ingredientes del plato para ver el costo de las materias primas."},
-    "fc_senza_prezzo": {"it": "inserisci il prezzo al kg (orientativo)", "en": "enter the price per kg (rough)",
-                        "es": "introduce el precio por kg (orientativo)"},
+    "fc_senza_prezzo": {"it": "prezzo mancante: non è nel totale", "en": "price missing: not in the total",
+                        "es": "falta el precio: no está en el total"},
+    "fc_senza_quantita": {"it": "quantità mancante: non è nel totale", "en": "amount missing: not in the total",
+                          "es": "falta la cantidad: no está en el total"},
+    "fc_spieg_porz": {"it": "Diviso per {p} porzioni: €{c} a porzione.", "en": "Divided by {p} portions: €{c} per portion.",
+                      "es": "Dividido entre {p} porciones: €{c} por porción."},
+    "fc_parziale": {"it": "Totale PARZIALE: righe senza prezzo o quantità, non contate: {n} su {m}.",
+                    "en": "PARTIAL total: lines without a price or amount, not counted: {n} of {m}.",
+                    "es": "Total PARCIAL: líneas sin precio o cantidad, no contadas: {n} de {m}."},
+    "fc_parziale_interp": {"it": "Food cost almeno {p}%: righe mancanti {n}, il numero vero è più alto.",
+                           "en": "Food cost at least {p}%: missing lines {n}, the real figure is higher.",
+                           "es": "Food cost de al menos {p}%: líneas que faltan {n}, la cifra real es más alta."},
+    "fc_parziale_leva": {"it": "Completa prezzi e quantità che mancano: solo allora il food cost è quello vero.",
+                         "en": "Fill in the missing prices and amounts: only then is the food cost the real one.",
+                         "es": "Completa los precios y cantidades que faltan: solo entonces el food cost es el real."},
+    # revisore 25/12: il 10% non è un'aliquota universale — dichiarata come tipica della
+    # somministrazione, dipende dall'operazione, da verificare col consulente, sempre modificabile.
+    "fc_fonte_iva": {"it": "IVA {i}% scorporata dal prezzo di vendita. Aliquota proposta {p}% ({f}): è quella tipica della somministrazione, non universale; l'aliquota dipende dal tipo di operazione. Verificala con il tuo consulente e cambiala se il tuo caso è diverso.",
+                     "en": "VAT {i}% taken out of the selling price. Suggested Italian rate {p}% ({f}): the typical one for serving food and drink, not universal; the rate depends on the kind of transaction. Check it with your accountant and change it if your case differs.",
+                     "es": "IVA {i}% descontado del precio de venta. Tipo italiano propuesto {p}% ({f}): el típico del servicio de comidas y bebidas, no universal; el tipo depende de la operación. Verifícalo con tu asesor y cámbialo si tu caso es distinto."},
     "fc_spieg": {"it": "Costo materie prime del piatto: €{c}.", "en": "Raw material cost of the dish: €{c}.",
                  "es": "Costo de materias primas del plato: €{c}."},
     "fc_basso": {"it": "Food cost {p}%: sotto il {s1}%.", "en": "Food cost {p}%: below {s1}%.",
@@ -258,6 +278,8 @@ TESTI = {
                     "es": "cálculo '{n}' no encontrado. Disponibles: {l}"},
     "param_errati": {"it": "parametri errati per '{n}': {e}", "en": "wrong parameters for '{n}': {e}",
                      "es": "parámetros erróneos para '{n}': {e}"},
+    "param_attesi": {"it": "parametri attesi: {p}", "en": "expected parameters: {p}",
+                     "es": "parámetros esperados: {p}"},
 }
 
 FASCE_IDR_L = {"bassa": {"it": "bassa", "en": "low", "es": "baja"},
@@ -646,47 +668,133 @@ def _giudizio_food_cost(pct):
     return f, _t("fc_" + f, p=f"{pct:g}", s1=s1, s2=s2), _t("fc_leva_" + f)
 
 
-def food_cost_piatto(ingredienti: list, prezzo_vendita=None) -> dict:
-    """SPRINT 2 — Food cost di un piatto. ingredienti: [{"nome","grammi","prezzo_kg"}].
-    Se prezzo_kg manca per una voce, la marca come da inserire (mai trattino muto)."""
+def _arr(x, dec=2):
+    """Arrotondamento commerciale (metà in su) sul numero come si legge: 2,675 → 2,68.
+    round() di Python lavora sul binario (2.675 → 2.67) e un conto fatto a mano non tornerebbe.
+    Prima si toglie il rumore dei float a 9 decimali (2,3 ÷ 8 × 100 = 28,749999999999996 → 28,75),
+    poi si arrotonda metà in su (28,75 → 28,8): come a mano."""
+    q = Decimal(1).scaleb(-dec)
+    pulito = Decimal(repr(float(x))).quantize(Decimal("1e-9"), rounding=ROUND_HALF_UP)
+    return float(pulito.quantize(q, rounding=ROUND_HALF_UP))
+
+
+def _num_o_none(v):
+    if v in (None, ""):
+        return None
+    try:
+        x = float(str(v).replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _bool_o_none(v):
+    if v is None or v == "":
+        return None
+    if isinstance(v, bool):
+        return v
+    t = str(v).strip().lower()
+    if t in ("1", "true", "si", "sì", "yes", "inclusa", "incl"):
+        return True
+    if t in ("0", "false", "no", "esclusa", "escl"):
+        return False
+    return None
+
+
+def food_cost_piatto(ingredienti: list, prezzo_vendita=None, porzioni=None, iva_inclusa=None,
+                     iva_perc=None) -> dict:
+    """Food cost di un piatto (CAL15 + PR food-cost-piatto).
+    ingredienti: [{"nome", "quantita"|"grammi", "prezzo"|"prezzo_kg", "unita_prezzo" (kg|l|pz),
+    "scarto_perc"}]. La forma di prima ({nome, grammi, prezzo_kg}) dà gli stessi numeri di prima.
+    Formule (regole_uniche, sezione M): costo riga = quantità ÷ (1 − scarto%) × prezzo per unità;
+    costo a porzione = somma ÷ porzioni; prezzo netto = prezzo ÷ (1 + IVA%) se IVA inclusa;
+    food cost % = costo a porzione ÷ prezzo netto × 100; margine = prezzo netto − costo a porzione.
+    Una riga senza prezzo (o senza quantità) non si inventa: resta fuori dal totale, che allora è
+    PARZIALE e lo dice; il food cost % diventa un minimo («almeno»), senza giudizio a soglie."""
     if not ingredienti:
         return {"calcolo": "food_cost_piatto", "costo_totale": 0.0, "voci": [],
                 "risultato": "0.00€",
                 "interpretazione": _t("fc_vuoto_interp"),
                 "leva_azione": _t("fc_vuoto_leva"),
                 "spiegazione": _t("fc_vuoto_spieg")}
-    costo_totale = 0.0; voci = []; mancanti = 0
+    costo_tot = 0.0; voci = []; senza_prezzo = 0; senza_quantita = 0
     for i in ingredienti:
-        if not isinstance(i, dict): continue
+        if not isinstance(i, dict):
+            continue
         nome = i.get("nome", "?")
-        try: grammi = float(str(i.get("grammi", 0)).replace(",", "."))
-        except Exception: grammi = 0
-        pk = i.get("prezzo_kg")
-        try: pk = float(str(pk).replace(",", ".")) if pk not in (None, "") else None
-        except Exception: pk = None
-        if pk is not None and grammi > 0:
-            costo = (grammi / 1000.0) * pk
-            costo_totale += costo
-            voci.append({"nome": nome, "grammi": grammi, "prezzo_kg": pk, "costo": round(costo, 3)})
+        unita = str(i.get("unita_prezzo") or "kg").strip().lower()
+        if unita not in R.UNITA_PREZZO:
+            unita = "kg"
+        q = _num_o_none(i.get("quantita") if i.get("quantita") not in (None, "") else i.get("grammi"))
+        pz = _num_o_none(i.get("prezzo") if i.get("prezzo") not in (None, "") else i.get("prezzo_kg"))
+        sc = _num_o_none(i.get("scarto_perc")) or 0.0
+        voce = {"nome": nome, "quantita": q, "unita_prezzo": unita}
+        if unita == "kg":
+            voce["grammi"] = q if q is not None else 0
+        if pz is not None:
+            voce["prezzo"] = pz
+            if unita == "kg":
+                voce["prezzo_kg"] = pz
+        if sc:
+            voce["scarto_perc"] = sc
+        if pz is None:
+            voce["costo"] = None; voce["mancante"] = "prezzo"; voce["nota"] = _t("fc_senza_prezzo")
+            senza_prezzo += 1
+        elif q is None or q <= 0:
+            voce["costo"] = None; voce["mancante"] = "quantita"; voce["nota"] = _t("fc_senza_quantita")
+            senza_quantita += 1
         else:
-            voci.append({"nome": nome, "grammi": grammi, "costo": None, "nota": _t("fc_senza_prezzo")})
-            mancanti += 1
-    costo_totale = round(costo_totale, 2)
-    out = {"calcolo": "food_cost_piatto", "costo_totale": costo_totale, "voci": voci,
-           "ingredienti_senza_prezzo": mancanti,
-           "spiegazione": _t("fc_spieg", c=f"{costo_totale:.2f}")}
-    if prezzo_vendita:
-        try:
-            pv = float(prezzo_vendita)
-            if pv > 0:
-                pct = round(100 * costo_totale / pv, 1)
-                out["prezzo_vendita"] = pv
-                out["food_cost_perc"] = pct
-                out["margine_lordo"] = round(pv - costo_totale, 2)
-                _f, out["interpretazione"], out["leva_azione"] = _giudizio_food_cost(pct)
-                out["nota"] = _t("fc_nota")
-        except Exception:
-            pass
+            base = q / 1000.0 if unita in ("kg", "l") else q
+            lordo = base / (1 - sc / 100.0)          # quanto compri per avere la quantità usata
+            costo = lordo * pz
+            costo_tot += costo
+            voce["costo"] = _arr(costo, 3)
+            if sc:
+                voce["quantita_acquistata"] = _arr(lordo * (1000.0 if unita in ("kg", "l") else 1.0), 1)
+        voci.append(voce)
+    p = _num_o_none(porzioni)
+    p = p if (p is not None and p > 0) else 1.0
+    costo_porz = costo_tot / p
+    mancanti = senza_prezzo + senza_quantita
+    out = {"calcolo": "food_cost_piatto", "costo_totale": _arr(costo_tot, 2), "voci": voci,
+           "ingredienti_senza_prezzo": senza_prezzo, "ingredienti_senza_quantita": senza_quantita,
+           "righe_contate": len(voci) - mancanti, "righe_totali": len(voci),
+           "porzioni": int(p) if float(p).is_integer() else p,
+           "costo_porzione": _arr(costo_porz, 2),
+           "parziale": mancanti > 0,
+           "spiegazione": _t("fc_spieg", c=f"{_arr(costo_tot, 2):.2f}")}
+    if p != 1:
+        out["spiegazione"] += " " + _t("fc_spieg_porz", p=f"{p:g}", c=f"{_arr(costo_porz, 2):.2f}")
+    if mancanti:
+        out["spiegazione"] += " " + _t("fc_parziale", n=mancanti, m=len(voci))
+    pv = _num_o_none(prezzo_vendita)
+    if pv is not None and pv > 0:
+        iva_incl = _bool_o_none(iva_inclusa)
+        netto = pv
+        out["prezzo_vendita"] = pv
+        if iva_incl is True:
+            iva = _num_o_none(iva_perc)
+            iva = R.IVA_SOMMINISTRAZIONE_PERC if iva is None else iva
+            netto = pv / (1 + iva / 100.0)
+            out["iva_inclusa"] = True; out["iva_perc"] = iva
+            out["prezzo_netto"] = _arr(netto, 2)
+            out["fonte"] = _t("fc_fonte_iva", i=f"{iva:g}", p=f"{R.IVA_SOMMINISTRAZIONE_PERC:g}",
+                              f=R.FONTE_IVA_SOMMINISTRAZIONE)
+        elif iva_incl is False:
+            out["iva_inclusa"] = False
+            out["prezzo_netto"] = _arr(netto, 2)
+        pct = _arr(100 * costo_porz / netto, 1)
+        marg = _arr(netto - costo_porz, 2)
+        if mancanti:
+            out["food_cost_perc_minimo"] = pct
+            out["margine_massimo"] = marg
+            out["interpretazione"] = _t("fc_parziale_interp", p=f"{pct:g}", n=mancanti)
+            out["leva_azione"] = _t("fc_parziale_leva")
+        else:
+            out["food_cost_perc"] = pct
+            out["margine_lordo"] = marg
+            _f, out["interpretazione"], out["leva_azione"] = _giudizio_food_cost(pct)
+        out["nota"] = _t("fc_nota")
     return out
 
 
@@ -940,13 +1048,22 @@ def esegui(nome: str, parametri: dict, lang=None) -> dict:
     msg = R.controlla_ingressi(nome, parametri, lingua)
     if msg:
         return {"errore": msg, "lingua": lingua}
+    # PR errori-generici. Parametri che non corrispondono alla firma del calcolo: messaggio VOLUTO
+    # per chi chiama (quali parametri servono), senza il testo dell'eccezione di Python.
+    try:
+        _firma = inspect.signature(fn)
+        _firma.bind(**parametri)
+    except TypeError:
+        return {"errore": _t("param_errati", n=nome, e=_t("param_attesi", p=", ".join(_firma.parameters))),
+                "lingua": lingua}
     try:
         r = fn(**parametri)
         r = _interpreta(nome, r)
-    except TypeError as e:
-        return {"errore": _t("param_errati", n=nome, e=e), "lingua": lingua}
     except Exception as e:
-        return {"errore": str(e), "lingua": lingua}
+        # eccezione INATTESA durante il calcolo: al client il messaggio generico col codice di
+        # riferimento; il dettaglio solo nel log del server (errori_interni)
+        from errori_interni import testo_errore
+        return {"errore": testo_errore(e, lang=lingua, contesto="calcolo " + str(nome)[:40]), "lingua": lingua}
     if isinstance(r, dict):
         if "errore" not in r:
             avvisi = R.avvisi_insoliti(nome, r, parametri, lingua)

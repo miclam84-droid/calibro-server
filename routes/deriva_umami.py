@@ -19,6 +19,7 @@
 # salvo &supera_manuale=1). DRY-RUN di default; con &esegui=1 scrive in transazione
 # con backup in _backup_umami_derivati.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import csv
 import json
@@ -391,7 +392,7 @@ def deriva_umami():
                 conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
 
 
 @bp_umami.route("/admin/ripristina-umami", methods=["GET", "POST"])
@@ -520,4 +521,4 @@ def ripristina_umami():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500

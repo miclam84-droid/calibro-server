@@ -961,20 +961,75 @@
     // Carta drink → drink cost (dosi ml). Carta cibo/forno → food cost (grammi).
     if (strumDisc() === "bar") { strumDrinkCost(); return; }
     out.innerHTML = '<div class="strum-box"><div class="strum-lab">◇ ' + L({ it: "Food cost della carta", en: "Card food cost", es: "Food cost de la carta" }) + '</div><div class="strum-fonte" id="strum-fc-body">' + L({ it: "Calcolo…", en: "Computing…", es: "Calculando…" }) + "</div></div>";
-    var payload = voci.map(function (v) { return { nome: v.nome, ingredienti: v.ingredienti || [] }; });
+    // PR food-cost-piatto: la descrizione va al server, che ne legge le grammature scritte
+    // («spaghetti 100 g, pomodoro 150 g») quando la voce non ha dosi dalle preparazioni.
+    var payload = voci.map(function (v) { return { nome: v.nome, ingredienti: v.ingredienti || [], descrizione: v.descrizione || "" }; });
     strumPost("/v1/menu/food-cost", { voci: payload }, true).then(function (j) {
       var body = $("strum-fc-body"); if (!body) return;
       var vv = (j && j.voci) || [];
-      var rows = vv.map(function (x) {
-        var cost = (x.costo != null) ? ("€ " + Number(x.costo).toFixed(2)) : "—";
-        var sotto = (x.costo != null)
-          ? (x.fonte === "tuo" ? L({ it: "prezzi tuoi", en: "your prices", es: "tus precios" }) : x.fonte === "misto" ? L({ it: "prezzi misti", en: "mixed prices", es: "precios mixtos" }) : L({ it: "prezzi di riferimento (orientativi)", en: "reference prices (indicative)", es: "precios de referencia" }))
-          : (x.stato === "senza_grammature" ? L({ it: "serve una preparazione profilata con le dosi", en: "needs a profiled preparation with amounts", es: "necesita una preparación perfilada con dosis" }) : L({ it: "prezzi insufficienti per un calcolo onesto", en: "not enough prices for an honest calc", es: "precios insuficientes para un cálculo honesto" }));
-        return '<div class="strum-item"><span class="n">' + esc(x.nome) + ' — <span class="b">' + cost + '</span></span><div class="m">' + esc(sotto) + "</div></div>";
-      }).join("");
+      var rows = vv.map(function (x, i) { return fcVoceHtml(x, voci[i] || {}); }).join("");
       var tot = (j.totale_calcolato != null) ? ('<div class="strum-lab" style="margin-top:11px">' + L({ it: "Totale voci calcolabili: ", en: "Total of computable items: ", es: "Total de elementos calculables: " }) + "€ " + Number(j.totale_calcolato).toFixed(2) + " · " + j.n_calcolate + "/" + j.n_voci + "</div>") : "";
       body.innerHTML = rows + tot + '<div class="strum-fonte">' + esc(j.fonte || "") + ". " + L({ it: "Dove manca un prezzo o una dose, è dichiarato — mai inventato.", en: "Where a price or amount is missing, it's declared — never invented.", es: "Donde falta un precio o una dosis, se declara — nunca se inventa." }) + "</div>";
     }).catch(function () { var body = $("strum-fc-body"); if (body) body.textContent = L({ it: "Non raggiungibile ora.", en: "Unreachable now.", es: "No disponible." }); });
+  }
+  // € con la virgola in IT/ES
+  function fcEur(x, riga) { var n = Number(x); var t = (riga && n > 0 && n < 0.01) ? n.toFixed(3) : n.toFixed(2); return "€ " + (lang() === "en" ? t : t.replace(".", ",")); }
+  function fcNum(x) { var t = String(Math.round(Number(x) * 100) / 100); return lang() === "en" ? t : t.replace(".", ","); }
+  // riga del Menu → riga del calcolatore: quantità nell'unità del prezzo (g ↔ €/kg, ml ↔ €/l, pezzi ↔ €/pezzo)
+  function fcRigaCalcolatore(r) {
+    var q = parseFloat(String(r.quantita == null ? "" : r.quantita).replace(",", "."));
+    var u = String(r.unita || "").toLowerCase();
+    if (!isFinite(q)) return { n: r.nome, q: null, u: "kg" };
+    if (u === "kg") return { n: r.nome, q: q * 1000, u: "kg" };
+    if (u === "ml") return { n: r.nome, q: q, u: "l" };
+    if (u === "cl") return { n: r.nome, q: q * 10, u: "l" };
+    if (u === "l") return { n: r.nome, q: q * 1000, u: "l" };
+    if (u === "pz") return { n: r.nome, q: q, u: "pz" };
+    if (u === "g" || u === "gr") return { n: r.nome, q: q, u: "kg" };
+    return { n: r.nome, q: null, u: "kg" };   // unità non chiara: la quantità la rimette l'utente
+  }
+  function fcPrezzoVoce(p) {
+    var t = String(p || "").replace(/[^0-9.,]/g, "").replace(",", ".");
+    var n = parseFloat(t);
+    return (isFinite(n) && n > 0) ? n : null;
+  }
+  // link al calcolatore con le righe precompilate (nell'hash: non va al server). Nessun prezzo
+  // di riferimento viene copiato: i prezzi li mette l'utente (o arrivano dal suo listino).
+  function fcLinkCalcolatore(x, v) {
+    var righe = (x.righe || []).map(fcRigaCalcolatore);
+    if (!righe.length) {
+      righe = (v.ingredienti || []).map(function (i) { return { n: (typeof i === "string" ? i : (i && i.nome) || ""), q: null, u: "kg" }; })
+        .filter(function (r) { return r.n; });
+    }
+    var d = { n: v.nome || x.nome || "", r: righe.slice(0, 40) };
+    var pv = fcPrezzoVoce(v.prezzo); if (pv != null) d.pv = pv;
+    return "/banco/food-cost#d=" + encodeURIComponent(JSON.stringify(d));
+  }
+  function fcVoceHtml(x, v) {
+    var cost = (x.costo != null) ? fcEur(x.costo) : "—";
+    var fonteTxt = x.fonte === "tuo" ? L({ it: "prezzi tuoi", en: "your prices", es: "tus precios" })
+      : x.fonte === "misto" ? L({ it: "prezzi misti", en: "mixed prices", es: "precios mixtos" })
+      : L({ it: "prezzi di riferimento (orientativi)", en: "reference prices (indicative)", es: "precios de referencia" });
+    var sotto = [];
+    if (x.costo != null) {
+      sotto.push(fonteTxt);
+      if (x.parziale) sotto.push(L({ it: "parziale: ", en: "partial: ", es: "parcial: " }) + x.righe_con_costo + "/" + x.righe_totali + " " + L({ it: "righe con prezzo e quantità", en: "lines with price and amount", es: "líneas con precio y cantidad" }));
+    } else if (x.stato === "senza_grammature") {
+      sotto.push(L({ it: "Nessuna dose: scrivi le grammature nella descrizione (es. «spaghetti 100 g, pomodoro 150 g»), oppure apri il calcolatore qui sotto.", en: "No amounts: write them in the description (e.g. «spaghetti 100 g, tomato 150 g»), or open the calculator below.", es: "Sin dosis: escríbelas en la descripción (p. ej. «espaguetis 100 g, tomate 150 g»), o abre la calculadora abajo." }));
+    } else {
+      sotto.push(L({ it: "prezzi insufficienti per un calcolo onesto", en: "not enough prices for an honest calc", es: "precios insuficientes para un cálculo honesto" }));
+      if (x.costo_parziale != null) sotto.push(L({ it: "totale parziale, solo le righe con prezzo: ", en: "partial total, priced lines only: ", es: "total parcial, solo las líneas con precio: " }) + fcEur(x.costo_parziale) + " — " + L({ it: "non è il costo del piatto", en: "not the dish cost", es: "no es el costo del plato" }));
+    }
+    if (x.grammature_da_descrizione) sotto.push(L({ it: "dosi lette dalla descrizione", en: "amounts read from the description", es: "dosis leídas de la descripción" }));
+    var dett = (x.righe || []).map(function (r) {
+      var q = (r.quantita != null && r.quantita !== "") ? (" " + fcNum(r.quantita) + (r.unita ? " " + r.unita : "")) : "";
+      var dx = (r.costo != null) ? fcEur(r.costo, true)
+        : (r.mancante === "prezzo" ? L({ it: "prezzo mancante", en: "price missing", es: "falta el precio" }) : L({ it: "quantità mancante", en: "amount missing", es: "falta la cantidad" }));
+      return "<li>" + esc(r.nome) + esc(q) + " · " + '<span class="' + (r.costo != null ? "fc-ok" : "fc-manca") + '">' + esc(dx) + "</span></li>";
+    }).join("");
+    var link = '<a class="strum-link" href="' + esc(fcLinkCalcolatore(x, v)) + '">' + L({ it: "Apri nel calcolatore (righe precompilate) →", en: "Open in the calculator (lines pre-filled) →", es: "Abrir en la calculadora (líneas rellenadas) →" }) + "</a>";
+    return '<div class="strum-item fc-voce"><span class="n">' + esc(x.nome) + ' — <span class="b">' + cost + '</span></span><div class="m">' + esc(sotto.join(" · ")) + "</div>" +
+      (dett ? '<ul class="fc-righe">' + dett + "</ul>" : "") + '<div class="m">' + link + "</div></div>";
   }
 
   /* ─── NAMING: proponi un nome di fantasia dagli ingredienti (descrizione) ─── */

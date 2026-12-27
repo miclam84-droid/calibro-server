@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Calcolatori per il banco: idratazione, estrazione del caffè, lievitazione e temperatura, vino, resa. Conti fatti con formule, e per ogni regola la sua fonte.">
+<meta name="description" content="Calcolatori per il banco: food cost di un piatto, idratazione, estrazione del caffè, lievitazione e temperatura, vino, resa. Conti fatti con formule, e per ogni regola la sua fonte.">
 <title>Banco · Calcolatori · Matter Bench</title>
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <script>
@@ -98,7 +98,13 @@ footer b{color:var(--ink); font-weight:600}
     <p class="regola" data-i18n-html="regola">Scegli il calcolo e metti i tuoi dati. Il conto lo fa una formula, non l'AI. Accanto al risultato trovi <b>da dove viene il numero</b>: una fonte, un modello o una stima di mestiere.</p>
   </header>
 
-  <a href="/banco/profilo" style="display:block; margin:14px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
+  <a href="/banco/food-cost" id="card-food-cost" style="display:block; margin:14px 0 4px; padding:14px 16px; border:1px solid var(--verde); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
+    <span style="font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)" data-i18n="c_fc_lbl">Cucina · Food cost</span>
+    <span style="display:block; margin-top:3px; font-weight:600" data-i18n="c_fc_t">Food cost di un piatto →</span>
+    <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)" data-i18n="c_fc_d">Ingredienti, quantità e prezzi d'acquisto: costo a porzione, food cost % e margine, con l'IVA dichiarata.</span>
+  </a>
+
+  <a href="/banco/profilo" style="display:block; margin:10px 0 4px; padding:14px 16px; border:1px solid var(--riga); border-radius:12px; background:var(--surface); color:var(--ink); text-decoration:none; box-shadow:var(--shadow)">
     <span style="font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-soft)" data-i18n="c_profilo_lbl">Memoria del banco</span>
     <span style="display:block; margin-top:3px; font-weight:600" data-i18n="c_profilo_t">Il tuo Profilo Tecnico →</span>
     <span style="display:block; margin-top:2px; font-size:13px; color:var(--ink-soft)" data-i18n="c_profilo_d">Registra una misura e, dopo tre prove dello stesso fenomeno, Matter ti mostra il tuo pattern.</span>
@@ -150,6 +156,9 @@ window.I18N_DICT = {
   c_profilo_lbl:{it:"Memoria del banco", en:"Bench memory", es:"Memoria de la mesa"},
   c_profilo_t:{it:"Il tuo Profilo Tecnico →", en:"Your Technical Profile →", es:"Tu Perfil Técnico →"},
   c_profilo_d:{it:"Registra una misura e, dopo tre prove dello stesso fenomeno, Matter ti mostra il tuo pattern.", en:"Record a measurement and, after three trials of the same phenomenon, Matter shows you your pattern.", es:"Registra una medición y, tras tres pruebas del mismo fenómeno, Matter te muestra tu patrón."},
+  c_fc_lbl:{it:"Cucina · Food cost", en:"Kitchen · Food cost", es:"Cocina · Food cost"},
+  c_fc_t:{it:"Food cost di un piatto →", en:"Dish food cost →", es:"Food cost de un plato →"},
+  c_fc_d:{it:"Ingredienti, quantità e prezzi d'acquisto: costo a porzione, food cost % e margine, con l'IVA dichiarata.", en:"Ingredients, amounts and purchase prices: cost per portion, food cost % and margin, with VAT declared.", es:"Ingredientes, cantidades y precios de compra: costo por porción, food cost % y margen, con el IVA declarado."},
   c_conv_lbl:{it:"Conversioni", en:"Conversions", es:"Conversiones"},
   c_conv_t:{it:"Densità e calo peso →", en:"Density & cooking loss →", es:"Densidad y merma de peso →"},
   c_conv_d:{it:"g ⇄ ml coi pesi reali (il miele non pesa 1,0) e peso cotto dal crudo. Per food cost e porzioni giuste.", en:"g ⇄ ml with real weights (honey isn't 1.0) and cooked weight from raw. For food cost and right portions.", es:"g ⇄ ml con pesos reales (la miel no pesa 1,0) y peso cocido desde crudo. Para food cost y porciones justas."}
@@ -408,7 +417,9 @@ menu();
 // FASE 1: apertura diretta dalla home (#c=<id>). L'hash non viene inviato al server.
 function _apriDaHash(){
   const m=(location.hash||'').match(/^#c=([a-z0-9_]+)$/);
-  if(!m) return; const c=CALC.find(x=>x.id===m[1]); if(c){ apri(c); setTimeout(()=>{ try{ $form.scrollIntoView({block:'start'}); }catch(e){} },50); }
+  if(!m) return;
+  // il food cost di un piatto ha la sua pagina (righe ingrediente): ci si arriva anche da qui
+  if(m[1]==='food_cost_piatto'){ location.replace('/banco/food-cost'); return; } const c=CALC.find(x=>x.id===m[1]); if(c){ apri(c); setTimeout(()=>{ try{ $form.scrollIntoView({block:'start'}); }catch(e){} },50); }
 }
 _apriDaHash(); window.addEventListener('hashchange', _apriDaHash);
 </script>

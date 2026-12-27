@@ -193,6 +193,43 @@ function _plMotivoNv(v, L){
   return pezzi.join('; ');
 }
 window._plMotivoNv=_plMotivoNv;
+// Food cost mancante (giro 23/12): al posto di «n.d.» il MOTIVO, come nel calcolatore (#842):
+// prezzo mancante / dose mancante, con le righe e il totale PARZIALE dichiarato come tale.
+var _PL_FC_T={
+  it:{ prezzo_mancante:'prezzo mancante', dose_mancante:'dose mancante', dose_e_prezzo_mancanti:'dose e prezzo mancanti',
+       troppo_pochi_dati:'dati insufficienti', senza_ingredienti:'ingredienti mancanti',
+       senza_prezzo:'senza prezzo', senza_dose:'senza dose', parziale:'totale parziale, solo le righe con prezzo e dose',
+       non_costo:'non è il costo del piatto', altri:'altri',
+       legenda:'Food cost reale dagli ingredienti · <b>*</b> = parziale (alcune righe senza prezzo o dose) · dove il costo manca è scritto perché: <b>prezzo mancante</b> o <b>dose mancante</b>. Prezzi: il tuo listino quando c&#39;è, altrimenti nodi del grafo + ISMEA 2024-2025 (orientativi). Vedi l&#39;analisi per la fonte.',
+       an_senza:'Senza food cost', an_portate:'Portata corretta', an_portate_v:function(n,f){ return n+' piatti'+(f?' ('+f+' basi o salse fuori dal menu)':''); } },
+  en:{ prezzo_mancante:'price missing', dose_mancante:'amount missing', dose_e_prezzo_mancanti:'amount and price missing',
+       troppo_pochi_dati:'not enough data', senza_ingredienti:'ingredients missing',
+       senza_prezzo:'no price', senza_dose:'no amount', parziale:'partial total, only lines with price and amount',
+       non_costo:'not the dish cost', altri:'more',
+       legenda:'Real food cost from the ingredients · <b>*</b> = partial (some lines without price or amount) · where the cost is missing, the reason is shown: <b>price missing</b> or <b>amount missing</b>. Prices: your price list when there is one, otherwise graph nodes + ISMEA 2024-2025 (indicative). See the analysis for the source.',
+       an_senza:'Without food cost', an_portate:'Course corrected', an_portate_v:function(n,f){ return n+' dishes'+(f?' ('+f+' bases or sauces left out of the menu)':''); } },
+  es:{ prezzo_mancante:'falta el precio', dose_mancante:'falta la cantidad', dose_e_prezzo_mancanti:'faltan cantidad y precio',
+       troppo_pochi_dati:'datos insuficientes', senza_ingredienti:'faltan los ingredientes',
+       senza_prezzo:'sin precio', senza_dose:'sin cantidad', parziale:'total parcial, solo las líneas con precio y cantidad',
+       non_costo:'no es el costo del plato', altri:'más',
+       legenda:'Food cost real de los ingredientes · <b>*</b> = parcial (algunas líneas sin precio o cantidad) · donde falta el costo se indica por qué: <b>falta el precio</b> o <b>falta la cantidad</b>. Precios: tu lista cuando la hay, si no nodos del grafo + ISMEA 2024-2025 (orientativos). Mira el análisis para la fuente.',
+       an_senza:'Sin food cost', an_portate:'Plato recolocado', an_portate_v:function(n,f){ return n+' platos'+(f?' ('+f+' bases o salsas fuera del menú)':''); } }
+};
+window._PL_FC_T=_PL_FC_T;
+function _plElenco(lista, T){
+  lista=lista||[]; if(!lista.length) return '';
+  return lista.slice(0,3).join(', ')+(lista.length>3?' (+'+(lista.length-3)+' '+T.altri+')':'');
+}
+// etichetta al posto del costo e riga del perché, per un piatto senza food cost
+function _plFcMancante(sp, L){
+  var T=_PL_FC_T[L]||_PL_FC_T.it;
+  var etichetta=T[sp.food_cost_motivo]||T.troppo_pochi_dati, pezzi=[];
+  if((sp.food_cost_senza_prezzo||[]).length) pezzi.push(T.senza_prezzo+': '+_plElenco(sp.food_cost_senza_prezzo, T));
+  if((sp.food_cost_senza_dose||[]).length) pezzi.push(T.senza_dose+': '+_plElenco(sp.food_cost_senza_dose, T));
+  if(sp.food_cost_totale_parziale!=null) pezzi.push(T.parziale+' '+_plEuro(sp.food_cost_totale_parziale)+' — '+T.non_costo);
+  return { etichetta:etichetta, perche:pezzi.join(' · ') };
+}
+window._plFcMancante=_plFcMancante;
 function _plInterruttore(){
   var T=_PL_ALL_T[_plLingua()];
   return '<label class="pl-rigorosa"><input type="checkbox" id="pl-rigorosa"'+(_pl.rigorosa?' checked':'')+'>'
@@ -220,10 +257,13 @@ function _plStep3(){
     // food cost REALE: null = nessun prezzo disponibile (dichiarato, non riempito); * = parziale
     var fcGiornoTxt=(g.food_cost_giorno!=null? '€'+g.food_cost_giorno+(g.food_cost_giorno_parziale?'*':'') : 'n.d.');
     var piatti=(g.slot_piatti||[]).map(function(sp){
-      var fcP=(sp.food_cost_teorico!=null? '€'+sp.food_cost_teorico+(sp.food_cost_parziale?'*':'') : 'n.d.');
+      var fcP, fcPerche='';
+      if(sp.food_cost_teorico!=null){ fcP='€'+sp.food_cost_teorico+(sp.food_cost_parziale?'*':''); }
+      else { var fm=_plFcMancante(sp, L); fcP='<span class="pl-fc-manca">'+e(fm.etichetta)+'</span>';
+             if(fm.perche) fcPerche='<div class="pl-fc-perche" lang="'+L+'">'+e(fm.perche)+'</div>'; }
       var nv=(sp.allergeni_stato==='non_verificata')
         ? '<div class="pl-nv"><span class="pl-nv-segno">'+T.segno+'</span> <span class="pl-nv-motivo">'+e(_plMotivoNv(sp.allergeni_verifica, L))+'</span></div>' : '';
-      return '<div class="pl-piatto'+(nv?' pl-piatto-nv':'')+'"><span class="pl-piatto-portata">'+e(sp.portata)+'</span><span class="pl-piatto-nome">'+e(sp.nome||'')+'</span><span class="pl-piatto-fc">'+fcP+'</span>'+nv+'</div>';
+      return '<div class="pl-piatto'+(nv?' pl-piatto-nv':'')+'"><span class="pl-piatto-portata">'+e(sp.portata)+'</span><span class="pl-piatto-nome">'+e(sp.nome||'')+'</span><span class="pl-piatto-fc">'+fcP+'</span>'+fcPerche+nv+'</div>';
     }).join('');
     return '<div class="pl-giorno'+(g.sfora_budget?' sfora':'')+'">'
       + '<div class="pl-giorno-top"><span class="pl-giorno-n">Giorno '+g.giorno_index+'</span><span class="pl-giorno-fc'+(g.sfora_budget?' sfora':'')+'">'+fcGiornoTxt+'</span></div>'
@@ -233,7 +273,7 @@ function _plStep3(){
     + '<div class="pl-cal-sommario">'+_pl.slot.length+' portate/giorno · '+(_pl.budget!=null?'target €'+_pl.budget:'nessun budget')+'</div>'
     + rigaAll
     + '<div class="pl-cal">'+giorni+'</div>'
-    + '<div class="pl-cal-nota" style="font-size:11.5px;opacity:.7;margin:6px 2px 12px;line-height:1.5">Food cost reale dagli ingredienti · <b>*</b> = parziale (alcuni ingredienti senza prezzo) · <b>n.d.</b> = prezzi non disponibili. Prezzi: il tuo listino quando c&#39;è, altrimenti nodi del grafo + ISMEA 2024-2025 (orientativi). Vedi l&#39;analisi per la fonte.</div>'
+    + '<div class="pl-cal-nota" lang="'+L+'" style="font-size:11.5px;opacity:.7;margin:6px 2px 12px;line-height:1.5">'+(_PL_FC_T[L]||_PL_FC_T.it).legenda+'</div>'
     + '<button class="pl-genera-btn" onclick="_plGenera()">↻ Rigenera</button>'
     + '<button class="pl-analisi-btn" onclick="_plStep(4)">Vedi l\'analisi →</button>'
     + '<button class="pl-ottimizza-btn" onclick="_plOttimizza()">◎ Ottimizza con Matter</button>';
@@ -241,7 +281,9 @@ function _plStep3(){
 
 // ── SCHERMATA 4: ANALISI ──
 function _plStep4(){
-  var e=_escV, d=_pl.risposta||{}, a=d.analisi||{};
+  var e=_escV, d=_pl.risposta||{}, a=d.analisi||{}, L=_plLingua(), TF=_PL_FC_T[L]||_PL_FC_T.it;
+  var pc=(d.meta_config||{}).portate_corrette||{};
+  var perMot=a.food_cost_senza_per_motivo||{}, motTxt=Object.keys(perMot).map(function(k){ return perMot[k]+' '+(TF[k]||k); }).join(', ');
   var righe=[
     ['Piatti totali', a.n_piatti_totali!=null?a.n_piatti_totali:'—', false],
     ['Piatti unici (varietà)', a.piatti_unici!=null?a.piatti_unici:'—', false],
@@ -250,6 +292,8 @@ function _plStep4(){
     ['Piatti con food cost', (a.food_cost_piatti_con_prezzo!=null? a.food_cost_piatti_con_prezzo+' su '+a.n_piatti_totali : '—'), false],
     ['Food cost parziale', (a.food_cost_piatti_parziali!=null? a.food_cost_piatti_parziali+' piatti' : '—'), false]
   ];
+  if(motTxt) righe.push([TF.an_senza, motTxt, false]);
+  if(pc.spostati) righe.push([TF.an_portate, TF.an_portate_v(pc.spostati, pc.fuori_dal_menu||0), false]);
   var fcFonte = a.food_cost_fonte || '';
   var varieta = (a.piatti_unici && a.n_piatti_totali) ? Math.round(a.piatti_unici/a.n_piatti_totali*100) : null;
   return '<div class="pl-head pl-head3"><span class="pl-eyebrow">◎ L\'ANALISI</span></div>'

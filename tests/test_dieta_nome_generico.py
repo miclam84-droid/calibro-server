@@ -87,11 +87,13 @@ def test_esclusione_vegano_scritta_nella_riga_del_nome(nome):
 
 
 @pytest.mark.parametrize("ingredienti", [
-    ["lasagne"], ["cornetto"], ["croissant"], ["babà"], ["baba"], ["pastiera"],
+    ["lasagne"], ["cornetto"], ["croissant"], ["babà"], ["pastiera"],
     ["panettone"], ["pandoro"], ["colomba"], ["pesto"],
 ])
 def test_vegetariano_resta_vero_dove_corretto(ingredienti):
-    # l'esclusione del vegano per nome non tocca il vegetariano
+    # l'esclusione del vegano per nome non tocca il vegetariano.
+    # (ramo diete-conservative: tolto «baba» senza accento, che l'analisi allergeni non
+    # riconosce: ora è «non determinabile» per ogni regime, vedi test_dieta_conservativa.py)
     assert _f(ingredienti)["vegetariano"] is True
 
 
@@ -105,19 +107,26 @@ def test_nessuna_regola_generale_lattosio_implica_non_vegano(monkeypatch):
     import re
     monkeypatch.setattr(allergeni, "_COMPOSIZIONE_IGNOTA_DIETA",
                         ((re.compile(r"\bprova\b"), ("senza_lattosio",)),), raising=False)
+    # ramo diete-conservative: «prova» non è riconosciuto e da solo darebbe «non determinabile»;
+    # qui si isola la riga del nome, come nel test seguente
+    monkeypatch.setattr(allergeni, "analizza_allergeni", lambda *a, **k: _VUOTO)
     d = _f(["prova"])
     assert d["senza_lattosio"] is False
     assert d["vegano"] is True
 
 
 def test_nessuna_regola_generale_vegetariano_senza_riga(monkeypatch):
-    # un nome che nega SOLO «vegetariano» (senza «vegano» nella riga) non tocca il vegano:
-    # il vegano si toglie solo dove la riga del nome lo dice
+    # CAMBIATO dal ramo diete-conservative: prima un nome che negava SOLO «vegetariano» lasciava
+    # il vegano vero (e con «vegetariano or vegano» rimetteva a vero anche il vegetariano, cioè
+    # la riga non aveva effetto). Ora un regime non vegetariano non può essere vegano: è
+    # un'implicazione logica, non una regola euristica sul nome. Le righe vere della tabella
+    # negano sempre anche il vegano, quindi sui dati non cambia nulla.
     import re
     monkeypatch.setattr(allergeni, "_COMPOSIZIONE_IGNOTA_DIETA",
                         ((re.compile(r"\bprova\b"), ("vegetariano",)),), raising=False)
     monkeypatch.setattr(allergeni, "analizza_allergeni", lambda *a, **k: _VUOTO)
-    assert _f(["prova"])["vegano"] is True
+    d = _f(["prova"])
+    assert d["vegetariano"] is False and d["vegano"] is False
 
 
 @pytest.mark.parametrize("nome", ["sfogliatella", "carbonara"])

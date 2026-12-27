@@ -103,6 +103,9 @@
   .h3p-sec a{font-weight:600; font-size:14px; color:var(--soft); text-decoration:none}
   .h3p-sec a:hover{color:var(--verde-testo)}
   @media(min-width:860px){ .calc4{grid-template-columns:repeat(4,1fr)} }
+  .calc4 .c4-largo{grid-column:1/-1}
+  .p3-sfoglia{margin-top:10px}
+  @media(min-width:860px){ .calc4.p3-sfoglia{grid-template-columns:1fr 1fr} }
   /* sezione Impara (audit 19/12; nome scelto dal revisore): tre schede, stessa forma dei calcolatori */
   .calc4.calc3 .c4:last-child{grid-column:1/-1}
   @media(min-width:860px){ .calc4.calc3{grid-template-columns:repeat(3,1fr)} .calc4.calc3 .c4:last-child{grid-column:auto} }
@@ -270,6 +273,7 @@
       <a class="c4" href="/banco/calcolatori#c=bilanciamento_sour"><span class="c4-n" data-i18n="c4_sour">Bilanciamento sour</span><span class="c4-d" data-i18n="c4_sour_d">Bar · acido e zucchero</span></a>
       <a class="c4" href="/banco/calcolatori#c=idratazione_pane"><span class="c4-n" data-i18n="c4_idra">Idratazione impasto</span><span class="c4-d" data-i18n="c4_idra_d">Forno · % acqua</span></a>
       <a class="c4" href="/banco/calcolatori#c=estrazione_caffe"><span class="c4-n" data-i18n="c4_caf">Estrazione caffè</span><span class="c4-d" data-i18n="c4_caf_d">Caffè · % estratto</span></a>
+      <a class="c4 c4-largo" href="/banco/food-cost"><span class="c4-n" data-i18n="c4_fc">Food cost di un piatto</span><span class="c4-d" data-i18n="c4_fc_d">Cucina · costo a porzione, food cost %, margine</span></a>
     </div>
   </section>
 
@@ -291,6 +295,12 @@
       </form>
       <div class="ac-drop" id="ac-drop" role="listbox" hidden></div>
     </div>
+    <!-- giro 23/12: Famiglie e Atlante della biodiversità si aprivano solo da URL (o da /lab/…).
+         Sono i due modi di SFOGLIARE gli ingredienti senza sapere cosa cercare: stanno qui. -->
+    <div class="calc4 p3-sfoglia">
+      <a class="c4" href="/famiglie"><span class="c4-n" data-i18n="n_famiglie">Famiglie</span><span class="c4-d" data-i18n="d_famiglie">gli ingredienti per categoria</span></a>
+      <a class="c4" href="/atlante"><span class="c4-n" data-i18n="n_atlante">Atlante biodiversità</span><span class="c4-d" data-i18n="d_atlante">la biodiversità, territorio per territorio</span></a>
+    </div>
     <a class="p3-link" href="/foto-nuovo" data-i18n="p_foto">Fotografa gli ingredienti →</a>
   </section>
 
@@ -305,6 +315,16 @@
     </div>
   </section>
 
+  <!-- PROGETTA (giro 23/12): il Planner non aveva nessun ingresso. Sta col Menu, che lascia la riga
+       degli strumenti secondari: sono i due strumenti per organizzare l'offerta. -->
+  <section class="porta3" aria-labelledby="p-progetta-h">
+    <h2 class="p3-h" id="p-progetta-h" data-i18n="grp_progetta">Progetta</h2>
+    <div class="calc4">
+      <a class="c4" href="/planner-nuovo"><span class="c4-n" data-i18n="n_planner">Planner</span><span class="c4-d" data-i18n="d_planner">calendarizza i menu per giorno</span></a>
+      <a class="c4" href="/menu-nuovo"><span class="c4-n" data-i18n="n_menu">Menu</span><span class="c4-d" data-i18n="d_menu">organizza le proposte</span></a>
+    </div>
+  </section>
+
   <!-- INSTALLA PWA (bar dismissibile; si auto-nasconde se gia' installata) -->
   <div class="pwa-bar" id="pwa-bar" hidden style="margin-top:20px">
     <span class="pwa-txt" data-i18n="pwa_txt">Installa Matter Bench sul telefono</span>
@@ -313,9 +333,8 @@
   </div>
 
   <!-- Strumenti secondari: in fase 3 diventano la pagina "Altri strumenti".
-       Fino ad allora due link diretti, per non lasciarli irraggiungibili. -->
+       Fino ad allora link diretti, per non lasciarli irraggiungibili (il Menu è salito in «Progetta»). -->
   <nav class="h3p-sec" aria-label="Altri strumenti" data-i18n-aria="altri_aria">
-    <a href="/menu-nuovo" data-i18n="n_menu">Menu</a>
     <a href="/protocolli-nuovo" data-i18n="n_protocolli">Protocolli</a>
     <a href="/help" data-i18n="guida">Guida</a>
   </nav>
@@ -337,6 +356,8 @@ window.I18N_DICT = {
   c4_idra_d: {it:"Forno · % acqua", en:"Bakery · % water", es:"Horno · % agua"},
   c4_caf: {it:"Estrazione caffè", en:"Coffee extraction", es:"Extracción de café"},
   c4_caf_d: {it:"Caffè · % estratto", en:"Coffee · % extracted", es:"Café · % extraído"},
+  c4_fc: {it:"Food cost di un piatto", en:"Dish food cost", es:"Food cost de un plato"},
+  c4_fc_d: {it:"Cucina · costo a porzione, food cost %, margine", en:"Kitchen · cost per portion, food cost %, margin", es:"Cocina · costo por porción, food cost %, margen"},
   p_chiedi: {it:"Chiedi", en:"Ask", es:"Pregunta"},
   chiedi_ph: {it:"Perché il sour è troppo dolce?", en:"Why is my sour too sweet?", es:"¿Por qué mi sour está demasiado dulce?"},
   chiedi_aria: {it:"La tua domanda a Matter", en:"Your question to Matter", es:"Tu pregunta a Matter"},
@@ -412,7 +433,10 @@ window.I18N_DICT = {
   n_protocolli: {it:"Protocolli", en:"Protocols", es:"Protocolos"},
   d_protocolli: {it:"la libreria del mestiere, coi numeri da tenere", en:"the craft library, with the numbers to hit", es:"la biblioteca del oficio, con los números a alcanzar"},
   n_impara: {it:"Impara", en:"Learn", es:"Aprende"},
-  n_atlante: {it:"Atlante", en:"Atlas", es:"Atlas"},
+  n_atlante: {it:"Atlante biodiversità", en:"Biodiversity atlas", es:"Atlas de biodiversidad"},
+  n_famiglie: {it:"Famiglie", en:"Families", es:"Familias"},
+  d_famiglie: {it:"gli ingredienti per categoria", en:"ingredients by category", es:"los ingredientes por categoría"},
+  grp_progetta: {it:"Progetta", en:"Plan", es:"Planifica"},
   d_atlante: {it:"la biodiversità, territorio per territorio", en:"biodiversity, region by region", es:"la biodiversidad, territorio por territorio"},
   d_impara: {it:"approfondisci le discipline", en:"deepen the disciplines", es:"profundiza en las disciplinas"},
   n_scienza: {it:"Scienza", en:"Science", es:"Ciencia"},

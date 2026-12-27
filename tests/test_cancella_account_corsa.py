@@ -163,16 +163,30 @@ def _segna_studiato(app, tok, uid):
         stato.segna_studiato("maillard")
 
 
-def _merge(app, tok, uid):
+def _si_dati_banco(app, tok, uid):
+    """Il «sì» che sposta sull'account misure del banco e stato dei fenomeni scritti da anonimo
+    (PR misure-consenso: al login non si sposta più niente da solo). Il token si verifica con
+    lo stesso risultato di PRIMA della cancellazione, anche dove la rotta lo legge da auth."""
+    dev = "4444444%d-4444-4444-8444-444444444444" % uid
     c = db._get_conn()
     cur = c.cursor()
     stato._init_tabella(cur)
     stato._init_banco(cur)
     cur.execute("INSERT INTO stato_fenomeni (chiave_tipo, chiave, fenomeno) VALUES ('device', %s, %s) "
-                "ON CONFLICT DO NOTHING", (DEV, f"fen-{uid}"))
+                "ON CONFLICT DO NOTHING", (dev, f"fen-{uid}"))
+    cur.execute("INSERT INTO misure_banco (chiave_tipo, chiave, fenomeno, valore) VALUES ('device', %s, 'ph', 3.2)",
+                (dev,))
     c.commit()
     c.close()
-    stato.merge_device_su_utente(DEV, uid)
+    originale = auth._utente_da_token
+    auth._utente_da_token = _convalida_di_prima
+    try:
+        h = {"X-Token": tok, "X-Device-Id": dev}
+        cl = app.test_client()
+        d = cl.get("/v1/quaderno2/dispositivo", headers=h).get_json()
+        cl.post("/v1/quaderno2/dispositivo/sposta", headers=h, json={"ids": d["ids"] + d["ids_banco"]})
+    finally:
+        auth._utente_da_token = originale
 
 
 def _gate_trial(app, tok):
@@ -185,7 +199,7 @@ SCRITTURE = {
     "stato_fenomeni /v1/misura": lambda app, tok, uid: _post(
         app, "/v1/misura", {"fenomeno": "maillard", "valore": 140}, tok),
     "stato_fenomeni segna_studiato": _segna_studiato,
-    "stato_fenomeni merge al login": _merge,
+    "stato_fenomeni + misure_banco: sì dal dispositivo": _si_dati_banco,
     "misure_banco /v1/banco/salva": lambda app, tok, uid: _post(
         app, "/v1/banco/salva", {"fenomeno": "ph", "valore": 3.2}, tok),
     "quaderno_record /v1/quaderno2/salva": lambda app, tok, uid: _post(

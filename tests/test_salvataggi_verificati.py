@@ -120,15 +120,23 @@ def _profilo(c, h):
     return [(p["fenomeno"], p["misure"]) for p in c.get("/v1/banco/profilo", headers=h).get_json()["profilo"]]
 
 
-def test_misure_da_anonimo_passano_sull_account_e_si_rileggono_col_token(ambiente):
+def test_misure_da_anonimo_passano_sull_account_col_si_e_si_rileggono_col_token(ambiente):
     c = ambiente["c"]
     _misure(c, _h(dev=DEV_A), (1.0, 1.1, 1.2))
     assert _profilo(c, _h(dev=DEV_A)) == [("Acidità", 3)]
 
-    tok_a = _iscrivi(ambiente, "a@prova.local", "password-a-123", DEV_A)   # unione al link di conferma
-    # col token (come ora /banco/profilo e /scienza) le misure ci sono…
+    tok_a = _iscrivi(ambiente, "a@prova.local", "password-a-123", DEV_A)
+    # PR misure-consenso: al link di conferma niente passa da solo; restano sul telefono…
+    assert _profilo(c, _h(dev=DEV_A, tok=tok_a)) == []
+    assert _profilo(c, _h(dev=DEV_A)) == [("Acidità", 3)]
+    # …finché l'utente non dice sì (la stessa domanda del Quaderno)
+    d = c.get("/v1/quaderno2/dispositivo", headers=_h(dev=DEV_A, tok=tok_a)).get_json()
+    assert d["misure"] == {"n": 3, "fenomeni": ["Acidità"], "altri": 0} and d["stati"] == {"n": 1}
+    r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(dev=DEV_A, tok=tok_a),
+               json={"ids": d["ids"] + d["ids_banco"]})
+    assert r.get_json() == {"ok": True, "spostate": 0, "spostate_misure": 3, "spostati_stati": 1, "restanti": 0}
+    # col token (come ora /banco/profilo e /scienza) le misure ci sono; col solo X-Device-Id no
     assert _profilo(c, _h(dev=DEV_A, tok=tok_a)) == [("Acidità", 3)]
-    # …col solo X-Device-Id no: per questo la pagina, senza token, dopo l'accesso sembrava vuota
     assert _profilo(c, _h(dev=DEV_A)) == []
     # stesso account da un altro telefono (accesso con password)
     r = c.post("/v1/auth/login", json={"email": "a@prova.local", "password": "password-a-123"},
@@ -181,7 +189,7 @@ def test_quaderno_salva_rilegge_archivia_e_passa_sull_account(ambiente):
     assert _titoli(c, _h(dev=DEV_A, tok=tok_a)) == []
     ids = c.get("/v1/quaderno2/dispositivo", headers=_h(dev=DEV_A, tok=tok_a)).get_json()["ids"]
     r = c.post("/v1/quaderno2/dispositivo/sposta", headers=_h(dev=DEV_A, tok=tok_a), json={"ids": ids})
-    assert r.get_json() == {"ok": True, "spostate": 1, "restanti": 0}
+    assert r.get_json() == {"ok": True, "spostate": 1, "spostate_misure": 0, "spostati_stati": 0, "restanti": 0}
     _nota(c, _h(dev=DEV_A, tok=tok_a), "Nota scritta da collegato")
     assert sorted(_titoli(c, _h(dev=DEV_A, tok=tok_a))) == ["Nota di A", "Nota scritta da collegato"]
     assert _titoli(c, _h(dev=DEV_A)) == []          # senza token (dopo «Esci») non si vedono

@@ -163,6 +163,7 @@
     },
     {
       "id": "prot-maionese-classica-emulsionata",
+      "gestito_da_lotto": "13",
       "variabile_critica": "velocità di aggiunta dell'olio (emulsione)",
       "bersaglio": {
         "valore": "emulsione",

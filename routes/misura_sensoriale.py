@@ -16,6 +16,7 @@
 # "5 ripetizioni della stessa persona" ≠ "5 valutatori": il riferimento condiviso
 # richiede valutatori distinti, non solo ripetizioni.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import json
 import uuid
 
@@ -230,7 +231,7 @@ def misura_salva():
             if conn: conn.rollback()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:160]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 
@@ -275,7 +276,7 @@ def misure_lista(ingrediente):
                 a["ultima"] = mod.isoformat()
         cur.close()
     except Exception as e:
-        return jsonify({"errore": str(e)[:160], "ingrediente": ingrediente, "misure": {}}), 500
+        return jsonify({"errore": _testo_errore(e), "ingrediente": ingrediente, "misure": {}}), 500
     finally:
         if conn: _chiudi(conn, pooled)
 

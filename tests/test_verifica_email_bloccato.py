@@ -312,6 +312,9 @@ def test_account_bloccato_login_reset_cifra_restano_chiusi(db, client, monkeypat
     assert r.status_code == 200
     assert db.uno("SELECT count(*) FROM reset_token") == 0 and client.email_inviate == []
     monkeypatch.setenv("MATTER_SERVICE_KEY", "chiave-servizio-finta")
+    # ponte email chiuso (25/12): l'email deve essere in elenco perché si arrivi al database;
+    # qui si verifica che anche in elenco l'account bloccato resti fuori (attivo=FALSE)
+    monkeypatch.setenv("MATTER_CIFRA_EMAIL_CONSENTITE", "bloccato@example.com")
     r = client.get("/prova/cifra", headers={"Authorization": "Bearer chiave-servizio-finta",
                                             "X-User-Email": "bloccato@example.com"})
     assert r.get_json()["user_id"] is None

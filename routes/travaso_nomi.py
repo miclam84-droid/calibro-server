@@ -19,6 +19,7 @@
 #   - niente invenzioni: se per un nodo non c'e' riga EN in ingredienti_nomi -> SALTA.
 #   - backup in _backup_travaso_nomi + transazione; DRY-RUN di default, scrive con &esegui=1.
 # ============================================================
+from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os
 import json
 
@@ -172,4 +173,4 @@ def travaso_nomi_en():
                 conn.rollback(); conn.close()
         except Exception:
             pass
-        return jsonify({"errore": str(e)[:200]}), 500
+        return jsonify({"errore": _testo_errore(e)}), 500
