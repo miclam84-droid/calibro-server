@@ -165,3 +165,45 @@ def test_n8_glutine_zero_per_cento_non_e_una_negazione_nota(nome):
     st = _stato(nome)
     assert "si" not in (st["vegano"], st["vegetariano"], st["senza_lattosio"]), (nome, st)
     assert _insuff(nome), nome
+
+
+# ── Verifica interna, giro 3 (2d434ab) ────────────────────────────────────────────────────
+@pytest.mark.parametrize("nome", ["biscotti scozzesi", "torta scozzese", "torta scozzese di frutta",
+                                  "shortbread scozzese", "porridge scozzese"])
+def test_p1a_dolci_scozzesi_non_vegani_ne_vegetariani(nome):
+    st = _stato(nome)
+    assert st["vegano"] != "si" and st["vegetariano"] != "si", (nome, st)
+    assert _insuff(nome), nome
+
+
+@pytest.mark.parametrize("nome", ["uova di quaglia alla scozzese", "uova di quaglia scozzesi",
+                                  "uovo di quaglia alla scozzese", "uova sode di quaglia alla scozzese",
+                                  "scotch quail eggs", "scotch quail egg", "Scotch Quail Eggs"])
+def test_p1b_uova_di_quaglia_alla_scozzese(nome):
+    assert {1, 3} <= _certi(nome) and 14 not in _certi(nome), nome
+    st = _stato(nome)
+    assert st["vegetariano"] == "no" and st["senza_glutine"] == "no", (nome, st)
+
+
+@pytest.mark.parametrize("nome", ["cozze scozzesi", "cozze alla scozzese", "cozze scozzese",
+                                  "cozze di Scozia", "spaghetti alle cozze scozzesi"])
+def test_p2a_cozze_scozzesi_restano_molluschi(nome):
+    # cade con la mutazione «togli i Molluschi a ogni nome con scozzes»
+    assert 14 in _certi(nome), nome
+    assert _stato(nome)["vegetariano"] == "no", nome
+
+
+def test_p2a_eccezione_scozzese_non_copre_le_cozze():
+    import os, sys
+    sys.path.insert(0, os.path.dirname(__file__))
+    import test_mai_meno_severo_master_congelato as T
+    for nome in ("cozze scozzesi", "cozze alla scozzese", "cozze scozzese"):
+        assert "-14" not in T._ammessi(nome), nome
+    assert "-14" in T._ammessi("whisky scozzese") and "-14" in T._ammessi("manzo scozzese")
+
+
+@pytest.mark.parametrize("nome", ["glutine di mais", "glutine di riso"])
+def test_p2b_glutine_di_mais_o_riso_resta_prudente(nome):
+    # limite dichiarato: il «glutine» di mais/riso non è nell'Allegato II, ma la parola «glutine» dà
+    # Glutine certo (falso positivo prudente) e il resto resta da verificare
+    assert 1 in _certi(nome) and _insuff(nome), nome

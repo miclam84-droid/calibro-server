@@ -1,10 +1,27 @@
+ 
+%
+'
+(
+)
+,
 , 
+-
+.
 /v1/allergeni/deduci
 /v1/dieta/deduci
 /v1/ricetta/r1/allergeni
+0
 0% glutine
+1
 2 uova
+3
 3uova
+5
+6
+7
+8
+9
+B
 Benedictine
 COZZE
 Cacciucco
@@ -19,8 +36,10 @@ El restaurador debe verificar y confirmar
 Focaccia
 Focaccia alle olive
 Focaccia genovese
+G
 Glen scozzese
 Grana Padano DOP
+I
 Il ristoratore deve verificare e confermare
 Insalata della casa
 Insalata di avocado
@@ -30,11 +49,13 @@ Japanese panko
 Lea & Perrins
 Linguine
 Mai Tai, Japanese cocktail
+P
 Paella
 Piatto
 Pollo al curry
 Polpette di melanzane
 Possibile
+R
 Ravioli di ricotta
 SENZA GLUTINE
 Scotch Egg
@@ -57,6 +78,7 @@ Worcester sauce
 Worcestershire sauce
 Zucchine ripiene
 Zucchine ripiene di riso
+a
 a basso contenuto di glutine
 a ridotto contenuto di glutine
 acciughe
@@ -118,6 +140,8 @@ aubergine
 avocado
 avocado e gamberi
 avocado hass
+avocado toast
+b
 baba
 babà
 babà senza glutine
@@ -182,6 +206,7 @@ burro di arachidi
 burro di cacao
 burro di mandorle
 burro vegetale
+c
 cacao
 cacao amaro
 cacciucco
@@ -197,6 +222,7 @@ caffè
 caffè d'orzo
 caffè moka
 caffè papua nuova guinea
+cake
 cake crumbs
 calamarata
 calamares a la romana
@@ -246,6 +272,7 @@ cañaillas
 cecenielli
 ceci
 cheese
+cheesecake
 chiodi di garofano
 chipirones
 chopitos
@@ -253,6 +280,7 @@ chorizo
 churros
 ciabatta
 cialda
+ciambella
 cicale di mare
 ciccioli d'oca
 cigalas
@@ -285,7 +313,9 @@ con poco glutine
 conchiglioni ripieni
 condimento segreto
 contiene glutine
+cookie
 cookie crumbs
+cookies
 cornbread
 cornetto
 cosce di pollo
@@ -298,6 +328,7 @@ cozza
 cozze
 cozze alla marinara
 cozze alla scozzese
+cozze di Scozia
 cozze di Taranto
 cozze e vongole
 cozze gratinate
@@ -327,6 +358,7 @@ crema pasticciera
 crema pasticciera in polvere
 crema pasticera
 crema pasticiera
+crepes
 crespelle
 croccante di mandorle
 crocchè
@@ -344,12 +376,15 @@ crumbs of feta
 crème brûlée
 crème caramel
 crème fraîche
+crêpe
 crêpes
 cuajada
 culurgiones
 culurgiones al pomodoro
 cuoppo di mare
+cupcake
 curry giapponese
+d
 dairy-free
 dashi
 datteri
@@ -362,6 +397,7 @@ dettaglio
 dieta
 disclaimer
 dorata
+e
 edamame
 egg
 egg and cheese
@@ -393,6 +429,7 @@ escargot
 esente da glutine
 esente glutine
 estratto di malto
+f
 fagottini
 farfalle
 farina
@@ -487,6 +524,8 @@ fritto misto
 fritto misto alla piemontese
 frittura mista
 friulano
+frolla
+frollini
 fromage
 fruits de mer
 frutta candita
@@ -496,6 +535,7 @@ frutto di mare
 funghi porcini
 funghi portobello
 fusilli
+g
 gambas al ajillo
 gamberi
 gamberi rossi di Mazara
@@ -530,6 +570,8 @@ glutine < 20 ppm
 glutine <20 ppm
 glutine assente
 glutine di frumento
+glutine di mais
+glutine di riso
 glutine inferiore a 20 ppm
 glutine rimosso
 glutine vitale di frumento
@@ -565,6 +607,7 @@ grissini
 guacamole
 guanciale
 guar
+h
 huevas
 huevas de merluza
 huevas de mújol
@@ -576,6 +619,7 @@ huevos
 huevos rotos
 huevos sin gluten
 hummus
+i
 id
 ikura
 impanatura
@@ -588,6 +632,7 @@ ingredienti,regime
 insalata di mare
 insalata nizzarda
 it
+j
 japanese bread
 japanese breadcrumbs
 japanese cocktail
@@ -598,10 +643,12 @@ japanese soy sauce
 japanese style breadcrumbs
 japanese whisky
 jaune d'oeuf
+k
 kamut
 katsuobushi
 kebab
 kewpie mayonnaise
+l
 lactose-free
 lactose-free milk
 lait
@@ -672,6 +719,7 @@ low gluten
 lumaca
 lupini
 lupini di mare
+m
 maccheroni
 magdalenas
 maionese
@@ -684,6 +732,7 @@ maltitolo
 malto d'orzo
 maltodestrine
 mandorle
+mandorle tostate
 mantequilla
 manzo scozzese
 mare
@@ -738,7 +787,9 @@ mozzarella di bufala
 mozzarella in carrozza
 mozzarella senza lattosio
 mozzarelline
+muffin
 mussels
+n
 n.2 uova
 nata
 natillas
@@ -786,6 +837,7 @@ nuovo
 nut-free
 nutella
 nécoras
+o
 oca
 oca arrosto
 octopus
@@ -825,6 +877,7 @@ ovo
 ovomaltina
 ovoprodotti
 oysters
+p
 paccheri
 paccheri ai frutti di mare
 paccheri al forno
@@ -861,6 +914,7 @@ pan di spagna
 pan grattato giapponese
 pan sin gluten
 panatura dorata
+pancake
 pandoro
 pane
 pane a basso contenuto di glutine
@@ -1030,6 +1084,7 @@ pizza fritta
 pizzaiola
 pizzoccheri della Valtellina
 plin
+plumcake
 polenta
 polenta senza glutine
 polipetti
@@ -1050,6 +1105,8 @@ pomegranate molasses
 pomodoro
 porchetta
 porras
+porridge
+porridge di avena
 porridge scozzese
 possibile
 possibili
@@ -1077,9 +1134,11 @@ purpetielli
 può contenere glutine
 può contenere tracce di glutine
 pâtes aux oeufs
+q
 queso
 queso sin lactosa
 quisquillas
+r
 ragù
 ragù napoletano
 rana pescatrice
@@ -1094,6 +1153,7 @@ raviolini
 ravioloni
 requesón
 ricci di mare
+rice cake
 ricotta
 ricotta di pecora
 rigatoni
@@ -1110,6 +1170,7 @@ roe
 rosso d'uovo
 rucola
 rum
+s
 sacchetti ripieni
 salame d'oca
 sale
@@ -1166,6 +1227,8 @@ scorzonera di Spagna
 scorzoni
 scotch
 scotch eggs
+scotch quail egg
+scotch quail eggs
 scotch whisky
 scozzese
 scozzesi
@@ -1233,6 +1296,7 @@ spaghetti alla Nerano
 spaghetti alla carbonara
 spaghetti alla chitarra
 spaghetti alla puttanesca
+spaghetti alle cozze scozzesi
 spaghetti alle vongole
 spaghetti allo scarpariello
 spaghetti allo scoglio
@@ -1258,6 +1322,7 @@ succo di melagrana
 succo di melograno
 surimi
 sweetbreads
+t
 tabasco
 tagliatelle
 tagliatelle al ragù
@@ -1293,6 +1358,9 @@ tempura
 tequila
 tiramisu
 tiramisù
+toast
+toasted almonds
+toasts
 tobiko
 tocai
 tocai friulano
@@ -1302,9 +1370,12 @@ tonno
 torrija
 torrone
 torrone alle nocciole
+torta
 torta decorata
 torta di nocciole senza glutine
+torta salata
 torta scozzese
+torta scozzese di frutta
 tortano
 tortelini
 tortellacci
@@ -1353,6 +1424,7 @@ tuorlo in brick
 tuorlo-d'uovo
 turrón de Alicante
 turrón de Jijona
+u
 uova
 uova (2)
 uova al tegamino
@@ -1416,6 +1488,8 @@ uova di piccione
 uova di pollo
 uova di polpo
 uova di quaglia
+uova di quaglia alla scozzese
+uova di quaglia scozzesi
 uova di quaglia sode
 uova di quaglia, salmone
 uova di ricci di mare
@@ -1460,6 +1534,7 @@ uova sode alla scozzese
 uova sode di Pasqua
 uova sode di carpa
 uova sode di quaglia
+uova sode di quaglia alla scozzese
 uova strapazzate
 uova strapazzate con pollo
 uova, latte
@@ -1470,6 +1545,7 @@ uovo d'oca
 uovo di Pasqua
 uovo di lompo
 uovo di quaglia
+uovo di quaglia alla scozzese
 uovo di seppia
 uovo in camicia
 uovo in camicia con crema di parmigiano
@@ -1484,6 +1560,7 @@ uovo-pasta
 uovo-sodo
 uvetta
 uvetta sultanina dorata
+v
 valtellina casera dop
 valtellinese
 vaniglia
@@ -1503,7 +1580,9 @@ vodka
 vongola
 vongole veraci
 vov
+w
 wafer
+waffle
 warning
 wasabi
 wasabi - in pasta
@@ -1530,6 +1609,7 @@ whole egg
 without gluten
 worcestershire
 xyzzy
+y
 yema
 yema de huevo
 yemas
@@ -1540,6 +1620,7 @@ yogurt greco
 yolk
 yolkless
 yolks
+z
 zabaione
 zafferano
 zamburiñas
@@ -1554,4 +1635,10 @@ zucchero a velo
 zucchero di canna
 zucchine
 zuppa di cozze
+|
+à
+é
+í
+ù
+ú
 œufs

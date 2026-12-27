@@ -252,7 +252,9 @@ _RE_RADICI_DENTRO = (
 # prudente (esistono versioni senza glutine: le dichiara il ristoratore).
 _RE_PIATTI_ESPLICITI = (
     # verifica interna #867 (N7): tutte le varianti («uovo/uova (sode) (alla) scozzese/i», «scotch eggs»)
-    (_RE_UOVA_SCOZZESI := r"\buov[ao]\s+(?:sod[aeio]\s+)?(?:alla\s+)?scozzes[ei]\b|\bscotch\s+eggs?\b",
+    # giro 3 (P1-b): anche di quaglia («uova (sode) di quaglia alla scozzese», «scotch quail eggs»)
+    (_RE_UOVA_SCOZZESI := r"\buov[ao]\s+(?:(?:sod[aeio]|di\s+quaglia)\s+){0,2}(?:alla\s+)?scozzes[ei]\b|"
+                          r"\bscotch\s+(?:quail\s+)?eggs?\b",
      " uova salsiccia pangrattato "),
     (r"\bjapanese\s+curry\b|\bcurry\s+giappones[ei]\b", " roux curry "),
 )
@@ -325,7 +327,6 @@ _MOTIVO_RIPIENA_LATTE = "pasta ripiena: il ripieno contiene spesso formaggio (pa
 _MOTIVO_FORNO_UOVA = "prodotto da forno: di solito contiene uova, ma esistono versioni senza: verificare la ricetta o l'etichetta"
 _MOTIVO_FORNO_LATTE = "prodotto da forno: di solito contiene burro o latte, ma esistono versioni senza: verificare la ricetta o l'etichetta"
 _MOTIVO_PORRIDGE = "il porridge si cuoce in acqua o nel latte: verificare la ricetta"
-_MOTIVO_TOAST = "il toast all'italiana ha formaggio (e prosciutto): verificare la ricetta"
 _MOTIVO_GNOCCHI = "gli gnocchi di patate spesso contengono uovo, altri solo patate e farina: verificare la ricetta o l'etichetta"
 _MOTIVO_GNOCCHI_ROMANA = "gli gnocchi alla romana si fanno di solito con semolino cotto nel latte, burro e formaggio: verificare la ricetta"
 # POSSIBILI: prodotti composti la cui composizione VARIA per marca o ricetta. L'allergene non
@@ -475,7 +476,6 @@ _POSSIBILI = {
     "shortbread": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
     "frollin": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
     "porridge": ((7, _MOTIVO_PORRIDGE),),
-    "toast": ((7, _MOTIVO_TOAST),),
     "gnocchi alla romana": ((7, _MOTIVO_GNOCCHI_ROMANA),),
     "tonnarell": ((3, "molti tonnarelli sono pasta all'uovo, altri solo semola e acqua: verificare "
                       "la ricetta o l'etichetta"),),
@@ -811,9 +811,6 @@ _MOTIVI_TR = {
     _MOTIVO_PORRIDGE:
         ("porridge is cooked in water or in milk: check the recipe",
          "el porridge se cuece en agua o en leche: comprobar la elaboración"),
-    _MOTIVO_TOAST:
-        ("the Italian «toast» contains cheese (and ham): check the recipe",
-         "el «toast» italiano lleva queso (y jamón): comprobar la elaboración"),
     _MOTIVO_GNOCCHI:
         ("potato gnocchi often contain egg, others only potato and flour: check the recipe or the label",
          "los ñoquis de patata suelen llevar huevo, otros solo patata y harina: comprobar la elaboración "
@@ -1253,6 +1250,8 @@ def _riconosciuto(nome):
     basso = " " + (nome or "").lower() + " "
     if _RE_PAROLE_STRANIERE.search(basso):
         resto = _RE_CONNETTIVI.sub(" ", _RE_PAROLE_STRANIERE.sub(" ", basso)).strip()
+        if resto and re.search(r"\b(?:glutine|gluten)\b", basso):
+            return False        # giro 3 (P2-b): «glutine di mais/riso», «glutine di frumento» da verificare
         return True if not resto else _riconosciuto(resto)
     testo, ambigui, sostituito = _normalizza(nome)
     if ambigui or sostituito or _certi(testo) or _possibili(testo):
