@@ -35,7 +35,8 @@ DOMANDE_SHA256 = "676f9ab9cb98ac74a6493b76272dcdf91ea030ce106c005b1207f8f9fe6679
 # Impronta del testo candidato (istruzioni IT senza le righe della data + intestazione del grounding).
 # È LA STESSA fissata nella PR #786 (tests/test_q3q4_intestazione_grounding.py, IMPRONTA_Q3Q4):
 # se le due non coincidono, si collauderebbe un testo diverso da quello che si vuole unire.
-IMPRONTA_Q3Q4 = "426ef1d8ef6ebe55dfa0534fdb8b5bf87746315ed9f3fbae00d8be0a7d2053f1"
+# 27/12 (C2): era 426ef1d8…; cambia con «numeri esatti» tolti e le regole 4-5 etichettate.
+IMPRONTA_Q3Q4 = "8ccdfec19dfd5ac40625f389991acbc19c70249c79e20b40ed95eb57d73ca9e8"
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 
 ESTRATTI = "Maillard, carne, diluizione."      # risposta finta dell'estrattore di termini (stessa per chat e strumento)

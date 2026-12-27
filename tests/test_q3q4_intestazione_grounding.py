@@ -96,7 +96,8 @@ def test_intestazione_coerente_con_le_istruzioni():
 # Se cambia qui, deve cambiare anche là, altrimenti si collauderebbe un testo diverso da questo.
 # Le due righe con la data e i prodotti di stagione cambiano ogni giorno: si tolgono prima dell'impronta.
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
-IMPRONTA_Q3Q4 = "426ef1d8ef6ebe55dfa0534fdb8b5bf87746315ed9f3fbae00d8be0a7d2053f1"
+# 27/12 (C2): era 426ef1d8…; cambia con «numeri esatti» tolti e le regole 4-5 etichettate.
+IMPRONTA_Q3Q4 = "8ccdfec19dfd5ac40625f389991acbc19c70249c79e20b40ed95eb57d73ca9e8"
 
 
 def _senza_data(testo):

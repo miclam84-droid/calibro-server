@@ -98,6 +98,19 @@ SOSTITUZIONI_CANDIDATA = (
      "9. MAI inventare dati numerici non presenti nel contesto. Un numero presente nel contesto non è "
      "per questo «verificato»: presentalo come valore di riferimento o orientativo.\n"
      "10. Non inventare mai un numero: senza un valore nel contesto, spiega il fenomeno senza cifre\n", 1),
+    # 6-8. C2, ripresa del 27/12: niente «numeri esatti» e niente numeri «inviolabili» senza stato.
+    #      Le etichette dei blocchi del contesto (ai.costruisci_prompt, routes/chat.py) non sono
+    #      sostituzioni: lo strumento le prende dal codice in esecuzione.
+    ("- Usa i numeri-bersaglio esatti del contesto quando ci sono. ",
+     "- Usa i numeri-bersaglio del contesto quando ci sono, con lo stato scritto accanto "
+     "(orientativo, fonte indicata, non verificato, misura dell'utente): non presentare mai un "
+     "numero come più certo di così. ", 1),
+    ("fai emergere NEL TESTO il numero-bersaglio esatto come la soglia che ",
+     "fai emergere NEL TESTO il numero-bersaglio del contesto, col suo stato, come la soglia che ", 1),
+    ("4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2\n"
+     "5. Latte per cappuccino: temperatura target 65-68°C, non 60-65°C\n",
+     "4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2 (valore orientativo, fonte non indicata)\n"
+     "5. Latte per cappuccino: temperatura target 65-68°C, non 60-65°C (valore orientativo, fonte non indicata)\n", 1),
 )
 
 

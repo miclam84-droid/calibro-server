@@ -484,11 +484,24 @@ REGOLA_B_SICUREZZA = (
 )
 
 
+# C2 (stato dei numeri, revisore 19/12 e direzione C1 del 23/12): ogni numero che arriva al modello
+# porta il suo stato. Il contesto del grafo non dice per riga se un numero è verificato su fonte e
+# condizioni: quindi è «orientativo», e la fonte vale solo dove è scritta accanto al numero.
+# Nessun blocco del contesto si presenta come «verificato», «certificato» o da usare «esattamente».
+STATO_NUMERI_FENOMENO = "Stato dei numeri: orientativi, fonte non indicata (non verificati)."
+STATO_NUMERI_PRODOTTI = "Si manifesta in questi prodotti (numeri-bersaglio orientativi, fonte non indicata):"
+STATO_NUMERI_ERRORI = "Errori possibili e loro causa (orientativi, fonte non indicata):"
+STATO_NUMERI_FISICI = ("\n### Parametri fisici ingredienti (dal dataset Matter; valori orientativi: la fonte "
+                       "vale solo dove è indicata, senza fonte non verificati):")
+FONTE_NON_INDICATA = " · fonte non indicata (non verificato)"
+
+
 def costruisci_prompt(domanda, contesto, lang="it"):
     righe = []
     for f in contesto["fenomeni"]:
         righe.append("")
         righe.append(f"### Fenomeno: {f['name']} ({f['domain']})")
+        righe.append(STATO_NUMERI_FENOMENO)
         sch = _scheda_lang(f["data"], lang)
         if sch:
             righe.append(sch)
@@ -501,7 +514,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
         if proc:
             righe.append("Si realizza con: " + ", ".join(c["verso"] for c in proc))
         if manif:
-            righe.append("Si manifesta in questi prodotti (coi numeri-bersaglio):")
+            righe.append(STATO_NUMERI_PRODOTTI)
             for c in manif:
                 tgt = c["data"].get("target",""); ruolo = c["data"].get("ruolo","")
                 righe.append(f"  - {c['verso']} [{c['dominio']}]: {tgt} — {ruolo}")
@@ -509,7 +522,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             righe.append("Si controlla con: " + ", ".join(c["verso"] for c in tecn))
     if contesto.get("errori"):
         righe.append("")
-        righe.append("Errori possibili e loro causa:")
+        righe.append(STATO_NUMERI_ERRORI)
         for e in contesto["errori"]:
             righe.append(f"  - {e}")
     contesto_txt = "\n".join(righe)
@@ -517,7 +530,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
     # Aggiungi parametri fisici ingredienti se presenti
     fisici = contesto.get("prodotti_fisici", [])
     if fisici:
-        righe_f = ["\n### Parametri fisici ingredienti (dal dataset Matter):"]
+        righe_f = [STATO_NUMERI_FISICI]
         for p in fisici:
             nome = p.get("nome", "?")
             r = f"  {nome}:"
@@ -575,8 +588,10 @@ def costruisci_prompt(domanda, contesto, lang="it"):
                 r += f" · acidità libera max: {p['acidita_libera_pct_max']}%"
             if "note" in p:
                 r += f" · note: {p['note']}"
-            if "fonte" in p:
-                r += f" · fonte: {p['fonte']}"
+            if p.get("fonte"):
+                r += f" · fonte indicata: {p['fonte']}"
+            else:
+                r += FONTE_NON_INDICATA
             righe_f.append(r)
         contesto_txt += "\n".join(righe_f)
 
@@ -589,7 +604,9 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "HOW TO RESPOND:\n"
             "- Always anchor the answer to the physical phenomenon found in the context. "
             "Start from the phenomenon, show the number that governs it, then apply it to the question.\n"
-            "- Use the exact target numbers from the context when available. "
+            "- Use the target numbers from the context when available, with the status written next to "
+            "them (reference value, source given, not verified, the user's own measurement): never "
+            "present a number as more certain than that. "
             "When the context does not contain the numeric data, explain the phenomenon "
             "qualitatively without citing figures: NEVER invent a number not in the context "
             "(no temperatures, times, pH or percentages); if a figure is missing, say so plainly "
@@ -615,7 +632,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "manual, in three organic continuous movements:\n"
             "1) The analysis of the phenomenon: name the real physical/molecular cause right away, "
             "with the chemical why and the correct scientific terms.\n"
-            "2) The tipping point: let the exact target number surface IN THE TEXT as the threshold "
+            "2) The tipping point: let the target number from the context, with its status, surface IN THE TEXT as the threshold "
             "that governs everything (e.g. above 60°C the butter melts and the emulsion holds). The "
             "number is the hinge of the explanation, not a separate label. When the target is not a "
             "clean number but a sensory point, still give the measurable, recordable lever to vary at "
@@ -654,7 +671,9 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "y químicos: acidez, concentración, calor, ósmosis, estructura.\n\n"
             "CÓMO RESPONDER:\n"
             "- Ancla la respuesta al fenómeno físico del contexto y muestra el número objetivo.\n"
-            "- Usa los números exactos del contexto cuando estén disponibles. Cuando el contexto "
+            "- Usa los números del contexto cuando estén disponibles, con el estado escrito al lado "
+            "(orientativo, fuente indicada, no verificado, medida del usuario): nunca presentes un "
+            "número como más seguro que eso. Cuando el contexto "
             "no contenga el dato numérico, explica el fenómeno de forma cualitativa sin citar cifras: "
             "NUNCA inventes un número que no esté en el contexto (ni temperaturas, tiempos, pH o "
             "porcentajes); si falta un dato, dilo claramente en lugar de rellenarlo.\n"
@@ -675,7 +694,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "técnico, en tres movimientos orgánicos continuos:\n"
             "1) El análisis del fenómeno: identifica enseguida la causa física/molecular real, con el "
             "porqué químico y los términos científicos correctos.\n"
-            "2) El punto de viraje: haz emerger EN EL TEXTO el número objetivo exacto como el umbral que "
+            "2) El punto de viraje: haz emerger EN EL TEXTO el número objetivo del contexto, con su estado, como el umbral que "
             "lo gobierna todo (p. ej. por encima de 60°C la mantequilla se funde y la emulsión aguanta). "
             "El número es el eje de la explicación, no una etiqueta aparte. Cuando el objetivo no es un "
             "número limpio sino un punto sensorial, da igualmente la palanca medible y registrable para "
@@ -724,7 +743,9 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "COME RISPONDERE:\n"
             "- Aggancia sempre la risposta al fenomeno fisico trovato nel contesto. "
             "Parti dal fenomeno, mostra il numero che lo governa, poi applicalo alla domanda.\n"
-            "- Usa i numeri-bersaglio esatti del contesto quando ci sono. "
+            "- Usa i numeri-bersaglio del contesto quando ci sono, con lo stato scritto accanto "
+            "(orientativo, fonte indicata, non verificato, misura dell'utente): non presentare mai un "
+            "numero come più certo di così. "
             "Quando il contesto non contiene il dato numerico, spiega il fenomeno in modo "
             "qualitativo senza citare cifre: mai inventare un numero non presente nel contesto; "
             "se manca un valore, dillo in una frase sul valore («non ho un valore di riferimento per…»), "
@@ -779,7 +800,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "1) L'analisi del fenomeno: identifica subito la causa fisica/molecolare reale (es. rottura "
             "dell'emulsione grasso-acqua nella mantecatura, degradazione dell'amido), col perche chimico "
             "e i termini scientifici corretti.\n"
-            "2) Il punto di viraggio: fai emergere NEL TESTO il numero-bersaglio esatto come la soglia che "
+            "2) Il punto di viraggio: fai emergere NEL TESTO il numero-bersaglio del contesto, col suo stato, come la soglia che "
             "governa tutto (es. sopra i 60 gradi il burro fonde e l'emulsione tiene). Il numero e il cardine "
             "della spiegazione, non un'etichetta a parte. "
             "Quando il bersaglio NON e' un numero pulito ma un punto sensoriale (al palato, al naso, al tatto), "
@@ -810,8 +831,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "1. Il glutine NON contiene collagene — sono proteine diverse\n"
             "2. Acido citrico e malico NON sono volatili — non evaporano con la cottura\n"
             "3. Q10 si applica solo a reazioni biologiche/enzimatiche — NON al rilassamento glutinico\n"
-            "4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2\n"
-            "5. Latte per cappuccino: temperatura target 65-68°C, non 60-65°C\n"
+            "4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2 (valore orientativo, fonte non indicata)\n"
+            "5. Latte per cappuccino: temperatura target 65-68°C, non 60-65°C (valore orientativo, fonte non indicata)\n"
             "6. I terpeni precipitano per separazione di fase — NON polimerizzano\n"
             "7. Nella pasta madre prevale Kazachstania humilis, non Saccharomyces cerevisiae\n"
             "8. Il calore latente di fusione del ghiaccio (334 J/g) non c'entra con la crosta in padella\n"

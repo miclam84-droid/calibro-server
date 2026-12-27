@@ -28,6 +28,16 @@ INTESTAZIONE_GROUNDING = (
     "altri valori che ricevi, dillo e riporta i valori, non sceglierne uno in silenzio):"
 )
 
+# C2 — stato dei numeri negli altri blocchi che la chat aggiunge al prompt (ricetta, Quaderno,
+# guide di dominio, scheda aperta). Nessun blocco si presenta come «certificato» o «verificato»:
+# una ricetta del database non è verificata numero per numero (CONT-25), le guide di dominio non
+# hanno fonte, le misure del Quaderno sono dell'utente. Il manifest dell'app non porta numeri
+# scientifici (solo conteggi delle sezioni) e resta com'è.
+STATO_RICETTA = "numeri della ricetta: orientativi, fonte solo se scritta accanto, altrimenti non verificati"
+STATO_MEMORIA = "misurate dall'utente: sono dati suoi, non verificati da Matter"
+STATO_GUIDA = ("(Numeri di questa nota: orientativi di mestiere, fonte non indicata, non verificati: "
+               "non presentarli come regola né come verificati.)")
+
 # Mappa delle sezioni dell'app (data/mappa_sezioni.json): fonte unica dell'assistente
 # di prodotto (campo `assistente` = risposta; `quando_e_rilevante` = trigger di navigazione).
 # Caricata una volta e cachata. Aggiungere/cambiare una sezione = modificare SOLO il JSON.
@@ -147,7 +157,7 @@ def _contesto_ricette_abbinamenti(db, domanda):
                 ("%"+w+"%",)).fetchall()
             if rows:
                 r = rows[0]
-                blocco = f"\n\n### Ricetta certificata di riferimento: {r['nome']}"
+                blocco = f"\n\n### Ricetta di riferimento: {r['nome']} ({STATO_RICETTA})"
                 if r["punto_critico"]:
                     blocco += f"\nPunto critico: {r['punto_critico']}"
                 nums = r["numeri"]
@@ -209,7 +219,7 @@ def _contesto_memoria_utente(device_id):
         cur.close(); _release_conn(conn)
         parti = []
         if righe:
-            parti.append("\n\n### Misure recenti di QUESTO utente (dal suo Quaderno) — usale se pertinenti:")
+            parti.append(f"\n\n### Misure recenti di QUESTO utente (dal suo Quaderno; {STATO_MEMORIA}) — usale se pertinenti:")
             for r in righe:
                 fen, val, uni, ber = r[0], r[1], r[2] or "", r[3] or ""
                 riga = f"  - {fen}: {val}{uni}"
@@ -327,7 +337,7 @@ def _contesto_knowledge_module(domanda, contesto):
     """Restituisce il knowledge module del dominio pertinente, se c'è."""
     dom = _dominio_domanda(domanda, contesto)
     if dom and dom in _KNOWLEDGE_MODULES:
-        return "\n\n" + _KNOWLEDGE_MODULES[dom]
+        return "\n\n" + _KNOWLEDGE_MODULES[dom] + "\n" + STATO_GUIDA
     return ""
 
 
@@ -741,7 +751,7 @@ def chiedi():
         if fen:
             _ctx_txt = f"[L'utente sta studiando la scheda del fenomeno '{fen}'"
             if tgt:
-                _ctx_txt += f" (numero bersaglio: {tgt})"
+                _ctx_txt += f" (numero bersaglio della scheda, orientativo: {tgt})"
             _ctx_txt += ". Rispondi restando su questo fenomeno, applicandolo al suo caso specifico.] "
             domanda_arricchita = _ctx_txt + domanda
         # CONTESTO RICETTA: se l'utente ha aperto/creato una ricetta e clicca "chiedi",
@@ -761,7 +771,7 @@ def chiedi():
                         _ing_txt = " Ingredienti: " + ", ".join(_nomi) + "."
                 _pc = (ric.get("punto_critico") or "").strip()
                 _num = (ric.get("numeri") or ric.get("target") or "")
-                _ctx_r = (f"[L'utente ha appena aperto la ricetta '{_nome_r}'.{_ing_txt}"
+                _ctx_r = (f"[L'utente ha appena aperto la ricetta '{_nome_r}' ({STATO_RICETTA}).{_ing_txt}"
                           + (f" Punto critico: {_pc}." if _pc else "")
                           + (f" Numero bersaglio: {_num}." if _num else "")
                           + " Rispondi restando su QUESTA ricetta, senza chiedere di ripeterla: la conosci già.] ")
@@ -778,7 +788,8 @@ def chiedi():
                 _fen_i = ing_ctx.get("fenomeni") or []
                 _dtxt = (" Dialoga con: " + ", ".join(_dial[:6]) + ".") if isinstance(_dial,list) and _dial else ""
                 _ftxt = (" Fenomeni collegati: " + ", ".join(_fen_i[:4]) + ".") if isinstance(_fen_i,list) and _fen_i else ""
-                _ctx_i = (f"[L'utente sta esplorando l'ingrediente '{_nome_i}' nel Laboratorio."
+                _ctx_i = (f"[L'utente sta esplorando l'ingrediente '{_nome_i}' nel Laboratorio "
+                          "(numeri della scheda: orientativi, fonte non indicata, non verificati)."
                           + (f" {_car}." if _car else "")
                           + (f" Uso tipico: {_uso}." if _uso else "")
                           + _dtxt + _ftxt
@@ -794,7 +805,7 @@ def chiedi():
                 _elenco = ", ".join([str(x) for x in _ric_p[:15]])
                 if _n_piatti > 15: _elenco += f" (e altri {_n_piatti-15})"
                 _fc = plan_ctx.get("food_cost_giorno")
-                _fc_txt = f" Food cost medio: {_fc} euro/giorno." if _fc else ""
+                _fc_txt = f" Food cost medio (dal suo Planner, dato suo non verificato): {_fc} euro/giorno." if _fc else ""
                 _ctx_p = (f"[L'utente ha pianificato un menu di {_n_piatti} piatti nel Planner: {_elenco}."
                           + _fc_txt
                           + " Rispondi su QUESTO menu concreto (food cost, varieta', bilanciamento,"
