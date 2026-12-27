@@ -176,3 +176,11 @@ def test_giro6_composti_con_prefisso_da_verificare(nome):
                                   "bread crumbs", "farina per focaccia"])
 def test_giro6_esclusioni_restano(nome):
     assert not _A._composto_ignoto(nome), nome
+
+
+# ── giro 7: «torta» anche con suffisso (tortano, tortaccia) ───────────────────────────────
+@pytest.mark.parametrize("nome", ["tortano", "tortaccia", "tortata", "minitortata"])
+def test_torta_con_suffisso_da_verificare(nome):
+    assert _r(nome)["informazione_insufficiente"], nome
+    st = _stato(nome)
+    assert st["vegetariano"] != "si" and st["vegano"] != "si", (nome, st)

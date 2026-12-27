@@ -1768,7 +1768,9 @@ _RE_DIETA_NON_VEGANO = re.compile(
 # (_RE_COMPOSTO_PASTA); il test di principio legge la stessa lista. Le radici valgono anche DENTRO la
 # parola (minifocaccia, superpansoti, miniravioli, minipizza, cialdine…), come in _MAPPA/_POSSIBILI.
 # Confini mantenuti solo dove servono: «plin» (dentro «discipline»), «crumbs» non dopo «bread»,
-# «torta/toast» a fine parola, «supplì» non «supplizio», «cialde» non di caffè.
+# «toast» a fine parola («toasted» no), «supplì» non «supplizio», «cialde» non di caffè, «pizza/pizze»
+# a fine parola perché «pizzaiola» è il sugo (pomodoro, aglio, origano), non una pizza. «torta» vale
+# anche con suffisso (giro 7: tortano, tortaccia, tortata).
 _RADICI_COMPOSTE = (
     (r"focacc\w*", "focaccia"),
     # pasta ripiena (D1)
@@ -1780,7 +1782,7 @@ _RADICI_COMPOSTE = (
     # briciole (N5)
     (r"(?<!bread )(?<!bread)crumbs?\b", "crumbs"),
     # prodotti da forno generici, porridge, toast (giro 3-5)
-    (r"biscott\w*", "biscotti"), (r"tort[ae]\b", "torta"), (r"toasts?\b", "toast"),
+    (r"biscott\w*", "biscotti"), (r"tort[ae]\w*", "torta"), (r"toasts?\b", "toast"),
     (r"ciambell\w*", "ciambella"), (r"muffin\w*", "muffin"), (r"waffle\w*", "waffle"),
     (r"cr[eê]pe\w*", "crêpe"), (r"cookie\w*", "cookie"), (r"shortbread\w*", "shortbread"),
     (r"frollin\w*", "frollini"), (r"porridge\w*", "porridge"), (r"tarallucc\w*", "tarallucci"),
