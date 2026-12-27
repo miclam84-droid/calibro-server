@@ -116,3 +116,29 @@ def test_dolci_giro4_uova_e_latte_possibili(nome):
 
 def test_castagne_restano_castagne():
     assert 1 not in _r("castagne")["allergeni"] and 1 not in _r("farina di castagne")["allergeni"]
+
+
+# ── Verifica interna, giro 5 (5d5ea1d): stessa causa del «cake» ───────────────────────────
+@pytest.mark.parametrize("nome", ["minisupplì", "cakepops", "cakeballs", "fortunecookie", "minimuffin",
+                                  "miniwaffle", "minicrêpe", "superfrollini", "miniciambelle", "minicastagnole",
+                                  "cupcakeria", "pancakeria", "minicookies", "cakery"])
+def test_radici_composte_dentro_la_parola_da_verificare(nome):
+    r = _r(nome)
+    assert r["informazione_insufficiente"], nome
+    st = _stato(nome)
+    assert st["vegano"] != "si" and st["vegetariano"] != "si", (nome, st)
+
+
+# Principio: per ogni radice di prodotto composto aggiunta dalla PR, se Glutine o allergeni possibili
+# scattano DENTRO la parola (con un prefisso attaccato), scatta anche «da verificare».
+RADICI_PR = ["ciambella", "muffin", "waffle", "crêpe", "crepe", "cookie", "shortbread", "frollini", "porridge",
+             "castagnole", "supplì", "cake", "tarallucci", "pancake", "cupcake", "plumcake", "cheesecake"]
+
+
+@pytest.mark.parametrize("radice", RADICI_PR)
+@pytest.mark.parametrize("prefisso", ["", "mini", "super", "maxi"])
+def test_principio_radice_composta_dentro_la_parola(radice, prefisso):
+    nome = prefisso + radice
+    r = _r(nome)
+    if 1 in r["allergeni"] or r["possibili"]:
+        assert r["informazione_insufficiente"], nome

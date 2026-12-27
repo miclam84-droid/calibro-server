@@ -214,3 +214,14 @@ def test_uova_strapazzate_alla_scozzese_prudente_e_uova_di_salmone_restano_pesce
     assert {1, 3} <= _certi("uova strapazzate alla scozzese")
     assert _stato("uova strapazzate alla scozzese")["vegetariano"] == "no"
     assert 4 in _certi("uova di salmone scozzese") and 3 not in _certi("uova di salmone scozzese")
+
+
+# ── giro 5: eccezioni elencate una per una ────────────────────────────────────────────────
+def test_eccezione_caciocavallo_non_copre_la_salsiccia():
+    import os, sys
+    sys.path.insert(0, os.path.dirname(__file__))
+    import test_mai_meno_severo_master_congelato as T
+    for nome in ("caciocavallo e salsiccia", "caciocavallo con speck", "crema pasticcera e prosciutto"):
+        assert "vegetariano" not in T._ammessi(nome), nome
+    assert _stato("caciocavallo e salsiccia")["vegetariano"] != "si"
+    assert "vegetariano" in T._ammessi("caciocavallo podolico")

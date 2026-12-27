@@ -1831,16 +1831,18 @@ _RE_COMPOSTO_PASTA = re.compile(
     r"\b(?:tortell|cappellett|cappellacc|agnolott|anolin|raviol|mezzelun|culurgion|casoncell|casunzie|"
     r"pansot|cannellon)\w*|\bplin\b|(?<!bread )\bcrumbs?\b"
     # prodotti da forno generici, porridge, toast (verifica interna #867, giro 3): composizione ignota
-    r"|\b(?:biscott|tort[ae]\b|ciambell|muffin|waffle|"
-    r"cr[eê]pe|cookie|shortbread|frollin|porridge|toasts?\b)\w*"
+    # giro 5: le radici introdotte dalla PR valgono anche DENTRO la parola, come in _MAPPA/_POSSIBILI
+    # (minimuffin, fortunecookie, superfrollini…); «biscott», «torta», «toast» restano come prima
+    r"|\b(?:biscott|tort[ae]\b|toasts?\b)\w*"
+    r"|(?:ciambell|muffin|waffle|cr[eê]pe|cookie|shortbread|frollin|porridge|tarallucc|castagnol)\w*"
     # giro 4 (regressione di 49b2db3): «cake» anche DENTRO la parola, come la regola del Glutine
     # (fishcake, crab/salmon cakes, oatcake, plumcake, cheesecake…): sempre da verificare
-    r"|cakes?\b"
+    r"|cake\w*"
     # giro 4 (già su master): pizza (anche fritta, margherita, marinara, di scarola), taralli/tarallucci,
     # arancini/arancine/supplì (riso con ripieno ignoto), piadina, pancarrè/pane in cassetta, wafer,
     # cialde (non quelle di caffè), crackers, castagnole: composizione ignota, mai vegani senza ingredienti
-    r"|\bpizz[ae]\b|\btaral\w*|\barancin\w*|\bsuppl[iì]\b|\bpiadin\w*|\bpan\s?carr\w*|\bpane\s+in\s+cassetta\b|"
-    r"\bwafer\w*|(?<!caffè in )(?<!caffe in )\bciald[ae]\b(?!\s+(?:di\s+|da\s+)?caff)|\bcracker\w*|\bcastagnol\w*")
+    r"|\bpizz[ae]\b|\btaral\w*|\barancin\w*|suppl[iì]\b|\bpiadin\w*|\bpan\s?carr\w*|\bpane\s+in\s+cassetta\b|"
+    r"\bwafer\w*|(?<!caffè in )(?<!caffe in )\bciald[ae]\b(?!\s+(?:di\s+|da\s+)?caff)|\bcracker\w*")
 _RE_NON_LA_FOCACCIA = re.compile(r"\b(?:farina|farine|semola|lievito)\s+(?:per|da)\s+$")
 _DIETA_MOTIVI = {
     "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",

@@ -47,9 +47,11 @@ ECCEZIONI = [
      "formaggio: vegetariano come «cheddar»/«formaggio» su master (prima tolto solo dal falso Molluschi)"),
     (r"(whisky ?)?scozzese( single malt| di malto)?|whisky scozzese.*|glen scozzese", {"vegano", "vegetariano"},
      "whisky scozzese: distillato, vegano; prima non vegano solo per il falso Molluschi"),
-    (r"((crema|fonduta) di )?caciocavallo.*", {"vegetariano"},
+    (r"caciocavallo( al tartufo| podolico( stagionato)?| silano( dop)?| impiccato)?|(crema|fonduta) di caciocavallo",
+     {"vegetariano"},
      "«oca» dentro caciocavallo: formaggio, vegetariano come pecorino e grana (solo vegetariano)"),
-    (r"(preparato per )?crema pasticc?i?era.*", {"vegetariano"},
+    (r"(preparato per )?crema pastic(c)?(i)?era( con grumi| in polvere| pronta| all'arancia| e amarene| senza uova|"
+     r" al cioccolato| vegana)?", {"vegetariano"},
      "«astic» dentro pasticcera: uova e latte, vegetariana; il vegano resta no (solo vegetariano)"),
     (r"crema pastic(c)?iera( in polvere)?|crema pasticera", {"sufficiente"},
      "grafie «pasticciera/pasticera»: ora come «crema pasticcera» (Uova e Latte certi, Glutine possibile)"),
