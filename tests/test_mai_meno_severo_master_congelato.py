@@ -56,6 +56,10 @@ ECCEZIONI = [
     (r"(white )?bread|bread ?crumbs", {"vegano", "vegetariano", "senza_lattosio"},
      "«bread/breadcrumbs/crumbs» riconosciuti come «pane» e «pangrattato» (Glutine certo), stessi bollini"),
     (r"crumbs", {"vegano", "vegetariano", "senza_lattosio"}, "come «bread crumbs»"),
+    # uova in inglese/spagnolo (anomalia su master): prima ignote, ora come «uova» (Uova certe; un uovo
+    # è vegetariano, senza glutine e senza lattosio come «uova» su master)
+    (r"eggs?( yolk)?|huevos?|yolks?|yemas?( de huevo)?|claras? de huevo", {"vegetariano", "senza_glutine", "senza_lattosio"},
+     "egg/huevo/yolk/yema/clara de huevo riconosciuti come «uova», stessi bollini di «uova»"),
     # farine senza glutine (punto 1): E410, E412, altre farine di semi non di cereali
     (r"(addensante:? \(?)?(pane di )?(farina )?(di )?(semi di )?(carrub[ae]|carruba)( \(lbg\)| \(e410\))?\)?",
      {"senza_glutine", "-1"}, "carruba/E410: endosperma di Ceratonia siliqua, non un cereale"),

@@ -53,7 +53,12 @@ _MAPPA = {
         # rigatoni. «linguin» e non «lingu»: «lingua di manzo» non è pasta. «paccher»: formato
         # citato tra le non regressioni, anch'esso assente. Gli altri formati mancanti (fusilli,
         # farfalle, orecchiette…) restano «da verificare»: vedi la descrizione della PR.
-        "linguin", "paccher"),
+        "linguin", "paccher",
+        # anomalia su master (revisione interna #867): la pasta ripiena non dava Glutine fuori da
+        # «tortellin»/«ravioli» nel nome del piatto («cappelletti in brodo»: senza glutine sì). La
+        # sfoglia è di farina di grano (o semola, culurgiones): Glutine certo.
+        "tortell", "cappellett", "cappellacc", "agnolott", "anolin", "raviol", "mezzelun",
+        "casoncell", "casunzie", "pansot", "culurgion"),
     # NON qui (revisore 19/12 notte, glutine POSSIBILE, vedi _POSSIBILI): salsa di soia, shoyu,
     # teriyaki, worcestershire: dipende dalla formulazione.
     # 2 crostacei
@@ -61,7 +66,7 @@ _MAPPA = {
         "cicala di mare", "cicale di mare", "krill"),
     # 3 uova
     3: ("uovo", "uova", "tuorl", "album", "maionese", "frittat", "omelette", "zabaione", "mering",
-        "pasta all'uovo", "carbonara", "tiramis", "crema pasticcera", "pan di spagna", "savoiard",
+        "pasta all'uovo", "carbonara", "tiramis", "crema pastic", "pan di spagna", "savoiard",
         "pappardell", "tagliolin", "tajarin", "tonnat", "salsa tartara", "salsa rosa", "advocaat",
         "vov", "bign", "profiterol", "pastiera", "colomba", "panettone", "pandoro", "brioche",
         "babà", "sfogliatell", "amaretti", "frangipan", "cantucc", "frolla", "crostat",
@@ -85,7 +90,8 @@ _MAPPA = {
         "stracciatell", "feta", "emmental", "emmenthal", "asiago", "robiola", "crescenza",
         "squacquer", "camembert", "cheddar", "halloumi", "montasio", "ghee", "kefir", "lattos",
         "caseina", "caseinat", "latticin", "crème fraîche", "creme fraiche", "chantilly",
-        "besciamella", "gelato", "crema di latte", "crema pasticcera", "crème caramel",
+        # «crema pastic»: anche «pasticciera», «pasticera» (anomalia su master: senza Latte)
+        "besciamella", "gelato", "crema di latte", "crema pastic", "crème caramel",
         "creme caramel", "crema catalana", "crème brûl", "creme brul", "tiramis", "bign",
         "profiterol", "pastiera", "colomba", "panettone", "pandoro", "brioche", "babà",
         "sfogliatell", "cannol", "frangipan", "frolla", "crostat", "baileys",
@@ -138,6 +144,10 @@ _MAPPA_PAROLA = {
     # revisione interna #867 (D4): pane in inglese. A parola intera: «sweetbreads» (animelle) no.
     1: (r"\bbreads?\b", r"\bbreadcrumbs?\b", r"\bcrumbs?\b"),
     2: (r"\bastic[ei]\b",),
+    # anomalia su master (revisione interna #867): uova in inglese e spagnolo non riconosciute
+    # («pasta al huevo» vegana). A parola intera: «eggplant» (melanzana) no. «clara» da sola NO: in
+    # Spagna è anche birra con limonata (glutine); vale solo «clara(s) de huevo».
+    3: (r"\beggs?\b", r"\bhuevos?\b", r"\byolks?\b", r"\byemas?\b"),
     4: (r"\borat[ae]\b", r"\balici\b", r"\bsarde\b"),
     # revisione interna #867 (D2): «cozz» solo a inizio parola, regola MIRATA al falso Molluschi di
     # «scozzese» («whisky scozzese», «salmone scozzese»); «cozze», «pepata di cozze» restano
@@ -294,6 +304,10 @@ _RE_FALSE_FRIEND = (
 # Motivo comune per i nomi generici o di marca (revisore 19/12 sera).
 _MOTIVO_MARCA = "varia secondo marca/ricetta: verificare l'etichetta del prodotto usato"
 
+_MOTIVO_RIPIENA = "pasta ripiena: la sfoglia è spesso all'uovo, altre volte solo farina e acqua: verificare la ricetta o l'etichetta"
+_MOTIVO_RIPIENA_LATTE = "pasta ripiena: il ripieno contiene spesso formaggio (parmigiano, ricotta, pecorino): verificare la ricetta o l'etichetta"
+_MOTIVO_GNOCCHI = "gli gnocchi di patate spesso contengono uovo, altri solo patate e farina: verificare la ricetta o l'etichetta"
+_MOTIVO_GNOCCHI_ROMANA = "gli gnocchi alla romana si fanno di solito con semolino cotto nel latte, burro e formaggio: verificare la ricetta"
 # POSSIBILI: prodotti composti la cui composizione VARIA per marca o ricetta. L'allergene non
 # viene affermato ma segnalato nel warning come "possibile, da verificare sull'etichetta".
 # chiave → ((id, motivo), ...)
@@ -335,7 +349,7 @@ _POSSIBILI = {
     "aïoli": ((3, "molte versioni sono a base di maionese"),),
     "vov": ((12, "contiene vino Marsala"),),
     "zabaion": ((12, "di solito si fa con vino Marsala"),),
-    "crema pasticc": ((1, "si addensa con farina o con amido: dipende dalla ricetta"),),
+    "crema pastic": ((1, "si addensa con farina o con amido: dipende dalla ricetta"),),
     "chantilly": ((3, "all'italiana contiene crema pasticcera"),),
     "pasta sfoglia": ((7, "con burro (latte) o con margarina: dipende dalla ricetta"),),
     "cornett": ((3, "di solito contiene uova"), (7, "di solito contiene burro o latte")),
@@ -415,6 +429,20 @@ _POSSIBILI = {
                   (1, "prodotto composto: molte versioni contengono frumento o orzo; verificare "
                       "l'etichetta")),
     # tonnarelli: formato romano, spesso all'uovo (il glutine è certo, vedi _MAPPA 1)
+    # anomalie su master (revisione interna #867): pasta ripiena senza Uova; gnocchi vegani
+    "tortell": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "cappellett": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "cappellacc": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "agnolott": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "anolin": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "raviol": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "mezzelun": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "casoncell": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "casunzie": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "pansot": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
+    "culurgion": ((7, _MOTIVO_RIPIENA_LATTE),),
+    "gnocc": ((3, _MOTIVO_GNOCCHI),),
+    "gnocchi alla romana": ((7, _MOTIVO_GNOCCHI_ROMANA),),
     "tonnarell": ((3, "molti tonnarelli sono pasta all'uovo, altri solo semola e acqua: verificare "
                       "la ricetta o l'etichetta"),),
     # «pasta di curry» (il testo normalizzato la chiama «miscela curry», vedi _RE_PASTA_CURRY):
@@ -433,9 +461,13 @@ _POSSIBILI = {
 _ETICHETTE = {
     "crema di nocciol": "crema di nocciole", "crema alla nocciol": "crema alla nocciola",
     "giandu": "gianduia", "cioccolat": "cioccolato", "zabaion": "zabaione",
-    "crema pasticc": "crema pasticcera", "cornett": "cornetto", "mortadell": "mortadella",
+    "crema pastic": "crema pasticcera", "cornett": "cornetto", "mortadell": "mortadella",
     "soffritt": "soffritto", "candit": "canditi", "worcester": "salsa Worcestershire",
     "torron": "torrone",
+    "tortell": "tortellini/tortelli", "cappellett": "cappelletti", "cappellacc": "cappellacci",
+    "agnolott": "agnolotti", "anolin": "anolini", "raviol": "ravioli", "mezzelun": "mezzelune",
+    "casoncell": "casoncelli", "casunzie": "casunziei", "pansot": "pansoti", "gnocc": "gnocchi",
+    "culurgion": "culurgiones",
     "tonnarell": "tonnarelli", "miscela curry": "pasta di curry",
     "ciliegie conservate": "ciliegie al maraschino",
     "ragubolognese": "ragù alla bolognese", "ragunapoletano": "ragù napoletano",
@@ -722,6 +754,25 @@ _MOTIVO_MARCA_TR = {
           "utilizado",
 }
 _MOTIVI_TR = {
+    _MOTIVO_RIPIENA:
+        ("filled pasta: the dough is often made with egg, other times only flour and water: check the "
+         "recipe or the label",
+         "pasta rellena: la masa suele llevar huevo, otras veces solo harina y agua: comprobar la "
+         "elaboración o la etiqueta"),
+    _MOTIVO_RIPIENA_LATTE:
+        ("filled pasta: the filling often contains cheese (parmesan, ricotta, pecorino): check the "
+         "recipe or the label",
+         "pasta rellena: el relleno suele llevar queso (parmesano, ricotta, pecorino): comprobar la "
+         "elaboración o la etiqueta"),
+    _MOTIVO_GNOCCHI:
+        ("potato gnocchi often contain egg, others only potato and flour: check the recipe or the label",
+         "los ñoquis de patata suelen llevar huevo, otros solo patata y harina: comprobar la elaboración "
+         "o la etiqueta"),
+    _MOTIVO_GNOCCHI_ROMANA:
+        ("gnocchi alla romana are usually made with semolina cooked in milk, butter and cheese: check "
+         "the recipe",
+         "los ñoquis a la romana suelen hacerse con sémola cocida en leche, mantequilla y queso: "
+         "comprobar la elaboración"),
     "alcune tamari contengono frumento":
         ("some tamari contain wheat", "algunas salsas tamari contienen trigo"),
     "il pesto classico contiene formaggio, ma esistono pesti senza latte: verificare":
@@ -1134,7 +1185,20 @@ def _testa(nome):
     return " ".join(parole)
 
 
+# Parole inglesi/spagnole riconosciute SOLO per il loro allergene (revisione interna #867: egg,
+# huevo, yolk, yema, clara; bread, breadcrumbs, crumbs). Danno l'allergene, ma non rendono
+# «riconosciuto» il resto del nome: «egg noodles», «fideos al huevo», «huevos rotos», «milk bread»
+# restano da verificare (prima del controllo: senza glutine / vegetariano / senza lattosio «sì»).
+_RE_PAROLE_STRANIERE = re.compile(r"\b(?:claras?\s+de\s+huevos?|eggs?|huevos?|yolks?|yemas?|breads?|breadcrumbs?|"
+                                  r"crumbs?)\b")
+_RE_CONNETTIVI = re.compile(r"\b(?:de|del|al|of|the|and|y|e|di|d)\b|[^a-zàâäèéêëìîïòóôöùûüç' ]")
+
+
 def _riconosciuto(nome):
+    basso = " " + (nome or "").lower() + " "
+    if _RE_PAROLE_STRANIERE.search(basso):
+        resto = _RE_CONNETTIVI.sub(" ", _RE_PAROLE_STRANIERE.sub(" ", basso)).strip()
+        return True if not resto else _riconosciuto(resto)
     testo, ambigui, sostituito = _normalizza(nome)
     if ambigui or sostituito or _certi(testo) or _possibili(testo):
         return True
