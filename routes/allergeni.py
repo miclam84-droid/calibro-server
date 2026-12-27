@@ -48,7 +48,12 @@ _MAPPA = {
         "pastell", "impanat", "panatura", "tempura", "lievito madre",
         # 23/12: formati di pasta secca, per legge di semola di grano duro (DPR 187/2001, art. 6)
         # se non è scritto altro («senza glutine», «di riso»…)
-        "rigatoni", "tonnarell"),
+        "rigatoni", "tonnarell",
+        # 27/12 (registro del revisore): «linguine» non dava Glutine. Stessa base di legge dei
+        # rigatoni. «linguin» e non «lingu»: «lingua di manzo» non è pasta. «paccher»: formato
+        # citato tra le non regressioni, anch'esso assente. Gli altri formati mancanti (fusilli,
+        # farfalle, orecchiette…) restano «da verificare»: vedi la descrizione della PR.
+        "linguin", "paccher"),
     # NON qui (revisore 19/12 notte, glutine POSSIBILE, vedi _POSSIBILI): salsa di soia, shoyu,
     # teriyaki, worcestershire: dipende dalla formulazione.
     # 2 crostacei
@@ -190,13 +195,47 @@ _RE_FF_NON_RICONOSCE = frozenset((_RE_PASTA_CURRY, _RE_PASTA_NON_GRANO, _RE_SEMO
 # avena, farro, kamut e ibridi). Un solo elenco, usato da «farina/semola/amido di …» qui sotto e
 # dalla precedenza del «pane» (_pane_senza_glutine). #831, quarto commit: cicerchia = legume
 # (Lathyrus sativus).
+# 27/12 (registro del revisore): «farina di semi di carrube» dava Glutine. Due cause: il «semi di»
+# in mezzo (ora facoltativo, _SEMI_DI, nelle tre regole che usano l'elenco) e il singolare
+# «carruba» («carrube» → «carrub»). «guar»: farina di semi di guar (E412, Cyamopsis tetragonoloba,
+# un legume), l'addensante che si usa accanto alla carruba (vedi nuova_materia_prima.py).
 _FARINE_SENZA_GLUTINE = (r"riso|mais|ceci|mandorl|cocco|castagn|grano saraceno|lupin|canapa|tapioca|"
-                         r"patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|pistacch|carrube|lenticch|"
-                         r"piselli|fave|manioca|cicerch")
+                         r"patat|quinoa|amaranto|teff|sorgo|miglio|nocciol|pistacch|carrub|lenticch|"
+                         r"piselli|fave|manioca|cicerch|guar")
+_SEMI_DI = r"(?:sem[ei]\s+(?:di\s+|d'))?"
+# 27/12: «wasabi in pasta» dava Glutine (scattava «pasta»). Come «pasta di wasabi» (già in
+# _RE_PASTA_NON_GRANO) si toglie solo il falso «pasta = grano»: il wasabi resta da verificare.
+# «pasta al wasabi» / «spaghetti al wasabi» (pasta condita) restano Glutine.
+_RE_WASABI_IN_PASTA = r"\bwasabi\s*\(?\s*in\s+pasta\b"
+# 27/12: radici corte trovate DENTRO un'altra parola (match a sottostringa), con un caso concreto:
+# «orzo» in «scorzone» (tartufo estivo, Tuber aestivum) e «scorzonera» (ortaggio); «cozz» in
+# «scozzese» («whisky scozzese» = Molluschi!); «nocciol» in «snocciolate»/«denocciolate» (olive
+# senza nocciolo); «pane» in «japanese». Si toglie la parola: decide quello che resta.
+_RE_RADICI_DENTRO = (
+    (r"\bscorzon(?:e|i)\b", " tartufo "),
+    (r"\bscorzoner[ae]\b", " radice "),
+    (r"\bscozzes[ei]\b", " "),
+    (r"\b(?:s|de)nocciolat\w*", " "),
+    (r"\bjapanese\b", " giapponese "),
+)
+_RE_FF_NON_RICONOSCE = _RE_FF_NON_RICONOSCE | {_RE_WASABI_IN_PASTA} | {p for p, _r in _RE_RADICI_DENTRO}
+# 27/12 (#860 lato allergeni): uova di pesce, molluschi e crostacei non sono «Uova» (All. II punto 3
+# = uova di volatili). Prima solo «uova di» + sei nomi: «uovo di lompo» (singolare), «uova d'aringa»
+# e le specie fuori elenco («uova di merluzzo», «di seppia», «di gamberi»…) davano Uova, a volte
+# senza Pesce. Ora: (a) nomi espliciti → «pesce» (lompo e muggine non sono nella mappa Pesce;
+# muggine = bottarga di muggine, Mugil cephalus); (b) «uova di» + una specie che il motore già
+# riconosce come Crostacei/Pesce/Molluschi (stesse radici di _MAPPA e _MAPPA_PAROLA, a inizio
+# parola) → si toglie «uova di» e decide la specie. Una specie che il motore non conosce («uova di
+# carpa») resta Uova come prima: nel dubbio non si toglie un allergene.
+_RE_UOVA_DI = r"\buov[ao]\s+(?:di\s+|d')"
+_SPECIE_MARE = "|".join([re.escape(k) for aid in (2, 4, 14) for k in _MAPPA[aid]]
+                        + [p.replace(r"\b", "", 1) for aid in (2, 4, 14) for p in _MAPPA_PAROLA[aid]])
 _RE_FALSE_FRIEND = (
     (r"\b(?:latte|burro)\s+(?:di\s+|d')(?=" + _VEGETALI + r")", " "),
     (r"\blatte\s+vegetale", " bevanda vegetale"),
-    (r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?=" + _FARINE_SENZA_GLUTINE + r")", " "),
+    (r"\b(?:farina|semola|amido)\s+(?:di\s+|d')" + _SEMI_DI + r"(?=" + _FARINE_SENZA_GLUTINE + r")", " "),
+    (_RE_WASABI_IN_PASTA, " wasabi "),
+    *_RE_RADICI_DENTRO,
     # «pasta di» + vegetale/condimento NON è pasta di grano (difetto noto 23/12: «pasta di
     # peperoncino» → Glutine). Regole ESPLICITE, una radice per riga di significato: si toglie
     # «pasta di» e resta l'ingrediente, che porta il SUO allergene (sesamo → Sesamo, acciughe →
@@ -224,7 +263,7 @@ _RE_FALSE_FRIEND = (
       r"ananas|banan\w*|cilieg\w*|papaya|kiwi)\s+(?:mist[ie]\s+)?(?:disidratat\w*|essiccat\w*)"),
      " frutta disidratata "),
     # spaghetti/vermicelli/noodles DI RISO: farina di riso e acqua, come «noodles di riso»
-    ((r"\b(?:spaghetti(?:ni)?|vermicelli|tagliatelle|fettuccine|tagliolini|capellini|noodles?)\s+"
+    ((r"\b(?:spaghetti(?:ni)?|vermicelli|tagliatelle|fettuccine|tagliolini|capellini|linguine|noodles?)\s+"
       r"(?:di\s+|d')riso\b"), " riso "),
     # #831 secondo giro: tipo di ragù dal nome (vedi _POSSIBILI «ragù…»)
     (r"\brag(?:ù|u'|u)\s+(?:alla\s+|di\s+carne\s+alla\s+)?bolognese\b", " ragubolognese "),
@@ -233,8 +272,10 @@ _RE_FALSE_FRIEND = (
     (r"\brag(?:ù|u'|u)\s+(?:alla\s+)?genovese\b", " ragugenovese "),
     (r"\brag(?:u'|u)\b", " ragù "),
     # uova di pesce: Allegato II punto 3 = uova di volatili; le uova di pesce sono "pesce"
-    (r"\buova\s+di\s+(?:lompo|salmone|pesce|trota|storione|aringa)", " pesce "),
-    (r"\buova\s+di\s+ricci", " echinoderma "),
+    # 27/12: anche «uovo» e «d'», più «muggine»; poi le specie già riconosciute (vedi _SPECIE_MARE)
+    (_RE_UOVA_DI + r"(?:lompo|salmone|pesce|trota|storione|aringa|muggine)", " pesce "),
+    (_RE_UOVA_DI + r"ricci", " echinoderma "),
+    (_RE_UOVA_DI + r"(?=" + _SPECIE_MARE + r")", " "),
 )
 
 # Motivo comune per i nomi generici o di marca (revisore 19/12 sera).
@@ -1028,8 +1069,8 @@ def _certi(testo):
 # indica la farina usata (es. l'ingrediente «pane di cicerchia» da solo) → Glutine POSSIBILE.
 # Un «pane» senza indicazione di farina resta com'era: Glutine certo.
 _RE_PANE_SG = re.compile(r"\bpan[ei]\s+(?:di\s+|d'|al\s+|alla\s+|ai\s+|alle\s+)(?:farina\s+(?:di\s+|d'))?"
-                         r"(?:" + _FARINE_SENZA_GLUTINE + r")\w*")
-_RE_FARINA_SG = re.compile(r"\b(?:farina|semola|amido)\s+(?:di\s+|d')(?:" + _FARINE_SENZA_GLUTINE + r")")
+                         + _SEMI_DI + r"(?:" + _FARINE_SENZA_GLUTINE + r")\w*")
+_RE_FARINA_SG = re.compile(r"\b(?:farina|semola|amido)\s+(?:di\s+|d')" + _SEMI_DI + r"(?:" + _FARINE_SENZA_GLUTINE + r")")
 _RE_PANE = re.compile(r"\bpan[ei]\b")
 
 
@@ -1411,6 +1452,15 @@ _LATTICINI_UOVA = ("uovo", "uova", "tuorlo", "albume", "latte", "burro", "panna"
     "burrata", "stracciatella", "taleggio", "asiago", "emmental", "groviera", "robiola", "crescenza",
     "squacquer", "feta", "halloumi", "ghee", "kefir", "stracchino", "caciotta", "toma")
 _NON_VEGANO = _CARNE + _PESCE + _LATTICINI_UOVA
+# 27/12 (registro del revisore): radici corte che a sottostringa negli ingredienti toglievano il
+# bollino per una parola che le contiene: «oca» in avocado, focaccia, tapioca, caciocavallo, tocai;
+# «pollo» in cipollotto; «astic» in pasticcera; «tellin» in Valtellina; «cozz» in scozzese; «grana»
+# in melagrana; «uova»/«uovo» in nuova/nuovo. Queste valgono solo a inizio parola («petto d'oca»,
+# «brodo di pollo» restano). Per le radici di pesce e uova resta comunque la rete degli allergeni
+# certi (astice, telline, cozze, uova, grana danno l'allergene). NON «orata» («dorata»,
+# «decorata»): a inizio parola «torta decorata» e «panatura dorata» diventerebbero vegane, ma la
+# loro composizione non è nota (uova, burro): resta a sottostringa, il bollino resta tolto.
+_RADICI_A_INIZIO_PAROLA = frozenset(("oca", "pollo", "astic", "tellin", "cozz", "grana", "uova", "uovo"))
 _NON_VEGETARIANO = _CARNE + _PESCE
 
 # NOMI GENERICI O DI MARCA (revisore 19/12, corsia veloce): dal solo nome non si conosce la
@@ -1575,6 +1625,8 @@ def analizza_dieta(ingredienti, nome_piatto=""):
     # NOME solo a inizio parola, perché il nome non c'era e a sottostringa darebbe «oca» in
     # «focaccia», «astic» in «pasticcera», «tellin» in «tortellini»
     def _radice(r):
+        if r in _RADICI_A_INIZIO_PAROLA:
+            return re.search(r"(?<![a-zàâäèéêëìîïòóôöùûüç])" + re.escape(r), testo)
         return r in testo_ing or re.search(r"(?<![a-zàâäèéêëìîïòóôöùûüç])" + re.escape(r), nome_low)
     for radice in _CARNE + _PESCE:
         if _radice(radice):

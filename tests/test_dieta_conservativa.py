@@ -242,9 +242,16 @@ _CORPUS = MARE + CARNE + [
 ]
 
 
+# Eccezioni decise (registro del revisore 27/12): su master «avocado» e «focaccia» perdevano vegano
+# e vegetariano per la radice «oca» trovata dentro la parola (vedi _RADICI_A_INIZIO_PAROLA). Solo
+# questi bollini possono diventare veri, solo per questi ingredienti.
+_ECCEZIONI_27_12 = {("avocado",): {"vegano", "vegetariano"}, ("focaccia",): {"vegano", "vegetariano"}}
+
+
 @pytest.mark.parametrize("ingredienti", _CORPUS)
 def test_mai_meno_severo_di_master(ingredienti):
     prima = _master(ingredienti)
+    ammessi = _ECCEZIONI_27_12.get(tuple(ingredienti), set())
     for dopo in (deduci_dieta(ingredienti), deduci_dieta(ingredienti, nome_piatto="Piatto")):
         for k, v in dopo.items():
-            assert not (v and not prima[k]), (ingredienti, k)
+            assert not (v and not prima[k]) or k in ammessi, (ingredienti, k)

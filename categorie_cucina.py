@@ -426,8 +426,14 @@ def _da_uova(parole, da_tabella, etichetta_n):
         return None
     if p0 in _UOVA_CERTI:
         return "uova"
-    if resto and (resto[0] in ("di", "de", "del", "della", "of") or resto[0].startswith("d'")):
-        dopo = ([resto[0][2:]] if resto[0].startswith("d'") else []) + resto[1:]
+    # 27/12 (robustezza #860): «uova cotte di seppia», «uova pastorizzate di merluzzo» davano Uova
+    # per la forma avicola («cotte», «pastorizzate») prima del «di». Le forme avicole subito dopo
+    # «uova» si saltano: se poi c'è «di X», decide X con l'elenco chiuso, come per «uova di X».
+    i = 0
+    while i < len(resto) and resto[i] in _FORME_AVICOLE:
+        i += 1
+    if i < len(resto) and (resto[i] in ("di", "de", "del", "della", "of") or resto[i].startswith("d'")):
+        dopo = ([resto[i][2:]] if resto[i].startswith("d'") else []) + resto[i + 1:]
         dopo = [w for w in dopo if w not in ("la", "il", "the", "a", "an")]
         return "uova" if dopo and dopo[0] in _VOLATILI else None
     if any(w in _VOLATILI or w in _FORME_AVICOLE for w in resto) or "bassa temperatura" in " ".join(resto):
