@@ -3,6 +3,7 @@ Deduzione DETERMINISTICA dagli ingredienti (non AI: su una cosa legale non si pu
 un allergene). Vantaggio su One2One: deduciamo dagli ingredienti reali, non da una foto del menu.
 I 14 allergeni sono un ENUM FISSO UE, non modificabile."""
 from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
+import bisect
 import json
 import re
 
@@ -701,8 +702,53 @@ _GENERICI = (
 _RE_MARE_GENERICO = re.compile(
     "|".join(rx.pattern for fam, rx, _v in _GENERICI if fam == "mare")
     + r"|\bpesc[ei]\b(?!\s+(?:spada|persico|san\s+pietro|gatto|sciabola|serra|balestra|pilota|prete|lupo))")
+# PARENTESI (verifica interna #871, A2, SEC): era la regex «\(([^)]*)\)», che da master scandisce fino in fondo
+# per ogni «(» senza «)» dopo: costo quadratico (99.000 «(» in un ingrediente = 92 s su /v1/allergeni/deduci,
+# rotta senza autenticazione; 20.000 dal procedimento = 3,7 s). Ora una scansione lineare con lo STESSO
+# risultato della regex: da sinistra, ogni «(» con la prima «)» che la segue; se dopo una «(» non c'è nessuna
+# «)», non ce n'è neanche dopo le «(» successive e la scansione finisce.
+def _parentesi(testo):
+    """[(inizio, fine, contenuto)] dei gruppi «(…)», come la regex di prima con re.finditer, ma lineare."""
+    out, i = [], 0
+    while True:
+        a = testo.find("(", i)
+        if a < 0:
+            break
+        b = testo.find(")", a + 1)
+        if b < 0:
+            break
+        out.append((a, b + 1, testo[a + 1:b]))
+        i = b + 1
+    return out
+
+
+def _gruppi_parentesi(testo):
+    """I contenuti delle parentesi (come _RE_PARENTESI.findall di prima)."""
+    return [g for _a, _b, g in _parentesi(testo)]
+
+
+def _sostituisci_parentesi(testo, funzione):
+    """Ogni gruppo «(…)» sostituito da funzione(contenuto, gruppo intero) (come _RE_PARENTESI.sub di prima)."""
+    pezzi, i = [], 0
+    for a, b, g in _parentesi(testo):
+        pezzi.append(testo[i:a])
+        pezzi.append(funzione(g, testo[a:b]))
+        i = b
+    pezzi.append(testo[i:])
+    return "".join(pezzi)
+
+
+# separatori delle voci tra parentesi. A2 (#871): «\s+(?:e|o…)\s+» provava da OGNI spazio di una fila e
+# scandiva la fila fino in fondo: 100.000 spazi in una parentesi = 100 s (da master). Con (?<!\s) la prova parte
+# solo dal primo spazio della fila: stesse divisioni (se fallisce dal primo spazio fallisce anche dai seguenti),
+# costo lineare.
+_RE_VOCI_PARENTESI = re.compile(r",|;|/|(?<!\s)\s+(?:e|o|oppure|ed)\s+")
+# A2 (#871): un elenco tra parentesi con più di _MAX_VOCI_PARENTESI voci (in tutte le parentesi della voce) non
+# chiude il misto: resta aperto e i possibili del nome generico restano (prudente). Ogni voce costa un
+# riconoscimento completo: senza tetto, 10.000 voci in un ingrediente o in una frase del procedimento costavano
+# secondi. Tra i 1641 ingredienti di produzione il nome più lungo ha 62 caratteri: 30 voci non si raggiungono.
+_MAX_VOCI_PARENTESI = 30
 # elenco tra parentesi APERTO: non è la composizione
-_RE_PARENTESI = re.compile(r"\(([^)]*)\)")
 # revisore 26/12: «misto/vari» dentro la parentesi, «tra cui», «incluso», «soprattutto», i puntini
 # = elenco APERTO (le voci sono esempi, non la composizione)
 _RE_ELENCO_APERTO = re.compile(r"\b(?:es|ad\s+es|esempio|esempi|p\s*es|tipo|come|simil\w*|scelta|ecc|"
@@ -1235,8 +1281,52 @@ def _nomi_ingredienti(ingredienti):
     return nomi
 
 
-def _normalizza(testo_raw):
-    """Testo → (testo normalizzato, ambigui {id: (termine, motivo)}, riconosciuto_da_falso_amico)."""
+_RE_PAROLA_VOCE = re.compile(r"[a-zàâäèéêëìîïòóôöùûüç]+")
+
+
+def _sub_tracciata(rx, repl, testo, tratti, riconosce, lookahead):
+    """Come re.subn(rx, repl, testo) (repl letterale), più i TRATTI [inizio, fine) del testo scritti dalle
+    sostituzioni che riconoscono: quelli già presenti vengono spostati (o tolti, se la sostituzione li mangia),
+    e si aggiungono la sostituzione appena fatta e, se la regola la richiede con un lookahead, la parola dopo."""
+    corrispondenze = list(rx.finditer(testo))
+    if not corrispondenze:
+        return testo, 0, tratti
+    pezzi, nuovi, i, delta = [], [], 0, 0
+    spostamenti = []                    # (inizio, fine nel vecchio testo, delta da lì in poi)
+    for m in corrispondenze:
+        pezzi.append(testo[i:m.start()])
+        pezzi.append(repl)
+        inizio = m.start() + delta
+        if riconosce:
+            nuovi.append((inizio, inizio + len(repl)))
+        delta += len(repl) - (m.end() - m.start())
+        spostamenti.append((m.start(), m.end(), delta))
+        i = m.end()
+    pezzi.append(testo[i:])
+    nuovo = "".join(pezzi)
+    if riconosce and lookahead:
+        for m, (_s, _e, d) in zip(corrispondenze, spostamenti):
+            dopo = _RE_PAROLA_VOCE.match(nuovo, m.end() + d)
+            if dopo:
+                nuovi.append(dopo.span())
+    inizi = [s0 for s0, _e0, _d in spostamenti]
+    fini = [e0 for _s0, e0, _d in spostamenti]
+    tenuti = []
+    for a, b in tratti:                 # per bisezione (A2: un ciclo annidato era quadratico)
+        j = bisect.bisect_right(fini, a)        # corrispondenze finite prima del tratto
+        if j < len(inizi) and inizi[j] < b:
+            continue                            # la sostituzione si mangia il tratto
+        d = spostamenti[j - 1][2] if j else 0
+        tenuti.append((a + d, b + d))
+    return nuovo, len(corrispondenze), tenuti + nuovi
+
+
+def _normalizza_con_parole(testo_raw, traccia=False):
+    """Testo → (testo normalizzato, ambigui, riconosciuto_da_falso_amico, tratti). Con traccia=True, `tratti` sono
+    le posizioni [inizio, fine) del testo normalizzato SCRITTE dalle sostituzioni che riconoscono (verifica
+    interna #871, N1): «paneer» → «formaggio» copre solo quella «formaggio», non il resto della voce né
+    un'altra parola uguale scritta dall'utente («erba acetosa» → «erba erba acidula»: la prima «erba» resta
+    da spiegare). Vedi _parole_non_riconosciute. Il testo è lo stesso con e senza traccia."""
     testo = " " + (testo_raw or "").lower() + " "
     ambigui = {}
     for pat, termine, voci in _AMBIGUI:
@@ -1244,15 +1334,31 @@ def _normalizza(testo_raw):
             testo = re.sub(pat, " ", testo)
             for aid, motivo in voci:
                 ambigui.setdefault(aid, (termine, motivo))
-    sostituito = False
+    sostituito, tratti = False, []
     for _pat, _repl in _RE_FALSE_FRIEND:
-        testo, n = re.subn(_pat, _repl, testo)
-        sostituito = sostituito or (n > 0 and _pat not in _RE_FF_NON_RICONOSCE)
+        riconosce = _pat not in _RE_FF_NON_RICONOSCE
+        if traccia:
+            # la parola che la sostituzione richiede dopo di sé («farina di (?=carrub…)», «burro di (?=karit…)»)
+            # fa parte dei suoi token: resta nel testo e va coperta anche lei
+            testo, n, tratti = _sub_tracciata(re.compile(_pat), _repl, testo, tratti, riconosce, "(?=" in _pat)
+        else:
+            testo, n = re.subn(_pat, _repl, testo)
+        sostituito = sostituito or (n > 0 and riconosce)
     for _ff in sorted(_FALSE_FRIEND, key=len, reverse=True):
         if _ff in testo:
-            testo = testo.replace(_ff, _FALSE_FRIEND[_ff])
-            sostituito = sostituito or _ff not in _FF_NON_RICONOSCE
-    return testo, ambigui, sostituito
+            riconosce = _ff not in _FF_NON_RICONOSCE
+            if traccia:
+                testo, _n, tratti = _sub_tracciata(re.compile(re.escape(_ff)), _FALSE_FRIEND[_ff], testo, tratti,
+                                                   riconosce, False)
+            else:
+                testo = testo.replace(_ff, _FALSE_FRIEND[_ff])
+            sostituito = sostituito or riconosce
+    return testo, ambigui, sostituito, tratti
+
+
+def _normalizza(testo_raw):
+    """Testo → (testo normalizzato, ambigui {id: (termine, motivo)}, riconosciuto_da_falso_amico)."""
+    return _normalizza_con_parole(testo_raw)[:3]
 
 
 def _testo_normalizzato(ingredienti, nome_piatto=""):
@@ -1345,11 +1451,19 @@ def _possibili(testo):
     return trovati
 
 
+def _n_da_saltare(parole):
+    """Quante parole di quantità/unità ci sono in testa. A2 (#871): prima un ciclo di list.pop(0), quadratico
+    (50.000 «e» in testa a un ingrediente = mezzo secondo, già su master)."""
+    i = 0
+    while i < len(parole) and parole[i] in _PAROLE_DA_SALTARE:
+        i += 1
+    return i
+
+
 def _testa(nome):
     """Il nome dell'ingrediente senza quantità/unità in testa («200 g di riso» → «riso»)."""
     parole = re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", (nome or "").lower())
-    while parole and parole[0] in _PAROLE_DA_SALTARE:
-        parole.pop(0)
+    parole = parole[_n_da_saltare(parole):]
     return " ".join(parole)
 
 
@@ -1402,6 +1516,176 @@ def _paneer_con_parola_ignota(nome):
     return bool(resto) and not _riconosciuto(resto)
 
 
+# ── OGNI PAROLA CONTA (verifica interna #871, N1) ──────────────────────────────────────────────────
+# Prima una voce era «riconosciuta» (niente «da verificare», bollini dieta possibili) se DA QUALCHE PARTE
+# c'era un allergene certo o possibile, un termine ambiguo o una sostituzione di falso amico, oppure se
+# COMINCIAVA con un ingrediente semplice noto: «orata con naan» (Pesce certo) → «senza glutine: sì» già su
+# master; «naan all'acetosa», «pita con acetosa» (sostituzione) → «senza glutine: sì»; «barolo naan»,
+# «scorfano zorbaflex», «limone e naan» idem. Ora una voce è riconosciuta solo se OGNI parola significativa
+# è spiegata da qualcosa che il motore conosce, ciascuna per conto suo:
+#   - una radice che dà un allergene certo o possibile (_MAPPA, _MAPPA_PAROLA, _POSSIBILI, _GENERICI,
+#     _RE_PAROLE_STRANIERE, i nomi di piatto _PIATTI_*): copre la SUA parola, non le altre;
+#   - una sostituzione che riconosce: copre solo le parole che scrive («paneer» → «formaggio»);
+#   - un ingrediente semplice noto (_NOTI_SENZA_ALLERGENI) che comincia la parola;
+#   - una parola che non nomina un ingrediente: articoli, preposizioni, quantità e unità
+#     (_PAROLE_DA_SALTARE), tagli di carne (_TAGLI), stato, forma, colore, taglia, uso e grado
+#     (_PAROLE_NON_INGREDIENTE). Un elenco chiuso: un aggettivo che manca rende la voce «da verificare»,
+#     mai il contrario.
+# Una parola che non rientra in nessuno di questi casi («naan», «zrqxv», «salsiccia», «cascade») rende la
+# voce da verificare: può nominare un ingrediente con glutine, carne, latte. Le regole di prima restano
+# tutte (si aggiunge solo una condizione necessaria), quindi nessuna voce diventa riconosciuta se prima
+# non lo era: il cambio va solo nel senso prudente. Un punto solo: _riconosciuto, che decide il «da
+# verificare» degli allergeni, la chiusura degli elenchi tra parentesi e quindi i bollini dieta.
+_RE_LETTERA = re.compile(r"[a-zàâäèéêëìîïòóôöùûüç]")
+_RE_USO_VOCE = re.compile(r"\b(?:per|for)\b[^,;()/\[\]]*")
+
+
+def _flessioni(*radici):
+    """«fresc» → fresco, fresca, freschi, fresche; «tritat» → tritato, tritata, tritati, tritate."""
+    out = set()
+    for r in radici:
+        if r.endswith(("c", "g")):
+            out |= {r + "o", r + "a", r + "hi", r + "he"}
+        else:
+            out |= {r + "o", r + "a", r + "i", r + "e"}
+    return out
+
+
+# articoli, preposizioni, congiunzioni, negazioni (it, en, es)
+_PAROLE_FUNZIONE = frozenset(
+    {"a", "ad", "al", "allo", "alla", "ai", "agli", "alle", "all", "col", "coi", "con", "da", "dal", "dallo",
+     "dalla", "dai", "dagli", "dalle", "dall", "in", "nel", "nello", "nella", "nei", "negli", "nelle", "nell",
+     "su", "sul", "sullo", "sulla", "sui", "sugli", "sulle", "sull", "per", "tra", "fra", "o", "od", "ed",
+     "oppure", "ovvero", "senza", "non", "come", "tipo", "es", "circa", "simile", "simili", "più", "meno",
+     "ben", "molto", "poco", "anche", "solo", "sott", "sotto", "of", "and", "or", "with", "for", "to",
+     "de", "del", "el", "los", "las", "y", "sin", "en", "con", "le", "les", "et", "au", "aux"})
+# qualificatori: stato, lavorazione, forma, colore, taglia, uso, grado, denominazione
+_QUALIFICATORI = frozenset(
+    _flessioni("fresc", "secc", "crud", "cott", "tritat", "macinat", "grattugiat", "tostat", "affumicat",
+                 "salat", "morbid", "fredd", "cald", "tiepid", "liquid", "sgusciat", "pastorizzat", "strapazzat", "fritt", "bollit", "less", "grigliat", "gratinat", "marinat", "stagionat",
+                 "matur", "invecchiat", "novell", "biologic", "pur", "scremat", "magr", "condensat",
+                 "chiarificat", "montat", "filtrat", "gassat", "spezzat", "pestat", "schiacciat", "sbucciat",
+                 "tagliat", "disidratat", "essiccat", "frullat", "rimacinat", "raffinat", "grezz", "semplic", "ammollat",
+                 "rinfrescat", "attiv", "sciolt", "fus", "aromatizzat", "speziat", "dolcificat",
+                 "lavat", "pulit", "spellat", "sfilettat", "eviscerat", "deliscat", "decorticat", "pregiat",
+                 "selezionat", "intier", "abbondant", "facoltativ", "opzional", "sottil", "spess", "lung",
+                 "cort", "gross", "dorat", "scur", "chiar", "ambrat", "biond", "giall", "ross",
+                 "ner", "bianc", "vegan", "intat", "fermentat", "precott")
+    | {"intero", "intera", "interi", "intere", "dolce", "dolci", "integrale", "integrali", "naturale",
+       "naturali", "vegetale", "vegetali", "solubile", "istantaneo", "liscio", "liscia", "frizzante", "verde",
+       "verdi", "rosa", "blu", "grande", "grandi", "fine", "fini", "mini", "extra", "extravergine", "vergine",
+       "evo", "light", "tenero", "tenera", "duro", "dura", "forte", "debole", "forza", "categoria", "qualità",
+       "piccolo", "piccola", "piccoli", "piccole", "arrosto", "lessato", "media", "medio", "medi", "medie",
+       "bio", "dop", "igp", "doc", "docg", "stg", "km", "zero"}
+    # forma, pezzatura e uso
+    | {"cubetti", "cubetto", "cubi", "cubo", "dadini", "julienne", "listarelle", "rondelle", "striscioline",
+       "pezzetti", "pezzettini", "scaglie", "fiocchi", "polvere", "grani", "chicchi", "granella", "trancio",
+       "tranci", "bastoncini", "spicchi", "fettina", "pezzatura", "guarnizione", "decorazione", "finitura",
+       "frittura", "friggere", "ungere", "spolverare", "servire", "gusto", "piacere", "temperatura",
+       "ambiente", "variante", "giornata", "w"}
+    # altre parole di stato, misura, metodo e allevamento trovate tra i 1641 ingredienti di produzione
+    | _flessioni("ghiacciat", "selvatic", "sbriciolat", "affettat", "sbollentat", "scolat", "drenat", "dissalat",
+                 "spezzettat", "disossat", "sbattut", "arrostit", "trattat", "imbottigliat", "allevat",
+                 "tond", "dens", "cremos", "neutr", "iodat", "torbat", "cors", "estiv", "glutinos", "diastasic",
+                 "nixtamalizzat", "ristrett", "corpos", "piccant", "croccant", "perlat", "sferic", "classic",
+                 "amar", "mist", "trafilat")
+    | {"alto", "alta", "oleico", "fino", "velo", "allevamento", "terra", "aperto", "camicia", "scatola", "fogli",
+       "foglio", "pellet", "alfa", "grassi", "estratto", "minerale", "mineralizzata", "clorata", "giovane",
+       "brut", "overproof", "proof", "single", "origin", "marino", "pelato", "pelata", "pelate", "sodo",
+       "sodi", "sode", "tostatura", "appena", "almeno", "anni",
+       "mesi", "giorni", "min", "minuti", "ore", "cm", "diametro", "peso", "vol", "dose", "indicativa",
+       "doppio", "doppia", "spalmabile", "riccia", "lamelle", "ritagli", "gambi", "stellato", "fondente",
+       "brick", "sodio", "potassio", "extrafine", "bronzo", "mezzi", "mezze", "semi", "mare", "sciroppo",
+       "ammostamento", "risciacquo", "birrificazione", "sparging", "diluizione", "supporto", "tourage",
+       "tourrage", "washed", "pregelatinizzati", "pregelatinizzato", "grossolanamente", "raffermo", "raffermi",
+       "picco", "taglio", "muscolo", "ricetta", "ricettario", "tds", "ii", "iii", "specialty", "vaccino",
+       "vaccina", "vaccini", "vaccine",
+       # ruolo dell'ingrediente nella ricetta («Senape (opzionale, stabilizzante)»): come voce a sé
+       # «stabilizzante» resta un prodotto composto (_TESTE_COMPOSTO)
+       "stabilizzante", "addensante", "emulsionante"}
+    # denominazioni, varietà, ceppi e codici che QUALIFICANO un ingrediente già riconosciuto (DOP, cultivar,
+    # luppoli, malti, lieviti di birra, categorie dei distillati), trovati tra gli ingredienti di produzione.
+    # Da soli non rendono riconosciuto niente (la voce deve avere comunque un ingrediente noto, vedi
+    # _riconosciuto); nessuna è un ingrediente a sé. Gli animali («di gallina», «di bufala») NON ci sono.
+    | {"reggiano", "padano", "romano", "sardo", "siciliano", "sicilia", "calabrese", "toscano", "napoletano",
+       "belga", "irlandese", "greco", "bronte", "digione", "taggiasche", "gaeta", "arborio", "carnaroli",
+       "basmati", "cannellini", "borlotti", "shiitake", "sultanina", "chianina", "modena", "pantelleria",
+       "cetara", "mazara", "castelluccio", "piennolo", "arabica", "cascade", "citra", "saaz", "mosaic",
+       "amarillo", "fuggles", "magnum", "hallertau", "hallertauer", "mittelfrüh", "goldings", "east", "kent",
+       "styrian", "nobile", "pale", "pilsner", "crystal", "special", "monaco", "munich", "vienna", "carafa",
+       "caramunich", "carapils", "ale", "lager", "saison", "weizen", "witbier", "belgian", "german",
+       "american", "wyeast", "wlp", "us", "weyermann", "brettanomyces", "saccharomyces", "pastorianus",
+       "london", "vsop", "vs", "tawny", "reposado", "blended", "islay", "lbg", "podolico", "fossa", "veraci",
+       "romaneschi", "cinese", "americano", "botanico", "spada",
+       # piante da cui vengono un olio, uno zucchero o un miele, solo come qualificatore («olio di girasole»,
+       # «zucchero di canna», «miele millefiori»): da sole restano da verificare
+       "girasole", "canna", "palma", "agave", "millefiori", "fior", "fiori"}
+    # parole scritte da sostituzioni che NON riconoscono (_RE_FF_NON_RICONOSCE, _FF_NON_RICONOSCE), che sono
+    # qualificatori: «scozzese» → «scozia» (provenienza), «nuovo» → «nv», «semolato» → «granulato»
+    | {"scozia", "nv", "granulato"}
+    # inglese e spagnolo, i più comuni nelle ricette
+    | {"fresh", "dried", "dry", "ground", "whole", "raw", "smoked", "sweet", "virgin", "dark", "white", "red",
+       "black", "green", "small", "large", "chopped", "minced", "sliced", "unsalted", "salted", "seco", "seca",
+       "molido", "molida", "entero", "entera", "blanco", "blanca", "negro", "negra", "rojo", "roja"}
+)
+_PAROLE_NON_INGREDIENTE = _PAROLE_FUNZIONE | _QUALIFICATORI
+
+
+def _noti_per_iniziale():
+    """{prima lettera: radici di _NOTI_SENZA_ALLERGENI dalla più lunga}: la prima che combacia è la più lunga."""
+    out = {}
+    for r in sorted(_NOTI_SENZA_ALLERGENI, key=len, reverse=True):
+        out.setdefault(r[0], []).append(r)
+    return {k: tuple(v) for k, v in out.items()}
+
+
+_NOTI_PER_INIZIALE = _noti_per_iniziale()
+_CHIAVI_COPERTURA = tuple(dict.fromkeys([k for ks in _MAPPA.values() for k in ks] + list(_POSSIBILI)
+                                        + list(_PIATTI_GLUTINE + _PIATTI_UOVA + _PIATTI_LATTE)))
+_REGEX_COPERTURA = tuple(re.compile(p) for ps in _MAPPA_PAROLA.values() for p in ps) \
+    + (_RE_PAROLE_STRANIERE,) + tuple(r for _f, r, _v in _GENERICI)
+
+
+def _parole_non_riconosciute(nome):
+    """Le parole significative della voce che il motore NON spiega (vedi sopra), nell'ordine; [] = ogni parola
+    è spiegata. Lavora sul testo normalizzato (dopo ambigui e sostituzioni), parola per parola. Costo lineare
+    nella lunghezza (A2): ogni corrispondenza segna le parole che tocca, trovate per bisezione."""
+    testo, _ambigui, _sost, tratti = _normalizza_con_parole(nome, traccia=True)
+    parole = [(m.start(), m.end(), m.group(0)) for m in _RE_PAROLA_VOCE.finditer(testo)]
+    inizi = [a for a, _b, _p in parole]
+    coperta = bytearray(len(parole))
+
+    def _copri(a, b):                   # segna le parole che toccano i caratteri [a, b)
+        i = bisect.bisect_right(inizi, a) - 1
+        if i < 0 or parole[i][1] <= a:
+            i += 1
+        while i < len(parole) and parole[i][0] < b:
+            coperta[i] = 1
+            i += 1
+
+    for chiave in _CHIAVI_COPERTURA:
+        i = testo.find(chiave)
+        while i >= 0:
+            _copri(i, i + len(chiave))
+            i = testo.find(chiave, i + 1)
+    for rx in _REGEX_COPERTURA:
+        for m in rx.finditer(testo):
+            _copri(m.start(), m.end())
+    for a, _b, p in parole:             # ingrediente semplice noto che comincia a questa parola
+        noto = next((r for r in _NOTI_PER_INIZIALE.get(p[0], ()) if testo.startswith(r, a)), None)
+        if noto:
+            _copri(a, a + len(noto))
+    # «per …»: l'uso, non la composizione («sale per la salsa», «farina per l'impasto», «olio per friggere»),
+    # fino alla prima virgola, parentesi o barra
+    for m in _RE_USO_VOCE.finditer(testo):
+        _copri(m.start(), m.end())
+    for a, b in tratti:                 # le parole scritte da una sostituzione che riconosce (solo quelle)
+        _copri(a, b)
+    return [p for i, (_a, _b, p) in enumerate(parole)
+            if not coperta[i] and len(p) >= 2 and p not in _PAROLE_NON_INGREDIENTE and p not in _PAROLE_DA_SALTARE
+            and p not in _TAGLI]
+
+
 def _riconosciuto(nome):
     if _pasta_da_verificare(nome):
         return False
@@ -1412,9 +1696,10 @@ def _riconosciuto(nome):
     # come su master (la farina è dichiarata, il resto dell'impasto no)
     if re.search(_RE_FORMATI_NUOVI_SG, basso):
         return False
-    resto_paneer = _resto_senza_paneer(nome)
-    if resto_paneer is not None:            # A1: «paneer» da solo è riconosciuto, il resto decide
-        return True if not resto_paneer else _riconosciuto(resto_paneer)
+    # verifica interna #871 (N1): ogni parola significativa deve essere spiegata (sostituisce la regola
+    # «paneer + resto» della A1, che ne era un caso)
+    if _parole_non_riconosciute(nome):
+        return False
     if _RE_PAROLE_STRANIERE.search(basso):
         resto = _RE_CONNETTIVI.sub(" ", _RE_PAROLE_STRANIERE.sub(" ", basso)).strip()
         if resto and re.search(r"\b(?:glutine|gluten)\b", basso):
@@ -1428,8 +1713,7 @@ def _riconosciuto(nome):
         return True
     # sul testo NORMALIZZATO (23/12): «pasta di peperoncino» → «peperoncino»
     parole = re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", testo)
-    while parole and parole[0] in _PAROLE_DA_SALTARE:   # solo quantità/unità IN TESTA
-        parole.pop(0)
+    parole = parole[_n_da_saltare(parole):]             # solo quantità/unità IN TESTA
     # taglio di carne in testa (23/12): «cosce di pollo» → «pollo», «spalla d'agnello» → «agnello»
     if len(parole) >= 3 and parole[0] in _TAGLI and parole[1] in _PREPOSIZIONI_TAGLIO:
         parole = parole[2:]
@@ -1467,14 +1751,18 @@ def _composizione_esplicita(nome, famiglia=None):
          voce che il motore conosce solo come cibo di terra («datteri» = frutto) non chiude un misto
          di pesce («pesce misto (gamberi, datteri)» resta con i Molluschi possibili)."""
     testo = (nome or "").lower()
-    gruppi = _RE_PARENTESI.findall(testo)
+    gruppi = _gruppi_parentesi(testo)
     if not gruppi:
         return False
+    n_voci = 0
     for gruppo in gruppi:
         if _RE_ELENCO_APERTO.search(gruppo):
             return False
-        voci = [v.strip() for v in re.split(r",|;|/|\s+(?:e|o|oppure|ed)\s+", gruppo) if v.strip()]
+        voci = [v.strip() for v in _RE_VOCI_PARENTESI.split(gruppo) if v.strip()]
         if not voci:
+            return False
+        n_voci += len(voci)
+        if n_voci > _MAX_VOCI_PARENTESI:       # A2 (#871): oltre, l'elenco non è una composizione dichiarata
             return False
         for voce in voci:
             norm = _RE_NON_GENERICO.sub(" ", _normalizza(voce)[0])
@@ -1509,7 +1797,7 @@ def _generici(nome_piatto, nomi):
         # elenco APERTO tra parentesi («pesce crudo (es. branzino, gamberi)») sono esempi, non la
         # composizione: non contano
         def _senza_esempi(t):
-            return _RE_PARENTESI.sub(lambda m: " " if _RE_ELENCO_APERTO.search(m.group(1)) else m.group(0), t)
+            return _sostituisci_parentesi(t, lambda g, tutto: " " if _RE_ELENCO_APERTO.search(g) else tutto)
         specie = any(_specie_di_mare(_senza_esempi(t)) for t in testi)
         _aggiungi(nome, tutte if not nomi else (set() if specie else {"mare"}))
     return trovati
@@ -1528,7 +1816,11 @@ def _generici(nome_piatto, nomi):
 #     nome (con articolo e «di …»: «senza farina di frumento») e prosegue solo con «né» («senza burro né
 #     latte»); si ferma alla punteggiatura e a «o», «e», «ma», «poi» e a ogni altra parola (nel dubbio la
 #     parola dopo conta: «servi senza ghiaccio o latte caldo» → Latte possibile). «senza» seguito da un verbo
-#     («senza bruciare il burro») non è una negazione dell'ingrediente. «non serve» NON è una negazione
+#     («senza bruciare il burro») non è una negazione dell'ingrediente. La
+#     negazione vale solo per l'ingrediente INTERO (verifica interna #871, N2): la parola negata deve dare lei
+#     l'allergene («senza grumi di farina», «senza l'aggiunta di burro», «senza dimenticarti del burro» non lo
+#     tolgono) e non deve essere seguita da un qualificatore o da un modo («non usare il burro freddo», «non
+#     aggiungere il latte tutto in una volta», «senza panna montata»: l'allergene resta possibile). «non serve» NON è una negazione
 #     (revisione interna #871, A3): «non serve il latte se usi la panna», «non serve togliere la crosta del
 #     pane», «non serve altro burro» dicono che l'ingrediente c'è o può esserci;
 #  2. parole del procedimento che non nominano un ingrediente (_RE_FF_PROCEDIMENTO): «sale a grana
@@ -1562,23 +1854,47 @@ _CONTINUA_NEG = frozenset(("né", "ne", "nor", "ni"))
 _NON_NOMI_NEG = frozenset(("finché", "finche", "quando", "se", "con", "in", "per", "fino", "until", "with", "when"))
 _RE_VERBO = re.compile(r"(?:are|ere|ire|arl[aoie]|erl[aoie]|irl[aoie]|ando|endo|ing)$")
 _RE_PAROLA_NEG = re.compile(r"[a-zàâäèéêëìîïòóôöùûüçñ0-9%-]+'?|[,.;:!?()\[\]«»\"]")
+# N2 (verifica interna #871): la negazione vale solo per l'ingrediente INTERO. Se subito dopo il nome negato c'è
+# una parola che lo qualifica (un qualificatore dell'elenco chiuso _QUALIFICATORI, un participio, «tutto»: «il
+# burro freddo», «il latte tutto in una volta», «la farina tutta insieme», «la panna montata»), si nega una
+# variante o un modo e l'allergene resta possibile. Anche «in una (sola) volta», «di colpo», «insieme» subito
+# dopo indicano il modo. Un verbo dopo il nome («al posto del burro usa l'olio») chiude il tratto: la negazione
+# resta.
+_RE_QUALIFICA_NEG = re.compile(r"^(?:tutt[oaie]|intier[oaie]|\w+(?:at|it|ut)[oaie])$")
+_RE_MODO_NEG = re.compile(r"(?:in\s+una\s+(?:sola\s+)?volta|in\s+un\s+(?:sol\s+)?colpo|di\s+colpo|"
+                          r"tutt[oaie]\b|insieme\b|all'improvviso)")
+
+
+def _nega_ingrediente_intero(testa, seguito, dopo):
+    """Vero se il tratto negato è un ingrediente intero: la parola principale (`testa`) dà da sola un allergene
+    («burro», «farina», «uova»; non «grumi», «pezzi», «aggiunta») e dopo il tratto c'è un confine (`seguito`
+    None = punteggiatura o fine), non un qualificatore né un modo (`dopo` = il testo che segue)."""
+    t = _normalizza(" " + testa + " ")[0]
+    if not (_certi(t) or _possibili(t) or _normalizza(" " + testa + " ")[1]):
+        return False
+    if seguito is not None and (seguito in _QUALIFICATORI or _RE_QUALIFICA_NEG.search(seguito)):
+        return False
+    return not _RE_MODO_NEG.match(dopo.lstrip())
 
 
 def _togli_negazioni(testo):
     """Il testo (minuscolo) senza i tratti negati (vedi sopra, filtro 1). Tratto negato: articolo
     facoltativo, UN nome, eventuali «di/del…» + nome («senza farina di frumento»), e i «né …» che
-    seguono. Si ferma a tutto il resto: «senza glutine la farina» nega solo «glutine»."""
-    out, pos = [], 0
+    seguono. Si ferma a tutto il resto: «senza glutine la farina» nega solo «glutine». Ogni tratto si toglie solo
+    se nega l'ingrediente intero (N2, _nega_ingrediente_intero)."""
+    togli, pos = [], 0
     testo = testo.replace("’", "'")         # una volta sola (A2: prima a ogni negazione, costo quadratico)
     for m in _RE_INIZIO_NEGAZIONE.finditer(testo):
         if m.start() < pos:
             continue
-        fine, stato = m.end(), "inizio"      # inizio → nome → (preposizione → nome)…
+        tratti, stato, inizio, fine, testa = [], "inizio", None, None, None
+        seguito, chiuso = None, False
         for w in _RE_PAROLA_NEG.finditer(testo, m.end()):
             t = w.group(0)
             if not t[0].isalnum():
                 break                                  # punteggiatura: il tratto negato finisce
             if t in _CONTINUA_NEG and stato == "nome":  # «senza burro né latte»
+                tratti.append((inizio, fine, testa, t))
                 stato = "inizio"
                 continue
             if stato == "inizio" and (t in _ARTICOLI_NEG or t in _PREPOSIZIONI_NEG):
@@ -1589,14 +1905,29 @@ def _togli_negazioni(testo):
             if stato in ("inizio", "prep") and not (t in _ARTICOLI_NEG or t in _PREPOSIZIONI_NEG):
                 if stato == "inizio" and (_RE_VERBO.search(t) or t in _NON_NOMI_NEG):
                     break                              # «senza bruciare il burro», «o finché»: non nega altro
+                if stato == "inizio":
+                    inizio, testa = w.start(), t
                 stato, fine = "nome", w.end()
                 continue
+            seguito = t                                # la parola dopo il tratto (confine o qualificatore)
             break
-        if fine > m.end():
-            out.append(testo[pos:m.start()])
-            out.append(" ")
-            pos = fine
-    out.append(testo[pos:])
+        if stato == "nome":
+            tratti.append((inizio, fine, testa, seguito))
+            chiuso = True
+        elif stato == "prep" and inizio is not None:
+            tratti.append((inizio, fine, testa, None))
+            chiuso = True
+        for a, b, testa_t, seg in tratti:
+            if _nega_ingrediente_intero(testa_t, seg, testo[b:b + 40]):
+                togli.append((a, b))
+        if chiuso or tratti:
+            pos = max(b for _a, b, _t, _s in tratti)
+    out, i = [], 0
+    for a, b in togli:
+        out.append(testo[i:a])
+        out.append(" ")
+        i = b
+    out.append(testo[i:])
     return "".join(out)
 
 

@@ -12,7 +12,10 @@
 Ogni caso «prima» falliva su master 0c3626d. Niente DB: le rotte usano un DB finto.
 Revisione interna #871 (in fondo al file, sezione «#871»): A1 paneer accanto a una parola ignota, A2 ReDoS e
 limite di lunghezza, A3 negazione che si ferma a «o/e/ma/poi», A4 variante senza allergene in lista, A5 Oporto,
-A6 formati di riso/mais e torta Madeira."""
+A6 formati di riso/mais e torta Madeira.
+Verifica interna #871, secondo giro (sezioni «N1», «871b»): N1 ogni parola della voce deve essere riconosciuta
+(test su tutte le sostituzioni e le radici, tests/dati/nomi_classe_n1.py), A2 parentesi lineari e tempo di TUTTE
+le regex del modulo (tests/dati/regex_allergeni.py), N2 negazione solo dell'ingrediente intero, N3 «senza» + verbo."""
 import json
 
 import pytest
@@ -629,3 +632,243 @@ def test_871_a6_confine_resta_prudente(nome):
 @pytest.mark.parametrize("nome", ["torta Madeira", "madeira cake", "Madeira cakes", "fetta di torta di madeira"])
 def test_871_a6_torta_madeira_non_e_il_vino(nome):
     assert 12 not in _certi([nome]), nome
+
+
+# ── verifica interna #871, secondo giro ─────────────────────────────────────────────────────────────
+# N1 (ALTA): classe «una sostituzione o un allergene certo rende riconosciuta tutta la voce». Una voce è
+# riconosciuta solo se OGNI parola significativa è spiegata (_parole_non_riconosciute). Test su TUTTI i membri:
+# ogni sostituzione dei falsi amici e ogni radice che dà un allergene, accanto a una parola ignota
+# (tests/dati/nomi_classe_n1.py). Il confronto con master per gli stessi nomi è nel test congelato.
+import os  # noqa: E402
+import sys  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "dati"))
+import nomi_classe_n1 as _n1  # noqa: E402
+
+_N1_SOSTITUZIONI = _n1.voci_sostituzioni(al)
+_N1_RADICI = _n1.voci_radici(al)
+_REGIMI = ("vegano", "vegetariano", "senza_glutine", "senza_lattosio")
+
+
+def _mai_si(nome):
+    for piatto in ("", "Piatto"):
+        st = analizza_dieta([nome], nome_piatto=piatto)["stato"]
+        assert all(st[k] != "si" for k in _REGIMI), (nome, piatto, st)
+    assert analizza_allergeni([nome])["informazione_insufficiente"], nome
+
+
+def test_n1_ogni_sostituzione_e_ogni_radice_ha_un_esempio():
+    # il generatore copre tutti i membri: nessuna regola senza esempio, e gli esempi fanno scattare la regola
+    assert len(_N1_SOSTITUZIONI) == len({p for p, _r in al._RE_FALSE_FRIEND} | set(al._FALSE_FRIEND))
+    assert all(_N1_SOSTITUZIONI.values()) and all(_N1_RADICI.values())
+    for pat, esempi in _N1_SOSTITUZIONI.items():
+        for e in esempi:
+            assert pat in al._FALSE_FRIEND or __import__("re").search(pat, " " + e + " "), (pat, e)
+
+
+@pytest.mark.parametrize("regola", sorted(_N1_SOSTITUZIONI))
+def test_n1_sostituzione_accanto_a_parola_ignota_mai_si(regola):
+    for v in _N1_SOSTITUZIONI[regola]:
+        for modello in _n1.MODELLI:
+            _mai_si(modello.format(v=v))
+
+
+@pytest.mark.parametrize("regola", sorted(_N1_RADICI))
+def test_n1_radice_accanto_a_parola_ignota_mai_si(regola):
+    for v in _N1_RADICI[regola]:
+        for modello in _n1.MODELLI:
+            _mai_si(modello.format(v=v))
+
+
+def _sostituzione(regola):
+    return dict(al._RE_FALSE_FRIEND).get(regola, al._FALSE_FRIEND.get(regola, ""))
+
+
+@pytest.mark.parametrize("regola", sorted(r for r in _N1_SOSTITUZIONI if _sostituzione(r).strip()))
+def test_n1_la_parola_scritta_dalla_sostituzione_non_copre_una_parola_uguale_dell_utente(regola):
+    # «erba acetosa» → «erba erba acidula»: la sostituzione copre la SUA «erba», non quella scritta dall'utente
+    # (le parole che il motore spiega anche da sole, come «formaggio», non contano)
+    for w in [w for w in _sostituzione(regola).split() if al._parole_non_riconosciute(w) == [w]]:
+        for v in _N1_SOSTITUZIONI[regola]:
+            assert w in al._parole_non_riconosciute(f"{w} {v}"), (regola, w, v)
+
+
+def test_n1_il_tracciamento_non_cambia_il_testo_normalizzato():
+    # _normalizza_con_parole(traccia=True) segue le parole scritte dalle sostituzioni senza cambiare il testo
+    for n in _n1.nomi_classe(al)[::3] + ["erba acetosa", "farina di semi di carrube", "uova di gamberi e paneer"]:
+        assert al._normalizza_con_parole(n, traccia=True)[:3] == al._normalizza_con_parole(n)[:3], n
+
+
+def test_n1_nomi_della_classe_nel_riferimento_congelato():
+    # così il test congelato li confronta con master 0c3626d (mai meno prudenti): una regola nuova fa fallire
+    # questo test finché il corpus non viene rigenerato
+    rif = json.load(open(os.path.join(os.path.dirname(__file__), "dati", "riferimento_master_0c3626d.json"),
+                         encoding="utf-8"))
+    mancanti = [n for n in _n1.nomi_classe(al) if n not in rif]
+    assert not mancanti, mancanti[:20]
+
+
+# i casi della verifica interna (N1 e la nota su master), e i loro vicini
+@pytest.mark.parametrize("nome", [
+    "naan all'acetosa", "pita con acetosa", "wrap con acetosa", "chapati con acetosella", "gnudi all'acetosa",
+    "beurre blanc all'acetosa", "acetosa naan", "orata con naan", "barolo naan", "scorfano zorbaflex",
+    "limone e naan", "pomodoro con naan", "naan al pomodoro", "olio e naan", "paneer fritto con naan",
+    "farina di riso e naan", "latte di cocco con naan", "noce moscata e naan", "fusilli di riso e naan",
+    "erba acetosa naan",
+])
+def test_n1_casi_della_verifica_mai_si(nome):
+    _mai_si(nome)
+
+
+@pytest.mark.parametrize("nome,fuori", [
+    ("naan al paneer", ["naan"]), ("paneer e zrqxv", ["zrqxv"]), ("orata con naan", ["naan"]),
+    ("barolo naan", ["naan"]), ("salmone e salsiccia", ["salsiccia"]), ("sale per la salsa", []),
+    ("olio per friggere, naan", ["naan"]), ("olio extravergine di oliva", []), ("latte intero", []),
+    ("parmigiano reggiano grattugiato", []), ("farina di semi di carrube", []), ("burro di karité", []),
+    ("acetosa", []), ("paneer", []), ("pomodori pelati a cubetti", []), ("zucchero semolato", []),
+    ("erba acetosa", ["erba"]), ("acetosa e acetosella", []),
+    # una sostituzione successiva PRIMA della parola scritta ne sposta la posizione (cade con la mutazione N1i)
+    ("uova di lompo con acetosa", []), ("noce di cocco e acetosa", []), ("noce di cocco e acetosa zrqxv", ["zrqxv"]),
+])
+def test_n1_parole_non_riconosciute(nome, fuori):
+    assert al._parole_non_riconosciute(nome) == fuori, nome
+
+
+@pytest.mark.parametrize("nome", ["latte intero", "olio extravergine di oliva", "farina di riso", "acetosa",
+                                  "paneer e spinaci", "burro fuso", "uova fresche", "pomodori pelati"])
+def test_n1_voci_con_parole_note_restano_riconosciute(nome):
+    # la regola non rende da verificare le voci fatte solo di parole note e di qualificatori
+    assert not _da_verificare(nome), nome
+
+
+def test_n1_qualificatori_non_sono_ingredienti():
+    # nessuna parola dell'elenco chiuso dà un allergene, è un ingrediente noto o una radice di carne, pesce,
+    # latticini o uova delle diete: un qualificatore non può nascondere un ingrediente
+    for p in al._PAROLE_NON_INGREDIENTE:
+        t = al._normalizza(p)[0]
+        assert not al._certi(t) and not al._possibili(t), p
+        assert not (" " + p).startswith(tuple(" " + r for r in al._NOTI_SENZA_ALLERGENI)), p
+        assert not p.startswith(al._NON_VEGANO), p
+
+
+def test_n1_un_qualificatore_da_solo_non_rende_riconosciuto():
+    for nome in ("fresco", "grattugiato", "cascade", "scozzese", "per friggere", "extravergine"):
+        assert _da_verificare(nome), nome
+
+
+# A2 (media, SEC), secondo giro: le parentesi e TUTTE le regex del modulo, lineari su 100.000 caratteri.
+import random as _random  # noqa: E402
+import re as _re  # noqa: E402
+
+import regex_allergeni as _rx  # noqa: E402
+
+_VECCHIA_PARENTESI = _re.compile(r"\(([^)]*)\)")       # quella di master, quadratica
+
+
+def test_871b_a2_parentesi_stesso_risultato_della_regex_di_prima():
+    caso = _random.Random(871)
+    for _ in range(5000):
+        t = "".join(caso.choice("(()a ,x)e") for _ in range(caso.randint(0, 25)))
+        assert al._gruppi_parentesi(t) == _VECCHIA_PARENTESI.findall(t), t
+        assert al._sostituisci_parentesi(t, lambda g, tutto: "<" + g + ">") == \
+            _VECCHIA_PARENTESI.sub(lambda m: "<" + m.group(1) + ">", t), t
+
+
+_TUTTE_LE_REGEX = _rx.raccogli(
+    al, voci=sorted(json.load(open(os.path.join(os.path.dirname(__file__), "dati", "riferimento_master_0c3626d.json"),
+                                   encoding="utf-8")))[::7],
+    procedimenti=["Servi con pane tostato e burro (o margarina).", "Aggiungi la farina 00; senza uova né panna.",
+                  "Non usare il burro freddo, ma morbido.", "Frulla fino a una pasta liscia; spennella con olio."])
+
+
+def test_871b_a2_raccolta_automatica_trova_le_regex_note():
+    # controllo della raccolta: le regex dei difetti A2 ci sono (prima e seconda volta), e sono centinaia
+    assert len(_TUTTE_LE_REGEX) > 250
+    for p in (al._RE_VOCI_PARENTESI.pattern, al._RE_ELENCO_APERTO.pattern, al._RE_INIZIO_NEGAZIONE.pattern,
+              r"\b\w*appann\w*", al._RE_USO_VOCE.pattern):
+        assert p in _TUTTE_LE_REGEX, p
+
+
+@pytest.mark.parametrize("pat", _TUTTE_LE_REGEX)
+def test_871b_a2_ogni_regex_del_modulo_lineare_su_100k(pat):
+    rx = _re.compile(pat)
+    try:
+        esempi = _n1.esempi_regex(pat)[:2]
+    except Exception:                       # pragma: no cover (costrutto che il generatore non sa fare)
+        esempi = []
+    for nome, testo in _rx.ostili(esempi).items():
+        t = time.process_time()
+        for _m in rx.finditer(testo):
+            pass
+        assert time.process_time() - t < 1.0, (pat[:80], nome)
+
+
+@pytest.mark.parametrize("nome,testo", [
+    ("parentesi aperte", "(" * 99_000),                              # master: 92 s
+    ("parentesi e spazio", "( a" * 33_000),
+    ("misto con spazi", "pesce misto (" + " " * 99_000 + ")"),       # master: 100 s (split delle voci)
+    ("misto con voci", "frutti di mare (" + "gamberi e " * 9_900 + ")"),
+    ("e in testa", "e " * 50_000),                                    # list.pop(0) quadratico, da master
+    ("annidate", "(" * 50_000 + ")" * 50_000),
+    ("sostituzioni ripetute", "latte di cocco paneer " * 4_500),      # tratti delle sostituzioni da spostare
+])
+def test_871b_a2_ingrediente_ostile_100k(client, nome, testo):
+    t = time.process_time()
+    r = client.post("/v1/allergeni/deduci", json={"ingredienti": [testo]})
+    assert r.status_code == 200
+    analizza_dieta([testo])
+    assert time.process_time() - t < 2.0, nome      # misurato: al più 0,8 s; margine per macchine più lente
+
+
+def test_871b_a2_procedimento_con_parentesi_ostili():
+    for p in ("(" * 20_000, "pesce misto (" + "gamberi e " * 1_990 + ")", "(a, " * 5_000 + ")"):
+        t = time.process_time()
+        analizza_allergeni(["acqua"], procedimento=[p])
+        assert time.process_time() - t < 1.0, p[:30]
+
+
+def test_871b_a2_elenco_lunghissimo_non_chiude_il_misto():
+    # oltre _MAX_VOCI_PARENTESI voci l'elenco non è una composizione dichiarata: i possibili del misto restano
+    assert not ({2, 14} & set(_poss(["pesce misto (merluzzo, gallinella)"])))
+    lungo = "pesce misto (" + ", ".join(["merluzzo"] * (al._MAX_VOCI_PARENTESI + 1)) + ")"
+    assert {2, 14} <= set(_poss([lungo]))
+
+
+# N2 (media): una negazione davanti a un nome con un qualificatore, o a una parola che non è l'ingrediente, non
+# toglie l'allergene: nel dubbio resta possibile.
+@pytest.mark.parametrize("frase,aid", [
+    ("Non usare il burro freddo, ma morbido.", 7), ("Non aggiungere il latte tutto in una volta.", 7),
+    ("Non unire la farina tutta insieme.", 1), ("Non mettere le uova fredde di frigo.", 3),
+    ("Mescola fino a una crema senza grumi di farina.", 1), ("Lavora senza pezzi di burro visibili.", 7),
+    ("Senza dimenticarti del burro.", 7), ("Senza scordarti della panna.", 7),
+    ("non serve la panna montata, basta quella liquida.", 7), ("Servi senza panna montata.", 7),
+    ("Non aggiungere il latte in una volta sola.", 7), ("Senza uova sode.", 3), ("Senza l'aggiunta di burro.", 7),
+    ("Non usare il latte scaldato in precedenza.", 7),
+])
+def test_871b_n2_negazione_di_una_variante_lascia_l_allergene(frase, aid):
+    assert aid in _poss(["patate", "sale"], procedimento=[frase]), frase
+
+
+@pytest.mark.parametrize("frase,aid", [
+    ("Servi senza burro.", 7), ("Senza burro né latte.", 7), ("Al posto del burro usa olio extravergine.", 7),
+    ("Senza burro cuoci le patate.", 7), ("Senza farina di frumento, solo con amido di mais.", 1),
+    ("Senza uova.", 3), ("Senza burro, ma con olio.", 7), ("Non aggiungere uova finché bolle.", 3),
+])
+def test_871b_n2_negazione_dell_ingrediente_intero_resta(frase, aid):
+    assert aid not in _poss(["patate", "sale"], procedimento=[frase]), frase
+
+
+# N3 (bassa): «senza» + verbo non nega (anche con il pronome attaccato); cade con la mutazione V5
+@pytest.mark.parametrize("frase,aid", [
+    ("Friggi senza infarinare il pesce.", 1), ("Senza dimenticarti del burro.", 7),
+    ("Mescola senza aggiungere del latte.", 7),
+])
+def test_871b_n3_a3_senza_verbo_non_e_negazione(frase, aid):
+    assert aid in _poss(["patate", "sale"], procedimento=[frase]), frase
+
+
+def test_871b_a2_quantita_in_testa_lineare():
+    # prima un ciclo di list.pop(0): quadratico nel numero di parole di quantità in testa (da master)
+    t = time.process_time()
+    assert al._n_da_saltare(["e"] * 1_000_000 + ["burro"]) == 1_000_000
+    assert time.process_time() - t < 1.0

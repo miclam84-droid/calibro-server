@@ -5,7 +5,9 @@ tests/dati/genera_riferimento_master.py sul corpus tests/dati/corpus_mai_meno_se
 revisore in IT/EN/ES, casi D1-D6, nomi dei test allergeni e diete, e dalla PR allergeni-procedimento
 tutti i 1641 nomi di ingredienti delle 1027 ricette di produzione più i casi nuovi; dalla revisione interna
 #871 i 25 nomi dei difetti A1, A5, A6: paneer accanto a un pane, Oporto, formati di riso o mais, Madeira,
-aggiunti in fondo al corpus e rigenerati con lo stesso script da 0c3626d, voci vecchie identiche). Il riferimento
+aggiunti in fondo al corpus e rigenerati con lo stesso script da 0c3626d, voci vecchie identiche; dalla verifica
+interna #871 (N1) i 2292 nomi della classe «sostituzione o allergene accanto a una parola ignota», generati da
+tests/dati/nomi_classe_n1.py, aggiunti in fondo allo stesso modo: 6276 nomi in tutto). Il riferimento
 precedente (master b51ce06, #867) è sostituito: le eccezioni della #867 sono già dentro master. Il test
 non usa nessuna logica di master ricopiata: confronta il ramo con il file congelato.
 

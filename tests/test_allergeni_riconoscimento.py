@@ -156,7 +156,10 @@ def test_il_taglio_non_toglie_allergeni():
 
 
 def test_carne_di_resta_come_prima():
-    assert _riconosciuto("carne di manzo") and _riconosciuto("carne di cavallo")
+    assert _riconosciuto("carne di manzo")
+    # verifica interna #871 (N1): ogni parola significativa deve essere riconosciuta; «cavallo» non è tra gli
+    # ingredienti noti, quindi «carne di cavallo» ora resta da verificare (prima bastava «carne» in testa)
+    assert not _riconosciuto("carne di cavallo")
 
 
 def test_stabilizzante_solo_come_nome_dell_ingrediente():
