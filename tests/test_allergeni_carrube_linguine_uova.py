@@ -182,7 +182,7 @@ def test_olive_snocciolate_restano_olive():
 
 # ── 5. radici corte dentro altre parole: diete ────────────────────────────────────────────
 @pytest.mark.parametrize("nome", [
-    "avocado", "focaccia", "amido di tapioca", "caciocavallo",   # «oca»
+    "avocado", "amido di tapioca", "caciocavallo",               # «oca»
     "cipollotto",                                                  # «pollo»
     "crema pasticcera",                                            # «astic»
     "whisky scozzese",                                             # «cozz»
@@ -233,3 +233,32 @@ def test_famiglie_forma_avicola_seguita_da_specie_non_volatile(nome):
                                   "uovo in camicia con crema di parmigiano"])
 def test_famiglie_uova_di_volatile_restano_uova(nome):
     assert categoria_cucina((nome, {"categoria": None})) == "uova", nome
+
+
+# ── focaccia come voce: composizione ignota, come il cornetto (revisore 27/12) ─────────────
+@pytest.mark.parametrize("nome", ["focaccia", "Focaccia", "focaccia barese", "focaccia genovese",
+                                  "focaccia di Recco", "focaccia alle olive", "focaccia senza glutine",
+                                  "focaccine", "schiacciata", "schiacciata toscana"])
+def test_focaccia_come_voce_non_vegana_ne_vegetariana(nome):
+    for nome_piatto in ("", "Panino"):
+        st = analizza_dieta([nome], nome_piatto=nome_piatto)["stato"]
+        assert st["vegano"] != "si" and st["vegetariano"] != "si", (nome, st)
+
+
+def test_focaccia_tra_altri_ingredienti():
+    st = analizza_dieta(["focaccia", "pomodoro", "rucola"])["stato"]
+    assert st["vegano"] == "non_determinabile" and st["vegetariano"] == "non_determinabile"
+
+
+@pytest.mark.parametrize("nome", ["farina per focaccia", "farina da focaccia"])
+def test_farina_per_focaccia_non_e_la_focaccia(nome):
+    st = analizza_dieta([nome])["stato"]
+    assert st["vegano"] == "si" and st["vegetariano"] == "si", st
+
+
+def test_focaccia_preparata_decidono_gli_ingredienti():
+    ing = ["farina", "acqua", "olio evo", "sale", "lievito"]
+    st = analizza_dieta(ing, nome_piatto="Focaccia alle olive")["stato"]
+    assert st["vegano"] == "si" and st["vegetariano"] == "si"
+    st = analizza_dieta(ing + ["strutto"], nome_piatto="Focaccia")["stato"]
+    assert st["vegano"] == "no" and st["vegetariano"] == "no"

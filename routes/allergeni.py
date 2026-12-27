@@ -1574,6 +1574,14 @@ _RE_DIETA_NON_VEGANO = re.compile(
     r"\bgruy[eè]re\b|\bparmesan\b|\bmanchego\b|\bpaneer\b|\blabneh\b|\bquark\b|\bskyr\b|"
     r"\bcheese\b|\bqueso\b|\bfonduta\b|\bbesciamell\w*|\bformaggin\w*|\bsottilett\w*|\blatticin\w*|"
     r"\bcasear\w*|\bpappa\s+reale\b|\bpropoli\b|\bcera\s+d'api\b")
+# FOCACCIA COME VOCE (revisore 27/12, PR #867): una focaccia comprata o già fatta può contenere strutto,
+# latte o burro. Su master risultava «non vegana» solo per sbaglio (la radice «oca» dentro la parola).
+# Corretta la radice, la regola diventa esplicita, come per il cornetto: tra gli INGREDIENTI vegano e
+# vegetariano non si affermano («non determinabile»), per «focaccia», «focaccia barese/genovese/di
+# Recco»… Non vale per il nome del piatto: se la focaccia si prepara, decidono gli ingredienti
+# dichiarati («Focaccia alle olive» con farina, acqua, olio, sale). Non vale per «farina/lievito
+# per focaccia» o «da focaccia», che non sono la focaccia.
+_RE_COMPOSIZIONE_IGNOTA_VOCE = re.compile(r"(?<!per )(?<!da )\bfocacc\w*")
 _DIETA_MOTIVI = {
     "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",
     "solo_nome": "solo il nome del piatto, senza ingredienti",
@@ -1620,6 +1628,10 @@ def analizza_dieta(ingredienti, nome_piatto=""):
             _segna(k, "non_determinabile", chiave, "" if chiave == "solo_nome" else v["ingrediente"])
     for k in negati:
         _segna(k, "non_determinabile", "nome")
+    m = _RE_COMPOSIZIONE_IGNOTA_VOCE.search(testo_ing)
+    if m:
+        for k in ("vegetariano", "vegano"):
+            _segna(k, "non_determinabile", "nome", m.group(0).strip())
     # vegano / vegetariano: radici, generici, allergeni animali
     # radici: negli ingredienti a sottostringa (come da sempre: nessun bollino torna vero); nel
     # NOME solo a inizio parola, perché il nome non c'era e a sottostringa darebbe «oca» in
