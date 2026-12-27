@@ -207,3 +207,10 @@ def test_p2b_glutine_di_mais_o_riso_resta_prudente(nome):
     # limite dichiarato: il «glutine» di mais/riso non è nell'Allegato II, ma la parola «glutine» dà
     # Glutine certo (falso positivo prudente) e il resto resta da verificare
     assert 1 in _certi(nome) and _insuff(nome), nome
+
+
+# ── giro 4 ────────────────────────────────────────────────────────────────────────────────
+def test_uova_strapazzate_alla_scozzese_prudente_e_uova_di_salmone_restano_pesce():
+    assert {1, 3} <= _certi("uova strapazzate alla scozzese")
+    assert _stato("uova strapazzate alla scozzese")["vegetariano"] == "no"
+    assert 4 in _certi("uova di salmone scozzese") and 3 not in _certi("uova di salmone scozzese")

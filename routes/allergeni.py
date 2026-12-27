@@ -55,6 +55,8 @@ _MAPPA = {
         # cupcake, cheesecake, pancake («rice cake», gallette di riso: falso positivo prudente).
         "ciambell", "cake", "muffin", "waffle", "crêpe", "crepe", "cookie", "shortbread", "frollin",
         "porridge",
+        # giro 4: castagnole = farina, uova, burro (prima senza glutine: «castagn», la castagna)
+        "castagnol",
         # 27/12 (registro del revisore): «linguine» non dava Glutine. Stessa base di legge dei
         # rigatoni. «linguin» e non «lingu»: «lingua di manzo» non è pasta. «paccher»: formato
         # citato tra le non regressioni, anch'esso assente. Gli altri formati mancanti (fusilli,
@@ -253,7 +255,10 @@ _RE_RADICI_DENTRO = (
 _RE_PIATTI_ESPLICITI = (
     # verifica interna #867 (N7): tutte le varianti («uovo/uova (sode) (alla) scozzese/i», «scotch eggs»)
     # giro 3 (P1-b): anche di quaglia («uova (sode) di quaglia alla scozzese», «scotch quail eggs»)
-    (_RE_UOVA_SCOZZESI := r"\buov[ao]\s+(?:(?:sod[aeio]|di\s+quaglia)\s+){0,2}(?:alla\s+)?scozzes[ei]\b|"
+    # giro 4: anche «strapazzate/fritte … alla scozzese» (prudente). Solo aggettivi elencati: «uova di
+    # salmone scozzese» resta Pesce
+    (_RE_UOVA_SCOZZESI := r"\buov[ao]\s+(?:(?:sod[aeio]|strapazzat[aeio]|fritt[aeio]|di\s+quaglia)\s+){0,2}"
+                          r"(?:alla\s+)?scozzes[ei]\b|"
                           r"\bscotch\s+(?:quail\s+)?eggs?\b",
      " uova salsiccia pangrattato "),
     (r"\bjapanese\s+curry\b|\bcurry\s+giappones[ei]\b", " roux curry "),
@@ -327,6 +332,8 @@ _MOTIVO_RIPIENA_LATTE = "pasta ripiena: il ripieno contiene spesso formaggio (pa
 _MOTIVO_FORNO_UOVA = "prodotto da forno: di solito contiene uova, ma esistono versioni senza: verificare la ricetta o l'etichetta"
 _MOTIVO_FORNO_LATTE = "prodotto da forno: di solito contiene burro o latte, ma esistono versioni senza: verificare la ricetta o l'etichetta"
 _MOTIVO_PORRIDGE = "il porridge si cuoce in acqua o nel latte: verificare la ricetta"
+_MOTIVO_ARANCINI = "riso con ripieno e panatura che variano (formaggio, ragù, uova, pangrattato): verificare la ricetta"
+_MOTIVO_SCAROLA = "la pizza di scarola napoletana ha di solito acciughe (con olive e capperi): verificare la ricetta"
 _MOTIVO_GNOCCHI = "gli gnocchi di patate spesso contengono uovo, altri solo patate e farina: verificare la ricetta o l'etichetta"
 _MOTIVO_GNOCCHI_ROMANA = "gli gnocchi alla romana si fanno di solito con semolino cotto nel latte, burro e formaggio: verificare la ricetta"
 # POSSIBILI: prodotti composti la cui composizione VARIA per marca o ricetta. L'allergene non
@@ -476,6 +483,13 @@ _POSSIBILI = {
     "shortbread": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
     "frollin": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
     "porridge": ((7, _MOTIVO_PORRIDGE),),
+    # giro 4 (già su master)
+    "tarallucc": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "castagnol": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "arancin": ((1, _MOTIVO_ARANCINI), (3, _MOTIVO_ARANCINI), (7, _MOTIVO_ARANCINI)),
+    "supplì": ((1, _MOTIVO_ARANCINI), (3, _MOTIVO_ARANCINI), (7, _MOTIVO_ARANCINI)),
+    "suppli ": ((1, _MOTIVO_ARANCINI), (3, _MOTIVO_ARANCINI), (7, _MOTIVO_ARANCINI)),
+    "pizza di scarola": ((4, _MOTIVO_SCAROLA),),
     "gnocchi alla romana": ((7, _MOTIVO_GNOCCHI_ROMANA),),
     "tonnarell": ((3, "molti tonnarelli sono pasta all'uovo, altri solo semola e acqua: verificare "
                       "la ricetta o l'etichetta"),),
@@ -808,6 +822,14 @@ _MOTIVI_TR = {
          "the label",
          "producto de horno: suele llevar mantequilla o leche, pero hay versiones sin: comprobar la "
          "elaboración o la etiqueta"),
+    _MOTIVO_ARANCINI:
+        ("rice with a filling and coating that vary (cheese, meat sauce, egg, breadcrumbs): check the recipe",
+         "arroz con relleno y rebozado que varían (queso, ragú, huevo, pan rallado): comprobar la "
+         "elaboración"),
+    _MOTIVO_SCAROLA:
+        ("Neapolitan escarole pizza usually contains anchovies (with olives and capers): check the recipe",
+         "la pizza de escarola napolitana suele llevar anchoas (con aceitunas y alcaparras): comprobar la "
+         "elaboración"),
     _MOTIVO_PORRIDGE:
         ("porridge is cooked in water or in milk: check the recipe",
          "el porridge se cuece en agua o en leche: comprobar la elaboración"),
@@ -1809,8 +1831,16 @@ _RE_COMPOSTO_PASTA = re.compile(
     r"\b(?:tortell|cappellett|cappellacc|agnolott|anolin|raviol|mezzelun|culurgion|casoncell|casunzie|"
     r"pansot|cannellon)\w*|\bplin\b|(?<!bread )\bcrumbs?\b"
     # prodotti da forno generici, porridge, toast (verifica interna #867, giro 3): composizione ignota
-    r"|\b(?:biscott|tort[ae]\b|ciambell|plumcake|cupcake|cheesecake|pancake|cake\b|muffin|waffle|"
-    r"cr[eê]pe|cookie|shortbread|frollin|porridge|toasts?\b)\w*")
+    r"|\b(?:biscott|tort[ae]\b|ciambell|muffin|waffle|"
+    r"cr[eê]pe|cookie|shortbread|frollin|porridge|toasts?\b)\w*"
+    # giro 4 (regressione di 49b2db3): «cake» anche DENTRO la parola, come la regola del Glutine
+    # (fishcake, crab/salmon cakes, oatcake, plumcake, cheesecake…): sempre da verificare
+    r"|cakes?\b"
+    # giro 4 (già su master): pizza (anche fritta, margherita, marinara, di scarola), taralli/tarallucci,
+    # arancini/arancine/supplì (riso con ripieno ignoto), piadina, pancarrè/pane in cassetta, wafer,
+    # cialde (non quelle di caffè), crackers, castagnole: composizione ignota, mai vegani senza ingredienti
+    r"|\bpizz[ae]\b|\btaral\w*|\barancin\w*|\bsuppl[iì]\b|\bpiadin\w*|\bpan\s?carr\w*|\bpane\s+in\s+cassetta\b|"
+    r"\bwafer\w*|(?<!caffè in )(?<!caffe in )\bciald[ae]\b(?!\s+(?:di\s+|da\s+)?caff)|\bcracker\w*|\bcastagnol\w*")
 _RE_NON_LA_FOCACCIA = re.compile(r"\b(?:farina|farine|semola|lievito)\s+(?:per|da)\s+$")
 _DIETA_MOTIVI = {
     "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",

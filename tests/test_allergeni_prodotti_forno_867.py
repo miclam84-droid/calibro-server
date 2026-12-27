@@ -66,3 +66,53 @@ def test_tostato_non_e_toast(nome):
                                          ("pan di spagna", {1, 3})])
 def test_prodotti_da_forno_gia_riconosciuti_invariati(nome, attesi):
     assert set(_r(nome)["allergeni"]) == attesi, nome
+
+
+# ── Verifica interna, giro 4 (0f7e36c) ────────────────────────────────────────────────────
+@pytest.mark.parametrize("nome", ["fishcake", "fishcakes", "fish cakes", "crab cakes", "salmon cakes",
+                                  "potato cakes", "oatcake", "oatcakes", "cakes", "rice cake", "carrot cake"])
+def test_cake_dentro_la_parola_resta_da_verificare(nome):
+    # regressione di 49b2db3: «cake» dava Glutine anche dentro la parola, ma la regola «da verificare»
+    # voleva «\bcake\b»: fishcake e crab cakes diventavano vegetariani senza Pesce/Crostacei
+    r = _r(nome)
+    assert r["informazione_insufficiente"], nome
+    st = _stato(nome)
+    assert st["vegano"] != "si" and st["vegetariano"] != "si", (nome, st)
+
+
+COMPOSTI_GIRO4 = ["pizza", "pizza fritta", "pizza margherita", "pizza marinara", "pizza di scarola",
+                  "tarallucci", "taralli", "arancini", "arancine", "supplì", "piadina", "pancarrè",
+                  "pane in cassetta", "wafer", "cialde", "crackers", "castagnole"]
+
+
+@pytest.mark.parametrize("nome", COMPOSTI_GIRO4)
+def test_composti_giro4_mai_vegani_ne_vegetariani(nome):
+    r = _r(nome)
+    assert r["informazione_insufficiente"], nome
+    st = _stato(nome)
+    assert st["vegano"] != "si" and st["vegetariano"] != "si", (nome, st)
+
+
+@pytest.mark.parametrize("nome", ["pizza", "pizza fritta", "pizza di scarola", "tarallucci", "taralli",
+                                  "piadina", "pancarrè", "wafer", "crackers", "castagnole", "arancini"])
+def test_composti_giro4_glutine_certo(nome):
+    assert 1 in _r(nome)["allergeni"], nome
+    assert _stato(nome)["senza_glutine"] == "no", nome
+
+
+def test_pizza_di_scarola_pesce_possibile():
+    assert 4 in _presenti("pizza di scarola")
+
+
+@pytest.mark.parametrize("nome", ["arancini", "arancine", "supplì"])
+def test_arancini_supplì_latte_uova_glutine_almeno_possibili(nome):
+    assert {1, 3, 7} <= _presenti(nome), nome
+
+
+@pytest.mark.parametrize("nome", ["tarallucci", "castagnole"])
+def test_dolci_giro4_uova_e_latte_possibili(nome):
+    assert {3, 7} <= _presenti(nome), nome
+
+
+def test_castagne_restano_castagne():
+    assert 1 not in _r("castagne")["allergeni"] and 1 not in _r("farina di castagne")["allergeni"]
