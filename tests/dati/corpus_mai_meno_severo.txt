@@ -72,10 +72,15 @@ advocaat
 affettati
 aglio
 agnello scozzese
+agnolottetti
 agnolotti
 agnolotti al plin
 agnolotti al sugo d'arrosto
 agnolotti del plin
+agnolotti mini
+agnolottina
+agnolottino
+agnolottoni
 aioli
 ajoblanco
 albicocche secche
@@ -105,14 +110,24 @@ anchovy paste
 ancioli
 angostura
 anguilla
+anolinetti
 anolini
 anolini in brodo
+anolini mini
+anolinina
+anolinino
+anolinoni
 antipasto di mare
 aperol
 apple pie
 arachidi
 arancine
+arancinetti
 arancini
+arancini mini
+arancinina
+arancinino
+arancinoni
 aringa affumicata
 aringhe scozzesi
 arroz negro
@@ -158,10 +173,12 @@ birra deglutinata
 birra gluten free
 birra senza glutine
 birthday cake
+biscottetti
 biscotti
 biscotti al burro
 biscotti d'avena
 biscotti di riso
+biscotti mini
 biscotti scozzesi
 biscotti scozzesi al burro
 biscotti secchi
@@ -169,6 +186,9 @@ biscotti senza glutine
 biscotti senza glutine aggiunto
 biscotti senza glutine con uova
 biscotti senza uova
+biscottina
+biscottino
+biscottoni
 biscuit crumbs
 biscuits
 bisque
@@ -248,8 +268,13 @@ caffè moka
 caffè papua nuova guinea
 cake
 cake crumbs
+cake mini
 cake pops
 cakes
+caketti
+cakina
+cakino
+cakoni
 calamarata
 calamares a la romana
 calamari
@@ -263,9 +288,14 @@ candele spezzate al ragù
 canditi
 cangrejo
 cannella
+cannellonetti
 cannelloni
 cannelloni di magro
+cannelloni mini
 cannelloni ripieni
+cannellonina
+cannellonino
+cannellononi
 cannoli
 cannolicchi
 cannolo
@@ -275,12 +305,22 @@ cantucci
 capesante
 capesante scozzesi
 capocollo
+cappellaccetti
 cappellacci
 cappellacci di zucca
+cappellacci mini
+cappellaccina
+cappellaccino
+cappellacconi
+cappellettetti
 cappelletti
 cappelletti al ragù
 cappelletti di magro
 cappelletti in brodo
+cappelletti mini
+cappellettina
+cappellettino
+cappellettoni
 capperi
 caprese
 carabineros
@@ -300,14 +340,29 @@ carrube in polvere
 carta da musica
 casatiello
 caseinato di sodio
+casoncelletti
 casoncelli
 casoncelli bergamaschi
+casoncelli mini
+casoncellina
+casoncellino
+casoncelloni
 cassata
 cassata siciliana
 castagnaccio
 castagne
 castagnola
 castagnole
+castagnole mini
+castagnoletti
+castagnolina
+castagnolino
+castagnoloni
+casunzeetti
+casunzei mini
+casunzeina
+casunzeino
+casunzeoni
 casunziei
 categoria
 caviale
@@ -320,7 +375,12 @@ cheddar scozzese
 cheese
 cheesecake
 cheesecake ai frutti di bosco
+cheesecake mini
 cheesecake vegana
+cheesecaketti
+cheesecakina
+cheesecakino
+cheesecakoni
 chiacchiere
 chiodi di garofano
 chipirones
@@ -329,12 +389,26 @@ chorizo
 churros
 ciabatta
 cialda
+cialda mini
 cialde
 cialde di caffè
+cialde mini
+cialdetti
+cialdina
+cialdine
+cialdino
+cialdone
+cialdoni
 ciambella
+ciambella mini
 ciambella senza glutine
 ciambelle
+ciambelle mini
+ciambelletti
+ciambellina
+ciambellino
 ciambellone
+ciambelloni
 cicale di mare
 ciccioli d'oca
 cicerchiata
@@ -381,8 +455,13 @@ contiene glutine
 contorta
 cookie
 cookie crumbs
+cookie mini
 cookies
 cookies senza glutine
+cookietti
+cookiina
+cookiino
+cookioni
 corn gluten meal
 cornbread
 cornetti
@@ -412,7 +491,17 @@ crab
 crab cake
 crab cakes
 cracker
+cracker mini
+crackeretti
+crackerina
+crackerino
+crackeroni
 crackers
+crackers mini
+crackersetti
+crackersina
+crackersino
+crackersoni
 cranachan
 cranachan scozzese
 crayfish
@@ -442,9 +531,14 @@ crema pasticera
 crema pasticiera
 creme caramel
 crepe di grano saraceno
+crepe mini
 crepes
 crepes alla nutella
 crepes salate
+crepetti
+crepina
+crepino
+creponi
 crescentina
 crescia
 crespelle
@@ -463,13 +557,19 @@ crumble
 crumbs
 crumbs di biscotto
 crumbs di pane
+crumbs mini
 crumbs of feta
+crumbsetti
+crumbsina
+crumbsino
+crumbsoni
 crumpets
 crème brûlée
 crème caramel
 crème fraîche
 crêpe
 crêpe di grano saraceno
+crêpe mini
 crêpes
 cuajada
 cuccidati
@@ -477,9 +577,19 @@ cullen skink
 cullen skink scozzese
 culurgiones
 culurgiones al pomodoro
+culurgiones mini
+culurgionesetti
+culurgionesina
+culurgionesino
+culurgionesoni
 cuoppo di mare
 cupcake
+cupcake mini
 cupcakes
+cupcaketti
+cupcakina
+cupcakino
+cupcakoni
 curry giapponese
 curry giapponese di verdure
 dairy-free
@@ -625,9 +735,14 @@ focaccia barese
 focaccia con formaggio
 focaccia di Recco
 focaccia genovese
+focaccia mini
 focaccia ripiena
 focaccia senza glutine
+focaccietti
+focacciina
+focacciino
 focaccine
+focaccioni
 foie gras
 fondo bruno
 fonduta di caciocavallo
@@ -655,11 +770,16 @@ fritto misto alla piemontese
 frittura mista
 friulano
 frolla
+frollinetti
 frollini
 frollini al burro
+frollini mini
 frollini scozzesi
 frollini senza glutine
 frollini vegani
+frollinina
+frollinino
+frollinoni
 fromage
 fruits de mer
 frutta candita
@@ -793,8 +913,6 @@ impasto per pizza
 impasto per pizza napoletana
 impepata di cozze
 ingrediente,attesi,possibili
-ingredienti
-ingredienti,regime
 insalata di mare
 insalata nizzarda
 japanese bread
@@ -942,6 +1060,54 @@ maruzze
 marzapane
 masago
 mascarpone
+maxiagnolotti
+maxianolini
+maxiarancini
+maxibiscotti
+maxicake
+maxicannelloni
+maxicappellacci
+maxicappelletti
+maxicasoncelli
+maxicastagnole
+maxicasunzei
+maxicheesecake
+maxicialda
+maxicialde
+maxiciambella
+maxiciambelle
+maxicookie
+maxicracker
+maxicrackers
+maxicrepe
+maxicrumbs
+maxicrêpe
+maxiculurgiones
+maxicupcake
+maxifocaccia
+maxifrollini
+maximezzelune
+maximuffin
+maxipancake
+maxipancarrè
+maxipansoti
+maxipiadina
+maxipizza
+maxipizze
+maxiplin
+maxiplumcake
+maxiporridge
+maxiravioli
+maxishortbread
+maxisupplì
+maxitaralli
+maxitarallucci
+maxitoast
+maxitorta
+maxitorte
+maxitortellini
+maxiwafer
+maxiwaffle
 mayonesa sin huevo
 mayonnaise sans oeuf
 mazapán
@@ -963,6 +1129,11 @@ mezze maniche alla carbonara
 mezze maniche ripiene
 mezzelune
 mezzelune di ricotta
+mezzelune mini
+mezzelunetti
+mezzelunina
+mezzelunino
+mezzelunoni
 mezzi paccheri
 mezzi paccheri rigati
 mezzi paccheri ripieni al forno
@@ -970,6 +1141,102 @@ michetta
 midollo
 miele
 millefoglie
+mini agnolotti
+mini anolini
+mini arancini
+mini biscotti
+mini cake
+mini cannelloni
+mini cappellacci
+mini cappelletti
+mini casoncelli
+mini castagnole
+mini casunzei
+mini cheesecake
+mini cialda
+mini cialde
+mini ciambella
+mini ciambelle
+mini cookie
+mini cracker
+mini crackers
+mini crepe
+mini crumbs
+mini crêpe
+mini culurgiones
+mini cupcake
+mini focaccia
+mini frollini
+mini mezzelune
+mini muffin
+mini pancake
+mini pancarrè
+mini pansoti
+mini piadina
+mini pizza
+mini pizze
+mini plin
+mini plumcake
+mini porridge
+mini ravioli
+mini shortbread
+mini supplì
+mini taralli
+mini tarallucci
+mini toast
+mini torta
+mini torte
+mini tortellini
+mini wafer
+mini waffle
+miniagnolotti
+minianolini
+miniarancini
+minibiscotti
+minicake
+minicannelloni
+minicappellacci
+minicappelletti
+minicasoncelli
+minicastagnole
+minicasunzei
+minicheesecake
+minicialda
+minicialde
+miniciambella
+miniciambelle
+minicookie
+minicracker
+minicrackers
+minicrepe
+minicrumbs
+minicrêpe
+miniculurgiones
+minicupcake
+minifocaccia
+minifrollini
+minimezzelune
+minimuffin
+minipancake
+minipancarrè
+minipansoti
+minipiadina
+minipizza
+minipizze
+miniplin
+miniplumcake
+miniporridge
+miniravioli
+minishortbread
+minisupplì
+minitaralli
+minitarallucci
+minitoast
+minitorta
+minitorte
+minitortellini
+miniwafer
+miniwaffle
 minne di sant'agata
 miso
 misto mare
@@ -992,8 +1259,13 @@ mozzarella in carrozza
 mozzarella senza lattosio
 mozzarelline
 muffin
+muffin mini
 muffin senza glutine
 muffin vegani
+muffinetti
+muffinina
+muffinino
+muffinoni
 mussels
 mussels scozzesi
 mustaccioli
@@ -1029,7 +1301,6 @@ noci macadamia
 noci pecan
 nocino
 nodini di mozzarella
-nome
 nome,assente
 nome,attesi
 nome,atteso
@@ -1149,8 +1420,18 @@ panatura dorata
 pancake
 pancake di avena
 pancake di banana
+pancake mini
 pancakes
+pancaketti
+pancakina
+pancakino
+pancakoni
 pancarrè
+pancarrè mini
+pancarrèetti
+pancarrèina
+pancarrèino
+pancarrèoni
 pandoro
 pane
 pane 0% glutine
@@ -1190,8 +1471,13 @@ panna di soia
 panna fresca
 panna montata
 panna vegetale
+pansotetti
 pansoti
 pansoti alla salsa di noci
+pansoti mini
+pansotina
+pansotino
+pansotoni
 pansotti al sugo di noci
 panzerotto
 pappa reale
@@ -1327,8 +1613,13 @@ petto di pollo
 pettole
 philadelphia
 piadina
+piadina mini
 piadina romagnola
 piadine
+piadinetti
+piadinina
+piadinino
+piadinoni
 pici
 pie
 pinoli
@@ -1342,13 +1633,29 @@ pizza di scarola
 pizza fritta
 pizza margherita
 pizza marinara
+pizza mini
 pizzaiola
+pizze mini
 pizzelle
 pizzette
+pizzetti
+pizzina
+pizzino
 pizzoccheri della Valtellina
+pizzoni
 plin
+plin mini
+plinetti
+plinina
+plinino
+plinoni
 plum cake
 plumcake
+plumcake mini
+plumcaketti
+plumcakina
+plumcakino
+plumcakoni
 polenta
 polenta senza glutine
 polipetti
@@ -1376,7 +1683,12 @@ porridge di avena
 porridge di avena senza glutine
 porridge di miglio
 porridge di riso
+porridge mini
 porridge scozzese
+porridgetti
+porridgina
+porridgino
+porridgoni
 possibile
 possibili
 potato cakes
@@ -1415,6 +1727,7 @@ raffioli
 ragù
 ragù napoletano
 rana pescatrice
+ravioletti
 ravioli
 ravioli al burro e salvia
 ravioli al vapore
@@ -1422,7 +1735,10 @@ ravioli capresi
 ravioli cinesi
 ravioli di carne
 ravioli di ricotta
+ravioli mini
+raviolina
 raviolini
+raviolino
 ravioloni
 requesón
 ricci di mare
@@ -1573,8 +1889,13 @@ sfogliatella frolla
 sfogliatella riccia
 sfogliatella senza glutine
 shortbread
+shortbread mini
 shortbread scozzese
 shortbread senza glutine
+shortbreadetti
+shortbreadina
+shortbreadino
+shortbreadoni
 shrimp
 shrimp linguine
 siero di latte in polvere
@@ -1634,7 +1955,61 @@ stuffed paccheri
 succo 100% frutta
 succo di melagrana
 succo di melograno
+superagnolotti
+superanolini
+superarancini
+superbiscotti
+supercake
+supercannelloni
+supercappellacci
+supercappelletti
+supercasoncelli
+supercastagnole
+supercasunzei
+supercheesecake
+supercialda
+supercialde
+superciambella
+superciambelle
+supercookie
+supercracker
+supercrackers
+supercrepe
+supercrumbs
+supercrêpe
+superculurgiones
+supercupcake
+superfocaccia
+superfrollini
+supermezzelune
+supermuffin
+superpancake
+superpancarrè
+superpansoti
+superpiadina
+superpizza
+superpizze
+superplin
+superplumcake
+superporridge
+superravioli
+supershortbread
+supersupplì
+supertaralli
+supertarallucci
+supertoast
+supertorta
+supertorte
+supertortellini
+superwafer
+superwaffle
+supplizio
 supplì
+supplì mini
+supplìetti
+supplìina
+supplìino
+supplìoni
 surimi
 susamielli
 sweetbreads
@@ -1658,9 +2033,19 @@ tamari senza glutine
 tapioca
 tapioca con latte di cocco
 tapioca perle
+taralletti
 taralli
+taralli mini
 taralli sugna e pepe
+tarallina
+tarallino
+taralloni
+taralluccetti
 tarallucci
+tarallucci mini
+taralluccina
+taralluccino
+tarallucconi
 tart
 tarta
 tarta de queso
@@ -1685,11 +2070,16 @@ tigella
 tiramisu
 tiramisù
 toast
+toast mini
 toast prosciutto e formaggio
 toast vegano
 toasted
 toasted almonds
 toasted bread
+toastetti
+toastina
+toastino
+toastoni
 toasts
 tobiko
 tocai
@@ -1713,6 +2103,7 @@ torta di mele
 torta di nocciole senza glutine
 torta di ricotta
 torta di riso
+torta mini
 torta pasqualina
 torta salata
 torta salata di verdure
@@ -1722,6 +2113,7 @@ torta senza glutine
 torta vegana
 tortano
 torte
+torte mini
 tortelini
 tortellacci
 tortelli
@@ -1730,6 +2122,7 @@ tortelli di patate
 tortelli di zucca
 tortelli maremmani
 tortelli piacentini
+tortellinetti
 tortellini
 tortellini ai funghi
 tortellini al burro
@@ -1744,20 +2137,28 @@ tortellini gluten-free
 tortellini in brodo
 tortellini in brodo vegetale
 tortellini in crema di parmigiano
+tortellini mini
 tortellini ricotta e spinaci
 tortellini senza glutine
 tortellini senza uova
 tortellini vegani
+tortellinina
+tortellinino
+tortellinoni
 tortelloni
 tortelloni burro e salvia
 tortelloni di ricotta e spinaci
 tortelloni ricotta e spinaci
+tortetti
 tortiglioni
 tortilla
 tortilla de patatas
 tortilla española
 tortillas
+tortina
+tortino
 tortitas
+tortoni
 tortora
 tostadas
 totanetti
@@ -1939,8 +2340,18 @@ vongole scozzesi
 vongole veraci
 vov
 wafer
+wafer mini
+waferetti
+waferina
+waferino
+waferoni
 waffle
+waffle mini
 waffle senza glutine
+waffletti
+wafflina
+wafflino
+waffloni
 warning
 wasabi
 wasabi - in pasta

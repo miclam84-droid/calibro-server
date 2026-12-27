@@ -129,16 +129,50 @@ def test_radici_composte_dentro_la_parola_da_verificare(nome):
     assert st["vegano"] != "si" and st["vegetariano"] != "si", (nome, st)
 
 
-# Principio: per ogni radice di prodotto composto aggiunta dalla PR, se Glutine o allergeni possibili
-# scattano DENTRO la parola (con un prefisso attaccato), scatta anche «da verificare».
-RADICI_PR = ["ciambella", "muffin", "waffle", "crêpe", "crepe", "cookie", "shortbread", "frollini", "porridge",
-             "castagnole", "supplì", "cake", "tarallucci", "pancake", "cupcake", "plumcake", "cheesecake"]
+# Principio (giro 6): l'elenco delle radici NON è scritto qui a mano. Lo legge dal modulo
+# (routes.allergeni._RADICI_COMPOSTE, la stessa lista da cui il codice costruisce le regole «da
+# verificare» e «composizione ignota»). Per ogni radice: prefissi mini/maxi/super attaccati o staccati
+# e suffissi -ina/-ino/-etti/-oni; se scatta il Glutine o un allergene possibile, deve scattare anche
+# «da verificare» e nessun bollino deve essere «sì».
+import routes.allergeni as _A
 
 
-@pytest.mark.parametrize("radice", RADICI_PR)
-@pytest.mark.parametrize("prefisso", ["", "mini", "super", "maxi"])
-def test_principio_radice_composta_dentro_la_parola(radice, prefisso):
-    nome = prefisso + radice
+def _varianti(esempio):
+    tema = esempio.replace("ê", "e")
+    tema = tema[:-1] if tema[-1] in "aeiouì" else tema
+    return ([p + esempio for p in ("mini", "maxi", "super")] + ["mini " + esempio, esempio + " mini"]
+            + [tema + s for s in ("ina", "ino", "etti", "oni")] + [esempio])
+
+
+_CASI_PRINCIPIO = sorted({v for _rx, esempio in _A._RADICI_COMPOSTE for v in _varianti(esempio)})
+
+
+def test_principio_lista_radici_non_vuota_e_usata_dal_codice():
+    assert len(_A._RADICI_COMPOSTE) >= 30
+    for rx, esempio in _A._RADICI_COMPOSTE:
+        assert _A._composto_ignoto(esempio), (rx, esempio)
+
+
+@pytest.mark.parametrize("nome", _CASI_PRINCIPIO)
+def test_principio_radice_composta_dentro_la_parola(nome):
     r = _r(nome)
     if 1 in r["allergeni"] or r["possibili"]:
         assert r["informazione_insufficiente"], nome
+        st = _stato(nome)
+        assert "si" not in st.values(), (nome, st)
+
+
+@pytest.mark.parametrize("nome", ["minifocaccia", "maxifocaccia", "superfocaccia", "minicappelletti",
+                                  "maxiagnolotti", "superpansoti", "miniravioli", "minitortellini",
+                                  "minipizza", "minitaralli", "miniarancini", "cialdine", "cialdone"])
+def test_giro6_composti_con_prefisso_da_verificare(nome):
+    r = _r(nome)
+    assert r["informazione_insufficiente"], nome
+    st = _stato(nome)
+    assert st["vegano"] != "si" and st["vegetariano"] != "si", (nome, st)
+
+
+@pytest.mark.parametrize("nome", ["supplizio", "cialde di caffè", "caffè in cialde", "breadcrumbs",
+                                  "bread crumbs", "farina per focaccia"])
+def test_giro6_esclusioni_restano(nome):
+    assert not _A._composto_ignoto(nome), nome

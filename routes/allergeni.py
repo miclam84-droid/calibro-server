@@ -1409,7 +1409,7 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
         if (_RE_COMPOSTO.search(" " + chiave + " ") or _RE_COMPOSTO_LIQUORI.search(" " + chiave + " ")
                 or _testa(chiave).startswith(_TESTE_COMPOSTO)
                 # N6: pasta ripiena (il ripieno non è dichiarato) e «crumbs» da solo = prodotto composto
-                or _RE_COMPOSTO_PASTA.search(" " + chiave + " ")
+                or _composto_ignoto(chiave)
                 or (_RE_FORMATO_PASTA.search(norm) and _RE_RIPIENO.search(norm))):
             insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_COMPOSTO, lang)})
         elif not _riconosciuto(nome):
@@ -1762,11 +1762,51 @@ _RE_DIETA_NON_VEGANO = re.compile(
 # atto notarile 1974; Camera di Commercio di Bologna 2008) è lombo di maiale, prosciutto crudo,
 # mortadella, Parmigiano Reggiano, uova (fonte: focus.it, «Tortellini: dal mito dell'ombelico di
 # Venere alla vera ricetta depositata con atto notarile»).
-_RE_COMPOSIZIONE_IGNOTA_VOCE = re.compile(
-    r"\bfocacc\w*|\b(?:tortell|cappellett|cappellacc|agnolott|anolin|raviol|mezzelun|culurgion|"
-    r"casoncell|casunzie|pansot)\w*|\bplin\b"
-    # verifica interna #867 (N5): «crumbs» da solo = briciole (di pane, di torta, di biscotto…)
-    r"|(?<!bread )\bcrumbs?\b")
+# UNA SOLA LISTA (verifica interna #867, giro 6): ogni radice di prodotto a composizione ignota
+# (focaccia, pasta ripiena, prodotti da forno, pizza, taralli, arancini…), con un esempio. Il codice
+# costruisce da qui sia la regola dieta (_RE_COMPOSIZIONE_IGNOTA_VOCE) sia quella «da verificare»
+# (_RE_COMPOSTO_PASTA); il test di principio legge la stessa lista. Le radici valgono anche DENTRO la
+# parola (minifocaccia, superpansoti, miniravioli, minipizza, cialdine…), come in _MAPPA/_POSSIBILI.
+# Confini mantenuti solo dove servono: «plin» (dentro «discipline»), «crumbs» non dopo «bread»,
+# «torta/toast» a fine parola, «supplì» non «supplizio», «cialde» non di caffè.
+_RADICI_COMPOSTE = (
+    (r"focacc\w*", "focaccia"),
+    # pasta ripiena (D1)
+    (r"tortell\w*", "tortellini"), (r"cappellett\w*", "cappelletti"), (r"cappellacc\w*", "cappellacci"),
+    (r"agnolott\w*", "agnolotti"), (r"anolin\w*", "anolini"), (r"raviol\w*", "ravioli"),
+    (r"mezzelun\w*", "mezzelune"), (r"culurgion\w*", "culurgiones"), (r"casoncell\w*", "casoncelli"),
+    (r"casunzie\w*", "casunziei"), (r"pansot\w*", "pansoti"), (r"cannellon\w*", "cannelloni"),
+    (r"\bplin\b", "plin"),
+    # briciole (N5)
+    (r"(?<!bread )(?<!bread)crumbs?\b", "crumbs"),
+    # prodotti da forno generici, porridge, toast (giro 3-5)
+    (r"biscott\w*", "biscotti"), (r"tort[ae]\b", "torta"), (r"toasts?\b", "toast"),
+    (r"ciambell\w*", "ciambella"), (r"muffin\w*", "muffin"), (r"waffle\w*", "waffle"),
+    (r"cr[eê]pe\w*", "crêpe"), (r"cookie\w*", "cookie"), (r"shortbread\w*", "shortbread"),
+    (r"frollin\w*", "frollini"), (r"porridge\w*", "porridge"), (r"tarallucc\w*", "tarallucci"),
+    (r"castagnol\w*", "castagnole"), (r"cake\w*", "cake"),
+    # pizza, taralli, arancini/supplì, piadina, pancarrè, wafer, cialde, crackers (giro 4)
+    (r"pizz[ae]\b", "pizza"), (r"taral\w*", "taralli"), (r"arancin\w*", "arancini"),
+    (r"suppl[iì](?!zi)\w*", "supplì"), (r"piadin\w*", "piadina"), (r"pan\s?carr\w*", "pancarrè"),
+    (r"pane\s+in\s+cassett\w*", "pane in cassetta"), (r"wafer\w*", "wafer"),
+    (r"(?<!caffè in )(?<!caffe in )ciald\w*\b(?!\s+(?:di\s+|da\s+)?caff)", "cialde"),
+    (r"cracker\w*", "crackers"),
+)
+_RE_COMPOSIZIONE_IGNOTA_VOCE = re.compile("|".join(rx for rx, _e in _RADICI_COMPOSTE))
+_RE_NON_LA_FOCACCIA = re.compile(r"\b(?:farina|farine|semola|lievito)\s+(?:per|da)\s+$")
+
+
+def _composto_ignoto(testo):
+    """La prima radice di _RADICI_COMPOSTE nel testo (minuscolo), o None. «farina/semola/lievito per
+    (da) focaccia» non è la focaccia (D3)."""
+    t = " " + (testo or "").lower() + " "
+    for m in _RE_COMPOSIZIONE_IGNOTA_VOCE.finditer(t):
+        if m.group(0).startswith("focacc") and _RE_NON_LA_FOCACCIA.search(t[:m.start()]):
+            continue
+        return m.group(0)
+    return None
+
+
 # FORMATO DI PASTA + ALTRO (verifica interna #867, N1 e N2). Il formato dà il Glutine certo e rendeva
 # «riconosciuto» tutto il nome: «paccheri ripieni al forno», «spaghetti alla Nerano» (provolone),
 # «paccheri alla sorrentina» (mozzarella) risultavano vegani. Sul testo NORMALIZZATO dell'ingrediente
@@ -1827,23 +1867,7 @@ def _pasta_da_verificare(voce):
     return any(not _riconosciuto(p) for p in pezzi)
 
 
-_RE_COMPOSTO_PASTA = re.compile(
-    r"\b(?:tortell|cappellett|cappellacc|agnolott|anolin|raviol|mezzelun|culurgion|casoncell|casunzie|"
-    r"pansot|cannellon)\w*|\bplin\b|(?<!bread )\bcrumbs?\b"
-    # prodotti da forno generici, porridge, toast (verifica interna #867, giro 3): composizione ignota
-    # giro 5: le radici introdotte dalla PR valgono anche DENTRO la parola, come in _MAPPA/_POSSIBILI
-    # (minimuffin, fortunecookie, superfrollini…); «biscott», «torta», «toast» restano come prima
-    r"|\b(?:biscott|tort[ae]\b|toasts?\b)\w*"
-    r"|(?:ciambell|muffin|waffle|cr[eê]pe|cookie|shortbread|frollin|porridge|tarallucc|castagnol)\w*"
-    # giro 4 (regressione di 49b2db3): «cake» anche DENTRO la parola, come la regola del Glutine
-    # (fishcake, crab/salmon cakes, oatcake, plumcake, cheesecake…): sempre da verificare
-    r"|cake\w*"
-    # giro 4 (già su master): pizza (anche fritta, margherita, marinara, di scarola), taralli/tarallucci,
-    # arancini/arancine/supplì (riso con ripieno ignoto), piadina, pancarrè/pane in cassetta, wafer,
-    # cialde (non quelle di caffè), crackers, castagnole: composizione ignota, mai vegani senza ingredienti
-    r"|\bpizz[ae]\b|\btaral\w*|\barancin\w*|suppl[iì]\b|\bpiadin\w*|\bpan\s?carr\w*|\bpane\s+in\s+cassetta\b|"
-    r"\bwafer\w*|(?<!caffè in )(?<!caffe in )\bciald[ae]\b(?!\s+(?:di\s+|da\s+)?caff)|\bcracker\w*")
-_RE_NON_LA_FOCACCIA = re.compile(r"\b(?:farina|farine|semola|lievito)\s+(?:per|da)\s+$")
+_RE_COMPOSTO_PASTA = _RE_COMPOSIZIONE_IGNOTA_VOCE     # stessa lista (giro 6), vedi _RADICI_COMPOSTE
 _DIETA_MOTIVI = {
     "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",
     "solo_nome": "solo il nome del piatto, senza ingredienti",
@@ -1890,9 +1914,8 @@ def analizza_dieta(ingredienti, nome_piatto=""):
             _segna(k, "non_determinabile", chiave, "" if chiave == "solo_nome" else v["ingrediente"])
     for k in negati:
         _segna(k, "non_determinabile", "nome")
-    for m in _RE_COMPOSIZIONE_IGNOTA_VOCE.finditer(testo_ing):
-        if m.group(0).startswith("focacc") and _RE_NON_LA_FOCACCIA.search(testo_ing[:m.start()]):
-            continue
+    for m in (x for x in _RE_COMPOSIZIONE_IGNOTA_VOCE.finditer(testo_ing)
+              if not (x.group(0).startswith("focacc") and _RE_NON_LA_FOCACCIA.search(testo_ing[:x.start()]))):
         regimi = ("vegetariano", "vegano") + (("senza_lattosio",) if m.group(0).startswith("crumb") else ())
         for k in regimi:                    # briciole di torta/biscotto: spesso con burro (N5)
             _segna(k, "non_determinabile", "nome", m.group(0).strip())
