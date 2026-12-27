@@ -38,7 +38,7 @@ ECCEZIONI = [
      "«grana» dentro melagrana: frutto"),
     (r"caff[eè] papua nuova guinea|cipolla nuova|olio nuovo", {"vegano"},
      "«uova» dentro «nuova/nuovo»"),
-    (r"(whisky )?scozzese( single malt| di malto)?|whisky scozzese.*|glen scozzese", {"vegano", "vegetariano", "-14"},
+    (r"(whisky ?)?scozzese( single malt| di malto)?|whisky scozzese.*|glen scozzese", {"vegano", "vegetariano", "-14"},
      "«cozz» dentro «scozzese»: niente Molluschi; il whisky è un distillato vegano"),
     (r"salmone scozzese", {"-14"}, "«cozz» dentro «scozzese»: resta Pesce e non vegetariano"),
     (r"uova alla scozzese.*", {"-14"},
@@ -55,7 +55,8 @@ ECCEZIONI = [
     # pane in inglese (D4): prima ignoto (nessun bollino determinabile), ora pane come «pane»
     (r"(white )?bread|bread ?crumbs", {"vegano", "vegetariano", "senza_lattosio"},
      "«bread/breadcrumbs/crumbs» riconosciuti come «pane» e «pangrattato» (Glutine certo), stessi bollini"),
-    (r"crumbs", {"vegano", "vegetariano", "senza_lattosio"}, "come «bread crumbs»"),
+    (r"gluten|glutine", {"vegano", "vegetariano", "senza_lattosio"},
+     "glutine da solo = glutine di frumento (Glutine certo), prima ignoto: vegano come «seitan»"),
     # uova in inglese/spagnolo (anomalia su master): prima ignote, ora come «uova» (Uova certe; un uovo
     # è vegetariano, senza glutine e senza lattosio come «uova» su master)
     (r"eggs?( yolk)?|huevos?|yolks?|yemas?( de huevo)?|claras? de huevo", {"vegetariano", "senza_glutine", "senza_lattosio"},
@@ -73,10 +74,13 @@ ECCEZIONI = [
      "«orzo» dentro scorzone/scorzonera"),
     (r"(olive( nere| taggiasche)?|datteri|prugne|ciliegie) (s|de)nocciolat[ei]", {"-8"},
      "«nocciol» dentro snocciolate"),
-    (r"wasabi ?(\(| )?in pasta\)?.*", {"-1"},
-     "«pasta» di «wasabi in pasta»: non è pasta di grano (resta da verificare)"),
+    (r"wasabi ?(\(| )?in pasta\)?( di rafano| tubetto)?", {"-1"},
+     "«pasta» di «wasabi in pasta»: non è pasta di grano (resta da verificare); NON «… con glutine» (N4)"),
     # formati di pasta (punto 2): prima sconosciuti («da verificare»), ora pasta di grano
-    (r"(mezzi )?paccher(i|ini)( .*)?|linguin[ae]( .*)?", {"vegano", "vegetariano", "senza_lattosio"},
+    # solo il formato da solo o con ingredienti/qualificatori riconosciuti (verifica interna #867): con
+    # «ripieni», «al forno», «alla Nerano»… i bollini non si affermano (N1, N2) e nessuna eccezione serve
+    (r"(mezzi )?paccher(i|ini)|linguin[ae]|(linguine|paccheri) (di riso|di mais|integrali|trafilate al bronzo|"
+     r"al pomodoro)", {"vegano", "vegetariano", "senza_lattosio"},
      "linguine/paccheri: prima ignoti (nessun bollino determinabile), ora pasta di semola come gli spaghetti"),
     (r"linguine di riso", {"senza_glutine"}, "linguine di riso: farina di riso e acqua"),
     # uova di pesce, molluschi, crostacei (punto 3): Allegato II punto 3 = uova di volatili
