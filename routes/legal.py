@@ -412,9 +412,10 @@ def _pagina_legale(titolo, corpo, lang="it", con_rimandi=True):
 
 @bp.route("/termini")
 def termini():
-    """LE3 — Termini di servizio."""
+    """LE3 — Termini di servizio (solo in italiano: ?lang= non cambia il testo).
+    28/12, decisione del titolare: nessun prezzo del piano Pro finché non è attivabile."""
     corpo = """<h1>Termini di Servizio — Matter Bench</h1>
-<p><strong>Ultimo aggiornamento:</strong> luglio 2026</p>
+<p><strong>Ultimo aggiornamento:</strong> dicembre 2026</p>
 <h2>Cosa è Matter Bench</h2>
 <p>Matter Bench è uno strumento informativo di supporto per professionisti F&B. Le risposte sono generate da modelli AI (Anthropic/Mistral) sulla base di un grafo di conoscenza scientifica verificata.</p>
 <h2>Limitazioni di responsabilità</h2>
@@ -422,7 +423,7 @@ def termini():
 <h2>Flavor network</h2>
 <p>Gli abbinamenti suggeriti dal flavor network sono ipotesi basate su composti volatili condivisi (dataset scientifico Ahn 2011). Non costituiscono garanzie nutrizionali, mediche o di sicurezza alimentare.</p>
 <h2>Account e abbonamento</h2>
-<p>Il piano Free è gratuito e include funzionalità limitate. Il piano Pro è a pagamento (€19,99/mese) e include l'accesso completo al grafo, alla chat AI e al flavor network. L'abbonamento è rinnovabile mensilmente e cancellabile in qualsiasi momento.</p>
+<p>Il piano Free è gratuito e include funzionalità limitate. Il piano Pro è in arrivo e al momento non è attivabile. Il suo prezzo, i contenuti e le condizioni dell'abbonamento saranno comunicati prima dell'attivazione.</p>
 <h2>Proprietà intellettuale</h2>
 <p>Il grafo di conoscenza, il codice e il design di Matter Bench sono proprietà del titolare. I dati scientifici provengono da fonti pubbliche citate (dataset Ahn CC BY, PubChem NCBI).</p>
 <p><a href="/">← Torna a Matter Bench</a></p>"""
