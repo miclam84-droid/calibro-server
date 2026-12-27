@@ -49,6 +49,12 @@ _MAPPA = {
         # 23/12: formati di pasta secca, per legge di semola di grano duro (DPR 187/2001, art. 6)
         # se non è scritto altro («senza glutine», «di riso»…)
         "rigatoni", "tonnarell",
+        # anomalie su master (verifica interna #867, giro 3): prodotti da forno fatti per definizione con
+        # farina di grano, prima non riconosciuti; «porridge» = fiocchi d'avena (All. II punto 1; prima
+        # risultava «senza glutine: sì» perché comincia come «porr», il porro). «cake» copre plumcake,
+        # cupcake, cheesecake, pancake («rice cake», gallette di riso: falso positivo prudente).
+        "ciambell", "cake", "muffin", "waffle", "crêpe", "crepe", "cookie", "shortbread", "frollin",
+        "porridge",
         # 27/12 (registro del revisore): «linguine» non dava Glutine. Stessa base di legge dei
         # rigatoni. «linguin» e non «lingu»: «lingua di manzo» non è pasta. «paccher»: formato
         # citato tra le non regressioni, anch'esso assente. Gli altri formati mancanti (fusilli,
@@ -142,7 +148,8 @@ _MAPPA = {
 # "stelline" → telline, "pasticceria" → astice).
 _MAPPA_PAROLA = {
     # revisione interna #867 (D4): pane in inglese. A parola intera: «sweetbreads» (animelle) no.
-    1: (r"\bbreads?\b", r"\bbreadcrumbs?\b", r"\bcrumbs?\b",
+    # «toast» (pane in cassetta) a parola intera: «toasted», «tostato» no (verifica interna #867, giro 3)
+    1: (r"\bbreads?\b", r"\bbreadcrumbs?\b", r"\bcrumbs?\b", r"\btoasts?\b",
         # verifica interna #867 (N4): la parola «glutine»/«gluten» esplicita dà sempre Glutine certo
         # («wasabi in pasta con glutine», «contiene glutine», «tracce di glutine»), tranne se negata
         # («senza glutine», «privo di glutine», «senza tracce di glutine», «sin gluten», «gluten free»)
@@ -315,6 +322,10 @@ _MOTIVO_MARCA = "varia secondo marca/ricetta: verificare l'etichetta del prodott
 
 _MOTIVO_RIPIENA = "pasta ripiena: la sfoglia è spesso all'uovo, altre volte solo farina e acqua: verificare la ricetta o l'etichetta"
 _MOTIVO_RIPIENA_LATTE = "pasta ripiena: il ripieno contiene spesso formaggio (parmigiano, ricotta, pecorino): verificare la ricetta o l'etichetta"
+_MOTIVO_FORNO_UOVA = "prodotto da forno: di solito contiene uova, ma esistono versioni senza: verificare la ricetta o l'etichetta"
+_MOTIVO_FORNO_LATTE = "prodotto da forno: di solito contiene burro o latte, ma esistono versioni senza: verificare la ricetta o l'etichetta"
+_MOTIVO_PORRIDGE = "il porridge si cuoce in acqua o nel latte: verificare la ricetta"
+_MOTIVO_TOAST = "il toast all'italiana ha formaggio (e prosciutto): verificare la ricetta"
 _MOTIVO_GNOCCHI = "gli gnocchi di patate spesso contengono uovo, altri solo patate e farina: verificare la ricetta o l'etichetta"
 _MOTIVO_GNOCCHI_ROMANA = "gli gnocchi alla romana si fanno di solito con semolino cotto nel latte, burro e formaggio: verificare la ricetta"
 # POSSIBILI: prodotti composti la cui composizione VARIA per marca o ricetta. L'allergene non
@@ -451,6 +462,20 @@ _POSSIBILI = {
     "pansot": ((3, _MOTIVO_RIPIENA), (7, _MOTIVO_RIPIENA_LATTE)),
     "culurgion": ((7, _MOTIVO_RIPIENA_LATTE),),
     "gnocc": ((3, _MOTIVO_GNOCCHI),),
+    # prodotti da forno generici (verifica interna #867, giro 3): «biscotti», «torta» erano vegani
+    "biscott": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "torta": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "ciambell": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "cake": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "muffin": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "waffle": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "crêpe": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "crepe": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "cookie": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "shortbread": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "frollin": ((3, _MOTIVO_FORNO_UOVA), (7, _MOTIVO_FORNO_LATTE)),
+    "porridge": ((7, _MOTIVO_PORRIDGE),),
+    "toast": ((7, _MOTIVO_TOAST),),
     "gnocchi alla romana": ((7, _MOTIVO_GNOCCHI_ROMANA),),
     "tonnarell": ((3, "molti tonnarelli sono pasta all'uovo, altri solo semola e acqua: verificare "
                       "la ricetta o l'etichetta"),),
@@ -473,6 +498,7 @@ _ETICHETTE = {
     "crema pastic": "crema pasticcera", "cornett": "cornetto", "mortadell": "mortadella",
     "soffritt": "soffritto", "candit": "canditi", "worcester": "salsa Worcestershire",
     "torron": "torrone",
+    "biscott": "biscotti", "ciambell": "ciambella", "frollin": "frollini",
     "tortell": "tortellini/tortelli", "cappellett": "cappelletti", "cappellacc": "cappellacci",
     "agnolott": "agnolotti", "anolin": "anolini", "raviol": "ravioli", "mezzelun": "mezzelune",
     "casoncell": "casoncelli", "casunzie": "casunziei", "pansot": "pansoti", "gnocc": "gnocchi",
@@ -773,6 +799,21 @@ _MOTIVI_TR = {
          "recipe or the label",
          "pasta rellena: el relleno suele llevar queso (parmesano, ricotta, pecorino): comprobar la "
          "elaboración o la etiqueta"),
+    _MOTIVO_FORNO_UOVA:
+        ("baked good: usually contains eggs, but egg-free versions exist: check the recipe or the label",
+         "producto de horno: suele llevar huevo, pero hay versiones sin: comprobar la elaboración o la "
+         "etiqueta"),
+    _MOTIVO_FORNO_LATTE:
+        ("baked good: usually contains butter or milk, but versions without exist: check the recipe or "
+         "the label",
+         "producto de horno: suele llevar mantequilla o leche, pero hay versiones sin: comprobar la "
+         "elaboración o la etiqueta"),
+    _MOTIVO_PORRIDGE:
+        ("porridge is cooked in water or in milk: check the recipe",
+         "el porridge se cuece en agua o en leche: comprobar la elaboración"),
+    _MOTIVO_TOAST:
+        ("the Italian «toast» contains cheese (and ham): check the recipe",
+         "el «toast» italiano lleva queso (y jamón): comprobar la elaboración"),
     _MOTIVO_GNOCCHI:
         ("potato gnocchi often contain egg, others only potato and flour: check the recipe or the label",
          "los ñoquis de patata suelen llevar huevo, otros solo patata y harina: comprobar la elaboración "
@@ -1767,7 +1808,10 @@ def _pasta_da_verificare(voce):
 
 _RE_COMPOSTO_PASTA = re.compile(
     r"\b(?:tortell|cappellett|cappellacc|agnolott|anolin|raviol|mezzelun|culurgion|casoncell|casunzie|"
-    r"pansot|cannellon)\w*|\bplin\b|(?<!bread )\bcrumbs?\b")
+    r"pansot|cannellon)\w*|\bplin\b|(?<!bread )\bcrumbs?\b"
+    # prodotti da forno generici, porridge, toast (verifica interna #867, giro 3): composizione ignota
+    r"|\b(?:biscott|tort[ae]\b|ciambell|plumcake|cupcake|cheesecake|pancake|cake\b|muffin|waffle|"
+    r"cr[eê]pe|cookie|shortbread|frollin|porridge|toasts?\b)\w*")
 _RE_NON_LA_FOCACCIA = re.compile(r"\b(?:farina|farine|semola|lievito)\s+(?:per|da)\s+$")
 _DIETA_MOTIVI = {
     "sconosciuto": "ingrediente non riconosciuto o prodotto composto: composizione da verificare",
