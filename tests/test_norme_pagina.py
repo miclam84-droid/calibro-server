@@ -44,12 +44,15 @@ def _html(client, q=""):
 
 
 def _sezioni(html):
-    """(id delle voci attive, id delle voci scadute)."""
-    i = html.find('<details class="scadute"')
-    attive = html if i < 0 else html[:i]
-    scadute = "" if i < 0 else html[i:]
+    """(voci in vigore, ordinanze scadute, abrogate o non in vigore): id per sezione."""
+    i_s = html.find('<details class="scadute"')
+    i_a = html.find('<details class="abrogate"')
+    fine_attive = min([i for i in (i_s, i_a) if i >= 0] or [len(html)])
     rx = r'<article class="voce[^"]*" id="v-([^"]+)"'
-    return re.findall(rx, attive), re.findall(rx, scadute)
+    attive = re.findall(rx, html[:fine_attive])
+    scadute = re.findall(rx, html[i_s:]) if i_s >= 0 else []
+    abrogate = re.findall(rx, html[i_a:i_s if i_s > i_a else len(html)]) if i_a >= 0 else []
+    return attive, scadute, abrogate
 
 
 def _voce(html, vid):
@@ -60,6 +63,17 @@ def _voce(html, vid):
 
 def _per_paese(*paesi):
     return {v["id"] for v in N.carica()["voci"] if v["paese"] in paesi}
+
+
+def _vigenti(*paesi):
+    """Voci che stanno nell'elenco principale (non abrogate, non proposte, non scadute al 27/12)."""
+    return {v["id"] for v in N.carica()["voci"] if v["paese"] in paesi
+            and v["stato_vigenza"] not in ("abrogato", "proposta", "scaduta")}
+
+
+def _abrogate(*paesi):
+    return {v["id"] for v in N.carica()["voci"] if v["paese"] in paesi
+            and v["stato_vigenza"] in ("abrogato", "proposta")}
 
 
 # ── 200 e lingua ───────────────────────────────────────────────────────────────
@@ -95,36 +109,38 @@ def test_senza_lang_vale_italiano(client):
 # ── paese predefinito ──────────────────────────────────────────────────────────
 
 def test_predefinito_italiano_italia_piu_ue(client):
-    attive, scadute = _sezioni(_html(client, "?lang=it"))
-    assert set(attive) | set(scadute) == _per_paese("IT", "UE")
+    attive, scadute, abrogate = _sezioni(_html(client, "?lang=it"))
+    assert set(attive) | set(scadute) | set(abrogate) == _per_paese("IT", "UE")
+    assert set(attive) == _vigenti("IT", "UE") and set(abrogate) == _abrogate("IT", "UE")
     assert "ue-reg-852-2004" in attive and "it-l-75-2026" in attive
 
 
 def test_predefinito_spagnolo_spagna(client):
-    attive, scadute = _sezioni(_html(client, "?lang=es"))
-    assert set(attive) == _per_paese("ES") and scadute == []
+    attive, scadute, abrogate = _sezioni(_html(client, "?lang=es"))
+    assert set(attive) == _vigenti("ES", "UE") and scadute == []
+    assert set(abrogate) == {"ES-13", "ES-14", "ES-15", "ES-16"}
 
 
 def test_inglese_chiede_il_paese(client):
     html = _html(client, "?lang=en")
-    assert _sezioni(html) == ([], [])
+    assert _sezioni(html) == ([], [], [])
     assert 'id="scegli-paese"' in html and "Choose a country to see its rules." in html
     assert '<option value="" selected data-i18n="f_scegli">Choose…</option>' in html
-    for paese in ("GB", "IE", "US"):
-        attive, _ = _sezioni(_html(client, "?lang=en&paese=" + paese))
-        assert set(attive) == _per_paese(paese)
+    for paese, attese in (("GB", _vigenti("GB")), ("IE", _vigenti("IE", "UE")), ("US", _vigenti("US"))):
+        attive = _sezioni(_html(client, "?lang=en&paese=" + paese))[0]
+        assert set(attive) == attese, paese
 
 
 # ── filtri ─────────────────────────────────────────────────────────────────────
 
 def test_filtro_tema(client):
-    attive, scadute = _sezioni(_html(client, "?lang=it&paese=IT&tema=uova"))
+    attive, scadute, _ = _sezioni(_html(client, "?lang=it&paese=IT&tema=uova"))
     assert set(attive) == {"it-er-ord-71-2026", "it-cam-guida-ristorazione-scolastica-2012"}
     assert set(scadute) == {"it-com-ostellato-ord-26-2025", "it-com-rimini-2023"}
 
 
 def test_filtro_regione_aggiunge_le_nazionali(client):
-    attive, _ = _sezioni(_html(client, "?lang=it&paese=IT&area=Campania"))
+    attive = _sezioni(_html(client, "?lang=it&paese=IT&area=Campania"))[0]
     voci = {v["id"]: v for v in N.carica()["voci"]}
     assert "it-cam-dd-110-2018" in attive and "it-com-napoli-epatite-2026" in attive  # comune campano
     assert "ue-reg-852-2004" in attive and "it-l-75-2026" in attive                    # UE e nazionali
@@ -133,13 +149,13 @@ def test_filtro_regione_aggiunge_le_nazionali(client):
 
 
 def test_filtro_solo_nazionali(client):
-    attive, _ = _sezioni(_html(client, "?lang=it&paese=IT&area=_nazionali"))
+    attive = _sezioni(_html(client, "?lang=it&paese=IT&area=_nazionali"))[0]
     voci = {v["id"]: v for v in N.carica()["voci"]}
     assert attive and all(voci[i]["area"] is None for i in attive)
 
 
 def test_filtro_solo_ue(client):
-    attive, _ = _sezioni(_html(client, "?lang=it&paese=UE"))
+    attive = _sezioni(_html(client, "?lang=it&paese=UE"))[0]
     assert set(attive) == _per_paese("UE")
 
 
@@ -156,8 +172,8 @@ def test_parametri_sconosciuti_ignorati_e_mai_ripetuti(client):
     assert '<html lang="it">' in html
     assert set(_sezioni(html)[0]) <= _per_paese("IT", "UE")
     # regione di un altro paese: ignorata
-    a1, _ = _sezioni(_html(client, "?lang=es&paese=ES&area=Campania"))
-    assert set(a1) == _per_paese("ES")
+    a1 = _sezioni(_html(client, "?lang=es&paese=ES&area=Campania"))[0]
+    assert set(a1) == _vigenti("ES", "UE")
 
 
 # ── voci: link, badge, sintesi ─────────────────────────────────────────────────
@@ -166,10 +182,10 @@ def test_parametri_sconosciuti_ignorati_e_mai_ripetuti(client):
                                "?lang=en&paese=US", "?lang=it&paese=UE"])
 def test_ogni_voce_mostrata_ha_link_https_alla_fonte(client, q):
     html = _html(client, q)
-    attive, scadute = _sezioni(html)
+    attive, scadute, abrogate = _sezioni(html)
     assert attive
     voci = {v["id"]: v for v in N.carica()["voci"]}
-    for vid in attive + scadute:
+    for vid in attive + scadute + abrogate:
         blocco = _voce(html, vid)
         link = re.findall(r'<a class="fonte" href="([^"]+)"', blocco)
         assert len(link) == 1 and link[0].startswith("https://"), vid
@@ -208,13 +224,17 @@ def test_badge_corrispondono_ai_dati_per_ogni_voce(client):
             blocco = _voce(html, v["id"])
             assert 'data-obbligo="%s" data-stato="%s"' % (v["obbligo"], v["stato_verifica"]) in blocco
             assert N.STATO_NOME[v["stato_verifica"]]["it"] in blocco
-            if v["obbligo"] != "ORDINANZA TEMPORANEA":
+            if v["stato_vigenza"] in ("abrogato", "proposta"):
+                assert "b-obbligo" not in blocco and "o-legge" not in blocco, v["id"]
+            elif v["obbligo"] != "ORDINANZA TEMPORANEA":
                 assert ">%s</span>" % N.OBBLIGO_NOME[v["obbligo"]]["it"] in blocco
+            if v["stato_vigenza"] != "in_vigore" and v["stato_vigenza"] != "scaduta":
+                assert "o-legge" not in blocco, v["id"]         # mai il badge verde se la vigenza non è certa
 
 
 def test_ordinanze_scadute_separate_e_marcate(client):
     html = _html(client, "?lang=it")
-    attive, scadute = _sezioni(html)
+    attive, scadute, _ = _sezioni(html)
     assert set(scadute) == {"it-com-ostellato-ord-26-2025", "it-com-rimini-2023"}
     assert not set(scadute) & set(attive)
     assert '<span class="badge b-obbligo o-scaduta">Ordinanza scaduta il 30/09/2025</span>' in _voce(html, "it-com-ostellato-ord-26-2025")
@@ -225,11 +245,11 @@ def test_ordinanze_scadute_separate_e_marcate(client):
 
 def test_la_scadenza_segue_la_data_di_oggi(client, monkeypatch):
     monkeypatch.setattr(N, "oggi", lambda: datetime.date(2027, 5, 31))
-    attive, _ = _sezioni(_html(client, "?lang=it&tema=uova&paese=IT"))
+    attive = _sezioni(_html(client, "?lang=it&tema=uova&paese=IT"))[0]
     assert "it-er-ord-71-2026" in attive                                  # ultimo giorno: ancora valida
     monkeypatch.setattr(N, "oggi", lambda: datetime.date(2027, 6, 1))
     html = _html(client, "?lang=it&tema=uova&paese=IT")
-    attive, scadute = _sezioni(html)
+    attive, scadute, _ = _sezioni(html)
     assert "it-er-ord-71-2026" in scadute and "it-er-ord-71-2026" not in attive
     assert "Ordinanza scaduta il 31/05/2027" in _voce(html, "it-er-ord-71-2026")
 
@@ -264,6 +284,130 @@ def test_limiti_dichiarati(client):
     assert "Lette solo 3 Comunità autonome su 17" in _html(client, "?lang=it&paese=ES")
     assert "Natasha" in _html(client, "?lang=en&paese=GB")
     assert "becomes law only where" in _html(client, "?lang=en&paese=US")
+
+
+# ── revisione interna PR #868: vigenza, UE fuori dall'Italia, limiti, escaping, titoli ─────
+
+def test_abrogate_in_sezione_separata_con_atto_abrogante(client):
+    es = _html(client, "?lang=es")
+    attive, _, abrogate = _sezioni(es)
+    for vid in ("ES-13", "ES-14", "ES-15", "ES-16"):
+        assert vid in abrogate and vid not in attive
+    assert '<details class="abrogate" id="abrogate">' in es
+    b = _voce(es, "ES-14")
+    assert '<span class="badge b-vigenza v-abrogato">Derogada por RD 1021/2022' in b
+    assert "Ley</span>" not in b and "o-legge" not in b
+    assert "Derogada por RD 109/2010" in _voce(es, "ES-16")
+    gb = _html(client, "?lang=en&paese=GB")
+    assert "GB-03" in _sezioni(gb)[2] and "GB-03" not in _sezioni(gb)[0]
+    assert "Repealed by Food Safety and Hygiene (England) Regulations 2013" in _voce(gb, "GB-03")
+    it = _html(client, "?lang=it&paese=ES")
+    assert "Abrogata da RD 1021/2022" in _voce(it, "ES-13")
+    assert "Abrogate o non in vigore</span> (4)" in it
+
+
+def test_vigenza_controversa_non_e_legge_verde(client):
+    html = _html(client, "?lang=it&paese=IT&tema=temperature")
+    attive = _sezioni(html)[0]
+    assert "it-dpr-327-1980-art31" in attive
+    b = _voce(html, "it-dpr-327-1980-art31")
+    assert '<span class="badge b-vigenza v-vigenza_controversa">Vigenza controversa</span>' in b
+    assert "o-legge" not in b
+    # il testo della vigenza è visibile fuori dal riquadro chiuso
+    prima_dei_dettagli = b[:b.index('<details class="v-det"')]
+    assert "sopravvivenza dell&#39;art. 31 controversa" in prima_dei_dettagli
+    assert "Disputed whether still in force" in _voce(_html(client, "?lang=en&paese=IT"), "it-dpr-327-1980-art31")
+    assert "Vigencia controvertida" in _voce(_html(client, "?lang=es&paese=IT"), "it-dpr-327-1980-art31")
+
+
+def test_vigenza_da_verificare_e_revoca_non_verificata(client):
+    html = _html(client, "?lang=it")
+    b = _voce(html, "it-om-12-05-1992")
+    assert '<span class="badge b-vigenza v-vigenza_da_verificare">Vigenza da verificare</span>' in b
+    assert "o-legge" not in b
+    for vid in ("it-com-napoli-epatite-2026", "it-com-piano-sorrento-ord-33-2026"):
+        assert '<span class="badge b-vigenza v-revoca_non_verificata">Possibile revoca non verificata</span>' in _voce(html, vid)
+    assert "In-force status not verified" in _voce(_html(client, "?lang=en&paese=IT"), "it-om-12-05-1992")
+    assert "Posible revocación no verificada" in _voce(_html(client, "?lang=es&paese=IT"), "it-com-napoli-epatite-2026")
+
+
+def test_disegno_di_legge_sardegna_non_tra_le_norme_in_vigore(client):
+    html = _html(client, "?lang=it&paese=IT&area=Sardegna")
+    attive, _, abrogate = _sezioni(html)
+    assert "it-sar-dgr-4-14-2005" in abrogate and "it-sar-dgr-4-14-2005" not in attive
+    b = _voce(html, "it-sar-dgr-4-14-2005")
+    assert "Proposta di legge (iter non verificato)" in b and "b-obbligo" not in b
+    assert "Bill (progress not verified)" in _voce(_html(client, "?lang=en&paese=IT&area=Sardegna"), "it-sar-dgr-4-14-2005")
+
+
+@pytest.mark.parametrize("paese,con_ue", [("ES", True), ("IE", True), ("IT", True), ("GB", False), ("US", False)])
+def test_voci_ue_nei_paesi_ue(client, paese, con_ue):
+    attive = set(_sezioni(_html(client, "?lang=en&paese=" + paese))[0])
+    ue = _per_paese("UE")
+    assert (ue <= attive) if con_ue else not (ue & attive), paese
+
+
+def test_ue_anche_con_regione_spagnola(client):
+    attive = set(_sezioni(_html(client, "?lang=es&paese=ES&area=Andaluc%C3%ADa"))[0])
+    assert "ue-reg-852-2004" in attive and "ES-19" in attive and "ES-17" not in attive
+
+
+@pytest.mark.parametrize("lang,frase", [
+    ("it", "Campania: non è stato trovato nessun atto"),
+    ("en", "Campania: no regional or ASL act"),
+    ("es", "Campania: no se ha encontrado ningún acto"),
+])
+def test_limiti_non_trovato_dichiarati(client, lang, frase):
+    html = html_mod.unescape(_html(client, "?lang=%s&paese=IT" % lang))
+    lim = html[html.index('id="limiti"'):]
+    assert frase in lim
+    assert "195/CSR" in lim and ("Sardegna" in lim or "Sardinia" in lim or "Cerdeña" in lim)
+
+
+def test_lead_non_promette_completezza(client):
+    for lang, parola in (("it", "non completa"), ("en", "not complete"), ("es", "no completa")):
+        assert parola in html_mod.unescape(_html(client, "?lang=" + lang))
+
+
+def test_titoli_in_en_es_atto_ufficiale_in_evidenza(client):
+    en = _voce(_html(client, "?lang=en&paese=GB"), "GB-02")
+    h2 = re.search(r'<h2 class="v-titolo">(.*?)</h2>', en, re.S).group(1)
+    assert 'class="fonte"' in h2 and "Food Safety and Hygiene (England) Regulations 2013" in h2
+    assert '<p class="v-titolo-it" lang="it"><span>Italian title:</span> Inghilterra: freddo' in en
+    it = _voce(_html(client, "?lang=it&paese=GB"), "GB-02")
+    assert '<h2 class="v-titolo" lang="it">Inghilterra: freddo' in it and "v-titolo-it" not in it
+
+
+VOCE_CATTIVA = {
+    "id": "zz-prova", "paese": "IT", "area": "Campania<script>alert(3)</script>", "ambito": "regionale",
+    "tema": "uova", "titolo": "Titolo <script>alert(1)</script> & \"virgolette\"",
+    "atto": "Atto <b>grassetto</b> & co", "data": "2026-01-01", "articoli": "art. <i>1</i>",
+    "sintesi": "Sintesi <script>alert(2)</script> con <2 h & 5 °C", "sintesi_lingua_locale": None,
+    "lingua_locale": None, "obbligo": "LEGGE", "scadenza": None, "vigenza": "vigenza <img src=x onerror=y>",
+    "stato_vigenza": "vigenza_da_verificare", "abrogato_da": None,
+    "url": "https://example.com/a?b=1&c=\"2\"", "stato_verifica": "VERIFICATO", "nota_verifica": "nota <u>x</u>",
+}
+
+
+@pytest.mark.parametrize("lang", ["it", "en", "es"])
+def test_dati_sempre_con_escape(client, monkeypatch, lang):
+    """Un campo dati con < & " non viene mai interpretato come HTML (nessun |safe sui dati)."""
+    dati = {"versione": 1, "aggiornato_il": "2026-12-27", "voci": [VOCE_CATTIVA]}
+    monkeypatch.setattr(N, "carica", lambda: dati)
+    html = _html(client, "?lang=%s&paese=IT" % lang)
+    for crudo in ("<script>alert", "<b>grassetto", "<i>1</i>", "<img src=x", "<u>x</u>", "<2 h", 'c="2"'):
+        assert crudo not in html, crudo
+    assert "Sintesi &lt;script&gt;alert(2)&lt;/script&gt; con &lt;2 h &amp; 5 °C" in html
+    assert "Atto &lt;b&gt;grassetto&lt;/b&gt; &amp; co" in html
+
+
+def test_nessun_safe_nei_template_della_pagina():
+    import os
+    radice = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for nome in ("norme.html", "norme-voce.html"):
+        with open(os.path.join(radice, "templates", nome), encoding="utf-8") as f:
+            t = f.read()
+        assert "|safe" not in t.replace(" ", "") and "Markup(" not in t, nome
 
 
 # ── sola lettura, perimetro ───────────────────────────────────────────────────
@@ -352,7 +496,7 @@ def test_filtro_si_applica_al_cambio(browser_srv):
     with pg.expect_navigation():
         pg.select_option("#f-paese", "ES")
     assert "paese=ES" in pg.url and "tema=uova" not in pg.url        # cambiando paese il tema si azzera
-    assert pg.locator("#lista article.voce").count() == len(_per_paese("ES"))
+    assert pg.locator("#lista article.voce").count() == len(_vigenti("ES", "UE"))
     ctx.close()
 
 

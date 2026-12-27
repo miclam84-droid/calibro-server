@@ -11,7 +11,10 @@
   "voci NON TROVATO escluse (elenco in 'esclusi')",
   "scadenza: solo per ORDINANZA TEMPORANEA, data letta dal campo vigenza; null se non indicata",
   "'-', '—' e stringa vuota -> null",
-  "it-er-lr-9-2025: URL segnaposto del sorgente sostituito con l'indirizzo Demetra indicato nel documento"
+  "it-er-lr-9-2025: URL segnaposto del sorgente sostituito con l'indirizzo Demetra indicato nel documento",
+  "vigenza 'testo ... non letto' -> SOLO_FONTE_SECONDARIA (legenda della ricerca estera; es. ES-17)",
+  "stato_vigenza a lista chiusa: in_vigore, vigenza_da_verificare ('non verificat'/'non ricontrollat'), vigenza_controversa, revoca_non_verificata, scaduta, abrogato (con abrogato_da), proposta",
+  "sintesi_lingua_locale riallineate all'italiano: GB-02, GB-10, GB-17, GB-18, ES-02, ES-06, ES-11, IE-01, IE-03, IE-06; US-01..07 con prefisso 'Food Code model:'"
  ],
  "esclusi": [
   {
@@ -36,6 +39,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0852-20210324",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026; non ricontrollato il 27.12: EUR-Lex risponde con verifica anti-bot)"
@@ -56,6 +61,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore dal 24.3.2021",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32021R0382",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026)"
@@ -76,6 +83,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://food.ec.europa.eu/system/files/2016-10/gfl_req_guidance_rev_8_en.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (guida CE rev. 8, 23.12.2026)"
@@ -96,6 +105,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32011R1169",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026)"
@@ -116,6 +127,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore (modificato da Reg. 2024/2895)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32005R2073",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (testo originale, 23.12.2026)"
@@ -136,6 +149,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "si applica dal 1.7.2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/eli/reg/2024/2895/oj",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale (copia BOE, 23.12.2026)"
@@ -156,6 +171,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32004R1935",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026)"
@@ -176,6 +193,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore (applicabilità diretta alla ristorazione dubbia)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/eli/reg/2011/1276/oj/ita",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale (copia BOE, 23.12.2026)"
@@ -196,6 +215,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore dal 9.5.2024",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/eli/reg_del/2024/1141/oj",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (scheda certifico.com; testo non letto)"
@@ -216,6 +237,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:52022XC0916(01)",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026)"
@@ -236,6 +259,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/doue/2020/199/Z00001-00057.pdf",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale (copia BOE in spagnolo, 23.12.2026)"
@@ -256,6 +281,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore; art. 6 nel testo in vigore dal 6.2.2008, nessuna modifica successiva (ultimo aggiornamento dell'atto 7.7.2010)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/stato/DECRETO_LEGISLATIVO/2007/11/06/193/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva, testo vigente, 27.12.2026)"
@@ -276,6 +303,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore dal 26.3.2021 (testo modificato dal DL 42/2021)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/stato/DECRETO_LEGISLATIVO/2021/02/02/27/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva, 27.12.2026)"
@@ -296,6 +325,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "abrogato dal D.Lgs 27/2021 con clausola di salvezza per le norme che attuano gli artt. 5-13, 17-19, 22 L. 283/1962: sopravvivenza dell'art. 31 controversa",
+   "stato_vigenza": "vigenza_controversa",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva, testo con nota di abrogazione, 27.12.2026)"
@@ -316,6 +347,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/id/2021/03/24/21G00048/CONSOLIDATED/20210523",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026; confermato dal testo vigente del D.Lgs 27/2021 art. 18, 27.12.2026)"
@@ -336,6 +369,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore (testo dal 23.5.2021)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/stato/DECRETO-LEGGE/2014/06/24/91/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva, 27.12.2026)"
@@ -356,6 +391,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore dal 2.8.2024",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/stato/DECRETO_LEGISLATIVO/2024/07/12/103/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva, 27.12.2026)"
@@ -376,6 +413,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore; art. 23 non modificato (testo dal 9.5.2018); artt. 3, 8, 9, 13, 27 modificati dalla L. 75/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/stato/DECRETO_LEGISLATIVO/2017/12/15/231/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva art. 23, 27.12.2026; art. 19 su copia CCIAA Verona 23.12.2026)"
@@ -396,6 +435,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore dal 29.5.2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/id/2026/05/14/26G00089/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva, 27.12.2026)"
@@ -416,6 +457,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore dal 29.5.2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/id/2026/05/14/26G00089/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva, testo della L. 75/2026 art. 8, 27.12.2026)"
@@ -436,6 +479,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore (aggiornato al 30.12.2025 secondo Normattiva)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/stato/DECRETO_LEGISLATIVO/2023/02/23/18/CONSOLIDATED",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale (edizionieuropee, 23.12.2026)"
@@ -456,6 +501,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore dal 14.11.2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/id/2026/10/30/26G00217/ORIGINAL",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (scheda Normattiva, 23.12.2026; sanzioni non lette)"
@@ -476,6 +523,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://documenti.camera.it/leg17/dossier/testi/D13069c.htm",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (dossier Camera; testo coordinato su copia non ufficiale)"
@@ -496,6 +545,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza attuale non verificata (atto anteriore al Reg. 853/2004; non presente su Normattiva)",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://faolex.fao.org/docs/pdf/ita7426.pdf",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale (FAOLEX, 23.12.2026)"
@@ -516,6 +567,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza attuale non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://faolex.fao.org/docs/pdf/ita31712.pdf",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale (FAOLEX, 27.12.2026)"
@@ -536,6 +589,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "in vigore (recepita ad es. da Lazio 2016 e Piemonte 2017)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://regione.lazio.it/sites/default/files/decreti-commissario-ad-acta/SAN_DCA_U00014_del_29_gennaio_2016_recepimento_Stato_Regioni_Linee_guida_in_materia_di_igiene_dei_prodotti_della_pesca.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (esistenza verificata sugli atti di recepimento; allegato non letto)"
@@ -556,6 +611,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://alimenti-salute.it/doc/DELIBERAZIONE_DELLA_GIUNTA_REGIONALE_5_SETTEMBRE_2016,_N._1397.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (esistenza verificata sulla DGR ER 1397/2016; allegato non letto)"
@@ -576,6 +633,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "in vigore (ambito domestico, non specifico per la ristorazione)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.alimenti-salute.it/sites/default/files/LineeGuidaConserve_light_0.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (lettura parziale, primi 100.000 caratteri, 27.12.2026)"
@@ -596,6 +655,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore (testo dal 22.7.2005)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.normattiva.it/eli/stato/LEGGE/2005/07/04/123/CONSOLIDATED",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (Normattiva, 27.12.2026)"
@@ -616,6 +677,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "giurisprudenza",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.cortecostituzionale.it/scheda-pronuncia/2004/162",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026)"
@@ -636,6 +699,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza attuale non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://edafos.it/normativa/regione/abruzzo/deliberazione-giunta-regionale-abruzzo-dgr-463-del-14-5-2007-normativa-formazione-haccp.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "Atto VERIFICATO su copia del BURA; ore e validità SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -656,6 +721,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -676,6 +743,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza attuale non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://edafos.it/normativa/regione/calabria/allegato-a-dgr-28-2012-regione-calabria-requisiti-formazione-alimentaristi-haccp.pdf",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale"
@@ -696,6 +765,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "citato come vigente dalla Regione (nota DG Tutela Salute prot. 395536 del 7.8.2025); il DD 76/2018 è stato dichiarato illegittimo dal CdS (sent. 7346/2020) almeno su esame in presenza e attestati di altre Regioni (fonte secondaria)",
+   "stato_vigenza": "vigenza_controversa",
+   "abrogato_da": null,
    "url": "https://www.cr.campania.it/crccmsintegrationservices/rest/services/documentale/prendiAllegatoDocumento?id=374696",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "Esistenza e uso VERIFICATI sul testo (risposta ufficiale Regione 2025); contenuto VERIFICATO su copia non ufficiale (edafos)"
@@ -716,6 +787,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://demetra.regione.emilia-romagna.it/al/articolo?urn=er:assemblealegislativa:legge:2025;9",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "Abrogazione VERIFICATA sul testo (BUR ER); assenza di nuove regole regionali SOLO FONTE SECONDARIA (emmess.it, AiFOS)"
@@ -736,6 +809,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -756,6 +831,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025; emmess.it)"
@@ -776,6 +853,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -796,6 +875,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata sul testo vigente",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://www.epicentro.iss.it/ebp/docs/lombardia%20circolare%2033%202003.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "Circolare 2003 VERIFICATA sul testo (23.12.2026); art. 126 L.R. 33/2009 SOLO FONTE SECONDARIA"
@@ -816,6 +897,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://anmvioggi.it/media/files/Deliberazione%20n.%202232%20del%2028_12_2009..pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "Atto VERIFICATO su copia del BUR; ore SOLO FONTE SECONDARIA (AiFOS)"
@@ -836,6 +919,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -856,6 +941,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -876,6 +963,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://edizionieuropee.it/LAW/HTML/134/pu4_05_028.html",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "Legge VERIFICATA su copia non ufficiale; ore del R.R. 5/2008 SOLO FONTE SECONDARIA (AiFOS)"
@@ -896,6 +985,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "stato dell'iter e vigenza non verificati",
+   "stato_vigenza": "proposta",
+   "abrogato_da": null,
    "url": "https://www.frareg.com/cms/wp-content/uploads/2021/02/delibera-GR_Sardegna_4-14_10022005.pdf",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale (contenuto: disegno di legge)"
@@ -916,6 +1007,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore (2022); data esatta del decreto da confermare",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.regione.sicilia.it/sites/default/files/2022-12/allegato%20A%20DA%20698_2022.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026)"
@@ -936,6 +1029,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://frareg.com/cms/wp-content/uploads/2024/08/Delibera_Toscana_540_06052024.pdf",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale (copia integrale della delibera)"
@@ -956,6 +1051,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata (versioni su LexBrowser fino al 2017)",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://www.frareg.com/cms/wp-content/uploads/2021/02/delibera_Bolzano_542_13052014.pdf",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale"
@@ -976,6 +1073,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -996,6 +1095,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://prevenzione.regione.umbria.it/wp-content/uploads/2024/12/DGR-208-del-17.3.2021.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "Atto e categorie VERIFICATI sul testo (BUR); ore e scadenza SOLO FONTE SECONDARIA (numeri illeggibili nel PDF)"
@@ -1016,6 +1117,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -1036,6 +1139,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata sul testo vigente",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://www.frareg.com/cms/wp-content/uploads/legge_RV_2_19032013.pdf",
    "stato_verifica": "VERIFICATO_COPIA_NON_UFFICIALE",
    "nota_verifica": "VERIFICATO su copia non ufficiale"
@@ -1056,6 +1161,8 @@
    "obbligo": "ORDINANZA TEMPORANEA",
    "scadenza": "2027-05-31",
    "vigenza": "in vigore fino al 31.5.2027 (rinnovata ogni anno; precedente ord. 144/2025)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://bur.regione.emilia-romagna.it/area-bollettini/n-137-del-01-06-2026-parte-seconda/bollettino_view/++widget++form.widgets.pdf_firmato/@@download",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (BUR ER, 27.12.2026)"
@@ -1076,6 +1183,8 @@
    "obbligo": "ORDINANZA TEMPORANEA",
    "scadenza": "2025-09-30",
    "vigenza": "scaduta il 30.9.2025",
+   "stato_vigenza": "scaduta",
+   "abrogato_da": null,
    "url": "https://www.comune.ostellato.fe.it/files/allegati/Ordinanza%20n.%2026%20del%2002_07_25.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (27.12.2026)"
@@ -1096,6 +1205,8 @@
    "obbligo": "ORDINANZA TEMPORANEA",
    "scadenza": "2024-05-31",
    "vigenza": "scaduta il 31.5.2024",
+   "stato_vigenza": "scaduta",
+   "abrogato_da": null,
    "url": "https://www.comune.rimini.it/sites/default/files/2023-07/Ordinanza_Sindacale_divieto_somministrazione_prodotti_alimentari_a_rischio_fino_al_31-05-2024.stamped.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026)"
@@ -1116,6 +1227,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "stato attuale non verificato",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://www.epicentro.iss.it/obesita/pdf/LINEE%20GUIDA%20ristorazione.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (27.12.2026)"
@@ -1136,6 +1249,8 @@
    "obbligo": "ORDINANZA TEMPORANEA",
    "scadenza": null,
    "vigenza": "efficace fino a nuova valutazione ASL; revoca non verificata",
+   "stato_vigenza": "revoca_non_verificata",
+   "abrogato_da": null,
    "url": "https://cloud.municipiumapp.it/s3/5164/allegati/ord_00033_21-03-2026.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (27.12.2026)"
@@ -1156,6 +1271,8 @@
    "obbligo": "ORDINANZA TEMPORANEA",
    "scadenza": null,
    "vigenza": "stato attuale e revoca non verificati",
+   "stato_vigenza": "revoca_non_verificata",
+   "abrogato_da": null,
    "url": "https://www.ilpost.it/2026/03/20/napoli-divieto-vendita-frutti-mare-crudi-ristoranti/",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (Il Post, 20.3.2026)"
@@ -1176,6 +1293,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "in vigore (vigenza non ricontrollata)",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://regione.lazio.it/sites/default/files/decreti-commissario-ad-acta/SAN_DCA_U00014_del_29_gennaio_2016_recepimento_Stato_Regioni_Linee_guida_in_materia_di_igiene_dei_prodotti_della_pesca.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (decreto; allegato non letto)"
@@ -1196,6 +1315,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "in vigore (vigenza non ricontrollata)",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://www.regione.piemonte.it/governo/bollettino/abbonati/2017/08/attach/dgr_04661_830_13022017.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (delibera, tramite lettura automatica; allegato non letto)"
@@ -1216,6 +1337,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "vigenza non ricontrollata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://trasparenza.regione.piemonte.it/media/652/download",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (23.12.2026; download non riuscito il 27.12)"
@@ -1236,6 +1359,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://www.ats-brescia.it/documents/3432658/71026989/ALL_C_%7E1.PDF/a7639902-742c-0e47-df68-dca995443d9f",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": "VERIFICATO sul testo (27.12.2026; numero e data dell'atto regionale non trovati)"
@@ -1256,6 +1381,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "citata come vigente dalla DGR 540/2024",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://frareg.com/cms/wp-content/uploads/2024/08/Delibera_Toscana_540_06052024.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (citazione nella DGR 540/2024; testo non letto)"
@@ -1276,6 +1403,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "vigenza non verificata",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://aifos.org/inst/aifos/public/data/general/files/area%20riservata/Corsi-HACCP/00000_INDICAZIONI-PER-EROGAZIONE-CORSI-HACCP.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "SOLO FONTE SECONDARIA (AiFOS rev. 24.11.2025)"
@@ -1296,6 +1425,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "in vigore secondo la Regione (7.8.2025)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.cr.campania.it/crccmsintegrationservices/rest/services/documentale/prendiAllegatoDocumento?id=374696",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": "VERIFICATO sul testo (citazione nella risposta ufficiale 2025; decreto non letto)"
@@ -1316,6 +1447,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (in vigore dal 22/12/2022; testo consolidato senza modifiche al 21/12/2022)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/eli/es/rd/2022/12/13/1021/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1331,11 +1464,13 @@
    "data": "2022-12-13",
    "articoli": "art. 8.1–8.3",
    "sintesi": "Pesce di mare e cefalopodi crudi, marinati, salati o poco trattati: congelare a ≤−20 °C per 24 h o ≤−35 °C per 15 h (anche dal fornitore, con documento). Esenzione per acquacoltura con dichiarazione. Il locale DEVE informare il cliente (cartello o menu). Non serve se si cuoce a 60 °C per 1 min.",
-   "sintesi_lingua_locale": "Pescado marino y cefalópodos crudos, en vinagre, salazón o tratamiento insuficiente: congelar a ≤−20 °C 24 h o ≤−35 °C 15 h. Excepción acuicultura con declaración. Obligatorio informar al consumidor (carteles o carta). No necesario si se alcanzan 60 °C 1 min.",
+   "sintesi_lingua_locale": "Pescado marino y cefalópodos crudos, en vinagre, salazón o tratamiento insuficiente: congelar a ≤−20 °C 24 h o ≤−35 °C 15 h (también por el proveedor, con documento). Excepción acuicultura con declaración. Obligatorio informar al consumidor (carteles o carta). No necesario si se alcanzan 60 °C 1 min.",
    "lingua_locale": "es",
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente; sostituisce il RD 1420/2006 (abrogato)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/eli/es/rd/2022/12/13/1021/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1356,6 +1491,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/eli/es/rd/2022/12/13/1021/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1376,6 +1513,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/eli/es/rd/2022/12/13/1021/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1396,6 +1535,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/eli/es/rd/2022/12/13/1021/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1411,11 +1552,13 @@
    "data": "2020-12-09",
    "articoli": "art. 30 (testo vigente, consolidato)",
    "sintesi": "Piatti pronti: caldo ≥63 °C; in frigo ≤4 °C se durano più di 24 h, ≤8 °C se meno; congelati ≤−18 °C. Raffreddare da 60 a 10 °C in meno di 2 h. Rigenerare a ≥74 °C per 15 s entro 1 h dal frigo, una volta sola. Piatto testimone (100 g, 7 giorni) per collettività ed eventi >40 persone.",
-   "sintesi_lingua_locale": "Comidas preparadas: caliente ≥63 °C; refrigeradas ≤4 °C (vida útil >24 h) u ≤8 °C (<24 h); congeladas ≤−18 °C. Enfriar de 60 a 10 °C en <2 h. Recalentar ≥74 °C 15 s en 1 h. Comida testigo (100 g, 7 días) en colectividades y eventos >40 personas.",
+   "sintesi_lingua_locale": "Comidas preparadas: caliente ≥63 °C; refrigeradas ≤4 °C (vida útil >24 h) u ≤8 °C (<24 h); congeladas ≤−18 °C. Enfriar de 60 a 10 °C en <2 h. Recalentar ≥74 °C 15 s en 1 h desde la refrigeración, una sola vez. Comida testigo (100 g, 7 días) en colectividades y eventos >40 personas.",
    "lingua_locale": "es",
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (testo consolidato BOE)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/eli/es/rd/2020/12/09/1086/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1436,6 +1579,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (consolidato al 04/03/2015; corr. errori BOE-A-2015-3904)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/buscar/act.php?id=BOE-A-2015-2293",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1456,6 +1601,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/boe/dias/2010/02/19/pdfs/BOE-A-2010-2696.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1476,6 +1623,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (consolidato al 21/12/2022)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/eli/es/rd/2011/02/18/191/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1496,6 +1645,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (ultima modifica 04/07/2018)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/buscar/pdf/2011/BOE-A-2011-11604-consolidado.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1511,11 +1662,13 @@
    "data": "1983-06-22",
    "articoli": "intero (richiamato dall'art. 22 RD 1021/2022)",
    "sintesi": "Regime sanzionatorio storico ancora richiamato dal RD 1021/2022 insieme a Ley 17/2011, Ley 33/2011 e Ley 14/1986. Importi non letti in questa sessione.",
-   "sintesi_lingua_locale": "Régimen de infracciones y sanciones aplicable junto con la Ley 17/2011, la Ley 33/2011 y la Ley 14/1986, según el art. 22 del RD 1021/2022. Importes no revisados.",
+   "sintesi_lingua_locale": "Régimen sancionador histórico que el art. 22 del RD 1021/2022 sigue citando junto con la Ley 17/2011, la Ley 33/2011 y la Ley 14/1986. Importes no revisados.",
    "lingua_locale": "es",
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (ultimo aggiornamento consolidato 02/07/2025)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.boe.es/buscar/act.php?id=BOE-A-1983-19755",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1536,6 +1689,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Vigente (documento datato 17/09/2025)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.aesan.gob.es/dam/jcr:109a8d44-7248-4c62-837f-5b99b798b751/250917_Anisakiasis.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1556,6 +1711,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "ABROGATO (22/12/2022)",
+   "stato_vigenza": "abrogato",
+   "abrogato_da": "RD 1021/2022 (dal 22/12/2022)",
    "url": "https://www.boe.es/eli/es/rd/2022/12/13/1021/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1576,6 +1733,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "ABROGATO (22/12/2022)",
+   "stato_vigenza": "abrogato",
+   "abrogato_da": "RD 1021/2022 (dal 22/12/2022)",
    "url": "https://www.boe.es/eli/es/rd/2022/12/13/1021/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1596,6 +1755,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "ABROGATO (22/12/2022)",
+   "stato_vigenza": "abrogato",
+   "abrogato_da": "RD 1021/2022 (dal 22/12/2022)",
    "url": "https://www.boe.es/eli/es/rd/2022/12/13/1021/con",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1616,6 +1777,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "ABROGATO (2010)",
+   "stato_vigenza": "abrogato",
+   "abrogato_da": "RD 109/2010",
    "url": "https://www.boe.es/boe/dias/2010/02/19/pdfs/BOE-A-2010-2696.pdf",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1636,8 +1799,10 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente secondo la pagina ufficiale della Junta (testo del decreto non letto)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://saludcastillayleon.es/en/seguridadalimentaria/manipuladores-alimentos",
-   "stato_verifica": "VERIFICATO",
+   "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": null
   },
   {
@@ -1656,6 +1821,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina consultata il 27/12/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://caib.es/sites/seguretatalimentaria/ca/manipulador_daliments_-43796/",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1676,6 +1843,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Testo originale letto; modifiche successive non verificate",
+   "stato_vigenza": "vigenza_da_verificare",
+   "abrogato_da": null,
    "url": "https://juntadeandalucia.es/boja/2012/60/2",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1696,6 +1865,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (testo rivisto legislation.gov.uk)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/ukpga/1990/16/section/35",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1711,11 +1882,13 @@
    "data": "2013",
    "articoli": "reg. 32; Sch. 4 paras 2, 3, 5, 6, 7",
    "sintesi": "Reato tenere cibo deperibile sopra 8 °C o cibo cotto per il servizio sotto 63 °C. Difese: esposto meno di 4 h (freddo) o meno di 2 h (caldo), una sola volta. Esenti cibi stabili e crudi da cuocere.",
-   "sintesi_lingua_locale": "Offence to keep foods likely to support pathogen growth above 8 °C, or hot food for service below 63 °C. Defences: under 4 hours on display (chill) or under 2 hours (hot), once only.",
+   "sintesi_lingua_locale": "Offence to keep foods likely to support pathogen growth above 8 °C, or hot food for service below 63 °C. Defences: under 4 hours on display (chill) or under 2 hours (hot), once only. Exempt: shelf-stable foods and raw foods intended for cooking.",
    "lingua_locale": "en",
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente; sostituisce le Food Hygiene (England) Regulations 2006 (revocate da Sch. 9)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/uksi/2013/2996/schedule/4",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1736,6 +1909,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "REVOCATO (31/12/2013)",
+   "stato_vigenza": "abrogato",
+   "abrogato_da": "Food Safety and Hygiene (England) Regulations 2013, Sch. 9 (dal 31/12/2013)",
    "url": "https://www.legislation.gov.uk/uksi/2013/2996/schedule/9",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1756,6 +1931,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/ssi/2006/3/schedule/4",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1776,6 +1953,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (nessun effetto pendente indicato)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/wsi/2006/31/schedule/4",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1796,6 +1975,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (correction slip 07/05/2025)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/nisr/2006/3/schedule/4",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1816,6 +1997,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente in GB",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/eur/2004/852/contents",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1836,6 +2019,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/ukpga/2023/28/section/5",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1856,6 +2041,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (modificato dal SI 2019/1218)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/uksi/2014/1855/regulation/5",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1871,11 +2058,13 @@
    "data": "2019-09-04",
    "articoli": "reg. 2(4) (nuova reg. 5A), reg. 2(6) (nuova reg. 6A)",
    "sintesi": "Dal 1/10/2021 i cibi confezionati nel locale prima dell'ordine (es. panini in vetrina) devono avere sulla confezione nome e lista ingredienti completa con allergeni evidenziati. Esclusa la vendita a distanza.",
-   "sintesi_lingua_locale": "From 1 October 2021 food prepacked for direct sale must show the name and a full ingredients list with the 14 allergens emphasised on the pack or label. Distance selling is exempt.",
+   "sintesi_lingua_locale": "From 1 October 2021 food prepacked for direct sale must show the name and a full ingredients list with allergens emphasised on the pack or label. Distance selling is exempt.",
    "lingua_locale": "en",
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "In vigore dal 01/10/2021",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/uksi/2019/1218/made",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1896,6 +2085,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "In vigore dal 01/10/2021 (data di adozione non letta)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/ssi/2021/70/made/data.htm?view=plain",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1916,6 +2107,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "In vigore dal 28/11/2013",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/anaw/2013/2/section/7",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1936,6 +2129,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "In vigore dal 07/10/2016",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.legislation.gov.uk/nia/2016/3/section/7",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1956,6 +2151,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina aggiornata 30/06/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.gov.uk/government/publications/food-hygiene-rating-scheme-fhrs-guidance-for-businesses/food-hygiene-rating-scheme-fhrs-guidance-for-businesses",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1976,6 +2173,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina consultata il 27/12/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.foodstandards.gov.scot/business-guidance/running-a-food-business/hygiene-ratings-and-awards/food-hygiene-information-scheme-business-guidance",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -1996,6 +2195,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina pubblicata 14/08/2026, aggiornata 20/08/2026; vale per Inghilterra, Galles, Irlanda del Nord",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.gov.uk/guidance/advice-on-safe-storage-handling-and-use-of-eggs-for-catering",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2011,11 +2212,13 @@
    "data": "2018",
    "articoli": "sez. 3–5",
    "sintesi": "Sushi, sashimi, gravlax, carpaccio, marinati: congelare a −20 °C per 24 h o −35 °C per 15 h, oppure cuocere a 60 °C per 1 min. Obbligo di avvisare il cliente: non trovato.",
-   "sintesi_lingua_locale": "Fish for raw consumption (sushi, sashimi, gravlax, carpaccio, some marinated products) must be frozen at −20 °C for 24 h or −35 °C for 15 h, or cooked to 60 °C for 1 minute.",
+   "sintesi_lingua_locale": "Guidance: fish for raw consumption (sushi, sashimi, gravlax, carpaccio, some marinated products) to be frozen at −20 °C for 24 h or −35 °C for 15 h, or cooked to 60 °C for 1 minute. A duty to inform customers was not found.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Guida (Crown copyright 2018); vale per Inghilterra, Galles, Irlanda del Nord; base legale: 853 assimilato",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.gov.uk/government/publications/freezing-fish-fishery-products-and-treatment-for-parasites/freezing-fish-fishery-products-and-treatment-for-parasites",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2031,11 +2234,13 @@
    "data": "2026-11-23",
    "articoli": "sez. 3.5",
    "sintesi": "Per i non preimballati: informazione su tutti i 14 allergeni, scritta su menu/lavagna o a voce con avviso visibile. La FSA consiglia lo scritto più il dialogo.",
-   "sintesi_lingua_locale": "For non-prepacked food, allergen information is required for every item; written on menus or verbally with a clearly visible notice. FSA recommends written information supported by conversation.",
+   "sintesi_lingua_locale": "For non-prepacked food: allergen information for every item, written on menus or boards, or given verbally with a clearly visible notice. FSA recommends written information supported by conversation.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Aggiornata 23/11/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.gov.uk/government/publications/allergen-guidance-for-food-businesses/allergen-guidance-for-food-businesses",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2056,6 +2261,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Aggiornata 25/06/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.gov.uk/guidance/food-business-registration",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2076,6 +2283,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Aggiornata 19/08/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.gov.uk/guidance/starting-a-food-business",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2096,6 +2305,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pubblicazione 29/01/2020",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.gov.uk/government/publications/safer-food-better-business-for-caterers",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2116,6 +2327,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina consultata il 27/12/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.foodstandards.gov.scot/business-guidance/running-a-food-business/publications/cooksafe-guide/cooksafe-guide-web-version",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2131,11 +2344,13 @@
    "data": "2014",
    "articoli": "regg. 3–6, 17",
    "sintesi": "Allergeni sempre scritti (non basta dirli a voce) nel punto di presentazione, vendita o servizio; in inglese (o irlandese e inglese), visibili, leggibili, senza confusione su quale piatto. Vale anche per prodotti preconfezionati per la vendita diretta.",
-   "sintesi_lingua_locale": "Allergen information for non-prepacked food must be in writing at the point of presentation, sale or supply, in English (or Irish and English), conspicuous, legible and unambiguous. Oral information alone is not enough.",
+   "sintesi_lingua_locale": "Allergen information for non-prepacked food must be in writing at the point of presentation, sale or supply, in English (or Irish and English), conspicuous, legible and unambiguous. Oral information alone is not enough. This also applies to food prepacked for direct sale.",
    "lingua_locale": "en",
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "In vigore dal 13/12/2014; modificato da S.I. 656/2024",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.irishstatutebook.ie/eli/2014/si/489/made/en/print",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2156,6 +2371,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.irishstatutebook.ie/eli/2024/si/656/made/en/print",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2171,11 +2388,13 @@
    "data": "2006",
    "articoli": null,
    "sintesi": "Dà attuazione al Reg. 852 in Irlanda; modificato nel 2009, 2010, 2018 e 2020. Testo dello S.I. non letto: contenuto da pagina FSAI. Data esatta non letta.",
-   "sintesi_lingua_locale": "Gives effect to Regulation 852/2004 in Ireland; amended in 2009, 2010, 2018 and 2020. Content taken from the FSAI legislation page.",
+   "sintesi_lingua_locale": "Gives effect to Regulation 852/2004 in Ireland; amended in 2009, 2010, 2018 and 2020. Text of the S.I. not read: content taken from the FSAI legislation page.",
    "lingua_locale": "en",
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente secondo FSAI",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fsai.ie/Enforcement-and-Legislation/Legislation/Food-Legislation/Food-Hygiene/Hygiene-of-Foodstuffs",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": null
@@ -2196,6 +2415,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente secondo FSAI",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fsai.ie/Enforcement-and-Legislation/Legislation/Food-Legislation/Food-Hygiene/Hygiene-of-Foodstuffs",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": null
@@ -2216,6 +2437,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.irishstatutebook.ie/eli/1998/act/29/section/1/enacted/en/print.html",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2231,11 +2454,13 @@
    "data": "2020",
    "articoli": null,
    "sintesi": "Permette ordini di chiusura e di divieto per qualsiasi non conformità alla legge alimentare, non solo per pericolo grave. Data esatta e testo non letti: contenuto dalla pagina FSAI.",
-   "sintesi_lingua_locale": "Allows closure and prohibition orders for non-compliance with food law. Content taken from the FSAI enforcement page.",
+   "sintesi_lingua_locale": "Allows closure and prohibition orders for any non-compliance with food law, not only grave danger. Text not read: content taken from the FSAI enforcement page.",
    "lingua_locale": "en",
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente secondo FSAI",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.irishstatutebook.ie/2020/en/si/0079.html",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": null
@@ -2256,6 +2481,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina consultata il 27/12/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fsai.ie/Business-Advice/Running-a-Food-Business/Caterers/Eggs-Issues-for-the-Catering-Sector",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2276,6 +2503,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina consultata il 27/12/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fsai.ie/Business-Advice/Running-a-Food-Business/Caterers/Temperature-Control",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2296,6 +2525,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina consultata il 27/12/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fsai.ie/business-advice/running-a-food-business/food-safety-and-hygiene/microbiological-hazards/safe-production-of-sushi",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2316,6 +2547,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina consultata il 27/12/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fsai.ie/business-advice/starting-a-food-business/training-and-online-learning",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2331,11 +2564,13 @@
    "data": "2026-09-30",
    "articoli": "§ 3-501.16; § 3-501.17",
    "sintesi": "Cibi a rischio: caldo ≥57 °C (135 °F), freddo ≤5 °C (41 °F); uova crude in frigo ≤7 °C (45 °F). Pronti preparati nel locale: etichetta con data, massimo 7 giorni a ≤5 °C. Valori uguali nel Food Code 2022.",
-   "sintesi_lingua_locale": "TCS food must be held at 135 °F (57 °C) or above, or 41 °F (5 °C) or below; untreated shell eggs at 45 °F (7 °C) ambient. RTE TCS food held over 24 h must be date marked, max 7 days.",
+   "sintesi_lingua_locale": "Food Code model: TCS food must be held at 135 °F (57 °C) or above, or 41 °F (5 °C) or below; untreated shell eggs at 45 °F (7 °C) ambient. RTE TCS food held over 24 h must be date marked, max 7 days.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Edizione 2026 pubblicata (pagina del 30/09/2026); diventa legge solo con adozione statale",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/food-code-2026",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2351,11 +2586,13 @@
    "data": "2026-09-30",
    "articoli": "§ 3-401.11; § 3-501.14; § 3-403.11",
    "sintesi": "Uova rotte per ordine e servite subito, pesce e carni intere: 63 °C per 15 s. Raffreddare da 57 a 21 °C in 2 h e a 5 °C entro 6 h totali. Rigenerare per il mantenimento a ≥74 °C per 15 s.",
-   "sintesi_lingua_locale": "Eggs for immediate service, fish and intact meat: 145 °F (63 °C) for 15 s. Cool from 135 °F to 70 °F within 2 h and to 41 °F within 6 h total. Reheat for hot holding to 165 °F (74 °C) for 15 s.",
+   "sintesi_lingua_locale": "Food Code model: Eggs for immediate service, fish and intact meat: 145 °F (63 °C) for 15 s. Cool from 135 °F to 70 °F within 2 h and to 41 °F within 6 h total. Reheat for hot holding to 165 °F (74 °C) for 15 s.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Modello; legge solo dove adottato",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/food-code-2026",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2371,11 +2608,13 @@
    "data": "2026-09-30",
    "articoli": "§ 3-603.11; § 2-103.11(K)",
    "sintesi": "Se servi crudi o poco cotti carne, uova, pesce, molluschi: indica i piatti (o asterisco) e aggiungi la frase di avvertenza sul maggior rischio, per iscritto (menu, cartello, segnaposto).",
-   "sintesi_lingua_locale": "If animal foods are served raw or undercooked, the permit holder must inform consumers with a written disclosure (description or asterisk) and a reminder footnote about increased risk of foodborne illness.",
+   "sintesi_lingua_locale": "Food Code model: If animal foods are served raw or undercooked, the permit holder must inform consumers with a written disclosure (description or asterisk) and a reminder footnote about increased risk of foodborne illness.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Modello; legge solo dove adottato (stesso testo nel 2022)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/food-code-2026",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2391,11 +2630,13 @@
    "data": "2026-09-30",
    "articoli": "§ 3-801.11 (B), (C), (E), (F)",
    "sintesi": "Dove si servono popolazioni molto vulnerabili (ospedali, case di riposo, asili): uova pastorizzate per maionese, Caesar, salse, tiramisù, gelato e per ricette con più uova unite; vietati pesce crudo, tartare, uova poco cotte.",
-   "sintesi_lingua_locale": "Facilities serving highly susceptible populations must substitute pasteurized eggs in Caesar salad, hollandaise, mayonnaise, eggnog, ice cream and pooled eggs, and may not serve raw fish, steak tartare or soft-cooked eggs.",
+   "sintesi_lingua_locale": "Food Code model: Facilities serving highly susceptible populations must substitute pasteurized eggs in Caesar salad, hollandaise, mayonnaise, eggnog, ice cream and pooled eggs, and may not serve raw fish, steak tartare or soft-cooked eggs.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Modello; legge solo dove adottato",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/food-code-2026",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2411,11 +2652,13 @@
    "data": "2026-09-30",
    "articoli": "§ 3-402.11; § 3-402.12",
    "sintesi": "Pesce crudo o marinato: −20 °C per 7 giorni, oppure −35 °C fino a solido e 15 h a −35 °C, oppure −35 °C e 24 h a −20 °C. Esenti alcuni tonni, molluschi bivalvi e pesce d'allevamento con mangime controllato. Registri da conservare.",
-   "sintesi_lingua_locale": "Raw or marinated fish: freeze at −4 °F (−20 °C) for 7 days, or −31 °F (−35 °C) until solid and 15 h, or −35 °C until solid and 24 h at −20 °C. Certain tuna, molluscan shellfish and qualifying aquacultured fish exempt.",
+   "sintesi_lingua_locale": "Food Code model: Raw or marinated fish: freeze at −4 °F (−20 °C) for 7 days, or −31 °F (−35 °C) until solid and 15 h, or −35 °C until solid and 24 h at −20 °C. Certain tuna, molluscan shellfish and qualifying aquacultured fish exempt.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Modello; legge solo dove adottato",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/food-code-2026",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2431,11 +2674,13 @@
    "data": "2026-09-30",
    "articoli": "§ 2-102.12; § 2-102.20; § 2-103.11(O)",
    "sintesi": "Il responsabile di turno deve essere un food protection manager certificato con esame accreditato; esenti i locali a rischio minimo. Il personale va formato anche sugli allergeni.",
-   "sintesi_lingua_locale": "The person in charge must be a certified food protection manager who passed an accredited exam; minimal-risk establishments may be exempted. Employees must be trained in food safety including allergen awareness.",
+   "sintesi_lingua_locale": "Food Code model: The person in charge must be a certified food protection manager who passed an accredited exam; minimal-risk establishments may be exempted. Employees must be trained in food safety including allergen awareness.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Modello; legge solo dove adottato",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/food-code-2026",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2451,11 +2696,13 @@
    "data": "2026-09-30",
    "articoli": "§ 3-602.12(C)",
    "sintesi": "Il titolare deve avvisare per iscritto i clienti della presenza dei 9 allergeni principali come ingredienti nei cibi non confezionati serviti o venduti.",
-   "sintesi_lingua_locale": "The permit holder shall notify consumers by written notification of major food allergens present as ingredients in unpackaged food served or sold.",
+   "sintesi_lingua_locale": "Food Code model: The permit holder shall notify consumers by written notification of major food allergens present as ingredients in unpackaged food served or sold.",
    "lingua_locale": "en",
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Modello; legge solo dove adottato",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/food-code-2026",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2476,6 +2723,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Sostituito come modello dal 2026; resta legge negli Stati che lo hanno adottato",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/food-code-2022",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2496,6 +2745,8 @@
    "obbligo": "LINEA GUIDA UFFICIALE",
    "scadenza": null,
    "vigenza": "Pagina aggiornata 29/10/2026",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/fda-food-code/adoption-fda-food-code-state-and-territorial-agencies-responsible-oversight-restaurants-and-retail",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2516,6 +2767,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente; integrato dal FASTER Act",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/nutrition-food-labeling-and-critical-foods/food-allergies",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2536,6 +2789,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "In vigore dal 01/01/2023",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.fda.gov/food/nutrition-food-labeling-and-critical-foods/food-allergies",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2556,6 +2811,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (eCFR)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.ecfr.gov/current/title-21/chapter-I/subchapter-B/part-101/subpart-A/section-101.11",
    "stato_verifica": "VERIFICATO",
    "nota_verifica": null
@@ -2576,6 +2833,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (fonte: documento CDPH rev. 11/2024; testo di legge non letto)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.cdph.ca.gov/Programs/CEH/DFDCS/CDPH%20Document%20Library/FDB/FoodSafetyProgram/RetailFood/RetailFoodSafetyTraining.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": null
@@ -2596,6 +2855,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente (fonte: documento CDPH rev. 11/2024; testo di legge non letto)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.cdph.ca.gov/Programs/CEH/DFDCS/CDPH%20Document%20Library/FDB/FoodSafetyProgram/RetailFood/RetailFoodSafetyTraining.pdf",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": null
@@ -2616,6 +2877,8 @@
    "obbligo": "LEGGE",
    "scadenza": null,
    "vigenza": "Vigente dal 2009 (fonte: pagina mass.gov; testo del regolamento non letto)",
+   "stato_vigenza": "in_vigore",
+   "abrogato_da": null,
    "url": "https://www.mass.gov/lists/food-allergen-awareness-guidance",
    "stato_verifica": "SOLO_FONTE_SECONDARIA",
    "nota_verifica": null

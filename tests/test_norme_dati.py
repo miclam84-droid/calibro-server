@@ -24,7 +24,7 @@ IDS = [v["id"] for v in VOCI]
 OBBLIGATORI = ("id", "paese", "ambito", "tema", "titolo", "atto", "sintesi", "obbligo",
                "vigenza", "url", "stato_verifica")
 CAMPI = set(OBBLIGATORI) | {"area", "data", "articoli", "sintesi_lingua_locale", "lingua_locale",
-                            "scadenza", "nota_verifica"}
+                            "scadenza", "nota_verifica", "stato_vigenza", "abrogato_da"}
 
 
 def test_intestazione_della_raccolta():
@@ -100,6 +100,9 @@ def test_stato_mai_piu_forte_della_nota(v):
         assert v["stato_verifica"] != "VERIFICATO"
     if re.search(r"\b(decreto|testo) non letto", nota, re.I):
         assert v["stato_verifica"] == "SOLO_FONTE_SECONDARIA"
+    # legenda della ricerca estera: testo dell'atto non letto = SOLO FONTE SECONDARIA (es. ES-17)
+    if re.search(r"testo[^;)]*non lett", v["vigenza"], re.I):
+        assert v["stato_verifica"] == "SOLO_FONTE_SECONDARIA", v["vigenza"]
 
 
 def _data_da_vigenza(testo):
@@ -137,3 +140,76 @@ def test_ogni_valore_ha_etichetta_in_tre_lingue():
             assert set(tabella[k]) == set(N.LINGUE) and all(tabella[k][l] for l in N.LINGUE), k
     for k, d in N.T.items():
         assert set(d) == set(N.LINGUE), k
+
+
+# ── vigenza strutturata (revisione interna PR #868, D1/D2) ─────────────────────────────
+
+VIGENZE = ("in_vigore", "vigenza_da_verificare", "vigenza_controversa", "revoca_non_verificata",
+           "scaduta", "abrogato", "proposta")
+
+
+@pytest.mark.parametrize("v", VOCI, ids=IDS)
+def test_stato_vigenza_coerente_con_il_testo(v):
+    sv, testo = v["stato_vigenza"], v["vigenza"]
+    assert sv in VIGENZE and sv in N.VIGENZE
+    assert (v["abrogato_da"] is not None) == (sv == "abrogato")
+    if sv == "abrogato":
+        assert v["abrogato_da"].strip()
+    if re.match(r"\s*(abrogat|revocat)", testo, re.I):
+        assert sv in ("abrogato", "vigenza_controversa"), testo
+    if "controvers" in testo.lower():
+        assert sv == "vigenza_controversa"
+    if re.search(r"non verificat|non ricontrollat", testo, re.I):
+        assert sv != "in_vigore", testo
+    if re.match(r"\s*scaduta il", testo, re.I):
+        assert sv == "scaduta"
+    if v["scadenza"] and v["scadenza"] < DATI["aggiornato_il"]:
+        assert sv == "scaduta"
+
+
+def test_vigenze_decise():
+    sv = {v["id"]: v["stato_vigenza"] for v in VOCI}
+    da = {v["id"]: v["abrogato_da"] for v in VOCI}
+    for vid in ("ES-13", "ES-14", "ES-15"):
+        assert sv[vid] == "abrogato" and da[vid].startswith("RD 1021/2022")
+    assert sv["ES-16"] == "abrogato" and da["ES-16"].startswith("RD 109/2010")
+    assert sv["GB-03"] == "abrogato" and da["GB-03"].startswith("Food Safety and Hygiene (England) Regulations 2013")
+    assert sv["it-dpr-327-1980-art31"] == "vigenza_controversa"
+    assert sv["it-cam-dd-110-2018"] == "vigenza_controversa"       # Regione: vigente; CdS: illegittimo
+    assert sv["it-om-12-05-1992"] == "vigenza_da_verificare"
+    assert sv["it-sar-dgr-4-14-2005"] == "proposta"
+    assert sv["it-com-napoli-epatite-2026"] == sv["it-com-piano-sorrento-ord-33-2026"] == "revoca_non_verificata"
+    assert sv["it-er-ord-71-2026"] == "in_vigore" and sv["ue-reg-852-2004"] == "in_vigore"
+    assert [v["id"] for v in VOCI if v["stato_vigenza"] == "abrogato"] == ["ES-13", "ES-14", "ES-15", "ES-16", "GB-03"]
+
+
+def test_es17_solo_fonte_secondaria():
+    assert next(v for v in VOCI if v["id"] == "ES-17")["stato_verifica"] == "SOLO_FONTE_SECONDARIA"
+
+
+# ── sintesi in lingua locale mai più forti dell'italiano (D6) ─────────────────────────
+
+MODALI = re.compile(r"\b(must|shall|required|requirement|debe|deben|obligatori[oa]s?)\b", re.I)
+OBBLIGO_IT = re.compile(r"obblig|\bdeve\b|\bdevono\b|\bDEVE\b|vietat|reato", re.I)
+
+
+@pytest.mark.parametrize("v", [v for v in VOCI if v["obbligo"] == "LINEA GUIDA UFFICIALE" and v["sintesi_lingua_locale"]],
+                         ids=lambda v: v["id"])
+def test_linee_guida_locali_senza_obblighi_non_presenti_in_italiano(v):
+    loc = v["sintesi_lingua_locale"]
+    if loc.startswith("Food Code model:"):
+        return                                   # citazione esplicita del modello federale
+    if not OBBLIGO_IT.search(v["sintesi"]):
+        assert not MODALI.search(loc), (v["id"], loc)
+
+
+def test_sintesi_locali_corrette():
+    loc = {v["id"]: v["sintesi_lingua_locale"] for v in VOCI}
+    assert "must" not in loc["GB-17"] and "not found" in loc["GB-17"]
+    assert "prepacked for direct sale" in loc["IE-01"]
+    assert "proveedor" in loc["ES-02"]
+    assert "una sola vez" in loc["ES-06"]
+    assert "Exempt" in loc["GB-02"] or "exempt" in loc["GB-02"]
+    assert "14 allergens" not in loc["GB-10"]
+    for i in ("US-01", "US-02", "US-03", "US-04", "US-05", "US-06", "US-07"):
+        assert loc[i].startswith("Food Code model:"), i

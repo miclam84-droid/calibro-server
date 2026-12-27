@@ -20,6 +20,12 @@
 # all'utente l'informazione di orientamento; mostrarle tra le altre invece le farebbe sembrare
 # vigenti. La scadenza si confronta con la data di oggi (Europe/Rome) a ogni richiesta.
 #
+# VIGENZA (revisione interna PR #868): ogni voce ha `stato_vigenza` a lista chiusa. Abrogate e
+# proposte (disegno di legge) vanno nella sezione separata «Abrogate o non in vigore», con l'atto
+# che le ha abrogate e senza badge di obbligo. Vigenza controversa, da verificare o possibile revoca
+# non verificata: restano nell'elenco ma con un badge di avviso, il badge di obbligo neutro (mai
+# verde) e il testo della vigenza visibile. I regolamenti UE compaiono anche per Spagna e Irlanda.
+#
 # FILTRI lato server (parametri GET paese, area, tema, lang): la pagina funziona anche senza
 # JavaScript. Paese predefinito: italiano -> Italia + UE; spagnolo -> Spagna; inglese -> nessuno,
 # la pagina chiede di scegliere. Valori sconosciuti dei parametri: ignorati, mai ripetuti.
@@ -44,6 +50,10 @@ STATI = ("VERIFICATO", "VERIFICATO_COPIA_NON_UFFICIALE", "SOLO_FONTE_SECONDARIA"
 AMBITI = ("UE", "federale", "nazionale", "statale", "regionale", "comunale")
 TEMI = ("allergeni", "uova", "pesce", "temperature", "formazione", "registrazione",
         "rintracciabilità", "MOCA", "acqua", "sanzioni", "altro")
+VIGENZE = ("in_vigore", "vigenza_da_verificare", "vigenza_controversa", "revoca_non_verificata",
+           "scaduta", "abrogato", "proposta")
+NON_IN_VIGORE = ("abrogato", "proposta")                 # sezione separata «Abrogate o non in vigore»
+PAESI_UE = ("IT", "ES", "IE")                            # dove si mostrano anche i regolamenti UE
 SOLO_NAZIONALI = "_nazionali"
 PAESE_PREDEFINITO = {"it": "IT", "es": "ES", "en": None}
 
@@ -59,12 +69,15 @@ T = {
                       "es": "Normativa — Matter Bench"},
     "eyebrow": {"it": "HACCP", "en": "HACCP", "es": "APPCC"},
     "h1": {"it": "Norme", "en": "Rules and guidance", "es": "Normativa"},
-    "lead": {"it": "Le norme di igiene e sicurezza alimentare che toccano un locale: leggi, linee guida "
-                   "ufficiali e ordinanze, ognuna con il link alla fonte e con lo stato della verifica.",
-             "en": "Food hygiene and safety rules that affect a food business: laws, official guidance "
-                   "and orders, each with a link to its source and its verification status.",
-             "es": "Las normas de higiene y seguridad alimentaria que afectan a un local: leyes, guías "
-                   "oficiales y órdenes, cada una con el enlace a la fuente y el estado de la verificación."},
+    "lead": {"it": "Una raccolta, non completa, di norme di igiene e sicurezza alimentare che toccano un locale: "
+                   "leggi, linee guida ufficiali e ordinanze, ognuna con il link alla fonte e con lo stato della "
+                   "verifica. I limiti della raccolta sono in fondo alla pagina.",
+             "en": "A collection, not complete, of food hygiene and safety rules that affect a food business: "
+                   "laws, official guidance and orders, each with a link to its source and its verification "
+                   "status. The limits of the collection are at the bottom of the page.",
+             "es": "Una recopilación, no completa, de normas de higiene y seguridad alimentaria que afectan a un "
+                   "local: leyes, guías oficiales y órdenes, cada una con el enlace a la fuente y el estado de la "
+                   "verificación. Los límites de la recopilación están al final de la página."},
     "avviso_t": {"it": "Informazione di orientamento, non consulenza legale.",
                  "en": "Guidance only, not legal advice.",
                  "es": "Información orientativa, no asesoramiento jurídico."},
@@ -109,6 +122,11 @@ T = {
                         "check with the competent authority.",
                   "es": "Ya no están en vigor. Se mantienen como ejemplo: pueden volver órdenes similares, "
                         "consúltalo con la autoridad competente."},
+    "abrogate_t": {"it": "Abrogate o non in vigore", "en": "Repealed or not in force", "es": "Derogadas o no vigentes"},
+    "abrogate_d": {"it": "Non valgono più (o non sono mai entrate in vigore): restano qui per riconoscerle se le trovi citate.",
+                   "en": "No longer apply (or never came into force): kept here so you can recognise them if you see them cited.",
+                   "es": "Ya no se aplican (o nunca entraron en vigor): se mantienen para reconocerlas si las ves citadas."},
+    "titolo_it": {"it": "Titolo in italiano:", "en": "Italian title:", "es": "Título en italiano:"},
     "limiti_t": {"it": "Limiti di questa raccolta", "en": "Limits of this collection", "es": "Límites de esta recopilación"},
 }
 
@@ -158,6 +176,18 @@ ORDINANZA_SENZA_DATA = {"it": "Ordinanza temporanea (scadenza non indicata)",
                         "es": "Orden temporal (sin fecha de fin indicada)"}
 ORDINANZA_SCADUTA = {"it": "Ordinanza scaduta il {d}", "en": "Order expired on {d}", "es": "Orden caducada el {d}"}
 
+VIGENZA_NOME = {
+    "vigenza_controversa": {"it": "Vigenza controversa", "en": "Disputed whether still in force",
+                            "es": "Vigencia controvertida"},
+    "vigenza_da_verificare": {"it": "Vigenza da verificare", "en": "In-force status not verified",
+                              "es": "Vigencia por verificar"},
+    "revoca_non_verificata": {"it": "Possibile revoca non verificata", "en": "Possible revocation not checked",
+                              "es": "Posible revocación no verificada"},
+    "proposta": {"it": "Proposta di legge (iter non verificato)", "en": "Bill (progress not verified)",
+                 "es": "Proyecto de ley (tramitación no verificada)"},
+}
+ABROGATA_DA = {"it": "Abrogata da {x}", "en": "Repealed by {x}", "es": "Derogada por {x}"}
+
 STATO_NOME = {
     "VERIFICATO": {"it": "Verificato su fonte ufficiale", "en": "Verified on official source",
                    "es": "Verificado en fuente oficial"},
@@ -173,24 +203,21 @@ LIMITI = {
     "IT": {"it": "Alcune Regioni sono note solo da fonti secondarie: lo dice il badge di ogni voce.",
            "en": "Some Italian regions are known only from secondary sources: each entry's badge says so.",
            "es": "Algunas regiones italianas solo se conocen por fuentes secundarias: lo indica la etiqueta de cada norma."},
-    "UE": {"it": "I regolamenti UE valgono direttamente in tutti i paesi dell'Unione, Spagna e Irlanda comprese.",
-           "en": "EU regulations apply directly in every EU country, Spain and Ireland included.",
-           "es": "Los reglamentos de la UE se aplican directamente en todos los países de la Unión, España e Irlanda incluidas."},
-    "ES": {"it": "Lette solo 3 Comunità autonome su 17 (Castilla y León, Baleari, Andalusia). "
-                 "I regolamenti UE valgono anche in Spagna: vedi «Solo UE».",
-           "en": "Only 3 of 17 autonomous communities were read (Castilla y León, Balearic Islands, Andalusia). "
-                 "EU regulations also apply in Spain: see «EU only».",
-           "es": "Solo se han leído 3 de 17 comunidades autónomas (Castilla y León, Illes Balears, Andalucía). "
-                 "Los reglamentos de la UE también se aplican en España: ver «Solo UE»."},
+    "UE": {"it": "I regolamenti UE valgono direttamente in tutti i paesi dell'Unione: per Italia, Spagna e Irlanda sono inclusi nell'elenco.",
+           "en": "EU regulations apply directly in every EU country: for Italy, Spain and Ireland they are included in the list.",
+           "es": "Los reglamentos de la UE se aplican directamente en todos los países de la Unión: para Italia, España e Irlanda están incluidos en la lista."},
+    "ES": {"it": "Lette solo 3 Comunità autonome su 17 (Castilla y León, Baleari, Andalusia); le altre 14 e le "
+                 "loro leggi sulle sanzioni non sono state verificate.",
+           "en": "Only 3 of 17 autonomous communities were read (Castilla y León, Balearic Islands, Andalusia); "
+                 "the other 14 and their penalty laws were not checked.",
+           "es": "Solo se han leído 3 de 17 comunidades autónomas (Castilla y León, Illes Balears, Andalucía); "
+                 "las otras 14 y sus leyes sancionadoras no se han verificado."},
     "GB": {"it": "Gli atti con cui Galles e Irlanda del Nord recepiscono la regola PPDS (Natasha's Law) non sono stati identificati.",
            "en": "The Welsh and Northern Ireland instruments implementing the PPDS rules (Natasha's Law) were not identified.",
            "es": "No se han identificado los actos con los que Gales e Irlanda del Norte aplican la norma PPDS (Natasha's Law)."},
-    "IE": {"it": "Gli importi delle sanzioni non sono stati trovati negli atti letti. "
-                 "I regolamenti UE valgono anche in Irlanda: vedi «Solo UE».",
-           "en": "Penalty amounts were not found in the acts that were read. "
-                 "EU regulations also apply in Ireland: see «EU only».",
-           "es": "Los importes de las sanciones no se encontraron en los actos leídos. "
-                 "Los reglamentos de la UE también se aplican en Irlanda: ver «Solo UE»."},
+    "IE": {"it": "Gli importi delle sanzioni non sono stati trovati negli atti letti.",
+           "en": "Penalty amounts were not found in the acts that were read.",
+           "es": "Los importes de las sanciones no se encontraron en los actos leídos."},
     "US": {"it": "Il Food Code della FDA è un modello: diventa legge solo dove uno Stato, una contea o una città "
                  "lo adotta. Verificati solo alcuni Stati (California, Massachusetts).",
            "en": "The FDA Food Code is a model: it becomes law only where a state, county or city adopts it. "
@@ -198,6 +225,45 @@ LIMITI = {
            "es": "El Food Code de la FDA es un modelo: solo es ley donde un estado, condado o ciudad lo adopta. "
                  "Solo se han comprobado algunos estados (California, Massachusetts)."},
 }
+
+
+# Esiti «NON TROVATO» della ricerca italiana del 27/12 (NORMATIVA-REGIONALE-COMPLETA-27-12.md §0, §2,
+# §3, §4, §7 e «Siti che hanno bloccato la lettura»): limiti dichiarati, non affermazioni di assenza.
+NON_TROVATI_IT = [
+    {"it": "Campania: non è stato trovato nessun atto regionale o delle ASL che obblighi i ristoranti a usare "
+           "solo uova pastorizzate (la ricerca nel BURC non era consultabile in automatico). L'unico testo "
+           "regionale trovato riguarda le mense scolastiche.",
+     "en": "Campania: no regional or ASL act requiring restaurants to use only pasteurised eggs was found (the "
+           "regional bulletin BURC could not be searched automatically). The only regional text found concerns "
+           "school canteens.",
+     "es": "Campania: no se ha encontrado ningún acto regional o de las ASL que obligue a los restaurantes a usar "
+           "solo huevo pasteurizado (el boletín regional BURC no se pudo consultar de forma automática). El único "
+           "texto regional encontrado se refiere a los comedores escolares."},
+    {"it": "Altre Regioni: nessun atto regionale vigente che imponga gli ovoprodotti nella ristorazione è stato "
+           "trovato; obblighi di questo tipo sono stati trovati solo in ordinanze temporanee.",
+     "en": "Other regions: no regional act in force requiring egg products in catering was found; obligations "
+           "of this kind were found only in temporary orders.",
+     "es": "Otras regiones: no se ha encontrado ningún acto regional vigente que imponga ovoproductos en la "
+           "restauración; obligaciones de este tipo solo se han encontrado en órdenes temporales."},
+    {"it": "Pesce: l'atto di recepimento dell'Intesa 195/CSR/2015 non è stato trovato in 18 Regioni e Province "
+           "autonome, e il testo delle linee guida non è stato letto.",
+     "en": "Fish: the act implementing the 195/CSR/2015 agreement was not found for 18 regions and autonomous "
+           "provinces, and the text of the guidelines was not read.",
+     "es": "Pescado: no se ha encontrado el acto de aplicación del acuerdo 195/CSR/2015 en 18 regiones y "
+           "provincias autónomas, y el texto de las directrices no se ha leído."},
+    {"it": "Sardegna: l'atto vigente sulla formazione degli alimentaristi non è stato trovato.",
+     "en": "Sardinia: the act in force on food handler training was not found.",
+     "es": "Cerdeña: no se ha encontrado el acto vigente sobre la formación de manipuladores."},
+    {"it": "Laboratori artigianali e gelaterie: nessun atto regionale specifico vigente è stato trovato.",
+     "en": "Artisan workshops and ice-cream shops: no specific regional act in force was found.",
+     "es": "Obradores artesanales y heladerías: no se ha encontrado ningún acto regional específico vigente."},
+    {"it": "Il 27/12 non è stato possibile leggere in automatico salute.gov.it, il BURC e il sito della Regione "
+           "Campania; gli atti UE non sono stati ricontrollati quel giorno.",
+     "en": "On 27/12 salute.gov.it, the BURC and the Campania Region website could not be read automatically; "
+           "EU acts were not re-checked that day.",
+     "es": "El 27/12 no se pudieron leer de forma automática salute.gov.it, el BURC ni la web de la Región de "
+           "Campania; los actos de la UE no se volvieron a comprobar ese día."},
+]
 
 
 def _l(d, lang):
@@ -231,8 +297,20 @@ def regione(area):
 
 
 def scaduta(voce, giorno):
+    if voce.get("stato_vigenza") == "scaduta":
+        return True
     s = _data_iso(voce.get("scadenza"))
     return voce.get("obbligo") == "ORDINANZA TEMPORANEA" and s is not None and s < giorno
+
+
+def badge_vigenza(voce, lang):
+    """Badge di avviso sulla vigenza (None se in vigore o scaduta: la scadenza ha il suo badge)."""
+    sv = voce.get("stato_vigenza")
+    if sv == "abrogato":
+        return _l(ABROGATA_DA, lang).format(x=voce["abrogato_da"])
+    if sv in VIGENZA_NOME:
+        return _l(VIGENZA_NOME[sv], lang)
+    return None
 
 
 def badge_obbligo(voce, lang, giorno):
@@ -245,8 +323,9 @@ def badge_obbligo(voce, lang, giorno):
 
 
 def del_paese(voci, paese):
-    if paese == "IT":
-        return [v for v in voci if v["paese"] in ("IT", "UE")]
+    """Voci del paese; per i paesi UE anche i regolamenti UE (non per Regno Unito e USA)."""
+    if paese in PAESI_UE:
+        return [v for v in voci if v["paese"] in (paese, "UE")]
     return [v for v in voci if v["paese"] == paese]
 
 
@@ -305,7 +384,7 @@ def contesto(args, giorno=None):
     voci = dati["voci"]
     p = parametri(args)
     lang, paese = p["lang"], p["paese"]
-    attive, vecchie = [], []
+    attive, vecchie, abrogate = [], [], []
     if paese:
         for v in filtra(voci, paese, p["area"], p["tema"]):
             testo, testo_l, solo_it, altre = sintesi_per(v, lang)
@@ -318,21 +397,31 @@ def contesto(args, giorno=None):
                 "obbligo_badge": badge_obbligo(v, lang, giorno),
                 "stato": v["stato_verifica"], "stato_badge": _l(STATO_NOME[v["stato_verifica"]], lang),
                 "nota_verifica": v.get("nota_verifica"), "vigenza": v["vigenza"],
+                "stato_vigenza": v.get("stato_vigenza", "in_vigore"),
+                "vigenza_badge": badge_vigenza(v, lang),
+                "vigenza_certa": v.get("stato_vigenza", "in_vigore") in ("in_vigore", "scaduta"),
                 "sintesi": testo, "sintesi_lang": testo_l, "solo_it": solo_it,
                 "altre": [{"lang": l2, "testo": t2, "etichetta": _l(T["altra_lingua_" + l2], lang)}
                           for l2, t2 in altre],
                 "scaduta": scaduta(v, giorno),
             }
-            (vecchie if r["scaduta"] else attive).append(r)
+            if r["stato_vigenza"] in NON_IN_VIGORE:
+                abrogate.append(r)
+            elif r["scaduta"]:
+                vecchie.append(r)
+            else:
+                attive.append(r)
     opz_paesi = [{"v": k, "n": _l(PAESE_NOME[k], lang)} for k in PAESI]
     opz_aree = aree_del_paese(voci, paese) if paese else []
     opz_temi = [{"v": t, "n": _l(TEMA_NOME[t], lang)} for t in (temi_del_paese(voci, paese) if paese else [])]
     limiti = [_l(LIMITI[paese], lang)] if paese else []
     if paese == "IT":
+        limiti += [_l(x, lang) for x in NON_TROVATI_IT]
+    if paese in PAESI_UE:
         limiti.append(_l(LIMITI["UE"], lang))
     return {
         "p": p, "lang": lang, "t": {k: _l(v, lang) for k, v in T.items()},
-        "i18n": T, "attive": attive, "scadute": vecchie,
+        "i18n": T, "attive": attive, "scadute": vecchie, "abrogate": abrogate,
         "aggiornato": formato_data(dati["aggiornato_il"], lang),
         "opz_paesi": opz_paesi, "opz_aree": opz_aree, "opz_temi": opz_temi, "limiti": limiti,
         "solo_nazionali": SOLO_NAZIONALI,

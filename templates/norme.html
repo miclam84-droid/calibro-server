@@ -67,6 +67,13 @@
   .s-VERIFICATO_COPIA_NON_UFFICIALE{color:var(--ocra-testo)}
   .s-SOLO_FONTE_SECONDARIA{color:var(--oxblood)}
   :root[data-theme="dark"] .s-SOLO_FONTE_SECONDARIA{color:#e3958f}
+  .v-titolo-it{font-size:12.5px; color:var(--ink-soft); line-height:1.4; margin:4px 0 0}
+  .v-titolo-it span{font-weight:600}
+  .v-titolo a{color:var(--ink)}
+  .b-vigenza{border-color:var(--oxblood); color:var(--oxblood); background:transparent}
+  :root[data-theme="dark"] .b-vigenza{color:#e3958f}
+  .v-vigenza{font-size:12.5px; line-height:1.45; margin:8px 0 0; color:var(--ink-soft)}
+  .v-vigenza > span:first-child{font-weight:600}
   .v-sintesi{font-size:14px; line-height:1.5; margin:10px 0 0}
   .v-nota{font-size:12px; color:var(--ink-soft); margin:4px 0 0; font-style:italic}
   .v-altra{margin-top:6px; font-size:13px}
@@ -80,10 +87,10 @@
   .limiti{margin-top:20px; font-size:13px; color:var(--ink-soft); line-height:1.5; border-top:1px solid var(--riga); padding-top:14px}
   .limiti h2{font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.14em; margin:0 0 6px}
   .limiti ul{margin:0; padding-left:18px}
-  .scadute{margin-top:20px}
-  .scadute > summary{cursor:pointer; font-family:var(--display); font-weight:700; font-size:16px; padding:6px 0}
-  .scadute > p{font-size:13px; color:var(--ink-soft); line-height:1.5; margin:4px 0 12px}
-  .scadute .voce{opacity:.85}
+  .scadute, .abrogate{margin-top:20px}
+  .scadute > summary, .abrogate > summary{cursor:pointer; font-family:var(--display); font-weight:700; font-size:16px; padding:6px 0}
+  .scadute > p, .abrogate > p{font-size:13px; color:var(--ink-soft); line-height:1.5; margin:4px 0 12px}
+  .scadute .voce, .abrogate .voce{opacity:.85}
 </style>
 </head>
 <body>
@@ -149,6 +156,14 @@
     <h2 data-i18n="limiti_t">{{ t.limiti_t }}</h2>
     <ul>{% for l in limiti %}<li>{{ l }}</li>{% endfor %}</ul>
   </section>
+  {% endif %}
+
+  {% if abrogate %}
+  <details class="abrogate" id="abrogate">
+    <summary><span data-i18n="abrogate_t">{{ t.abrogate_t }}</span> ({{ abrogate|length }})</summary>
+    <p data-i18n="abrogate_d">{{ t.abrogate_d }}</p>
+    {% for v in abrogate %}{% include "norme-voce.html" %}{% endfor %}
+  </details>
   {% endif %}
 
   {% if scadute %}
