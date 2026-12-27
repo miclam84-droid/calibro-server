@@ -1,0 +1,440 @@
+# -*- coding: utf-8 -*-
+# NORME — prima versione della pagina «Norme» (pilastro HACCP), IT/EN/ES.
+#
+# Sola lettura: la pagina legge il file statico data/normativa/normativa.json (130 voci: Italia,
+# UE, Spagna, Regno Unito, Irlanda, USA, raccolta del 27/12/2026). Niente database, niente AI,
+# niente dati dell'utente, niente segreti. Una sola rotta GET pubblica: /norme.
+#
+# ONESTÀ (regole HACCP-3/4, CONT-23, UI-1):
+#  - la pagina mostra solo ciò che c'è nei dati: titolo, atto, data, sintesi, obbligo, vigenza,
+#    link alla fonte e stato di verifica; nessuna frase nuova che affermi obblighi;
+#  - le sintesi esistono in italiano (sempre) e nella lingua locale per gli atti esteri;
+#    l'inglese e lo spagnolo non si scrivono dove la colonna non è compilata: si mostra
+#    l'italiano con la nota «disponibile solo in italiano»;
+#  - in testa: informazione di orientamento, non consulenza legale; la regola vigente va
+#    verificata con l'autorità competente (ASL/SIAN in Italia); data della raccolta.
+#
+# ORDINANZE SCADUTE: si mostrano, ma separate in fondo e marcate «scaduta il …», mai nell'elenco
+# delle norme in vigore. Motivo: sono la prova che quel divieto torna (l'Emilia-Romagna rinnova
+# ogni anno la sua; Rimini e Ostellato sono esempi comunali) e nasconderle toglierebbe
+# all'utente l'informazione di orientamento; mostrarle tra le altre invece le farebbe sembrare
+# vigenti. La scadenza si confronta con la data di oggi (Europe/Rome) a ogni richiesta.
+#
+# VIGENZA (revisione interna PR #868): ogni voce ha `stato_vigenza` a lista chiusa. Abrogate e
+# proposte (disegno di legge) vanno nella sezione separata «Abrogate o non in vigore», con l'atto
+# che le ha abrogate e senza badge di obbligo. Vigenza controversa, da verificare o possibile revoca
+# non verificata: restano nell'elenco ma con un badge di avviso, il badge di obbligo neutro (mai
+# verde) e il testo della vigenza visibile. I regolamenti UE compaiono anche per Spagna e Irlanda.
+#
+# FILTRI lato server (parametri GET paese, area, tema, lang): la pagina funziona anche senza
+# JavaScript. Paese predefinito: italiano -> Italia + UE; spagnolo -> Spagna; inglese -> nessuno,
+# la pagina chiede di scegliere. Valori sconosciuti dei parametri: ignorati, mai ripetuti.
+import datetime
+import json
+import os
+import re
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+from flask import Blueprint, make_response, render_template, request
+
+bp_norme = Blueprint("norme", __name__)
+
+RADICE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FILE_DATI = os.path.join(RADICE, "data", "normativa", "normativa.json")
+
+LINGUE = ("it", "en", "es")
+PAESI = ("IT", "UE", "ES", "GB", "IE", "US")          # «IT» nel filtro = Italia + UE
+OBBLIGHI = ("LEGGE", "LINEA GUIDA UFFICIALE", "BUONA PRATICA", "ORDINANZA TEMPORANEA")
+STATI = ("VERIFICATO", "VERIFICATO_COPIA_NON_UFFICIALE", "SOLO_FONTE_SECONDARIA")
+AMBITI = ("UE", "federale", "nazionale", "statale", "regionale", "comunale")
+TEMI = ("allergeni", "uova", "pesce", "temperature", "formazione", "registrazione",
+        "rintracciabilità", "MOCA", "acqua", "sanzioni", "altro")
+VIGENZE = ("in_vigore", "vigenza_da_verificare", "vigenza_controversa", "revoca_non_verificata",
+           "scaduta", "abrogato", "proposta")
+NON_IN_VIGORE = ("abrogato", "proposta")                 # sezione separata «Abrogate o non in vigore»
+PAESI_UE = ("IT", "ES", "IE")                            # dove si mostrano anche i regolamenti UE
+SOLO_NAZIONALI = "_nazionali"
+PAESE_PREDEFINITO = {"it": "IT", "es": "ES", "en": None}
+
+
+def oggi():
+    """Data di oggi a Roma (i test la sostituiscono)."""
+    return datetime.datetime.now(ZoneInfo("Europe/Rome")).date()
+
+
+# ── etichette dell'interfaccia (sistema di traduzione del nuovo frontend: I18N_DICT) ──────────
+T = {
+    "titolo_pagina": {"it": "Norme — Matter Bench", "en": "Food safety rules — Matter Bench",
+                      "es": "Normativa — Matter Bench"},
+    "eyebrow": {"it": "HACCP", "en": "HACCP", "es": "APPCC"},
+    "h1": {"it": "Norme", "en": "Rules and guidance", "es": "Normativa"},
+    "lead": {"it": "Una raccolta, non completa, di norme di igiene e sicurezza alimentare che toccano un locale: "
+                   "leggi, linee guida ufficiali e ordinanze, ognuna con il link alla fonte e con lo stato della "
+                   "verifica. I limiti della raccolta sono in fondo alla pagina.",
+             "en": "A collection, not complete, of food hygiene and safety rules that affect a food business: "
+                   "laws, official guidance and orders, each with a link to its source and its verification "
+                   "status. The limits of the collection are at the bottom of the page.",
+             "es": "Una recopilación, no completa, de normas de higiene y seguridad alimentaria que afectan a un "
+                   "local: leyes, guías oficiales y órdenes, cada una con el enlace a la fuente y el estado de la "
+                   "verificación. Los límites de la recopilación están al final de la página."},
+    "avviso_t": {"it": "Informazione di orientamento, non consulenza legale.",
+                 "en": "Guidance only, not legal advice.",
+                 "es": "Información orientativa, no asesoramiento jurídico."},
+    "avviso": {"it": "Le sintesi possono essere incomplete e le norme cambiano. La regola vigente va "
+                     "verificata con l'autorità competente: in Italia l'ASL (servizio SIAN).",
+               "en": "Summaries may be incomplete and rules change. Always check the rule in force with "
+                     "the competent authority (in Italy, the local health authority ASL – SIAN service).",
+               "es": "Los resúmenes pueden estar incompletos y las normas cambian. La norma vigente debe "
+                     "comprobarse con la autoridad competente (en Italia, la ASL – servicio SIAN)."},
+    "aggiornato": {"it": "Raccolta aggiornata al", "en": "Collection last updated", "es": "Recopilación actualizada el"},
+    "f_paese": {"it": "Paese", "en": "Country", "es": "País"},
+    "f_area": {"it": "Regione o area", "en": "Region or area", "es": "Región o área"},
+    "f_tema": {"it": "Tema", "en": "Topic", "es": "Tema"},
+    "f_scegli": {"it": "Scegli…", "en": "Choose…", "es": "Elige…"},
+    "f_tutte": {"it": "Tutte", "en": "All", "es": "Todas"},
+    "f_tutti": {"it": "Tutti", "en": "All", "es": "Todos"},
+    "f_nazionali": {"it": "Solo norme nazionali", "en": "National rules only", "es": "Solo normas nacionales"},
+    "f_applica": {"it": "Applica", "en": "Apply", "es": "Aplicar"},
+    "f_nota_area": {"it": "Scegliendo una regione vedi anche le norme nazionali (e quelle UE).",
+                    "en": "Choosing a region also shows the national rules (and EU rules).",
+                    "es": "Al elegir una región ves también las normas nacionales (y las de la UE)."},
+    "scegli_paese": {"it": "Scegli un paese per vedere le norme.", "en": "Choose a country to see its rules.",
+                     "es": "Elige un país para ver sus normas."},
+    "conta_1": {"it": "norma mostrata", "en": "rule shown", "es": "norma mostrada"},
+    "conta_n": {"it": "norme mostrate", "en": "rules shown", "es": "normas mostradas"},
+    "nessuna": {"it": "Nessuna norma con questi filtri.", "en": "No rules match these filters.",
+                "es": "Ninguna norma con estos filtros."},
+    "fonte": {"it": "Fonte", "en": "Source", "es": "Fuente"},
+    "articoli": {"it": "Articoli", "en": "Articles", "es": "Artículos"},
+    "vigenza": {"it": "Vigenza", "en": "Status in force", "es": "Vigencia"},
+    "nota_verifica": {"it": "Nota sulla verifica", "en": "Verification note", "es": "Nota sobre la verificación"},
+    "solo_it": {"it": "Sintesi disponibile solo in italiano.", "en": "Summary available in Italian only.",
+                "es": "Resumen disponible solo en italiano."},
+    "nota_in_it": {"it": "", "en": "(in Italian)", "es": "(en italiano)"},
+    "altra_lingua_en": {"it": "Sintesi in inglese", "en": "Summary in English", "es": "Resumen en inglés"},
+    "altra_lingua_es": {"it": "Sintesi in spagnolo", "en": "Summary in Spanish", "es": "Resumen en español"},
+    "altra_lingua_it": {"it": "Sintesi in italiano", "en": "Summary in Italian", "es": "Resumen en italiano"},
+    "scadute_t": {"it": "Ordinanze scadute", "en": "Expired orders", "es": "Órdenes caducadas"},
+    "scadute_d": {"it": "Non sono più in vigore. Restano qui come esempio: ordinanze simili possono tornare, "
+                        "controlla con l'autorità competente.",
+                  "en": "No longer in force. Kept here as examples: similar orders may be issued again, "
+                        "check with the competent authority.",
+                  "es": "Ya no están en vigor. Se mantienen como ejemplo: pueden volver órdenes similares, "
+                        "consúltalo con la autoridad competente."},
+    "abrogate_t": {"it": "Abrogate o non in vigore", "en": "Repealed or not in force", "es": "Derogadas o no vigentes"},
+    "abrogate_d": {"it": "Non valgono più (o non sono mai entrate in vigore): restano qui per riconoscerle se le trovi citate.",
+                   "en": "No longer apply (or never came into force): kept here so you can recognise them if you see them cited.",
+                   "es": "Ya no se aplican (o nunca entraron en vigor): se mantienen para reconocerlas si las ves citadas."},
+    "titolo_it": {"it": "Titolo in italiano:", "en": "Italian title:", "es": "Título en italiano:"},
+    "limiti_t": {"it": "Limiti di questa raccolta", "en": "Limits of this collection", "es": "Límites de esta recopilación"},
+}
+
+PAESE_NOME = {
+    "IT": {"it": "Italia + UE", "en": "Italy + EU", "es": "Italia + UE"},
+    "UE": {"it": "Solo UE", "en": "EU only", "es": "Solo UE"},
+    "ES": {"it": "Spagna", "en": "Spain", "es": "España"},
+    "GB": {"it": "Regno Unito", "en": "United Kingdom", "es": "Reino Unido"},
+    "IE": {"it": "Irlanda", "en": "Ireland", "es": "Irlanda"},
+    "US": {"it": "Stati Uniti", "en": "United States", "es": "Estados Unidos"},
+}
+PAESE_SIGLA = {"IT": "IT", "UE": "UE", "ES": "ES", "GB": "UK", "IE": "IE", "US": "US"}
+
+TEMA_NOME = {
+    "allergeni": {"it": "Allergeni", "en": "Allergens", "es": "Alérgenos"},
+    "uova": {"it": "Uova", "en": "Eggs", "es": "Huevos"},
+    "pesce": {"it": "Pesce e frutti di mare", "en": "Fish and shellfish", "es": "Pescado y marisco"},
+    "temperature": {"it": "Temperature", "en": "Temperatures", "es": "Temperaturas"},
+    "formazione": {"it": "Formazione", "en": "Training", "es": "Formación"},
+    "registrazione": {"it": "Registrazione", "en": "Registration", "es": "Registro"},
+    "rintracciabilità": {"it": "Rintracciabilità", "en": "Traceability", "es": "Trazabilidad"},
+    "MOCA": {"it": "Materiali a contatto (MOCA)", "en": "Food contact materials", "es": "Materiales en contacto"},
+    "acqua": {"it": "Acqua", "en": "Water", "es": "Agua"},
+    "sanzioni": {"it": "Sanzioni", "en": "Penalties", "es": "Sanciones"},
+    "altro": {"it": "Igiene generale e altro", "en": "General hygiene and other", "es": "Higiene general y otros"},
+}
+
+AMBITO_NOME = {
+    "UE": {"it": "UE", "en": "EU", "es": "UE"},
+    "federale": {"it": "federale", "en": "federal", "es": "federal"},
+    "nazionale": {"it": "nazionale", "en": "national", "es": "nacional"},
+    "statale": {"it": "statale", "en": "state", "es": "estatal"},
+    "regionale": {"it": "regionale", "en": "regional", "es": "regional"},
+    "comunale": {"it": "comunale", "en": "municipal", "es": "municipal"},
+}
+
+OBBLIGO_NOME = {
+    "LEGGE": {"it": "Legge", "en": "Law", "es": "Ley"},
+    "LINEA GUIDA UFFICIALE": {"it": "Linea guida ufficiale", "en": "Official guidance", "es": "Guía oficial"},
+    "BUONA PRATICA": {"it": "Buona pratica", "en": "Good practice", "es": "Buena práctica"},
+    "ORDINANZA TEMPORANEA": {"it": "Ordinanza temporanea", "en": "Temporary order", "es": "Orden temporal"},
+}
+ORDINANZA_FINO = {"it": "Ordinanza temporanea (fino al {d})", "en": "Temporary order (until {d})",
+                  "es": "Orden temporal (hasta el {d})"}
+ORDINANZA_SENZA_DATA = {"it": "Ordinanza temporanea (scadenza non indicata)",
+                        "en": "Temporary order (no end date stated)",
+                        "es": "Orden temporal (sin fecha de fin indicada)"}
+ORDINANZA_SCADUTA = {"it": "Ordinanza scaduta il {d}", "en": "Order expired on {d}", "es": "Orden caducada el {d}"}
+
+VIGENZA_NOME = {
+    "vigenza_controversa": {"it": "Vigenza controversa", "en": "Disputed whether still in force",
+                            "es": "Vigencia controvertida"},
+    "vigenza_da_verificare": {"it": "Vigenza da verificare", "en": "In-force status not verified",
+                              "es": "Vigencia por verificar"},
+    "revoca_non_verificata": {"it": "Possibile revoca non verificata", "en": "Possible revocation not checked",
+                              "es": "Posible revocación no verificada"},
+    "proposta": {"it": "Proposta di legge (iter non verificato)", "en": "Bill (progress not verified)",
+                 "es": "Proyecto de ley (tramitación no verificada)"},
+}
+ABROGATA_DA = {"it": "Abrogata da {x}", "en": "Repealed by {x}", "es": "Derogada por {x}"}
+
+STATO_NOME = {
+    "VERIFICATO": {"it": "Verificato su fonte ufficiale", "en": "Verified on official source",
+                   "es": "Verificado en fuente oficial"},
+    "VERIFICATO_COPIA_NON_UFFICIALE": {"it": "Testo letto su copia non ufficiale",
+                                       "en": "Text read on an unofficial copy",
+                                       "es": "Texto leído en una copia no oficial"},
+    "SOLO_FONTE_SECONDARIA": {"it": "Solo fonte secondaria", "en": "Secondary source only",
+                              "es": "Solo fuente secundaria"},
+}
+
+# Limiti dichiarati nei due documenti di ricerca del 27/12 (NORMATIVA-*-27-12.md, «Limiti» e §7).
+LIMITI = {
+    "IT": {"it": "Alcune Regioni sono note solo da fonti secondarie: lo dice il badge di ogni voce.",
+           "en": "Some Italian regions are known only from secondary sources: each entry's badge says so.",
+           "es": "Algunas regiones italianas solo se conocen por fuentes secundarias: lo indica la etiqueta de cada norma."},
+    "UE": {"it": "I regolamenti UE valgono direttamente in tutti i paesi dell'Unione: per Italia, Spagna e Irlanda sono inclusi nell'elenco.",
+           "en": "EU regulations apply directly in every EU country: for Italy, Spain and Ireland they are included in the list.",
+           "es": "Los reglamentos de la UE se aplican directamente en todos los países de la Unión: para Italia, España e Irlanda están incluidos en la lista."},
+    "ES": {"it": "Lette solo 3 Comunità autonome su 17 (Castilla y León, Baleari, Andalusia); le altre 14 e le "
+                 "loro leggi sulle sanzioni non sono state verificate.",
+           "en": "Only 3 of 17 autonomous communities were read (Castilla y León, Balearic Islands, Andalusia); "
+                 "the other 14 and their penalty laws were not checked.",
+           "es": "Solo se han leído 3 de 17 comunidades autónomas (Castilla y León, Illes Balears, Andalucía); "
+                 "las otras 14 y sus leyes sancionadoras no se han verificado."},
+    "GB": {"it": "Gli atti con cui Galles e Irlanda del Nord recepiscono la regola PPDS (Natasha's Law) non sono stati identificati.",
+           "en": "The Welsh and Northern Ireland instruments implementing the PPDS rules (Natasha's Law) were not identified.",
+           "es": "No se han identificado los actos con los que Gales e Irlanda del Norte aplican la norma PPDS (Natasha's Law)."},
+    "IE": {"it": "Gli importi delle sanzioni non sono stati trovati negli atti letti.",
+           "en": "Penalty amounts were not found in the acts that were read.",
+           "es": "Los importes de las sanciones no se encontraron en los actos leídos."},
+    "US": {"it": "Il Food Code della FDA è un modello: diventa legge solo dove uno Stato, una contea o una città "
+                 "lo adotta. Verificati solo alcuni Stati (California, Massachusetts).",
+           "en": "The FDA Food Code is a model: it becomes law only where a state, county or city adopts it. "
+                 "Only some states were checked (California, Massachusetts).",
+           "es": "El Food Code de la FDA es un modelo: solo es ley donde un estado, condado o ciudad lo adopta. "
+                 "Solo se han comprobado algunos estados (California, Massachusetts)."},
+}
+
+
+# Esiti «NON TROVATO» della ricerca italiana del 27/12 (NORMATIVA-REGIONALE-COMPLETA-27-12.md §0, §2,
+# §3, §4, §7 e «Siti che hanno bloccato la lettura»): limiti dichiarati, non affermazioni di assenza.
+NON_TROVATI_IT = [
+    {"it": "Campania: non è stato trovato nessun atto regionale o delle ASL che obblighi i ristoranti a usare "
+           "solo uova pastorizzate (la ricerca nel BURC non era consultabile in automatico). L'unico testo "
+           "regionale trovato riguarda le mense scolastiche.",
+     "en": "Campania: no regional or ASL act requiring restaurants to use only pasteurised eggs was found (the "
+           "regional bulletin BURC could not be searched automatically). The only regional text found concerns "
+           "school canteens.",
+     "es": "Campania: no se ha encontrado ningún acto regional o de las ASL que obligue a los restaurantes a usar "
+           "solo huevo pasteurizado (el boletín regional BURC no se pudo consultar de forma automática). El único "
+           "texto regional encontrado se refiere a los comedores escolares."},
+    {"it": "Altre Regioni: nessun atto regionale vigente che imponga gli ovoprodotti nella ristorazione è stato "
+           "trovato; obblighi di questo tipo sono stati trovati solo in ordinanze temporanee.",
+     "en": "Other regions: no regional act in force requiring egg products in catering was found; obligations "
+           "of this kind were found only in temporary orders.",
+     "es": "Otras regiones: no se ha encontrado ningún acto regional vigente que imponga ovoproductos en la "
+           "restauración; obligaciones de este tipo solo se han encontrado en órdenes temporales."},
+    {"it": "Pesce: l'atto di recepimento dell'Intesa 195/CSR/2015 non è stato trovato in 18 Regioni e Province "
+           "autonome, e il testo delle linee guida non è stato letto.",
+     "en": "Fish: the act implementing the 195/CSR/2015 agreement was not found for 18 regions and autonomous "
+           "provinces, and the text of the guidelines was not read.",
+     "es": "Pescado: no se ha encontrado el acto de aplicación del acuerdo 195/CSR/2015 en 18 regiones y "
+           "provincias autónomas, y el texto de las directrices no se ha leído."},
+    {"it": "Sardegna: l'atto vigente sulla formazione degli alimentaristi non è stato trovato.",
+     "en": "Sardinia: the act in force on food handler training was not found.",
+     "es": "Cerdeña: no se ha encontrado el acto vigente sobre la formación de manipuladores."},
+    {"it": "Laboratori artigianali e gelaterie: nessun atto regionale specifico vigente è stato trovato.",
+     "en": "Artisan workshops and ice-cream shops: no specific regional act in force was found.",
+     "es": "Obradores artesanales y heladerías: no se ha encontrado ningún acto regional específico vigente."},
+    {"it": "Il 27/12 non è stato possibile leggere in automatico salute.gov.it, il BURC e il sito della Regione "
+           "Campania; gli atti UE non sono stati ricontrollati quel giorno.",
+     "en": "On 27/12 salute.gov.it, the BURC and the Campania Region website could not be read automatically; "
+           "EU acts were not re-checked that day.",
+     "es": "El 27/12 no se pudieron leer de forma automática salute.gov.it, el BURC ni la web de la Región de "
+           "Campania; los actos de la UE no se volvieron a comprobar ese día."},
+]
+
+
+def _l(d, lang):
+    return d.get(lang) if d.get(lang) is not None else d["it"]
+
+
+@lru_cache(maxsize=1)
+def carica():
+    with open(FILE_DATI, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _data_iso(s):
+    try:
+        return datetime.date.fromisoformat(s) if s and re.fullmatch(r"\d{4}-\d{2}-\d{2}", s) else None
+    except ValueError:
+        return None
+
+
+def formato_data(s, lang):
+    """2004-04-29 -> 29/04/2004 (it, es) o 2004-04-29 (en); anni e testi restano come sono."""
+    d = _data_iso(s)
+    if d is None:
+        return s or ""
+    return d.isoformat() if lang == "en" else d.strftime("%d/%m/%Y")
+
+
+def regione(area):
+    """«Campania - Comune di Napoli» -> «Campania»."""
+    return area.split(" - ")[0].strip() if area else None
+
+
+def scaduta(voce, giorno):
+    if voce.get("stato_vigenza") == "scaduta":
+        return True
+    s = _data_iso(voce.get("scadenza"))
+    return voce.get("obbligo") == "ORDINANZA TEMPORANEA" and s is not None and s < giorno
+
+
+def badge_vigenza(voce, lang):
+    """Badge di avviso sulla vigenza (None se in vigore o scaduta: la scadenza ha il suo badge)."""
+    sv = voce.get("stato_vigenza")
+    if sv == "abrogato":
+        return _l(ABROGATA_DA, lang).format(x=voce["abrogato_da"])
+    if sv in VIGENZA_NOME:
+        return _l(VIGENZA_NOME[sv], lang)
+    return None
+
+
+def badge_obbligo(voce, lang, giorno):
+    if voce["obbligo"] != "ORDINANZA TEMPORANEA":
+        return _l(OBBLIGO_NOME[voce["obbligo"]], lang)
+    if not voce.get("scadenza"):
+        return _l(ORDINANZA_SENZA_DATA, lang)
+    d = formato_data(voce["scadenza"], lang)
+    return _l(ORDINANZA_SCADUTA if scaduta(voce, giorno) else ORDINANZA_FINO, lang).format(d=d)
+
+
+def del_paese(voci, paese):
+    """Voci del paese; per i paesi UE anche i regolamenti UE (non per Regno Unito e USA)."""
+    if paese in PAESI_UE:
+        return [v for v in voci if v["paese"] in (paese, "UE")]
+    return [v for v in voci if v["paese"] == paese]
+
+
+def aree_del_paese(voci, paese):
+    return sorted({regione(v["area"]) for v in del_paese(voci, paese) if v.get("area")}, key=str.casefold)
+
+
+def temi_del_paese(voci, paese):
+    presenti = {v["tema"] for v in del_paese(voci, paese)}
+    return [t for t in TEMI if t in presenti]
+
+
+def filtra(voci, paese, area, tema):
+    out = del_paese(voci, paese)
+    if area == SOLO_NAZIONALI:
+        out = [v for v in out if not v.get("area")]
+    elif area:
+        out = [v for v in out if not v.get("area") or regione(v["area"]) == area]
+    if tema:
+        out = [v for v in out if v["tema"] == tema]
+    return out
+
+
+def sintesi_per(voce, lang):
+    """(testo principale, lingua del testo, solo_italiano, [(lingua, testo) alternative])."""
+    loc, loc_l = voce.get("sintesi_lingua_locale"), voce.get("lingua_locale")
+    if loc and loc_l == lang:
+        return loc, lang, False, [("it", voce["sintesi"])]
+    altre = [(loc_l, loc)] if loc and loc_l else []
+    return voce["sintesi"], "it", lang != "it", altre
+
+
+def parametri(args):
+    """Legge e valida i parametri GET. Valori sconosciuti -> ignorati (mai ripetuti nella pagina)."""
+    voci = carica()["voci"]
+    lang = args.get("lang", "")
+    lang_esplicita = lang in LINGUE
+    if not lang_esplicita:
+        lang = "it"
+    paese = args.get("paese", "")
+    paese_esplicito = paese in PAESI
+    if not paese_esplicito:
+        paese = PAESE_PREDEFINITO[lang]
+    area, tema = args.get("area", ""), args.get("tema", "")
+    if not paese or (area != SOLO_NAZIONALI and area not in aree_del_paese(voci, paese)):
+        area = ""
+    if not paese or tema not in temi_del_paese(voci, paese):
+        tema = ""
+    return {"lang": lang, "lang_esplicita": lang_esplicita, "paese": paese,
+            "paese_esplicito": paese_esplicito, "area": area, "tema": tema}
+
+
+def contesto(args, giorno=None):
+    giorno = giorno or oggi()
+    dati = carica()
+    voci = dati["voci"]
+    p = parametri(args)
+    lang, paese = p["lang"], p["paese"]
+    attive, vecchie, abrogate = [], [], []
+    if paese:
+        for v in filtra(voci, paese, p["area"], p["tema"]):
+            testo, testo_l, solo_it, altre = sintesi_per(v, lang)
+            r = {
+                "id": v["id"], "paese": v["paese"], "sigla": PAESE_SIGLA[v["paese"]],
+                "area": v.get("area"), "ambito": _l(AMBITO_NOME[v["ambito"]], lang),
+                "tema": _l(TEMA_NOME[v["tema"]], lang), "titolo": v["titolo"], "atto": v["atto"],
+                "data": formato_data(v.get("data"), lang), "articoli": v.get("articoli"),
+                "url": v["url"], "obbligo": v["obbligo"],
+                "obbligo_badge": badge_obbligo(v, lang, giorno),
+                "stato": v["stato_verifica"], "stato_badge": _l(STATO_NOME[v["stato_verifica"]], lang),
+                "nota_verifica": v.get("nota_verifica"), "vigenza": v["vigenza"],
+                "stato_vigenza": v.get("stato_vigenza", "in_vigore"),
+                "vigenza_badge": badge_vigenza(v, lang),
+                "vigenza_certa": v.get("stato_vigenza", "in_vigore") in ("in_vigore", "scaduta"),
+                "sintesi": testo, "sintesi_lang": testo_l, "solo_it": solo_it,
+                "altre": [{"lang": l2, "testo": t2, "etichetta": _l(T["altra_lingua_" + l2], lang)}
+                          for l2, t2 in altre],
+                "scaduta": scaduta(v, giorno),
+            }
+            if r["stato_vigenza"] in NON_IN_VIGORE:
+                abrogate.append(r)
+            elif r["scaduta"]:
+                vecchie.append(r)
+            else:
+                attive.append(r)
+    opz_paesi = [{"v": k, "n": _l(PAESE_NOME[k], lang)} for k in PAESI]
+    opz_aree = aree_del_paese(voci, paese) if paese else []
+    opz_temi = [{"v": t, "n": _l(TEMA_NOME[t], lang)} for t in (temi_del_paese(voci, paese) if paese else [])]
+    limiti = [_l(LIMITI[paese], lang)] if paese else []
+    if paese == "IT":
+        limiti += [_l(x, lang) for x in NON_TROVATI_IT]
+    if paese in PAESI_UE:
+        limiti.append(_l(LIMITI["UE"], lang))
+    return {
+        "p": p, "lang": lang, "t": {k: _l(v, lang) for k, v in T.items()},
+        "i18n": T, "attive": attive, "scadute": vecchie, "abrogate": abrogate,
+        "aggiornato": formato_data(dati["aggiornato_il"], lang),
+        "opz_paesi": opz_paesi, "opz_aree": opz_aree, "opz_temi": opz_temi, "limiti": limiti,
+        "solo_nazionali": SOLO_NAZIONALI,
+    }
+
+
+@bp_norme.route("/norme", methods=["GET"])
+def norme():
+    """FRONTEND — Norme (HACCP): raccolta di norme e linee guida con fonte e stato di verifica.
+    Sola lettura da file statico del repo: niente DB, niente AI, niente dati utente."""
+    ctx = contesto(request.args)
+    resp = make_response(render_template("norme.html", **ctx))
+    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    return resp
