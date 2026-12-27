@@ -3564,7 +3564,11 @@ async function _caricaAllergeniRicetta(dati){
   var e=_escV;
   try{
     var lang=(typeof _lang!=='undefined'?_lang:'it');
-    var r=await fetch('/v1/allergeni/deduci', {method:'POST', headers:_statoHeaders({'Content-Type':'application/json'}), body:JSON.stringify({ingredienti:ingr, lang:lang})});
+    // PR allergeni-procedimento: anche il procedimento (it, e en/es se ci sono): un allergene citato nei
+    // passi e non negli ingredienti arriva tra i «Da verificare», con la frase
+    var proc=[].concat(dati.procedimento||[], dati.procedimento_en||[], dati.procedimento_es||[]);
+    var corpo={ingredienti:ingr, lang:lang}; if(proc.length) corpo.procedimento=proc;
+    var r=await fetch('/v1/allergeni/deduci', {method:'POST', headers:_statoHeaders({'Content-Type':'application/json'}), body:JSON.stringify(corpo)});
     var j={}; try{ j=await r.json(); }catch(_){}
     // LEGALE: un errore NON deve diventare "nessun allergene" silenzioso -> box esplicito.
     if(!r.ok || j.stato==='error' || j.errore){ _mostraBoxAllerg(_ALLERG_ERR_BOX); return; }

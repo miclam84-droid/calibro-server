@@ -3,6 +3,7 @@ Deduzione DETERMINISTICA dagli ingredienti (non AI: su una cosa legale non si pu
 un allergene). Vantaggio su One2One: deduciamo dagli ingredienti reali, non da una foto del menu.
 I 14 allergeni sono un ENUM FISSO UE, non modificabile."""
 from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
+import json
 import re
 
 from flask import Blueprint, request, jsonify
@@ -66,7 +67,13 @@ _MAPPA = {
         # «tortellin»/«ravioli» nel nome del piatto («cappelletti in brodo»: senza glutine sì). La
         # sfoglia è di farina di grano (o semola, culurgiones): Glutine certo.
         "tortell", "cappellett", "cappellacc", "agnolott", "anolin", "raviol", "mezzelun",
-        "casoncell", "casunzie", "pansot", "culurgion"),
+        "casoncell", "casunzie", "pansot", "culurgion",
+        # PR allergeni-procedimento (audit 27/12, C5): formati di pasta e noodles che erano solo «da
+        # verificare». Stessa base di legge di rigatoni e linguine (DPR 187/2001: pasta secca art. 6,
+        # pasta fresca art. 9, di semola o farina di grano). «orecchiett» e «cavatell» a sottostringa
+        # (nessuna parola italiana comune li contiene); gli altri a parola intera in _MAPPA_PAROLA.
+        # «baguette»: pane di farina di frumento.
+        "orecchiett", "cavatell", "baguett"),
     # NON qui (revisore 19/12 notte, glutine POSSIBILE, vedi _POSSIBILI): salsa di soia, shoyu,
     # teriyaki, worcestershire: dipende dalla formulazione.
     # 2 crostacei
@@ -128,7 +135,8 @@ _MAPPA = {
          # la fermentazione) e in etichetta «contiene solfiti» è obbligatorio oltre 10 mg/l (Reg.
          # UE 1169/2011, All. II n. 12); vermouth = vino aromatizzato, almeno 75 % di vino (Reg.
          # UE 251/2014, All. II); spritz e negroni hanno per ricetta prosecco/vermouth.
-         "vermouth", "vermut", "martini", "sherry", "porto", "marsala", "spritz", "negroni",
+         "vermouth", "vermut", "sherry", "marsala", "spritz", "negroni",
+         "anidride solforosa", "solfit", "solforos",
          "bellini", "sangria", "aceto balsamico", "aceto di vino", "solfiti", "frutta essiccata",
          "albicocche secche", "uvetta", "prugne secche", "fichi secchi"),
     # 13 lupini
@@ -152,6 +160,11 @@ _MAPPA_PAROLA = {
     # revisione interna #867 (D4): pane in inglese. A parola intera: «sweetbreads» (animelle) no.
     # «toast» (pane in cassetta) a parola intera: «toasted», «tostato» no (verifica interna #867, giro 3)
     1: (r"\bbreads?\b", r"\bbreadcrumbs?\b", r"\bcrumbs?\b", r"\btoasts?\b",
+        # PR allergeni-procedimento: formati a parola intera («trofi» è dentro «catastrofi», «pici»
+        # dentro «capici», «ziti» dentro «graziti»). «noodles»/«udon»: di frumento; quelli di riso,
+        # vetro, konjac, patata dolce, soia, grano saraceno li toglie prima _RE_NOODLES_NON_GRANO.
+        r"\btrofi(?:e|ette)\b", r"\bfusill[io]\b", r"\bfarfall(?:e|ine)\b", r"\bditalin[io]\b",
+        r"\bziti\b", r"\bpici\b", r"\bfregol[ae]\b", r"\bnoodles?\b", r"\budon\b",
         # verifica interna #867 (N4): la parola «glutine»/«gluten» esplicita dà sempre Glutine certo
         # («wasabi in pasta con glutine», «contiene glutine», «tracce di glutine»), tranne se negata
         # («senza glutine», «privo di glutine», «senza tracce di glutine», «sin gluten», «gluten free»)
@@ -162,7 +175,28 @@ _MAPPA_PAROLA = {
     # («pasta al huevo» vegana). A parola intera: «eggplant» (melanzana) no. «clara» da sola NO: in
     # Spagna è anche birra con limonata (glutine); vale solo «clara(s) de huevo».
     3: (r"\beggs?\b", r"\bhuevos?\b", r"\byolks?\b", r"\byemas?\b"),
-    4: (r"\borat[ae]\b", r"\balici\b", r"\bsarde\b"),
+    4: (r"\borat[ae]\b", r"\balici\b", r"\bsarde\b",
+        # PR allergeni-procedimento (audit 27/12, C5): scorfano (Scorpaena), gallinella (Chelidonichthys
+        # lucerna; NON «gallinella d'acqua», un uccello), salsa di pesce fermentato (fish sauce, nam pla,
+        # nuoc mam: per definizione da pesce, di solito acciughe)
+        r"\bscorfan[oi]\b", r"\bgallinell[ae]\b(?!\s+(?:d'|di\s+)acqua)", r"\bfish\s+sauce\b",
+        r"\bnam\s+pla\b", r"\bnuoc\s+mam\b"),
+    # PR allergeni-procedimento: latticello (buttermilk) = siero del burro, prodotto del latte
+    7: (r"\bbuttermilk\b", r"\blatticell[oi]\b"),
+    # PR allergeni-procedimento (audit 27/12, C3, C4, P2a, P2b).
+    # - Nome legale dei solfiti (Reg. UE 1169/2011, All. II n. 12: «anidride solforosa e solfiti»; additivi
+    #   E220-E228, Reg. CE 1333/2008): «SO2» ed «E220»…«E228» a parola intera e senza spazio («e 220 g»
+    #   è «e 220 grammi»). «solfit»/«solforos» sono in _MAPPA (sottostringa: metabisolfito, bisolfito).
+    # - «porto» e «martini» a PAROLA INTERA (prima sottostringa: «olio di supporto», «Rhum di Martinica»
+    #   davano Solfiti certi).
+    # - Vini chiamati per vitigno o denominazione, e aperitivi a base di vino (Lillet, Dubonnet:
+    #   vini aromatizzati come il vermouth, Reg. UE 251/2014): come «vino», Solfiti certi.
+    12: (r"\bso2\b", r"\be-?22[0-8]\b", r"\bporto\b", r"\bmartinis?\b",
+         r"\bbarolo\b", r"\bbarbaresco\b", r"\bnebbiolo\b", r"\bchardonnay\b", r"\bnero\s+d'avola\b",
+         r"\bnerello\b", r"\bbarbera\b", r"\bchianti\b", r"\bbrunello\b", r"\bamarone\b",
+         r"\bsangiovese\b", r"\baglianico\b", r"\bfalanghina\b", r"\bvermentino\b", r"\bpinot\b",
+         r"\bsauvignon\b", r"\bmerlot\b", r"\bcabernet\b", r"\briesling\b", r"\blillet\b",
+         r"\bmadeira\b", r"\bdubonnet\b"),
     14: (r"\btellin",),
 }
 
@@ -311,6 +345,17 @@ _RE_FALSE_FRIEND = (
     # spaghetti/vermicelli/noodles DI RISO: farina di riso e acqua, come «noodles di riso»
     ((r"\b(?:spaghetti(?:ni)?|vermicelli|tagliatelle|fettuccine|tagliolini|capellini|linguine|noodles?)\s+"
       r"(?:di\s+|d')riso\b"), " riso "),
+    # PR allergeni-procedimento: noodles NON di frumento (riso in inglese, vetro/fagioli mungo, konjac,
+    # shirataki, kelp, patata dolce, tapioca, mais, soba/grano saraceno): si toglie «noodles» e decide
+    # quello che resta, come su master (dove «noodles» non dava nulla). Non rende «riconosciuto».
+    (_RE_NOODLES_NON_GRANO := (
+        r"\b(?:rice|glass|cellophane|konjac|shirataki|kelp|mung\s+bean|sweet\s+potato|soba|buckwheat)\s+noodles?\b|"
+        r"\bnoodles?\s+(?:di\s+|d'|al\s+|alla\s+|alle\s+)?(?:riso|vetro|konjac|shirataki|kelp|alghe|fagioli\s+mungo|"
+        r"patat\w*|tapioca|mais|soba|grano\s+saraceno|saraceno)\b"), " "),
+    # «paneer» (formaggio fresco indiano, di latte) contiene «pane»: era Glutine certo, senza Latte
+    (r"\bpaneer\b", " formaggio "),
+    # «acetosa/acetosella» (Rumex, Oxalis: erbe) contengono «aceto»
+    (r"\bacetos(?:a|e|ella|elle)\b", " erba acidula "),
     # #831 secondo giro: tipo di ragù dal nome (vedi _POSSIBILI «ragù…»)
     (r"\brag(?:ù|u'|u)\s+(?:alla\s+|di\s+carne\s+alla\s+)?bolognese\b", " ragubolognese "),
     (r"\b(?:alla|salsa)\s+bolognese\b", " ragubolognese "),
@@ -323,7 +368,10 @@ _RE_FALSE_FRIEND = (
     (_RE_UOVA_DI + r"ricci", " echinoderma "),
     (_RE_UOVA_DI + r"(?=" + _SPECIE_MARE + r")", " "),
 )
+_RE_FF_NON_RICONOSCE = _RE_FF_NON_RICONOSCE | {_RE_NOODLES_NON_GRANO}
 
+_MOTIVO_ACETO = ("negli aceti di fermentazione sono ammessi solfiti aggiunti (E220-E228, Reg. CE 1333/2008, "
+                 "cat. 12.3) e l'aceto di vino ne contiene: verificare l'etichetta")
 # Motivo comune per i nomi generici o di marca (revisore 19/12 sera).
 _MOTIVO_MARCA = "varia secondo marca/ricetta: verificare l'etichetta del prodotto usato"
 
@@ -392,6 +440,13 @@ _POSSIBILI = {
     # decisione lasciata al revisore
     "frutti di mare": ((2, "il misto può contenere crostacei"),),
     "candit": ((12, "la frutta candita è spesso trattata con solfiti"),),
+    # PR allergeni-procedimento (verifica frontend 27/12, FE-01): «aceto» senza indicazione (o di mele, di
+    # riso, di malto…) non dava nulla, «aceto di vino» e «aceto balsamico» Solfiti certi (restano certi,
+    # _MAPPA). Fonte: Reg. CE 1333/2008, All. II parte E, cat. 12.3 «aceti», come modificato dal Reg. UE
+    # 2016/263: solfiti E220-E228 ammessi «solo in aceto di fermentazione». Quindi POSSIBILI.
+    "aceto": ((12, _MOTIVO_ACETO),),
+    "vinegar": ((12, _MOTIVO_ACETO),),
+    "vinagre": ((12, _MOTIVO_ACETO),),
     # 23/12 (#831), vedi _RE_FALSE_FRIEND. Solfiti = Allegato II punto 12 (oltre 10 mg/kg o
     # 10 mg/l di SO2 totale). Anidride solforosa e solfiti sono gli additivi E220-E228 (Reg. CE
     # 1333/2008), ammessi tra l'altro nella frutta secca/disidratata.
@@ -775,10 +830,16 @@ _COMPOSTI_DA_VERIFICARE = (
      "composizione secondo marca; prima Solfiti certi senza fonte"),
     ("campari", "bitter di marca", "prima Solfiti certi dal solo nome, senza fonte"),
     ("aperol", "aperitivo di marca", "prima Solfiti certi dal solo nome, senza fonte"),
+    # PR allergeni-procedimento (verifica frontend 27/12, FE-02): amari e fernet. «amaro/amari» solo come
+    # NOME dell'ingrediente (_RE_TESTA_AMARO): «cacao amaro», «mandorle amare» sono altro.
+    ("fernet", "amaro di marca, cat. 33", "composizione del produttore non documentata qui"),
+    ("amaro", "amaro, cat. 33 (solo come nome dell'ingrediente: «amaro del Capo», «Amaro»)",
+     "composizione secondo marca"),
 )
+_RE_TESTA_AMARO = re.compile(r"amar[oi]\b")
 _RE_COMPOSTO_LIQUORI = re.compile(
     r"\b(?:triple\s+sec|cointreau|cr[eè]me\s+de\s+cassis|apricot\s+brandy|liquor[ei]|angostura|"
-    r"bitters?|campari|aperol)\b")
+    r"bitters?|campari|aperol|fernet)\b")
 _MOTIVO_SCONOSCIUTO = "ingrediente non riconosciuto: verificare composizione ed etichetta"
 _MOTIVO_COMPOSTO = ("prodotto composto: gli allergeni dipendono dall'etichetta del produttore, "
                     "da verificare")
@@ -803,6 +864,11 @@ _MOTIVO_MARCA_TR = {
           "utilizado",
 }
 _MOTIVI_TR = {
+    _MOTIVO_ACETO:
+        ("added sulphites (E220-E228, Reg. EC 1333/2008, cat. 12.3) are allowed in fermentation vinegars and "
+         "wine vinegar contains them: check the label",
+         "en los vinagres de fermentación se admiten sulfitos añadidos (E220-E228, Reg. CE 1333/2008, "
+         "cat. 12.3) y el vinagre de vino los lleva: comprobar la etiqueta"),
     _MOTIVO_RIPIENA:
         ("filled pasta: the dough is often made with egg, other times only flour and water: check the "
          "recipe or the label",
@@ -1173,24 +1239,37 @@ def _testo_normalizzato(ingredienti, nome_piatto=""):
     return _normalizza(" ".join([nome_piatto or ""] + _nomi_ingredienti(ingredienti)))[0]
 
 
-def _certi(testo):
-    trovati = set()
+def _certi_con_termini(testo, piatti=True):
+    """{id: [parole del testo che danno l'allergene CERTO]}: stesse regole di sempre (_certi è questa
+    funzione senza le parole). Le parole servono al procedimento (_da_procedimento), che non usa le
+    regole dei NOMI DI PIATTO (piatti=False: «servi il risotto» non è un nome di piatto)."""
+    trovati = {}
     for aid, chiavi in _MAPPA.items():
-        if any(k in testo for k in chiavi):
-            trovati.add(aid)
+        for k in chiavi:
+            if k in testo:
+                trovati.setdefault(aid, []).append(k)
     for aid, pats in _MAPPA_PAROLA.items():
-        if any(re.search(p, testo) for p in pats):
-            trovati.add(aid)
-    if any(p in testo for p in _PIATTI_GLUTINE):
+        for p in pats:
+            m = re.search(p, testo)
+            if m:
+                trovati.setdefault(aid, []).append(m.group(0).strip())
+    if not piatti:
+        return trovati
+    piatti_glutine = [p for p in _PIATTI_GLUTINE if p in testo]
+    if piatti_glutine:
         # controllo: risotto e arancini hanno riso ma spesso anche impanatura/brodo con glutine;
         # per sicurezza legale il glutine va segnalato (il ristoratore conferma).
         if not any(gf in testo for gf in ("senza glutine", "gluten free", "riso soffiato")):
-            trovati.add(1)  # glutine
-    if any(p in testo for p in _PIATTI_UOVA):
-        trovati.add(3)  # uova
-    if any(p in testo for p in _PIATTI_LATTE):
-        trovati.add(7)  # latte
+            trovati.setdefault(1, []).extend(piatti_glutine)  # glutine
+    for aid, elenco in ((3, _PIATTI_UOVA), (7, _PIATTI_LATTE)):   # uova, latte
+        presenti = [p for p in elenco if p in testo]
+        if presenti:
+            trovati.setdefault(aid, []).extend(presenti)
     return trovati
+
+
+def _certi(testo):
+    return set(_certi_con_termini(testo))
 
 
 # PRECEDENZA DEL «PANE» (#831, quinto commit, revisore 23/12: «il nome non può prevalere sulla
@@ -1266,17 +1345,34 @@ _RE_PAROLE_STRANIERE = re.compile(r"\b(?:claras?\s+de\s+huevos?|eggs?|huevos?|yo
 _RE_CONNETTIVI = re.compile(r"\b(?:de|del|al|of|the|and|y|e|di|d)\b|[^a-zàâäèéêëìîïòóôöùûüç' %]")
 
 
+# PR allergeni-procedimento: «noodles» dà Glutine certo (di solito frumento) ma resta «da verificare»
+# come su master (test_noodles_da_soli_restano_da_verificare, 23/12): possono avere uova, soia, altro.
+_RE_NOODLES = re.compile(r"\bnoodles?\b")
+
+
+# PR allergeni-procedimento: la parola «aceto/vinegar/vinagre» dà Solfiti POSSIBILI ma da sola non rende
+# «riconosciuto» un nome che su master non lo era («madre di aceto», «rice vinegar» restano da
+# verificare). «aceto …» resta riconosciuto come prima (radice «aceto» in _NOTI_SENZA_ALLERGENI).
+_RE_SOLO_ACETO = re.compile(r"acet|vinegar|vinagre")
+_POSSIBILI_NON_RICONOSCE_AID = frozenset((12,))
+
+
 def _riconosciuto(nome):
     if _pasta_da_verificare(nome):
         return False
     basso = " " + (nome or "").lower() + " "
+    if _RE_NOODLES.search(_normalizza(basso)[0]):
+        return False
     if _RE_PAROLE_STRANIERE.search(basso):
         resto = _RE_CONNETTIVI.sub(" ", _RE_PAROLE_STRANIERE.sub(" ", basso)).strip()
         if resto and re.search(r"\b(?:glutine|gluten)\b", basso):
             return False        # giro 3 (P2-b): «glutine di mais/riso», «glutine di frumento» da verificare
+        if resto and _RE_FORMATI_NUOVI.search(resto):
+            return False        # PR allergeni-procedimento: «egg noodles» resta da verificare come su master
         return True if not resto else _riconosciuto(resto)
     testo, ambigui, sostituito = _normalizza(nome)
-    if ambigui or sostituito or _certi(testo) or _possibili(testo):
+    if ambigui or sostituito or _certi(testo) or (set(_possibili(testo)) - _POSSIBILI_NON_RICONOSCE_AID
+                                                  if _RE_SOLO_ACETO.search(testo) else _possibili(testo)):
         return True
     # sul testo NORMALIZZATO (23/12): «pasta di peperoncino» → «peperoncino»
     parole = re.findall(r"[a-zàâäèéêëìîïòóôöùûüç]+", testo)
@@ -1367,7 +1463,172 @@ def _generici(nome_piatto, nomi):
     return trovati
 
 
-def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
+# ── PROCEDIMENTO (PR allergeni-procedimento, audit 27/12, causa C1) ──────────────────────────────
+# Prima l'allergene di una ricetta si calcolava solo dai NOMI degli ingredienti: «Accompagna con pane
+# tostato», «aggiungi i gamberetti», «ricopri con la pasta di mandorle» restavano fuori. Ora, se il
+# chiamante passa il procedimento, ogni frase passa dalle stesse regole degli ingredienti (_normalizza,
+# _certi, _possibili, ambigui, _generici) e un allergene trovato lì e non dagli ingredienti entra SOLO tra
+# i POSSIBILI, con il motivo «citato nel procedimento: "<frase>"». Il procedimento non toglie mai nulla:
+# non cambia certi, possibili e «da verificare» degli ingredienti.
+# Tre filtri, tutti nel senso di non aggiungere un «da verificare» falso (nel dubbio resta):
+#  1. negazioni chiare (_togli_negazioni): «senza burro», «al posto del burro», «invece della panna»,
+#     «se vuoi evitare il latte», «non aggiungere uova»: la parola negata non conta. Il tratto negato si
+#     ferma alla punteggiatura e a «e/o/ma/poi» (nel dubbio la parola dopo conta); «senza» seguito da un
+#     verbo («senza bruciare il burro») non è una negazione dell'ingrediente;
+#  2. parole del procedimento che non nominano un ingrediente (_RE_FF_PROCEDIMENTO): «sale a grana
+#     grossa», «lascia frollare», «grande come una noce», «impasta», «panetti»;
+#  3. rimando a un ingrediente già in lista: se TUTTE le parole che danno l'allergene nella frase sono
+#     scritte anche negli ingredienti (e nella frase stanno a inizio parola: «infarinata» non rimanda a
+#     «farina di mandorle»), la frase parla di quell'ingrediente («la farina» con «farina di
+#     ceci», «il latte» con «latte di cocco»): niente di nuovo. Basta una parola non in lista («farina di
+#     frumento» con «farina di riso»: «frumento») perché l'allergene entri.
+# Limite (TEST-5): è un controllo lessicale; il lessico è quello degli ingredienti, quasi tutto italiano.
+_MOTIVO_PROCEDIMENTO = {"it": 'citato nel procedimento: "{frase}"',
+                        "en": 'mentioned in the method: "{frase}"',
+                        "es": 'citado en el procedimiento: "{frase}"'}
+_RE_FRASI = re.compile(r"(?<=[.!?;])\s+|\n+")
+_RE_INIZIO_NEGAZIONE = re.compile(
+    r"\b(?:senza|niente|privo\s+di|priva\s+di|privi\s+di|prive\s+di|anzich[eé]|"
+    r"(?:al\s+posto|invece)\s+(?:dell'|d'|del|dello|della|dei|degli|delle|di)|"
+    r"se\s+(?:vuoi|preferisci|desideri|devi)\s+evitare|"
+    r"non\s+(?:aggiungere|aggiungete|usare|usate|utilizzare|mettere|mettete|unire)|"
+    r"without|instead\s+of|sin|en\s+lugar\s+de|en\s+vez\s+de)(?:(?<=')|(?=\s))")
+_ARTICOLI_NEG = frozenset(("il", "lo", "la", "i", "gli", "le", "l'", "un", "una", "uno", "un'", "the", "any",
+                           "el", "los", "las", "a"))
+_PREPOSIZIONI_NEG = frozenset(("di", "d'", "del", "della", "dello", "dei", "degli", "delle", "dell'", "of", "de"))
+_CONTINUA_NEG = frozenset(("né", "ne", "nor", "ni", "o", "or"))   # «niente succhi o panna»
+_NON_NOMI_NEG = frozenset(("finché", "finche", "quando", "se", "con", "in", "per", "fino", "until", "with", "when"))
+_RE_VERBO = re.compile(r"(?:are|ere|ire|arl[aoie]|erl[aoie]|irl[aoie]|ando|endo|ing)$")
+_RE_PAROLA_NEG = re.compile(r"[a-zàâäèéêëìîïòóôöùûüçñ0-9%-]+'?|[,.;:!?()\[\]«»\"]")
+
+
+def _togli_negazioni(testo):
+    """Il testo (minuscolo) senza i tratti negati (vedi sopra, filtro 1). Tratto negato: articolo
+    facoltativo, UN nome, eventuali «di/del…» + nome («senza farina di frumento»), e i «né …» che
+    seguono. Si ferma a tutto il resto: «senza glutine la farina» nega solo «glutine»."""
+    out, pos = [], 0
+    for m in _RE_INIZIO_NEGAZIONE.finditer(testo.replace("’", "'")):
+        if m.start() < pos:
+            continue
+        fine, stato = m.end(), "inizio"      # inizio → nome → (preposizione → nome)…
+        for w in _RE_PAROLA_NEG.finditer(testo.replace("’", "'"), m.end()):
+            t = w.group(0)
+            if not t[0].isalnum():
+                break                                  # punteggiatura: il tratto negato finisce
+            if t in _CONTINUA_NEG and stato == "nome":  # «senza burro né latte»
+                stato = "inizio"
+                continue
+            if stato == "inizio" and (t in _ARTICOLI_NEG or t in _PREPOSIZIONI_NEG):
+                continue
+            if stato == "nome" and t in _PREPOSIZIONI_NEG:
+                stato = "prep"
+                continue
+            if stato in ("inizio", "prep") and not (t in _ARTICOLI_NEG or t in _PREPOSIZIONI_NEG):
+                if stato == "inizio" and (_RE_VERBO.search(t) or t in _NON_NOMI_NEG):
+                    break                              # «senza bruciare il burro», «o finché»: non nega altro
+                stato, fine = "nome", w.end()
+                continue
+            break
+        if fine > m.end():
+            out.append(testo[pos:m.start()])
+            out.append(" ")
+            pos = fine
+    out.append(testo[pos:])
+    return "".join(out)
+
+
+_RE_FF_PROCEDIMENTO = (
+    # misurato sulle 1027 ricette (prima versione: 141 possibili, rilette una per una)
+    (r"\b(?:una|in una|a una)\s+pasta\b(?!\s+(?:di\s+(?:semola|grano|farina)|fresca|secca|all'uovo|corta|lunga|"
+     r"ripiena))", " una purea "),                                             # «frulla fino a una pasta liscia»
+    (r"\bscolapasta\b", " colino "),
+    (r"\b\w+grano\b", " "),                                                    # integrano, migrano
+    (r"\w*appann\w*", " "),                                                     # il bicchiere si appanna
+    (r"\b(?:s|de)nocciol\w*", " "),                                              # snocciola le olive
+    (r"\bnoccio(?:lo|li)\b", " seme "),                                          # il nocciolo dell'avocado
+    (r"\b(?:colore|color|tono|profum\w*|sentor\w*|sapore|aroma|note)\s+(?:di\s+)?nocciola\b", " colore "),
+    (r"\b(?:coppa|coppetta|bicchiere|calice)\s+(?:da\s+)?martini\b", " coppa "),  # il bicchiere, non il vermouth
+    (r"\bforzat\w*", " "),                                                      # «forzata» contiene «orzata»
+    (r"\bs?pennell\w*", " spazzola "),                                          # «spennella» contiene «penne»
+    (r"\bsgran\w*", " "),                                                       # «sgrana» contiene «grana»
+    (r"\b\w+gelat\w*", " freddo "),                                              # congelatore, surgelato
+    (r"\b(?:sia|è|resta|rimane|diventa|ben)\s+gelat[oaie]\b", " freddo "),          # «il tin sia gelato al tatto»
+    (r"\bpasta\s+(?:di\s+|d')(?=spezie|erbe|finocch|aromi|aglio|zenzer|peperoncin)", " "),   # pasta di spezie
+    (r"\bcrepe\b(?=\s+(?:in|sulla|sulle|superficial))|\bformano\s+(?:delle\s+)?crepe\b", " crepa "),
+    (r"\b(?:rosa|colore|color)\b[^.;]{0,20}?\bsalmone\b", " colore "),           # «rosa cipria-salmone»
+    (r"\bgran[ae]\s+(?:grossa|grosso|fine|media|medio)\b", " grani "),        # sale a grana grossa
+    (r"\bfroll(?:are|arla|arlo|atur\w*|at[aoie]|ando)\b", " riposare "),       # frollare la carne
+    (r"\b(?:grande|grandi|grossa|grosse|grosso|grossi|dimensioni?|misura)\s+(?:come|di)\s+(?:una?\s+)?noc[ei]\b",
+     " dimensione "),
+    (r"\bimpast\w*", " lavora "),                                               # «impasta» contiene «pasta»
+    (r"\bpanett[oi]\b", " palline "),                                           # panetti di impasto
+)
+
+
+# composizioni TIPICHE di preparazioni che nel procedimento sono quasi sempre quelle della ricetta stessa,
+# fatte con gli ingredienti in lista («filtra il brodo», «fai un soffritto», «il ragù deve essere denso»):
+# dal procedimento non si deducono (un brodo o un ragù pronti come ingrediente stanno nella lista)
+_RE_POSSIBILI_NON_PROC = re.compile(r"\b(?:brodo|brodi|soffritt\w*|rag(?:ù|u'|u)|ragubolognese|ragunapoletano|ragugenovese)\b")
+
+
+def _frasi_procedimento(procedimento):
+    """Procedimento (lista di testi o di {testo}, oppure un testo; anche i campi en/es se il chiamante li
+    passa) → frasi, nell'ordine, senza doppioni."""
+    if procedimento is None:
+        return []
+    passi = procedimento if isinstance(procedimento, (list, tuple)) else [procedimento]
+    frasi, viste = [], set()
+    for passo in passi:
+        if isinstance(passo, dict):
+            passo = passo.get("testo") or passo.get("text") or ""
+        if isinstance(passo, (list, tuple)):
+            frasi.extend(f for f in _frasi_procedimento(passo) if f.lower() not in viste
+                         and not viste.add(f.lower()))
+            continue
+        if not isinstance(passo, str):
+            continue
+        for f in _RE_FRASI.split(passo):
+            f = " ".join(f.split())
+            if f and f.lower() not in viste:
+                viste.add(f.lower())
+                frasi.append(f)
+    return frasi
+
+
+def _da_procedimento(procedimento, nomi):
+    """{id: (termine, frase)}: allergeni citati nel procedimento (vedi sopra). Ordine: prima frase."""
+    ing_basso = " " + " ".join(n.lower() for n in nomi) + " "
+    trovati = {}
+    for frase in _frasi_procedimento(procedimento):
+        pulita = _togli_negazioni(" " + frase.lower() + " ")
+        for pat, repl in _RE_FF_PROCEDIMENTO:
+            pulita = re.sub(pat, repl, pulita)
+        testo, ambigui, _ = _normalizza(pulita)
+        termini = {aid: list(dict.fromkeys(ks)) for aid, ks in _certi_con_termini(testo, piatti=False).items()}
+        poss = {aid: v for aid, v in _possibili(_RE_POSSIBILI_NON_PROC.sub(" ", testo)).items()}
+        for aid, (termine, _motivo) in (list(ambigui.items()) + list(poss.items())
+                                        + list(_generici("", [pulita]).items())):
+            termini.setdefault(aid, []).append(termine)
+        def _in_lista(p):
+            # la parola è scritta negli ingredienti E nella frase è a inizio parola: «la farina» rimanda
+            # a «farina di mandorle», «infarinata» (infarinare: farina qualsiasi) no
+            p = p.strip()
+            return bool(p) and p in ing_basso and re.search(r"(?<![a-zàâäèéêëìîïòóôöùûüç])" + re.escape(p), testo)
+        for aid, parole in termini.items():
+            if aid in trovati:
+                continue
+            if all(_in_lista(p) for p in parole):
+                continue                    # filtro 3: la frase parla di un ingrediente già in lista
+            nuove = [p for p in parole if not _in_lista(p)]
+            trovati[aid] = ((nuove or parole)[0].strip(), frase)
+    return trovati
+
+
+def _frase_breve(frase, n=200):
+    return frase if len(frase) <= n else frase[:n - 1].rstrip() + "…"
+
+
+def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None):
     """Deduzione allergeni in TRE categorie (revisore 19/12 notte):
       - allergeni: presenza CERTA (per definizione o per legge) — è la lista di sempre;
       - possibili: presenza POSSIBILE (composizione che cambia per marca/ricetta, o termine
@@ -1375,6 +1636,8 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
       - informazione_insufficiente: ingrediente non riconosciuto o prodotto composto di cui
         serve l'etichetta — [{ingrediente, motivo}].
     `lang` (it|en|es, default it): lingua dei motivi e del warning (revisore 19/12, terzo giro).
+    `procedimento` (facoltativo, PR allergeni-procedimento): se c'è, gli allergeni citati nei passi e non
+    dagli ingredienti si aggiungono ai POSSIBILI (vedi _da_procedimento). Senza, esito identico a prima.
     Deterministica (non AI). È una PROPOSTA: la verifica finale spetta al ristoratore."""
     lang = _lingua(lang)
     nomi = _nomi_ingredienti(ingredienti)
@@ -1407,7 +1670,7 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
         visti.add(chiave)
         norm = _normalizza(chiave)[0]
         if (_RE_COMPOSTO.search(" " + chiave + " ") or _RE_COMPOSTO_LIQUORI.search(" " + chiave + " ")
-                or _testa(chiave).startswith(_TESTE_COMPOSTO)
+                or _testa(chiave).startswith(_TESTE_COMPOSTO) or _RE_TESTA_AMARO.match(_testa(chiave))
                 # N6: pasta ripiena (il ripieno non è dichiarato) e «crumbs» da solo = prodotto composto
                 or _composto_ignoto(chiave)
                 or (_RE_FORMATO_PASTA.search(norm) and _RE_RIPIENO.search(norm))):
@@ -1420,6 +1683,10 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it"):
                               "motivo": _traduci_motivo(_MOTIVO_SOLO_NOME, lang)})
     possibili = {aid: (termine, _traduci_motivo(motivo, lang))
                  for aid, (termine, motivo) in possibili.items()}
+    if procedimento:
+        for aid, (termine, frase) in _da_procedimento(procedimento, nomi).items():
+            if aid not in certi and aid not in possibili:
+                possibili[aid] = (termine, _MOTIVO_PROCEDIMENTO[lang].format(frase=_frase_breve(frase)))
 
     warning = None
     if 12 in certi and any(k in testo for k in ("vino", "prosecco", "spumante", "champagne", "aperol", "campari", "vermouth", "martini", "bitter")):
@@ -1532,10 +1799,31 @@ def lista_allergeni():
                     "fonte": "Regolamento UE 1169/2011 - Allegato II"})
 
 
+_MAX_PROCEDIMENTO = 100_000     # caratteri del JSON del procedimento in /v1/allergeni/deduci
+
+
+def _procedimento_della_riga(riga):
+    """Procedimento della ricetta (it, e en/es se le colonne ci sono e sono piene): JSONB su Postgres,
+    testo JSON su SQLite. Un testo che non è JSON vale come testo."""
+    passi = []
+    for campo in ("procedimento", "procedimento_en", "procedimento_es"):
+        v = riga.get(campo)
+        if isinstance(v, str):
+            try:
+                v = json.loads(v)
+            except ValueError:
+                pass
+        if v:
+            passi.extend(v if isinstance(v, list) else [v])
+    return passi
+
+
 @bp_allergeni.route("/v1/allergeni/deduci", methods=["POST"])
 def deduci():
-    """Deduce gli allergeni da una lista di ingredienti. Body: {ingredienti:[...], lang?}
-    Il vantaggio competitivo: deduzione dagli INGREDIENTI reali, non da una foto del menu."""
+    """Deduce gli allergeni da una lista di ingredienti. Body: {ingredienti:[...], lang?, procedimento?}
+    Il vantaggio competitivo: deduzione dagli INGREDIENTI reali, non da una foto del menu.
+    `procedimento` (facoltativo, PR allergeni-procedimento): lista di passi (testi o {testo}) o un testo.
+    Chi non lo passa (Cifra, contratto matter-cifra/v0) riceve esattamente la risposta di prima."""
     body = request.json or {}
     ingredienti = body.get("ingredienti", [])
     nome_piatto = body.get("nome_piatto", "") or body.get("nome", "")
@@ -1550,7 +1838,12 @@ def deduci():
         return jsonify({"errore": "'ingredienti' deve essere una lista"}), 400
     if not ingredienti and not nome_piatto:
         return jsonify({"errore": "ingredienti mancanti"}), 400
-    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto, lang=lang)
+    procedimento = body.get("procedimento")
+    if procedimento is not None and not isinstance(procedimento, (list, str)):
+        return jsonify({"errore": "'procedimento' deve essere una lista o un testo"}), 400
+    if procedimento is not None and len(json.dumps(procedimento, ensure_ascii=False)) > _MAX_PROCEDIMENTO:
+        return jsonify({"errore": "'procedimento' troppo lungo"}), 400
+    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto, lang=lang, procedimento=procedimento)
     # `allergeni` resta = SOLO i certi (compatibilità: Cifra, frontend, menu). Le chiavi nuove
     # `allergeni_possibili` e `informazione_insufficiente` si aggiungono; il disclaimer dice
     # esplicitamente quando la lista non basta, nella lingua richiesta (revisore 19/12 sera).
@@ -1561,7 +1854,7 @@ def deduci():
 
 @bp_allergeni.route("/v1/ricetta/<rid>/allergeni", methods=["GET"])
 def allergeni_ricetta(rid):
-    """Allergeni dedotti dagli ingredienti di una ricetta. ?lang="""
+    """Allergeni dedotti dagli ingredienti di una ricetta e dal suo procedimento. ?lang="""
     from db import carica_grafo
     import json as _j
     lang = (request.args.get("lang") or "it").strip().lower()
@@ -1569,14 +1862,17 @@ def allergeni_ricetta(rid):
         lang = "it"
     db = carica_grafo()
     try:
-        row = db.execute("SELECT ingredienti FROM ricette WHERE id=?", (rid,)).fetchone()
+        # SELECT *: procedimento_en/_es ci sono solo dove la migrazione delle lingue è passata
+        row = db.execute("SELECT * FROM ricette WHERE id=?", (rid,)).fetchone()
         if not row:
             # anche qui l'avvertenza: nessun calcolo non vuol dire nessun allergene
             return jsonify({"errore": "ricetta non trovata",
                             "disclaimer": _DISCLAIMER_NON_CALCOLATI[lang]}), 404
-        ing_raw = row["ingredienti"] if hasattr(row, "keys") else row[0]
+        riga = {k: row[k] for k in row.keys()} if hasattr(row, "keys") else {"ingredienti": row[0]}
+        ing_raw = riga.get("ingredienti")
         ings = ing_raw if isinstance(ing_raw, list) else (_j.loads(ing_raw) if ing_raw else [])
-        r = analizza_allergeni(ings, lang=lang)
+        # PR allergeni-procedimento: anche il procedimento (solo possibili in più, mai tolto nulla)
+        r = analizza_allergeni(ings, lang=lang, procedimento=_procedimento_della_riga(riga))
         # SEMPRE l'avvertenza (decisione del revisore 19/12): anche con lista vuota.
         risposta = {"ricetta_id": rid}
         risposta.update(_risposta_allergeni(r, lang))
@@ -1818,10 +2114,13 @@ def _composto_ignoto(testo):
 #      ogni pezzo che resta (separato da «al/alla/con/e/in/…» o da virgole) deve essere un ingrediente
 #      riconosciuto; altrimenti («Nerano», «al forno», «sorrentina», «chitarra», «arrabbiata») gli
 #      stessi tre bollini non si affermano. Nessun elenco di preparazioni «vegane»: nel dubbio no.
+# formati aggiunti dalla PR allergeni-procedimento (audit 27/12, C5): come linguine e paccheri (#867)
+_FORMATI_PR_PROCEDIMENTO = (r"orecchiett\w*|trofi(?:e|ette)|fusill[io]|farfall(?:e|ine)|ditalin[io]|ziti|"
+                            r"cavatell\w*|pici|fregol[ae]|noodles?|udon")
 _RE_FORMATO_PASTA = re.compile(
     r"\b(?:mezz[ei]\s+)?(?:pasta|spaghett\w*|penne|pennette|rigaton\w*|tonnarell\w*|linguin\w*|paccher\w*|"
     r"gnocc\w*|lasagn\w*|tagliatell\w*|fettuccin\w*|pappardell\w*|tagliolin\w*|tajarin|stellin\w*|"
-    r"bucatin\w*|vermicell\w*|capellin\w*|conchiglion\w*)\b")
+    r"bucatin\w*|vermicell\w*|capellin\w*|conchiglion\w*|" + _FORMATI_PR_PROCEDIMENTO + r")\b")
 _RE_RIPIENO = re.compile(r"\b(?:ripien|farcit)\w*")
 _RE_QUALIFICATORI_PASTA = re.compile(
     r"\btrafilat\w*\s+al\s+bronzo\b|\bintegral[ei]\b|\bsecc[ahie]\b|\bdi\s+semola(?:\s+di\s+grano\s+duro)?\b|"
@@ -1856,7 +2155,7 @@ def _pezzi_ignoti_pasta(voce):
 # era riconosciuto. Per i due formati nuovi di questa PR (linguine, paccheri: su master sempre «da
 # verificare») resta sufficiente SOLO il formato da solo o con i qualificatori dell'impasto: «paccheri
 # al pomodoro», «linguine al limone», «paccheri e patate» restano da verificare come su master.
-_RE_FORMATI_NUOVI = re.compile(r"\b(?:mezz[ei]\s+)?(?:linguin\w*|paccher\w*)\b")
+_RE_FORMATI_NUOVI = re.compile(r"\b(?:mezz[ei]\s+)?(?:linguin\w*|paccher\w*|" + _FORMATI_PR_PROCEDIMENTO + r")\b")
 
 
 def _pasta_da_verificare(voce):
@@ -1884,7 +2183,7 @@ _DIETA_MOTIVI = {
 }
 
 
-def analizza_dieta(ingredienti, nome_piatto=""):
+def analizza_dieta(ingredienti, nome_piatto="", procedimento=None):
     """Regimi con stato e motivi: {"dieta": {vegano, vegetariano, senza_glutine, senza_lattosio},
     "stato": {regime: "si"|"no"|"non_determinabile"}, "motivi": {regime: [motivo, …]}}.
     Il bollino è vero SOLO con stato «si». Vedi DIETE CONSERVATIVE qui sopra."""
@@ -1892,7 +2191,9 @@ def analizza_dieta(ingredienti, nome_piatto=""):
     testo_ing = " " + " ".join(n.lower() for n in nomi) + " "
     nome_low = " " + (nome_piatto or "").lower() + " "
     testo = nome_low + testo_ing
-    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto or "")
+    # procedimento (PR allergeni-procedimento): i suoi allergeni sono solo POSSIBILI, quindi al più
+    # rendono un regime «non determinabile»; senza procedimento esito identico a prima
+    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto or "", procedimento=procedimento)
     certi = set(r["allergeni"])
     possibili = {p["id"] for p in r["possibili"]}
     negati = _regimi_non_affermabili(testo)
@@ -1975,11 +2276,11 @@ def analizza_dieta(ingredienti, nome_piatto=""):
     return {"dieta": {k: v == "si" for k, v in stato.items()}, "stato": stato, "motivi": motivi}
 
 
-def deduci_dieta(ingredienti, nome_piatto=""):
+def deduci_dieta(ingredienti, nome_piatto="", procedimento=None):
     """Deduce i regimi compatibili: vegano, vegetariano, senza glutine, senza lattosio.
     Forma di sempre (4 booleani). Vero = affermabile; falso = escluso OPPURE non determinabile
     (il dettaglio è in analizza_dieta). `nome_piatto` facoltativo: se c'è, conta anche lui."""
-    return analizza_dieta(ingredienti, nome_piatto=nome_piatto)["dieta"]
+    return analizza_dieta(ingredienti, nome_piatto=nome_piatto, procedimento=procedimento)["dieta"]
 
 
 @bp_allergeni.route("/v1/dieta/deduci", methods=["POST"])

@@ -199,7 +199,8 @@ def test_p2a_eccezione_scozzese_non_copre_le_cozze():
     import test_mai_meno_severo_master_congelato as T
     for nome in ("cozze scozzesi", "cozze alla scozzese", "cozze scozzese"):
         assert "-14" not in T._ammessi(nome), nome
-    assert "-14" in T._ammessi("whisky scozzese") and "-14" in T._ammessi("manzo scozzese")
+    # PR allergeni-procedimento: riferimento rigenerato da master 0c3626d, che contiene già la #867;
+    # l'eccezione «scozzese» non serve più (il confronto è con master, dove il falso Molluschi è già tolto)
 
 
 @pytest.mark.parametrize("nome", ["glutine di mais", "glutine di riso"])
@@ -224,4 +225,4 @@ def test_eccezione_caciocavallo_non_copre_la_salsiccia():
     for nome in ("caciocavallo e salsiccia", "caciocavallo con speck", "crema pasticcera e prosciutto"):
         assert "vegetariano" not in T._ammessi(nome), nome
     assert _stato("caciocavallo e salsiccia")["vegetariano"] != "si"
-    assert "vegetariano" in T._ammessi("caciocavallo podolico")
+    # PR allergeni-procedimento: l'eccezione «caciocavallo» non serve più (riferimento da master 0c3626d)
