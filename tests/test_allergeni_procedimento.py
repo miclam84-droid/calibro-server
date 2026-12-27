@@ -83,7 +83,6 @@ def test_un_possibile_degli_ingredienti_resta_col_suo_motivo():
     ("Al posto del burro usa olio extravergine.", 7),
     ("Usa olio al posto dell'uovo.", 3),
     ("Se vuoi evitare il latte, usa acqua.", 7),
-    ("Non aggiungere uova.", 3),
     ("Prepara senza farina di frumento, solo con amido di mais.", 1),
     ("Senza burro né latte né panna.", 7),
     ("Cook without butter.", 7),
@@ -98,6 +97,7 @@ def test_negazione_chiara_non_aggiunge(frase, aid):
     ("Prepara senza glutine la farina di frumento.", 1),
     ("Usa burro al posto dell'olio.", 7),
     ("Se desideri, aggiungi un goccio di latte.", 7),   # facoltativo: possibile (audit C7)
+    ("Non aggiungere uova.", 3),                        # giro 3 (N2bis): «non aggiungere» non è una forma chiusa
 ])
 def test_nel_dubbio_resta_possibile(frase, aid):
     assert aid in _poss(["patate", "sale"], procedimento=[frase])
@@ -851,11 +851,17 @@ def test_871b_n2_negazione_di_una_variante_lascia_l_allergene(frase, aid):
 
 @pytest.mark.parametrize("frase,aid", [
     ("Servi senza burro.", 7), ("Senza burro né latte.", 7), ("Al posto del burro usa olio extravergine.", 7),
-    ("Senza burro cuoci le patate.", 7), ("Senza farina di frumento, solo con amido di mais.", 1),
-    ("Senza uova.", 3), ("Senza burro, ma con olio.", 7), ("Non aggiungere uova finché bolle.", 3),
+    ("Senza farina di frumento, solo con amido di mais.", 1), ("Senza uova.", 3), ("Senza burro, ma con olio.", 7),
 ])
 def test_871b_n2_negazione_dell_ingrediente_intero_resta(frase, aid):
     assert aid not in _poss(["patate", "sale"], procedimento=[frase]), frase
+
+
+# verifica interna #871, giro 3 (N2bis): queste due frasi prima toglievano l'allergene (il test le fissava come
+# negazioni): «senza X» seguito da altro e «non aggiungere … finché» ora lo lasciano possibile
+@pytest.mark.parametrize("frase,aid", [("Senza burro cuoci le patate.", 7), ("Non aggiungere uova finché bolle.", 3)])
+def test_871c_n2bis_le_frasi_che_il_test_fissava_ora_tengono_l_allergene(frase, aid):
+    assert aid in _poss(["patate", "sale"], procedimento=[frase]), frase
 
 
 # N3 (bassa): «senza» + verbo non nega (anche con il pronome attaccato); cade con la mutazione V5

@@ -181,9 +181,16 @@ _MAPPA_PAROLA = {
         # lucerna; NON «gallinella d'acqua», un uccello), salsa di pesce fermentato (fish sauce, nam pla,
         # nuoc mam: per definizione da pesce, di solito acciughe)
         r"\bscorfan[oi]\b", r"\bgallinell[ae]\b(?!\s+(?:d'|di\s+)acqua)", r"\bfish\s+sauce\b",
-        r"\bnam\s+pla\b", r"\bnuoc\s+mam\b"),
+        r"\bnam\s+pla\b", r"\bnuoc\s+mam\b",
+        # verifica interna #871, giro 3 (N5): fragolino (Pagellus erythrinus) e pollock (Gadus chalcogrammus,
+        # merluzzo dell'Alaska) sono pesci; prima «fragol» (fragola) e «pollo» li spiegavano come prefissi.
+        # «fragoline» (di bosco) restano frutta (_NOTI_SENZA_ALLERGENI)
+        r"\bfragolin[oi]\b", r"\bpollocks?\b"),
     # PR allergeni-procedimento: latticello (buttermilk) = siero del burro, prodotto del latte
-    7: (r"\bbuttermilk\b", r"\blatticell[oi]\b"),
+    7: (r"\bbuttermilk\b", r"\blatticell[oi]\b",
+        # verifica interna #871, giro 3 (N2bis): «butter» (burro) in inglese, come «eggs»; non «peanut/cocoa/shea/
+        # nut butter» (burri vegetali) né «butter beans» (fagioli)
+        r"(?<!peanut\s)(?<!cocoa\s)(?<!shea\s)(?<!nut\s)\bbutter\b(?!\s*beans?\b)"),
     # PR allergeni-procedimento (audit 27/12, C3, C4, P2a, P2b).
     # - Nome legale dei solfiti (Reg. UE 1169/2011, All. II n. 12: «anidride solforosa e solfiti»; additivi
     #   E220-E228, Reg. CE 1333/2008): «SO2» ed «E220»…«E228» a parola intera e senza spazio («e 220 g»
@@ -390,6 +397,9 @@ _RE_FALSE_FRIEND = (
     (_RE_UOVA_DI + r"(?=" + _SPECIE_MARE + r")", " "),
 )
 _RE_FF_NON_RICONOSCE = _RE_FF_NON_RICONOSCE | {_RE_NOODLES_NON_GRANO}
+# verifica interna #871, giro 3 (N4): «latte vegetale» → «bevanda vegetale» toglie il Latte ma non dice di cosa è
+# fatta la bevanda (soia, avena con glutine, mandorla): resta da verificare (su master era «senza glutine: sì»)
+_RE_FF_NON_RICONOSCE = _RE_FF_NON_RICONOSCE | {r"\blatte\s+vegetale"}
 
 _MOTIVO_ACETO = ("negli aceti di fermentazione sono ammessi solfiti aggiunti (E220-E228, Reg. CE 1333/2008, "
                  "cat. 12.3) e l'aceto di vino ne contiene: verificare l'etichetta")
@@ -792,6 +802,11 @@ _NOTI_SENZA_ALLERGENI = (
     "rosmarin", "salvia", "timo", "menta", "alloro", "maggiorana", "erba cipollina",
     "erbe aromatiche", "aneto", "coriandol", "dragoncello", "cipoll", "aglio", "scalogn", "porr",
     "carot", "patat", "zucchin", "zucca", "melanzan", "peperon", "insalat", "lattug", "rucola",
+    # verifica interna #871, giro 3 (N5): forme di produzione che prima passavano solo come prefisso di un'altra
+    # radice («pomodorini» da «pomodor» + «ini»); ognuna è lo stesso ortaggio o frutto, in forma piccola o
+    # novella (le altre forme, come «patatine», «limoncello», «risoni», restano da verificare)
+    "pomodorin", "cipollott", "cipollin", "fagiolin", "finocchiett", "cavolfior", "datterin", "ciliegin",
+    "fragolina", "fragoline",
     "spinac", "bietol", "cavol", "verza", "broccol", "cime di rapa", "friariell", "carciof",
     "asparag", "fagiol", "lenticch", "ceci", "pisell", "fave", "funghi", "fungo", "porcin",
     "champignon", "tartufo", "finocch", "ravanell", "radicch", "cetriol", "olive", "oliva",
@@ -806,6 +821,7 @@ _NOTI_SENZA_ALLERGENI = (
     "cocomer", "frutti di bosco", "frutto", "datter", "litchi", "cachi", "kaki",
     # carni semplici
     "carne", "manzo", "vitell", "maiale", "suino", "pollo", "tacchin", "agnell", "coniglio",
+    "cervo",            # giro 3 (prezzo di N1): carne di cervo, già in _CARNE delle diete
     "anatra", "guancial", "pancett", "lardo", "speck", "bresaol", "prosciutto crudo",
     # spezie e basi
     "sale", "pepe", "peperoncin", "cannella", "vaniglia", "chiodi di garofano", "zafferan",
@@ -911,6 +927,18 @@ _MOTIVO_COMPOSTO = ("prodotto composto: gli allergeni dipendono dall'etichetta d
                     "da verificare")
 _MOTIVO_SOLO_NOME = ("solo il nome del piatto, senza ingredienti: la ricetta reale può contenere "
                      "altri allergeni")
+# verifica interna #871, giro 3 (N4, N6, A2 bassa)
+_MOTIVO_LAVORAZIONE = ("lavorazione che di solito aggiunge ingredienti (panatura, pastella, frittura, gratinatura, "
+                       "marinatura, glassatura, mantecatura, spezie): verificare cosa è stato aggiunto")
+_MOTIVO_TROPPE_VOCI = ("elenco tra parentesi troppo lungo (oltre 30 voci): non letto come composizione dichiarata, "
+                       "verificare a mano")
+# «lievito per dolci/torte/biscotti…» è il lievito chimico (agenti lievitanti e un amido, che secondo marca può essere
+# di frumento): un prodotto composto diverso dal lievito, che la regola «per …» (uso, non composizione) spiegava solo
+# in apparenza. «lievito per focaccia/pizza/pane» resta il lievito di birra (decisione D3 della revisione #867),
+# «lievito per birra/spumante» un ceppo di lievito.
+_RE_LIEVITO_PER = re.compile(
+    r"\blievit[oi]\b(?:\s+(?:istantane[oi]|chimic[oi]|in\s+polvere))?\s+(?:per|da)\s+(?:i\s+|il\s+|la\s+|le\s+)?"
+    r"(?:dolc|tort|biscott|pasticc|plum|cake|muffin|salat)")
 # #831, quinto commit: vedi _pane_senza_glutine
 _MOTIVO_PANE_SG = ("pane di farina senza glutine: in commercio è spesso misto con farina di "
                    "frumento; verificare la ricetta o l'etichetta")
@@ -1227,6 +1255,15 @@ _MOTIVI_TR = {
     _MOTIVO_COMPOSTO:
         ("compound product: the allergens depend on the manufacturer's label, to be checked",
          "producto compuesto: los alérgenos dependen de la etiqueta del fabricante, por comprobar"),
+    _MOTIVO_LAVORAZIONE:
+        ("preparation that usually adds ingredients (breading, batter, frying, au gratin, marinade, glaze, "
+         "butter or cheese finish, spices): check what was added",
+         "elaboración que suele añadir ingredientes (empanado, rebozado, fritura, gratinado, marinado, glaseado, "
+         "mantecado, especias): comprobar qué se ha añadido"),
+    _MOTIVO_TROPPE_VOCI:
+        ("list in brackets too long (over 30 items): not read as a declared composition, check by hand",
+         "lista entre paréntesis demasiado larga (más de 30 elementos): no se lee como composición declarada, "
+         "comprobar a mano"),
     _MOTIVO_SOLO_NOME:
         ("dish name only, without ingredients: the actual recipe may contain other allergens",
          "solo el nombre del plato, sin ingredientes: la elaboración real puede llevar otros "
@@ -1538,6 +1575,19 @@ def _paneer_con_parola_ignota(nome):
 # verificare» degli allergeni, la chiusura degli elenchi tra parentesi e quindi i bollini dieta.
 _RE_LETTERA = re.compile(r"[a-zàâäèéêëìîïòóôöùûüç]")
 _RE_USO_VOCE = re.compile(r"\b(?:per|for)\b[^,;()/\[\]]*")
+# verifica interna #871, giro 3 (N6): le parole si leggono con TUTTE le lettere latine (ñ, á, ú, ß, ø…: «mazapán»,
+# «zamburiñas» sono una parola, non «mazap» + «n»); una parola con una lettera NON latina (cirillico, cinese,
+# lettere a larghezza piena «ｎａａｎ») non è mai spiegata: «riso хлеб» resta da verificare.
+_LETTERE_LATINE_ESTESE = "".join(c for c in map(chr, list(range(0xDF, 0x250)) + list(range(0x1E00, 0x1F00)))
+                                 if c.isalpha() and c.islower())
+_RE_PAROLA_CONTROLLO = re.compile("[a-z" + re.escape(_LETTERE_LATINE_ESTESE) + "]+")
+_RE_PAROLA_UNICODE = re.compile(r"[^\W\d_]+")
+
+
+def _parole_non_latine(testo):
+    """Le parole del testo con almeno una lettera non latina (alfabetica e fuori da a-z e Latin-1/Extended)."""
+    return [w for w in _RE_PAROLA_UNICODE.findall(testo)
+            if any(c.isalpha() and not ("a" <= c <= "z" or c in _LETTERE_LATINE_ESTESE) for c in w)]
 
 
 def _flessioni(*radici):
@@ -1551,82 +1601,192 @@ def _flessioni(*radici):
     return out
 
 
-# articoli, preposizioni, congiunzioni, negazioni (it, en, es)
+# articoli, preposizioni, congiunzioni, negazioni (it, en, es). Giro 3 (X5): ogni parola si controlla, anche di
+# una o due lettere; passano solo queste (e le unità di _PAROLE_DA_SALTARE): «se» («acqua (se salamoia)»), «è»,
+# «s» del genitivo inglese («Peychaud's»), «po» («un po' di»), «no» («no gluten»).
 _PAROLE_FUNZIONE = frozenset(
     {"a", "ad", "al", "allo", "alla", "ai", "agli", "alle", "all", "col", "coi", "con", "da", "dal", "dallo",
      "dalla", "dai", "dagli", "dalle", "dall", "in", "nel", "nello", "nella", "nei", "negli", "nelle", "nell",
      "su", "sul", "sullo", "sulla", "sui", "sugli", "sulle", "sull", "per", "tra", "fra", "o", "od", "ed",
      "oppure", "ovvero", "senza", "non", "come", "tipo", "es", "circa", "simile", "simili", "più", "meno",
      "ben", "molto", "poco", "anche", "solo", "sott", "sotto", "of", "and", "or", "with", "for", "to",
-     "de", "del", "el", "los", "las", "y", "sin", "en", "con", "le", "les", "et", "au", "aux"})
-# qualificatori: stato, lavorazione, forma, colore, taglia, uso, grado, denominazione
-_QUALIFICATORI = frozenset(
-    _flessioni("fresc", "secc", "crud", "cott", "tritat", "macinat", "grattugiat", "tostat", "affumicat",
-                 "salat", "morbid", "fredd", "cald", "tiepid", "liquid", "sgusciat", "pastorizzat", "strapazzat", "fritt", "bollit", "less", "grigliat", "gratinat", "marinat", "stagionat",
-                 "matur", "invecchiat", "novell", "biologic", "pur", "scremat", "magr", "condensat",
-                 "chiarificat", "montat", "filtrat", "gassat", "spezzat", "pestat", "schiacciat", "sbucciat",
-                 "tagliat", "disidratat", "essiccat", "frullat", "rimacinat", "raffinat", "grezz", "semplic", "ammollat",
-                 "rinfrescat", "attiv", "sciolt", "fus", "aromatizzat", "speziat", "dolcificat",
-                 "lavat", "pulit", "spellat", "sfilettat", "eviscerat", "deliscat", "decorticat", "pregiat",
-                 "selezionat", "intier", "abbondant", "facoltativ", "opzional", "sottil", "spess", "lung",
-                 "cort", "gross", "dorat", "scur", "chiar", "ambrat", "biond", "giall", "ross",
-                 "ner", "bianc", "vegan", "intat", "fermentat", "precott")
-    | {"intero", "intera", "interi", "intere", "dolce", "dolci", "integrale", "integrali", "naturale",
-       "naturali", "vegetale", "vegetali", "solubile", "istantaneo", "liscio", "liscia", "frizzante", "verde",
-       "verdi", "rosa", "blu", "grande", "grandi", "fine", "fini", "mini", "extra", "extravergine", "vergine",
-       "evo", "light", "tenero", "tenera", "duro", "dura", "forte", "debole", "forza", "categoria", "qualità",
-       "piccolo", "piccola", "piccoli", "piccole", "arrosto", "lessato", "media", "medio", "medi", "medie",
-       "bio", "dop", "igp", "doc", "docg", "stg", "km", "zero"}
-    # forma, pezzatura e uso
-    | {"cubetti", "cubetto", "cubi", "cubo", "dadini", "julienne", "listarelle", "rondelle", "striscioline",
-       "pezzetti", "pezzettini", "scaglie", "fiocchi", "polvere", "grani", "chicchi", "granella", "trancio",
-       "tranci", "bastoncini", "spicchi", "fettina", "pezzatura", "guarnizione", "decorazione", "finitura",
-       "frittura", "friggere", "ungere", "spolverare", "servire", "gusto", "piacere", "temperatura",
-       "ambiente", "variante", "giornata", "w"}
-    # altre parole di stato, misura, metodo e allevamento trovate tra i 1641 ingredienti di produzione
-    | _flessioni("ghiacciat", "selvatic", "sbriciolat", "affettat", "sbollentat", "scolat", "drenat", "dissalat",
-                 "spezzettat", "disossat", "sbattut", "arrostit", "trattat", "imbottigliat", "allevat",
-                 "tond", "dens", "cremos", "neutr", "iodat", "torbat", "cors", "estiv", "glutinos", "diastasic",
-                 "nixtamalizzat", "ristrett", "corpos", "piccant", "croccant", "perlat", "sferic", "classic",
-                 "amar", "mist", "trafilat")
-    | {"alto", "alta", "oleico", "fino", "velo", "allevamento", "terra", "aperto", "camicia", "scatola", "fogli",
-       "foglio", "pellet", "alfa", "grassi", "estratto", "minerale", "mineralizzata", "clorata", "giovane",
-       "brut", "overproof", "proof", "single", "origin", "marino", "pelato", "pelata", "pelate", "sodo",
-       "sodi", "sode", "tostatura", "appena", "almeno", "anni",
-       "mesi", "giorni", "min", "minuti", "ore", "cm", "diametro", "peso", "vol", "dose", "indicativa",
-       "doppio", "doppia", "spalmabile", "riccia", "lamelle", "ritagli", "gambi", "stellato", "fondente",
-       "brick", "sodio", "potassio", "extrafine", "bronzo", "mezzi", "mezze", "semi", "mare", "sciroppo",
-       "ammostamento", "risciacquo", "birrificazione", "sparging", "diluizione", "supporto", "tourage",
-       "tourrage", "washed", "pregelatinizzati", "pregelatinizzato", "grossolanamente", "raffermo", "raffermi",
-       "picco", "taglio", "muscolo", "ricetta", "ricettario", "tds", "ii", "iii", "specialty", "vaccino",
-       "vaccina", "vaccini", "vaccine",
-       # ruolo dell'ingrediente nella ricetta («Senape (opzionale, stabilizzante)»): come voce a sé
-       # «stabilizzante» resta un prodotto composto (_TESTE_COMPOSTO)
-       "stabilizzante", "addensante", "emulsionante"}
-    # denominazioni, varietà, ceppi e codici che QUALIFICANO un ingrediente già riconosciuto (DOP, cultivar,
-    # luppoli, malti, lieviti di birra, categorie dei distillati), trovati tra gli ingredienti di produzione.
-    # Da soli non rendono riconosciuto niente (la voce deve avere comunque un ingrediente noto, vedi
-    # _riconosciuto); nessuna è un ingrediente a sé. Gli animali («di gallina», «di bufala») NON ci sono.
-    | {"reggiano", "padano", "romano", "sardo", "siciliano", "sicilia", "calabrese", "toscano", "napoletano",
-       "belga", "irlandese", "greco", "bronte", "digione", "taggiasche", "gaeta", "arborio", "carnaroli",
-       "basmati", "cannellini", "borlotti", "shiitake", "sultanina", "chianina", "modena", "pantelleria",
-       "cetara", "mazara", "castelluccio", "piennolo", "arabica", "cascade", "citra", "saaz", "mosaic",
-       "amarillo", "fuggles", "magnum", "hallertau", "hallertauer", "mittelfrüh", "goldings", "east", "kent",
-       "styrian", "nobile", "pale", "pilsner", "crystal", "special", "monaco", "munich", "vienna", "carafa",
-       "caramunich", "carapils", "ale", "lager", "saison", "weizen", "witbier", "belgian", "german",
-       "american", "wyeast", "wlp", "us", "weyermann", "brettanomyces", "saccharomyces", "pastorianus",
-       "london", "vsop", "vs", "tawny", "reposado", "blended", "islay", "lbg", "podolico", "fossa", "veraci",
-       "romaneschi", "cinese", "americano", "botanico", "spada",
-       # piante da cui vengono un olio, uno zucchero o un miele, solo come qualificatore («olio di girasole»,
-       # «zucchero di canna», «miele millefiori»): da sole restano da verificare
-       "girasole", "canna", "palma", "agave", "millefiori", "fior", "fiori"}
-    # parole scritte da sostituzioni che NON riconoscono (_RE_FF_NON_RICONOSCE, _FF_NON_RICONOSCE), che sono
-    # qualificatori: «scozzese» → «scozia» (provenienza), «nuovo» → «nv», «semolato» → «granulato»
-    | {"scozia", "nv", "granulato"}
-    # inglese e spagnolo, i più comuni nelle ricette
-    | {"fresh", "dried", "dry", "ground", "whole", "raw", "smoked", "sweet", "virgin", "dark", "white", "red",
-       "black", "green", "small", "large", "chopped", "minced", "sliced", "unsalted", "salted", "seco", "seca",
-       "molido", "molida", "entero", "entera", "blanco", "blanca", "negro", "negra", "rojo", "roja"}
+     "de", "del", "el", "los", "las", "y", "sin", "en", "con", "le", "les", "et", "au", "aux",
+     "se", "è", "s", "po", "no"})
+
+# QUALIFICATORI NEUTRI (verifica interna #871, giro 3, N4). Una parola sta qui SOLO se, accanto a qualunque
+# ingrediente (anche a una verdura: «zucchine …»), non può sottintendere un altro ingrediente: descrive lo stato,
+# la forma, il colore, la taglia, il ruolo o la denominazione di ciò che è nominato. Ogni gruppo ha il suo
+# perché. Le parole che possono sottintendere un ingrediente (gratinato, dorato, fritto, croccante, marinato,
+# speziato, impanato, glassato, mantecato, in pastella, caramellato, laccato…) NON sono qui: vedi
+# _RE_LAVORAZIONE_DA_VERIFICARE più sotto e _QUALIFICATORI_TOLTI (con il perché di ognuna).
+_GRUPPI_QUALIFICATORI = (
+    ("stato", "stato fisico, temperatura, freschezza o maturazione dello stesso ingrediente: nessuna aggiunta "
+              "(«misto»: miscela di ciò che è nominato, la categoria decide; «pesce misto», «fritto misto» hanno le "
+              "regole dei generici)",
+     _flessioni("fresc", "freschissim", "secc", "crud", "matur", "novell", "fredd", "cald", "tiepid",
+                "liquid", "morbid", "intier", "intat", "ghiacciat", "dens", "fus", "sciolt", "pastorizzat",
+                "gassat", "tond", "neutr", "estiv", "glutinos", "corpos", "ristrett", "sferic", "classic", "amar", "mist",
+                "pur", "semplic", "pregiat", "selezionat")
+     | {"intero", "intera", "interi", "intere", "liscio", "liscia", "frizzante", "naturale", "naturali",
+        "tenero", "tenera", "duro", "dura", "giovane", "raffermo", "raffermi", "sodo", "sodi", "sode",
+        "dolce", "dolci", "brut", "spalmabile",
+        # «uva appassita»; non «appassito», che contiene «passito» (il vino: Solfiti certi)
+        "appassita", "appassite", "appassiti"}),
+    ("lavorazione_meccanica", "taglio, macinatura, pulizia o separazione dello stesso ingrediente: si toglie, "
+                              "non si aggiunge",
+     _flessioni("tritat", "macinat", "grattugiat", "sgusciat", "spezzat", "pestat", "schiacciat", "sbucciat",
+                "tagliat", "rimacinat", "spezzettat", "sbriciolat", "affettat", "spellat", "sfilettat",
+                "eviscerat", "deliscat", "decorticat", "disossat", "sbattut", "lavat", "pulit", "scolat",
+                "drenat", "filtrat", "trafilat", "perlat", "scremat", "magr", "raffinat", "grezz", "montat")
+     | {"pelato", "pelata", "pelate", "grossolanamente", "integrale", "integrali"}),
+    ("trattamento", "calore, acqua, fumo, aria o tempo, senza un ingrediente in più (un liquido diverso "
+                    "dall'acqua o un grasso vanno dichiarati)",
+     _flessioni("cott", "tostat", "affumicat", "bollit", "less", "grigliat", "sbollentat", "dissalat",
+                "ammollat", "disidratat", "essiccat", "stagionat", "invecchiat", "torbat", "nixtamalizzat",
+                "condensat", "salat", "iodat", "trattat", "imbottigliat", "attiv", "diastasic")
+     | {"lessato", "pregelatinizzati", "pregelatinizzato", "tostatura", "minerale", "mineralizzata",
+        "clorata", "washed"}),
+    ("colore", "colore naturale della varietà o grado di tostatura; un colorante o un inchiostro si nomina "
+               "(«nero di seppia» dà i Molluschi da sé)",
+     _flessioni("scur", "chiar", "ambrat", "biond", "giall", "ross", "ner", "bianc")
+     | {"verde", "verdi", "rosa", "blu"}),
+    ("forma", "forma, taglia o pezzatura",
+     _flessioni("sottil", "spess", "lung", "cort", "gross")
+     | {"grande", "grandi", "fine", "fini", "fino", "mini", "extra", "extrafine", "piccolo", "piccola",
+        "piccoli", "piccole", "media", "medio", "medi", "medie", "doppio", "doppia", "alto", "alta", "mezzi",
+        "mezze", "cubetti", "cubetto", "cubi", "cubo", "dadini", "julienne", "listarelle", "rondelle",
+        "striscioline", "pezzetti", "pezzettini", "scaglie", "fiocchi", "polvere", "grani", "chicchi",
+        "granella", "trancio", "tranci", "bastoncini", "spicchi", "fettina", "pezzatura", "lamelle", "ritagli",
+        "gambi", "riccia", "fogli", "foglio", "pellet", "brick", "camicia", "scatola", "velo", "semi",
+        "stellato", "estratto", "sciroppo", "bronzo"}),
+    ("grado", "grado, categoria, forza o classe dello stesso ingrediente",
+     {"forte", "debole", "forza", "categoria", "qualità", "extravergine", "vergine", "evo", "oleico", "alfa",
+      "overproof", "proof", "single", "origin", "specialty", "vsop", "vs", "ii", "iii", "hm", "lm"}),
+    ("ruolo", "ruolo o uso dell'ingrediente nominato nella ricetta, non un ingrediente («stabilizzante» da solo "
+              "resta un prodotto composto, _TESTE_COMPOSTO)",
+     _flessioni("facoltativ", "opzional", "abbondant")
+     | {"guarnizione", "decorazione", "finitura", "friggere", "ungere", "spolverare", "servire", "gusto",
+        "piacere", "temperatura", "ambiente", "variante", "giornata", "supporto", "dose", "indicativa",
+        "ricetta", "ricettario", "picco", "taglio", "muscolo", "stabilizzante", "addensante",
+        "emulsionante"}),
+    ("misura", "misura, tempo o fase di lavorazione (anche della birra)",
+     {"anni", "mesi", "giorni", "min", "minuti", "ore", "cm", "diametro", "peso", "vol", "tds", "km", "zero",
+      "w", "appena", "almeno", "riposo", "ammostamento", "risciacquo", "birrificazione", "sparging",
+      "diluizione", "tourage", "tourrage", "sodio", "potassio"}),
+    ("origine", "origine, certificazione, metodo di allevamento o specie del latte (il latte resta Latte)",
+     _flessioni("biologic", "allevat", "selvatic", "cors")
+     | {"bio", "dop", "igp", "doc", "docg", "stg", "allevamento", "terra", "aperto", "marino", "vaccino",
+        "vaccina", "vaccini", "vaccine", "reggiano", "padano", "romano", "sardo", "siciliano", "sicilia",
+        "calabrese", "toscano", "napoletano", "belga", "irlandese", "greco", "bronte", "digione", "modena",
+        "pantelleria", "cetara", "mazara", "castelluccio", "piennolo", "london", "islay", "fossa", "cinese",
+        "americano", "belgian", "german", "american", "romaneschi", "east", "kent", "styrian", "us",
+        "reposado", "blended", "lbg", "botanico", "spada", "nobile"}),
+    ("varieta", "varietà, cultivar, razza o ceppo dell'ingrediente nominato (luppoli e lieviti: nessun "
+                "allergene)",
+     {"taggiasche", "gaeta", "arborio", "carnaroli", "basmati", "cannellini", "borlotti", "shiitake",
+      "sultanina", "chianina", "podolico", "veraci", "arabica", "cascade", "citra", "saaz",
+      "mosaic", "amarillo", "fuggles", "hallertau", "hallertauer", "mittelfrüh", "goldings", "special",
+      "wyeast", "wlp", "brettanomyces", "saccharomyces", "pastorianus"}),
+    ("pianta", "pianta da cui viene un olio, uno zucchero o un miele, solo come qualificatore (da sola resta da "
+               "verificare)",
+     {"girasole", "canna", "palma", "agave", "millefiori", "fior", "fiori"}),
+    ("sostituzione", "parole scritte da sostituzioni che NON riconoscono (_RE_FF_NON_RICONOSCE, "
+                     "_FF_NON_RICONOSCE): provenienza, annata, granulometria",
+     {"scozia", "nv", "granulato"}),
+    ("estero", "gli stessi gruppi in inglese e spagnolo",
+     {"fresh", "dried", "dry", "ground", "whole", "raw", "smoked", "sweet", "virgin", "dark", "white", "red",
+      "black", "green", "small", "large", "chopped", "minced", "sliced", "unsalted", "salted", "seco", "seca",
+      "molido", "molida", "entero", "entera", "blanco", "blanca", "negro", "negra", "rojo", "roja"}),
+)
+_QUALIFICATORI = frozenset(p for _g, _m, parole in _GRUPPI_QUALIFICATORI for p in parole)
+# Tolte dall'elenco neutro nel giro 3 (N4), ognuna con il perché: possono sottintendere un ingrediente. Ora sono
+# parole da spiegare come le altre (la voce resta «da verificare»); quelle di _RE_LAVORAZIONE_DA_VERIFICARE
+# rendono la voce da verificare anche se un'altra regola le copre («melanzane impanate»: Glutine certo e da
+# verificare, l'impanatura ha spesso uovo).
+_QUALIFICATORI_TOLTI = {
+    "gratinat": "gratinatura: formaggio, pangrattato, burro, besciamella",
+    "dorat": "dorato in padella o al forno: burro, panatura, uovo («cipolla dorata» resta da verificare)",
+    "fritt": "fritto: pastella o infarinatura, olio di frittura condiviso",
+    "frittura": "frittura: pastella o infarinatura",
+    "croccant": "croccante: panatura, granella, zucchero; «croccante» è anche un dolce (mandorle, arachidi)",
+    "marinat": "marinatura: vino, salsa di soia, yogurt, senape",
+    "speziat": "miscela di spezie: senape, sedano, glutine secondo marca",
+    "aromatizzat": "aroma non dichiarato",
+    "dolcificat": "dolcificante non dichiarato (latte condensato, miele)",
+    "strapazzat": "strapazzato: uova, burro, latte",
+    "frullat": "frullato: latte o yogurt («frullato» è anche la bevanda)",
+    "chiarificat": "chiarifica dei brodi con albume; vini chiarificati con albume, caseina, colla di pesce",
+    "fermentat": "fermentato: salamoie con salsa di pesce o gamberi (kimchi), koji",
+    "rinfrescat": "lievito madre rinfrescato con farina",
+    "precott": "prodotto industriale precotto: composizione da etichetta",
+    "arrostit": "arrostito: burro, strutto, grasso di cottura",
+    "arrosto": "arrosto: burro, strutto, fondo di cottura, vino",
+    "cremos": "cremoso: panna, burro, formaggio",
+    "piccant": "piccante: senape, salse piccanti composte",
+    "light": "versione alleggerita: composizione da etichetta",
+    "solubile": "solubile (caffè, cacao): spesso con latte in polvere o lecitina di soia",
+    "istantaneo": "prodotto istantaneo: composizione da etichetta (purè con latte)",
+    "vegetale": "versione vegetale di un prodotto animale: soia, frutta a guscio, avena",
+    "vegetali": "come «vegetale»",
+    "vegan": "prodotto vegano: soia, frutta a guscio, glutine secondo marca",
+    "grassi": "grassi non dichiarati (burro, strutto)",
+    "fondente": "da solo è il cioccolato fondente (latte e soia secondo marca) o la glassa fondente",
+    "mare": "«di mare» sottintende pesce o molluschi («sale/acqua di mare» restano spiegati)",
+    "pale": "malto (orzo) o birra «pale ale»: Glutine",
+    "pilsner": "malto pilsner o birra: Glutine",
+    "crystal": "malto crystal: Glutine",
+    "monaco": "malto Monaco: Glutine",
+    "munich": "malto Munich: Glutine",
+    "vienna": "malto Vienna: Glutine",
+    "carafa": "malto Carafa: Glutine",
+    "caramunich": "malto Caramunich: Glutine",
+    "carapils": "malto Carapils: Glutine",
+    "weyermann": "malteria: da solo nomina un malto (Glutine)",
+    "ale": "birra ale: Glutine",
+    "lager": "birra lager: Glutine",
+    "saison": "birra saison: Glutine",
+    "weizen": "birra di frumento: Glutine",
+    "witbier": "birra di frumento: Glutine",
+    "tawny": "Porto tawny: vino, Solfiti",
+    "magnum": "anche un gelato di marca (Latte) o un formato di bottiglia di vino",
+}
+# lavorazioni che di solito AGGIUNGONO ingredienti: la voce che le nomina resta «da verificare» anche se un'altra
+# regola copre la parola («impanat» e «pastell» danno già il Glutine: l'uovo dell'impanatura no). «al burro»
+# non serve qui: «burro» dà già il Latte certo.
+_RE_LAVORAZIONE_DA_VERIFICARE = re.compile(
+    r"\b(?:gratin\w*|dorat[oaie]|fritt[oaie]|frittur\w*|croccant[ei]|marinat\w*|speziat\w*|impanat\w*|"
+    r"panat\w*|infarinat\w*|pastell\w*|glassat\w*|mantecat\w*|caramellat\w*|caramellizzat\w*|laccat\w*|"
+    r"aromatizzat\w*|dolcificat\w*|strapazzat\w*|arrost\w*)\b")
+# N1 (prezzo, giro 3): parole che il motore spiega SOLO in un contesto che ne chiarisce il senso
+#   - «schiuma/germogli/stecca di X», «X in stecca»: forma dell'ingrediente nominato (da soli no: «germogli»
+#     possono essere di soia, «stecca» di cioccolato);
+#   - «(impasto)» da solo tra parentesi: il ruolo («zucchero (impasto)»); «vecchio impasto» resta da verificare;
+#   - «vaniglia di Tahiti»: origine della vaniglia;
+#   - «latte/ricotta/yogurt di pecora»: la specie del latte (il Latte resta certo); «formaggio di pecora» resta da
+#     verificare come «formaggio di capra» (caglio);
+#   - «sale/acqua di mare», «brodo vegetale» (vedi _QUALIFICATORI_TOLTI: «mare», «vegetale»).
+_RE_CONTESTO_SPIEGATO = re.compile(
+    r"\b(?:schium[ae]|germogl[io]|stecc(?:a|he))\s+(?:di|d')\s*(?=[a-zàâäèéêëìîïòóôöùûüç])|\bin\s+stecc(?:a|he)\b|"
+    r"\(\s*impasto\s*\)|\bvaniglia\s+(?:di\s+|del\s+)?tahiti\b|"
+    r"\b(?:latte|ricotta|yogurt)\s+(?:di\s+)?pecora\b|\b(?:sale|acqua)\s+(?:di\s+)?mare\b|"
+    # «brodo vegetale» (sedano possibile da «brodo»): qui «vegetale» dice di cosa è fatto il brodo, non sostituisce
+    # un prodotto animale come in «latte/panna/burro vegetale»
+    r"\bbrod[oi]\s+vegetal[ei]\b")
+_TESTE_DI = frozenset(("schiuma", "schiume", "germoglio", "germogli", "stecca", "stecche"))
+# parole tolte dai neutri che, nella STESSA voce di un ingrediente che le spiega, non sottintendono altro: i nomi di
+# malti, stili e ceppi accanto a «malto/lievito/birra» («Malto Pilsner», «Lievito Lager», «Lievito Weizen»: il
+# Glutine viene dal malto), «magnum» accanto a «luppolo», «rinfrescato» accanto a «lievito madre» (la farina c'è
+# già: Glutine certo), «fondente» accanto a «cioccolato/cacao/copertura» (le regole del cioccolato restano),
+# «chiarificato» accanto a «burro» (burro fuso senza siero, nessuna aggiunta), «tawny» accanto a «porto».
+_SPIEGATE_ACCANTO = (
+    (frozenset(("malto", "malti", "lievito", "lieviti", "birra", "birre")),
+     frozenset(("pale", "pilsner", "crystal", "monaco", "munich", "vienna", "carafa", "caramunich", "carapils",
+                "weyermann", "ale", "lager", "saison", "weizen", "witbier"))),
+    (frozenset(("luppolo", "luppoli")), frozenset(("magnum",))),
+    (frozenset(("madre",)), frozenset(("rinfrescato", "rinfrescata", "rinfrescati", "rinfrescate"))),
+    (frozenset(("cioccolato", "cioccolata", "cioccolati", "cacao", "copertura")), frozenset(("fondente", "fondenti"))),
+    (frozenset(("burro",)), frozenset(("chiarificato",))),
+    (frozenset(("porto",)), frozenset(("tawny",))),
 )
 _PAROLE_NON_INGREDIENTE = _PAROLE_FUNZIONE | _QUALIFICATORI
 
@@ -1646,12 +1806,27 @@ _REGEX_COPERTURA = tuple(re.compile(p) for ps in _MAPPA_PAROLA.values() for p in
     + (_RE_PAROLE_STRANIERE,) + tuple(r for _f, r, _v in _GENERICI)
 
 
+# verifica interna #871, giro 3 (N5): un ingrediente noto spiega una parola solo se la parola è la sua radice più
+# una DESINENZA FLESSIVA (elenco chiuso: italiano o/a/i/e, -hi/-he dopo c e g, -io/-ia/-ie, à/è accentate;
+# inglese -s/-es; spagnolo -s/-es/-as/-os). Tutto il resto («risoni», «gingerbread», «coccoli», «fragolino»,
+# «pollock», «teaspoon») è una parola diversa: ignota, salvo che un'altra regola la spieghi.
+_DESINENZE_FLESSIVE = frozenset(("", "o", "a", "i", "e", "hi", "he", "io", "ia", "ie", "à", "è", "s", "es", "as",
+                                 "os"))
+
+
+def _forma_flessa(testo, fine):
+    """Vero se le lettere che seguono la radice (che finisce a `fine`) fino alla fine della parola sono una
+    desinenza flessiva."""
+    m = _RE_PAROLA_CONTROLLO.match(testo, fine)
+    return (m.group(0) if m else "") in _DESINENZE_FLESSIVE
+
+
 def _parole_non_riconosciute(nome):
     """Le parole significative della voce che il motore NON spiega (vedi sopra), nell'ordine; [] = ogni parola
     è spiegata. Lavora sul testo normalizzato (dopo ambigui e sostituzioni), parola per parola. Costo lineare
     nella lunghezza (A2): ogni corrispondenza segna le parole che tocca, trovate per bisezione."""
     testo, _ambigui, _sost, tratti = _normalizza_con_parole(nome, traccia=True)
-    parole = [(m.start(), m.end(), m.group(0)) for m in _RE_PAROLA_VOCE.finditer(testo)]
+    parole = [(m.start(), m.end(), m.group(0)) for m in _RE_PAROLA_CONTROLLO.finditer(testo)]
     inizi = [a for a, _b, _p in parole]
     coperta = bytearray(len(parole))
 
@@ -1672,18 +1847,29 @@ def _parole_non_riconosciute(nome):
         for m in rx.finditer(testo):
             _copri(m.start(), m.end())
     for a, _b, p in parole:             # ingrediente semplice noto che comincia a questa parola
-        noto = next((r for r in _NOTI_PER_INIZIALE.get(p[0], ()) if testo.startswith(r, a)), None)
+        noto = next((r for r in _NOTI_PER_INIZIALE.get(p[0], ()) if testo.startswith(r, a)
+                     and _forma_flessa(testo, a + len(r))), None)
         if noto:
             _copri(a, a + len(noto))
+    for m in _RE_CONTESTO_SPIEGATO.finditer(testo):     # parole spiegate solo in un contesto (giro 3)
+        _copri(m.start(), m.end())
+    presenti = {p for _a, _b, p in parole}
+    for teste, spiegate in _SPIEGATE_ACCANTO:
+        if teste & presenti and (teste != {"madre"} or "lievito madre" in testo):
+            for i, (_a, _b, p) in enumerate(parole):
+                if p in spiegate:
+                    coperta[i] = 1
     # «per …»: l'uso, non la composizione («sale per la salsa», «farina per l'impasto», «olio per friggere»),
     # fino alla prima virgola, parentesi o barra
     for m in _RE_USO_VOCE.finditer(testo):
         _copri(m.start(), m.end())
     for a, b in tratti:                 # le parole scritte da una sostituzione che riconosce (solo quelle)
         _copri(a, b)
+    # giro 3 (X5): nessun limite di lunghezza, passano solo le parole degli elenchi chiusi; (N6) le parole con
+    # lettere non latine non sono mai spiegate
     return [p for i, (_a, _b, p) in enumerate(parole)
-            if not coperta[i] and len(p) >= 2 and p not in _PAROLE_NON_INGREDIENTE and p not in _PAROLE_DA_SALTARE
-            and p not in _TAGLI]
+            if not coperta[i] and p not in _PAROLE_NON_INGREDIENTE and p not in _PAROLE_DA_SALTARE
+            and p not in _TAGLI] + _parole_non_latine(testo)
 
 
 def _riconosciuto(nome):
@@ -1699,6 +1885,10 @@ def _riconosciuto(nome):
     # verifica interna #871 (N1): ogni parola significativa deve essere spiegata (sostituisce la regola
     # «paneer + resto» della A1, che ne era un caso)
     if _parole_non_riconosciute(nome):
+        return False
+    # giro 3 (N4): una lavorazione che di solito aggiunge ingredienti lascia la voce da verificare; (N6) «lievito
+    # per dolci/pizza…» è un prodotto diverso dal lievito, spiegato dalla regola «per …» solo in apparenza
+    if _RE_LAVORAZIONE_DA_VERIFICARE.search(_RE_USO_VOCE.sub(" ", basso)) or _RE_LIEVITO_PER.search(basso):
         return False
     if _RE_PAROLE_STRANIERE.search(basso):
         resto = _RE_CONNETTIVI.sub(" ", _RE_PAROLE_STRANIERE.sub(" ", basso)).strip()
@@ -1717,6 +1907,9 @@ def _riconosciuto(nome):
     # taglio di carne in testa (23/12): «cosce di pollo» → «pollo», «spalla d'agnello» → «agnello»
     if len(parole) >= 3 and parole[0] in _TAGLI and parole[1] in _PREPOSIZIONI_TAGLIO:
         parole = parole[2:]
+    # giro 3: «stecca di cannella», «germogli di ravanello» → decide quello che segue (_RE_CONTESTO_SPIEGATO)
+    elif len(parole) >= 3 and parole[0] in _TESTE_DI and parole[1] in _PREPOSIZIONI_TAGLIO:
+        parole = parole[2:]
     if not parole:
         return False
     # revisore 26/12 (PR #841): un nome generico di mare non è un ingrediente semplice noto, anche se
@@ -1733,6 +1926,16 @@ def _specie_di_mare(testo):
     (_RE_MARE_GENERICO: «pesce» da solo, «pesce misto», «frutti di mare»…), resta qualcosa che dà
     Crostacei, Pesce o Molluschi. Stesso criterio per il nome del piatto e per le voci tra parentesi."""
     return bool(_certi(_RE_MARE_GENERICO.sub(" ", testo)) & {2, 4, 14})
+
+
+def _n_voci_parentesi(testo):
+    """Quante voci ci sono, in tutto, nelle parentesi del testo (minuscolo); si ferma appena supera il tetto."""
+    n = 0
+    for gruppo in _gruppi_parentesi(testo):
+        n += sum(1 for v in _RE_VOCI_PARENTESI.split(gruppo) if v.strip())
+        if n > _MAX_VOCI_PARENTESI:
+            break
+    return n
 
 
 def _composizione_esplicita(nome, famiglia=None):
@@ -1811,18 +2014,19 @@ def _generici(nome_piatto, nomi):
 # i POSSIBILI, con il motivo «citato nel procedimento: "<frase>"». Il procedimento non toglie mai nulla:
 # non cambia certi, possibili e «da verificare» degli ingredienti.
 # Due filtri, tutti e due nel senso di non aggiungere un «da verificare» falso (nel dubbio resta):
-#  1. negazioni chiare (_togli_negazioni): «senza burro», «al posto del burro», «invece della panna»,
-#     «se vuoi evitare il latte», «non aggiungere uova»: la parola negata non conta. Il tratto negato è UN
-#     nome (con articolo e «di …»: «senza farina di frumento») e prosegue solo con «né» («senza burro né
-#     latte»); si ferma alla punteggiatura e a «o», «e», «ma», «poi» e a ogni altra parola (nel dubbio la
-#     parola dopo conta: «servi senza ghiaccio o latte caldo» → Latte possibile). «senza» seguito da un verbo
-#     («senza bruciare il burro») non è una negazione dell'ingrediente. La
-#     negazione vale solo per l'ingrediente INTERO (verifica interna #871, N2): la parola negata deve dare lei
-#     l'allergene («senza grumi di farina», «senza l'aggiunta di burro», «senza dimenticarti del burro» non lo
-#     tolgono) e non deve essere seguita da un qualificatore o da un modo («non usare il burro freddo», «non
-#     aggiungere il latte tutto in una volta», «senza panna montata»: l'allergene resta possibile). «non serve» NON è una negazione
-#     (revisione interna #871, A3): «non serve il latte se usi la panna», «non serve togliere la crosta del
-#     pane», «non serve altro burro» dicono che l'ingrediente c'è o può esserci;
+#  1. negazioni in forma stretta e chiusa (_togli_negazioni; verifica interna #871, giro 3, N2bis): «senza X» a
+#     fine frase o prima di punteggiatura («Servi senza burro.», «Senza burro, ma con olio»), «al posto di/del X»,
+#     «invece di/del X», «anziché X», «se vuoi evitare X», «versione senza X» (e gli equivalenti en/es). Mai se la
+#     stessa frase contiene un verbo che reintroduce l'ingrediente (aggiungi, unisci, incorpora, versa, metti…),
+#     una condizione di tempo (finché, quando, prima, dopo, poi…), un «se … non» o un'altra negazione: «Non
+#     aggiungere le uova finché…, poi uniscile», «Senza burro la salsa non lega: aggiungine» lasciano l'allergene
+#     possibile. «non aggiungere/usare/mettere X», «niente X», «privo di X» non sono più negazioni. Il tratto negato
+#     è UN nome (con articolo e «di …»: «senza farina di frumento») e prosegue solo con «né» («senza burro né
+#     latte»); si ferma alla punteggiatura e a ogni altra parola. «senza» seguito da un verbo («senza bruciare il
+#     burro») non è una negazione dell'ingrediente. La negazione vale solo per l'ingrediente INTERO (verifica
+#     interna #871, N2): la parola negata deve dare lei l'allergene («senza grumi di farina», «senza l'aggiunta di
+#     burro» non lo tolgono) e non deve essere seguita da un qualificatore o da un modo («servi senza panna
+#     montata»: l'allergene resta possibile). «non serve» NON è una negazione (revisione interna #871, A3);
 #  2. parole del procedimento che non nominano un ingrediente (_RE_FF_PROCEDIMENTO): «sale a grana
 #     grossa», «lascia frollare», «grande come una noce», «impasta», «panetti».
 # Revisione interna #871 (A4): tolto il terzo filtro («rimando a un ingrediente già in lista» per parola o
@@ -1840,12 +2044,53 @@ _MOTIVO_PROCEDIMENTO = {"it": 'citato nel procedimento: "{frase}"',
                         "en": 'mentioned in the method: "{frase}"',
                         "es": 'citado en el procedimiento: "{frase}"'}
 _RE_FRASI = re.compile(r"(?<=[.!?;])\s+|\n+")
+# Verifica interna #871, giro 3 (N2bis): nel procedimento una menzione toglie l'allergene SOLO con forme strette e
+# chiuse. Gruppi:
+#   senza      «senza X», «without X», «sin X»: solo se dopo X la frase finisce o c'è punteggiatura («Servi senza
+#              burro.», «Senza burro, ma con olio.»). «Senza burro la salsa non lega» NON toglie;
+#   sostituisci «al posto di/del X», «invece di/del X», «anziché X», «instead of X», «en lugar/vez de X»;
+#   evita      «se vuoi/preferisci/desideri/devi evitare X», «if you want/need to avoid X»;
+#   versione   «versione senza X», «version without X», «versión sin X».
+# «non aggiungere/usare/mettere/unire X», «niente X», «privo di X» non tolgono più nulla («Non aggiungere le uova
+# finché…, poi uniscile»).
 _RE_INIZIO_NEGAZIONE = re.compile(
-    r"\b(?:senza|niente|privo\s+di|priva\s+di|privi\s+di|prive\s+di|anzich[eé]|"
-    r"(?:al\s+posto|invece)\s+(?:dell'|d'|del|dello|della|dei|degli|delle|di)|"
-    r"se\s+(?:vuoi|preferisci|desideri|devi)\s+evitare|"
-    r"non\s+(?:aggiungere|aggiungete|usare|usate|utilizzare|mettere|mettete|unire)|"
-    r"without|instead\s+of|sin|en\s+lugar\s+de|en\s+vez\s+de)(?:(?<=')|(?=\s))")
+    r"\b(?:(?P<versione>versione\s+senza|version\s+without|versi[oó]n\s+sin)|"
+    r"(?P<sostituisci>(?:al\s+posto|invece)\s+(?:dell'|d'|del|dello|della|dei|degli|delle|di)|anzich[eé]|"
+    r"instead\s+of|en\s+lugar\s+de|en\s+vez\s+de)|"
+    r"(?P<evita>se\s+(?:vuoi|preferisci|desideri|devi)\s+evitare|if\s+you\s+(?:want|need)\s+to\s+avoid)|"
+    r"(?P<senza>senza|without|sin))(?:(?<=')|(?=\s))")
+# ... e mai se la STESSA frase contiene un verbo che reintroduce l'ingrediente o una condizione di tempo. Verbi
+# di aggiunta (it, en, es), in ogni forma e con i pronomi attaccati: aggiungi/aggiunta, unisci/unire, incorpora,
+# versa (non «versione»), metti/messo, add, stir/fold/mix in, pour, put, combine, añade, agrega, echa, vierte,
+# pon. Condizioni: finché, fino, quando, prima, dopo, poi, mentre, appena, until, when, before, after, then,
+# once, while, hasta, cuando, antes, después, luego, mientras. «se … non», «if … not/n't», «si … no» sono coperti
+# dalla regola più larga qui sotto: QUALUNQUE altra negazione nella frase blocca.
+_RE_VERBO_AGGIUNTA = re.compile(
+    r"\b(?:ri)?(?:aggiung\w*|aggiunt\w*|unisc\w*|unir\w*|unit[eoai]|uniam\w*|incorpor\w*|vers(?!ion)\w*|mett\w*|"
+    r"mess[oaie]|add\w*|pour\w*|puts?|combin\w*|añad\w*|anad\w*|agreg\w*|ech[aeo]\w*|vert\w*|viert\w*|"
+    r"pon|pone\w*|poner\w*)\b|\b(?:stir|fold|mix)\s+(?:\w+\s+)?in\b")
+_RE_CONDIZIONE = re.compile(
+    r"\b(?:finch[eé]|fino|quando|prima|dopo|poi|mentre|appena|until|when|before|after|then|once|while|hasta|"
+    r"cuando|antes|despu[eé]s|luego|mientras)\b")
+# più prudente della richiesta: una seconda negazione nella frase dice che l'ingrediente serve («Il soffritto non è
+# lo stesso senza sedano», «Mai servire senza parmigiano», «Senza uova la carbonara non è carbonara»)
+_RE_ALTRA_NEGAZIONE = re.compile(r"\b(?:non|not|no|nunca|mai|never|nemmeno|neanche|neppure)\b|n't\b")
+# «senza X» seguito da una virgola toglie solo se dopo la virgola c'è un'alternativa («Senza burro, ma con olio»,
+# «senza farina di frumento, solo con amido di mais»): «Senza sedano, carota e cipolla il soffritto è povero» no
+_RE_DOPO_VIRGOLA_SENZA = re.compile(r"(?:ma|solo|soltanto|con|usando|usa|but|only|with|using|use|pero|sólo)\b")
+_PUNTI_FINE_SENZA = frozenset(".!;)")       # «Senza burro?» è una domanda, non toglie
+
+
+def _dopo_spazi(testo, i):
+    """La prima posizione da `i` che non è uno spazio (al più 40 caratteri avanti: costo limitato, A2)."""
+    pezzo = testo[i:i + 40]
+    return i + len(pezzo) - len(pezzo.lstrip())
+
+
+def _frase_reintroduce(testo):
+    """Vero se la frase (minuscolo) contiene un verbo di aggiunta, una condizione di tempo o un'altra negazione
+    (che copre anche «se … non»)."""
+    return bool(_RE_VERBO_AGGIUNTA.search(testo) or _RE_CONDIZIONE.search(testo) or _RE_ALTRA_NEGAZIONE.search(testo))
 _ARTICOLI_NEG = frozenset(("il", "lo", "la", "i", "gli", "le", "l'", "un", "una", "uno", "un'", "the", "any",
                            "el", "los", "las", "a"))
 _PREPOSIZIONI_NEG = frozenset(("di", "d'", "del", "della", "dello", "dei", "degli", "delle", "dell'", "of", "de"))
@@ -1884,14 +2129,18 @@ def _togli_negazioni(testo):
     se nega l'ingrediente intero (N2, _nega_ingrediente_intero)."""
     togli, pos = [], 0
     testo = testo.replace("’", "'")         # una volta sola (A2: prima a ogni negazione, costo quadratico)
-    for m in _RE_INIZIO_NEGAZIONE.finditer(testo):
+    inizi = list(_RE_INIZIO_NEGAZIONE.finditer(testo))
+    if not inizi or _frase_reintroduce(testo):
+        return testo                        # giro 3 (N2bis): verbo di aggiunta o condizione → nessun tratto tolto
+    for m in inizi:
         if m.start() < pos:
             continue
         tratti, stato, inizio, fine, testa = [], "inizio", None, None, None
-        seguito, chiuso = None, False
+        seguito, chiuso, punto, dopo_punto = None, False, None, None
         for w in _RE_PAROLA_NEG.finditer(testo, m.end()):
             t = w.group(0)
             if not t[0].isalnum():
+                punto, dopo_punto = t, w.end()
                 break                                  # punteggiatura: il tratto negato finisce
             if t in _CONTINUA_NEG and stato == "nome":  # «senza burro né latte»
                 tratti.append((inizio, fine, testa, t))
@@ -1917,7 +2166,11 @@ def _togli_negazioni(testo):
         elif stato == "prep" and inizio is not None:
             tratti.append((inizio, fine, testa, None))
             chiuso = True
-        for a, b, testa_t, seg in tratti:
+        # giro 3 (N2bis): «senza X» toglie solo se dopo X c'è punteggiatura o la fine della frase
+        chiusa = not m.group("senza") or (bool(tratti) and tratti[-1][3] is None and (
+            punto is None or punto in _PUNTI_FINE_SENZA
+            or (punto == "," and _RE_DOPO_VIRGOLA_SENZA.match(testo, _dopo_spazi(testo, dopo_punto)))))
+        for a, b, testa_t, seg in (tratti if chiusa else ()):
             if _nega_ingrediente_intero(testa_t, seg, testo[b:b + 40]):
                 togli.append((a, b))
         if chiuso or tratti:
@@ -2102,6 +2355,13 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
                 or _composto_ignoto(chiave)
                 or (_RE_FORMATO_PASTA.search(norm) and _RE_RIPIENO.search(norm))):
             insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_COMPOSTO, lang)})
+        elif _RE_LIEVITO_PER.search(" " + chiave + " "):        # giro 3 (N6)
+            insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_COMPOSTO, lang)})
+        elif _n_voci_parentesi(chiave) > _MAX_VOCI_PARENTESI:   # giro 3 (A2 bassa): oltre il tetto lo si dice
+            insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_TROPPE_VOCI, lang)})
+        elif (_RE_LAVORAZIONE_DA_VERIFICARE.search(_RE_USO_VOCE.sub(" ", " " + chiave + " "))
+              and not _riconosciuto(nome)):                     # giro 3 (N4)
+            insufficiente.append({"ingrediente": nome, "motivo": _traduci_motivo(_MOTIVO_LAVORAZIONE, lang)})
         elif not _riconosciuto(nome):
             insufficiente.append({"ingrediente": nome,
                                   "motivo": _traduci_motivo(_MOTIVO_SCONOSCIUTO, lang)})

@@ -7,7 +7,10 @@ tutti i 1641 nomi di ingredienti delle 1027 ricette di produzione più i casi nu
 #871 i 25 nomi dei difetti A1, A5, A6: paneer accanto a un pane, Oporto, formati di riso o mais, Madeira,
 aggiunti in fondo al corpus e rigenerati con lo stesso script da 0c3626d, voci vecchie identiche; dalla verifica
 interna #871 (N1) i 2292 nomi della classe «sostituzione o allergene accanto a una parola ignota», generati da
-tests/dati/nomi_classe_n1.py, aggiunti in fondo allo stesso modo: 6276 nomi in tutto). Il riferimento
+tests/dati/nomi_classe_n1.py, aggiunti in fondo allo stesso modo: 6276 nomi; dal terzo giro della verifica interna #871 altri 2479 nomi in fondo
+— il corpus esteso del verificatore, i nomi nuovi della classe N1, i nomi dei test del giro 3, i qualificatori tolti
+accanto a quattro verdure e le radici note con desinenze non flessive —, rigenerati da 0c3626d con le voci vecchie
+identiche: 8755 nomi). Il riferimento
 precedente (master b51ce06, #867) è sostituito: le eccezioni della #867 sono già dentro master. Il test
 non usa nessuna logica di master ricopiata: confronta il ramo con il file congelato.
 
@@ -76,6 +79,15 @@ ECCEZIONI = [
      "«martini» dentro «Martinica»: rum, distillato; resta da verificare («rhum» non è tra i noti)"),
     (r"rum agricolo della martinica", {"-12", "avviso"},
      "«martini» dentro «Martinica»: rum, distillato senza allergeni come «rum»"),
+    # verifica interna #871, terzo giro. Su master queste voci erano «da verificare» (parola non riconosciuta);
+    # ora ogni parola ha un significato certo e i bollini sono quelli dell'ingrediente equivalente
+    # N2bis: «butter» è il burro in inglese (come «eggs», «huevos»): Latte certo, bollini come «burro»;
+    # «bread and butter» come «pane e burro» (Glutine e Latte certi)
+    (r"(unsalted )?butter|bread and butter", {"avviso", "sufficiente", "vegetariano", "senza_glutine"},
+     "«butter» = burro: Latte certo, bollini come «burro»"),
+    # prezzo di N1: «stecca di …» è la forma della cannella (come «bastoncini»), da sola resta da verificare
+    (r"stecca di cannella", {"avviso", "sufficiente", "vegano", "vegetariano", "senza_glutine", "senza_lattosio"},
+     "«stecca di cannella» = cannella in stecca: bollini come «cannella»"),
 ]
 
 
@@ -140,6 +152,7 @@ def test_ogni_eccezione_serve():
 @pytest.mark.parametrize("nome,allentamento", [
     ("paneer", "-1"), ("paneer e spinaci", "senza_glutine"), ("olio di supporto", "-12"),
     ("rhum di martinica", "-12"), ("fusilli", "sufficiente"), ("barolo", "sufficiente"), ("latticello", "avviso"),
+    ("butter", "vegetariano"), ("bread and butter", "sufficiente"), ("stecca di cannella", "vegano"),
 ])
 def test_eccezione_copre_il_suo_nome(nome, allentamento):
     assert allentamento in _ammessi(nome), nome
@@ -150,6 +163,8 @@ def test_eccezione_copre_il_suo_nome(nome, allentamento):
     ("paneer paratha", "senza_glutine"), ("porto", "-12"), ("vino di porto", "-12"), ("oporto", "-12"),
     ("martini dry", "-12"), ("fusilli di riso", "sufficiente"), ("fusilli senza glutine", "senza_glutine"),
     ("torta madeira", "-12"), ("pesce misto", "-2"),
+    ("peanut butter", "sufficiente"), ("butter naan", "sufficiente"), ("stecca", "sufficiente"),
+    ("stecca di cioccolato", "vegano"), ("butterscotch", "sufficiente"),
 ])
 def test_eccezione_non_copre_i_casi_vicini(nome, allentamento):
     assert allentamento not in _ammessi(nome), nome
