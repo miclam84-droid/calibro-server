@@ -322,6 +322,11 @@ _UOVA_CERTI = {"albume", "albumi", "tuorlo", "tuorli"}
 _VOLATILI = {"gallina", "galline", "pollo", "quaglia", "quaglie", "anatra", "anatre", "oca", "oche",
              "tacchino", "tacchina", "faraona", "fagiano", "struzzo", "hen", "hens", "chicken",
              "quail", "duck", "goose", "turkey", "guinea", "pheasant", "ostrich"}
+# revisione interna #867 (D6): «uova (intere) di categoria A», «di allevamento a terra/all'aperto/
+# biologico»: categorie e metodi di allevamento delle norme di commercializzazione, che valgono per le
+# uova di gallina (Gallus gallus: Reg. UE 1308/2013, All. VII parte VI; Reg. CE 589/2008); «uova di
+# giornata» = uova fresche di gallina. Dopo «di» valgono come un volatile dell'elenco chiuso.
+_QUALIFICATORI_GALLINA = {"categoria", "allevamento", "giornata"}
 # parti e preparazioni che esistono solo per l'uovo di volatile (USDA «Egg, whole/white/yolk»)
 _FORME_AVICOLE = _UOVA_CERTI | {"intero", "intera", "interi", "intere", "whole", "yolk", "yolks",
                                 "white", "whites", "sodo", "soda", "sodi", "sode", "pastorizzato",
@@ -426,10 +431,16 @@ def _da_uova(parole, da_tabella, etichetta_n):
         return None
     if p0 in _UOVA_CERTI:
         return "uova"
-    if resto and (resto[0] in ("di", "de", "del", "della", "of") or resto[0].startswith("d'")):
-        dopo = ([resto[0][2:]] if resto[0].startswith("d'") else []) + resto[1:]
+    # 27/12 (robustezza #860): «uova cotte di seppia», «uova pastorizzate di merluzzo» davano Uova
+    # per la forma avicola («cotte», «pastorizzate») prima del «di». Le forme avicole subito dopo
+    # «uova» si saltano: se poi c'è «di X», decide X con l'elenco chiuso, come per «uova di X».
+    i = 0
+    while i < len(resto) and resto[i] in _FORME_AVICOLE:
+        i += 1
+    if i < len(resto) and (resto[i] in ("di", "de", "del", "della", "of") or resto[i].startswith("d'")):
+        dopo = ([resto[i][2:]] if resto[i].startswith("d'") else []) + resto[i + 1:]
         dopo = [w for w in dopo if w not in ("la", "il", "the", "a", "an")]
-        return "uova" if dopo and dopo[0] in _VOLATILI else None
+        return "uova" if dopo and (dopo[0] in _VOLATILI or dopo[0] in _QUALIFICATORI_GALLINA) else None
     if any(w in _VOLATILI or w in _FORME_AVICOLE for w in resto) or "bassa temperatura" in " ".join(resto):
         return "uova"
     if any(f in etichetta_n for f in _ETICHETTA_AVICOLA):

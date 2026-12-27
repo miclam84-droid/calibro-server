@@ -242,9 +242,7 @@ _CORPUS = MARE + CARNE + [
 ]
 
 
-@pytest.mark.parametrize("ingredienti", _CORPUS)
-def test_mai_meno_severo_di_master(ingredienti):
-    prima = _master(ingredienti)
-    for dopo in (deduci_dieta(ingredienti), deduci_dieta(ingredienti, nome_piatto="Piatto")):
-        for k, v in dopo.items():
-            assert not (v and not prima[k]), (ingredienti, k)
+# Il confronto «mai meno severo di master» ora è in tests/test_mai_meno_severo_master_congelato.py,
+# contro gli esiti VERI di master b51ce06 congelati in tests/dati/ (revisione interna #867, D5): la
+# copia della logica di master qui sopra (_master) usava il motore allergeni del ramo. I casi a un
+# solo ingrediente di _CORPUS sono nel corpus congelato.
