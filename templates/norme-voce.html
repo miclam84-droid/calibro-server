@@ -15,14 +15,35 @@
     <span class="badge b-stato s-{{ v.stato }}">{{ v.stato_badge }}</span>
   </div>
   {% if not v.vigenza_certa %}<p class="v-vigenza"><span data-i18n="vigenza">{{ t.vigenza }}</span>{% if t.nota_in_it %} <span data-i18n="nota_in_it">{{ t.nota_in_it }}</span>{% endif %}: <span lang="it">{{ v.vigenza }}</span></p>{% endif %}
+  {% set sc = v.scheda %}
+  {% if v.ordinanza %}
+  {# ordinanze: a chi, dove e quando si applica sempre visibili (revisore esterno 27/12 sera) #}
+  <dl class="v-ambito">
+    <dt data-i18n="destinatari">{{ t.destinatari }}</dt><dd>{{ sc.destinatari or t.non_indicato }}</dd>
+    <dt data-i18n="territorio">{{ t.territorio }}</dt><dd>{{ sc.territorio }}</dd>
+    <dt data-i18n="entrata">{{ t.entrata }}</dt><dd>{{ sc.entrata or t.non_indicato }}</dd>
+    <dt data-i18n="scadenza">{{ t.scadenza }}</dt><dd>{{ sc.scadenza or t.non_indicato }}</dd>
+  </dl>
+  {% elif sc.destinatari %}
+  <dl class="v-ambito"><dt data-i18n="destinatari">{{ t.destinatari }}</dt><dd>{{ sc.destinatari }}</dd></dl>
+  {% endif %}
   <p class="v-sintesi" lang="{{ v.sintesi_lang }}">{{ v.sintesi }}</p>
   {% if v.solo_it %}<p class="v-nota" data-i18n="solo_it">{{ t.solo_it }}</p>{% endif %}
   {% for a in v.altre %}
   <details class="v-altra"><summary>{{ a.etichetta }}</summary><p lang="{{ a.lang }}">{{ a.testo }}</p></details>
   {% endfor %}
   <details class="v-det">
-    <summary><span data-i18n="vigenza">{{ t.vigenza }}</span>{% if v.articoli %} · <span data-i18n="articoli">{{ t.articoli }}</span>{% endif %}</summary>
+    <summary><span data-i18n="scheda">{{ t.scheda }}</span></summary>
     <dl>
+      <dt data-i18n="destinatari">{{ t.destinatari }}</dt><dd>{{ sc.destinatari or t.non_indicato }}</dd>
+      <dt data-i18n="territorio">{{ t.territorio }}</dt><dd>{{ sc.territorio }}</dd>
+      <dt data-i18n="pubblicazione">{{ t.pubblicazione }}</dt><dd>{{ sc.pubblicazione or t.non_indicato }}</dd>
+      <dt data-i18n="entrata">{{ t.entrata }}</dt><dd>{{ sc.entrata or t.non_indicato }}</dd>
+      {% if sc.mostra_scadenza %}<dt data-i18n="scadenza">{{ t.scadenza }}</dt><dd>{{ sc.scadenza or t.non_indicato }}</dd>{% endif %}
+      <dt data-i18n="modificato_da">{{ t.modificato_da }}</dt><dd>{{ sc.modificato_da|join('; ') if sc.modificato_da else t.non_indicato }}</dd>
+      {% if sc.sostituito_da %}<dt data-i18n="sostituito_da">{{ t.sostituito_da }}</dt><dd>{{ sc.sostituito_da|join('; ') }}</dd>{% endif %}
+      {% if sc.sostituisce %}<dt data-i18n="sostituisce">{{ t.sostituisce }}</dt><dd>{{ sc.sostituisce|join('; ') }}</dd>{% endif %}
+      {% if sc.abrogato_da %}<dt data-i18n="abrogato_da">{{ t.abrogato_da }}</dt><dd>{{ sc.abrogato_da|join('; ') }}</dd>{% endif %}
       {% if v.articoli %}<dt data-i18n="articoli">{{ t.articoli }}</dt><dd>{{ v.articoli }}</dd>{% endif %}
       <dt><span data-i18n="vigenza">{{ t.vigenza }}</span> <span data-i18n="nota_in_it">{{ t.nota_in_it }}</span></dt><dd lang="it">{{ v.vigenza }}</dd>
       {% if v.nota_verifica %}<dt><span data-i18n="nota_verifica">{{ t.nota_verifica }}</span> <span data-i18n="nota_in_it">{{ t.nota_in_it }}</span></dt><dd lang="it">{{ v.nota_verifica }}</dd>{% endif %}
