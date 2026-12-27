@@ -573,11 +573,11 @@ def test_scheda_dell_atto_nella_voce(client):
     assert "517-sexies" in _dd(det, "A chi si applica")
     assert _dd(det, "Modificato da") == "non indicato"
     b = _voce(_html(client, "?lang=it&paese=IT"), "it-dlgs-231-2017")
-    assert _dd(b, "Modificato da") == "L. 75/2026, art. 9 (artt. 3, 8, 9, 13, 27) (dal 29/05/2026)"
+    assert _dd(b, "Modificato da") == "L. 75/2026, art. 9 (art. 3, 8, 9, 13, 27) (dal 29/05/2026)"
     assert _dd(b, "A chi si applica") == "non indicato" and _dd(b, "Pubblicazione") == "non indicato"
     assert "Scadenza" not in b                    # scadenza solo dove prevista (ordinanze)
     es = _html(client, "?lang=es&paese=ES")
-    assert _dd(_voce(es, "ES-02"), "Deroga o sustituye") == "RD 1420/2006 (desde 22/12/2022)"
+    assert _dd(_voce(es, "ES-02"), "Deroga, sustituye o modifica") == "RD 1420/2006 (desde 22/12/2022)"
     assert _dd(_voce(es, "ES-09"), "Modificado por") == "RD 1021/2022 (desde 22/12/2022)"
     assert _dd(_voce(es, "ES-14"), "Derogado por") == "RD 1021/2022 (desde 22/12/2022)"
     us = _html(client, "?lang=en&paese=US")
@@ -612,7 +612,8 @@ def test_ordinanza_er_scadenza_e_pubblicazione(client):
 
 
 ITALIANO = re.compile(r"\(dal |\bdal \d|modello|vincolante|non indicato|A chi si applica|Entrata in vigore|"
-                      r"Modificato da|Abroga o sostituisce|Scheda dell|Comune di [A-Z][a-z]+ \(|pubblici esercizi")
+                      r"Modificato da|Abroga o sostituisce|Scheda dell|Comune di [A-Z][a-z]+ \(|pubblici esercizi|"
+                      r"sostituit|modificat|abrogat|\bartt\.|che ha sostituito|data della")
 
 
 @pytest.mark.parametrize("lang", ["en", "es"])
@@ -628,7 +629,8 @@ def test_en_es_nessun_frammento_italiano_nei_campi_della_scheda(client, lang, q)
         if badge:
             assert not ITALIANO.search(badge.group(1)), badge.group(1)
         h2 = re.search(r'<h2 class="v-titolo">(.*?)</h2>', b, re.S).group(1)
-        assert not ITALIANO.search(h2), h2
+        if not re.search(r'data-paese="(IT|UE)"', b):           # il nome ufficiale di un atto italiano è italiano
+            assert not ITALIANO.search(h2), h2
         for dl in re.findall(r'<dl class="v-ambito">(.*?)</dl>', b, re.S) + re.findall(r'<details class="v-det">(.*?)</details>', b, re.S):
             for dt, dd in re.findall(r'(<dt[^>]*>.*?</dt>)<dd[^>]*>(.*?)</dd>', dl, re.S):
                 if 'data-i18n="territorio"' in dt or 'lang="it"' in dd or "nota_in_it" in dt or 'data-i18n="articoli"' in dt:
@@ -658,3 +660,43 @@ def test_l75_pagina_chiusura_non_automatica(client):
     assert "La chiusura del locale non è automatica" in b and "6.000-48.000" not in b
     r = html_mod.unescape(_voce(_html(client, "?lang=it&paese=IT"), "it-dlgs-190-2006-art2"))
     assert "6.000-48.000" in r and "L. 75/2026 art. 8" in r
+
+
+
+def _det(blocco):
+    return blocco[blocco.index('<details class="v-det"'):]
+
+
+@pytest.mark.parametrize("vid", ["it-com-piano-sorrento-ord-33-2026", "it-com-napoli-epatite-2026"])
+def test_scadenza_non_indicata_anche_nella_scheda(client, vid):
+    """Mutazione della revisione interna #869: mostra_scadenza ridotto a bool(scadenza) toglieva la riga
+    dalla scheda delle ordinanze senza data. Qui si guarda solo dentro il riquadro della scheda."""
+    for lang, (etich, ni) in {"it": ("Scadenza", "non indicato"), "en": ("End date", "not stated"),
+                              "es": ("Fin de vigencia", "no indicado")}.items():
+        det = _det(_voce(_html(client, "?lang=%s&paese=IT&area=Campania" % lang), vid))
+        assert _dd(det, etich) == ni, (vid, lang)
+
+
+def test_relazioni_mostrate_nella_scheda(client):
+    it = _html(client, "?lang=it&paese=IT")
+    det = _det(_voce(it, "it-dpr-327-1980-art31"))
+    assert _dd(det, "Abrogato da") == "D.Lgs 27/2021 (dal 26/03/2021)"
+    assert '<span class="badge b-vigenza v-vigenza_controversa">Vigenza controversa</span>' in _voce(it, "it-dpr-327-1980-art31")
+    assert _dd(_det(_voce(it, "it-er-lr-9-2025")), "Abroga, sostituisce o modifica") == "L.R. 11/2003"
+    l75 = _dd(_det(_voce(it, "it-l-75-2026")), "Abroga, sostituisce o modifica")
+    assert l75 == "D.Lgs 190/2006 (art. 2) (dal 29/05/2026); D.Lgs 231/2017 (art. 3, 8, 9, 13, 27) (dal 29/05/2026)"
+    es = _html(client, "?lang=es&paese=ES")
+    assert _dd(_det(_voce(es, "ES-05")), "Deroga, sustituye o modifica") == \
+        "RD 3484/2000 (desde 22/12/2022); RD 1420/2006 (desde 22/12/2022); RD 1254/1991 (desde 22/12/2022); RD 1376/2003 (desde 22/12/2022)"
+    en = _html(client, "?lang=en&paese=IT")
+    assert _dd(_det(_voce(en, "it-dlgs-190-2006-art2")), "Amended by") == "L. 75/2026, art. 8 (from 2026-05-29)"
+
+
+def test_pubblicazione_della_legge_che_ha_sostituito_il_testo(client):
+    for lang, etich, atteso in (("it", "Pubblicazione", "14/05/2026 — data della L. 75/2026, che ha sostituito il testo"),
+                                ("en", "Published", "2026-05-14 — date of L. 75/2026, which replaced the text"),
+                                ("es", "Publicación", "14/05/2026 — fecha de la L. 75/2026, que sustituyó el texto")):
+        det = _det(_voce(_html(client, "?lang=%s&paese=IT" % lang), "it-dlgs-190-2006-art2"))
+        assert _dd(det, etich) == atteso, lang
+    det = _det(_voce(_html(client, "?lang=it&paese=IT"), "it-l-75-2026"))
+    assert _dd(det, "Pubblicazione") == "14/05/2026"

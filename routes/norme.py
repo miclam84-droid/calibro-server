@@ -144,7 +144,10 @@ T = {
     "scadenza": {"it": "Scadenza", "en": "End date", "es": "Fin de vigencia"},
     "modificato_da": {"it": "Modificato da", "en": "Amended by", "es": "Modificado por"},
     "sostituito_da": {"it": "Sostituito da", "en": "Superseded by", "es": "Sustituido por"},
-    "sostituisce": {"it": "Abroga o sostituisce", "en": "Repeals or replaces", "es": "Deroga o sustituye"},
+    "sostituisce": {"it": "Abroga, sostituisce o modifica", "en": "Repeals, replaces or amends",
+                    "es": "Deroga, sustituye o modifica"},
+    "pubblicazione_di": {"it": "data della {x}, che ha sostituito il testo", "en": "date of {x}, which replaced the text",
+                         "es": "fecha de la {x}, que sustituyó el texto"},
     "abrogato_da": {"it": "Abrogato da", "en": "Repealed by", "es": "Derogado por"},
     "non_indicato": {"it": "non indicato", "en": "not stated", "es": "no indicado"},
 }
@@ -415,11 +418,23 @@ def territorio(voce, lang):
 
 
 def atti_collegati(lista, lang):
-    """[{atto, dal}] -> ["L. 75/2026, art. 8 (dal 29/05/2026)", …]; None se non indicato nei dati."""
+    """[{atto, articoli?, dal}] -> ["D.Lgs 190/2006 (art. 2) (dal 29/05/2026)", …]; None se non indicato.
+    «art.» è la stessa abbreviazione in italiano, inglese e spagnolo: nessun frammento da tradurre."""
     if not lista:
         return None
-    return [a["atto"] + ((" (" + _l(DAL, lang).format(d=formato_data(a["dal"], lang)) + ")") if a.get("dal") else "")
+    return [a["atto"] + ((" (art. " + a["articoli"] + ")") if a.get("articoli") else "")
+            + ((" (" + _l(DAL, lang).format(d=formato_data(a["dal"], lang)) + ")") if a.get("dal") else "")
             for a in lista]
+
+
+def pubblicazione(voce, lang):
+    """Data di pubblicazione; se è quella dell'atto che ha sostituito il testo, lo dice (D.Lgs 190/2006 art. 2)."""
+    d = formato_data(voce.get("data_pubblicazione"), lang)
+    if not d:
+        return None
+    if voce.get("pubblicazione_di"):
+        d += " — " + T["pubblicazione_di"][lang].format(x=voce["pubblicazione_di"])
+    return d
 
 
 def scheda(voce, lang):
@@ -428,7 +443,7 @@ def scheda(voce, lang):
     return {
         "destinatari": _l(dest, lang) if dest else None,
         "territorio": territorio(voce, lang),
-        "pubblicazione": formato_data(voce.get("data_pubblicazione"), lang) or None,
+        "pubblicazione": pubblicazione(voce, lang),
         "entrata": formato_data(voce.get("entrata_in_vigore"), lang) or None,
         "scadenza": formato_data(voce.get("scadenza"), lang) or None,
         "mostra_scadenza": voce["obbligo"] == "ORDINANZA TEMPORANEA" or bool(voce.get("scadenza")),
