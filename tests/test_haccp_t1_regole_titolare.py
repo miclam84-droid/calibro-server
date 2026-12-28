@@ -355,6 +355,65 @@ def test_ver_q2_pulizia_salta_lo_scaduto_bloccato_e_non_aspetta(amb):
     assert _scaduti_con_hmac(amb) == 0
 
 
+# Secondo test indipendente per ciascuna (funzioni diverse, nessuna attesa di 5 s).
+
+def test_q1_bis_55p03_alzato_dal_server_una_sola_esecuzione(amb, monkeypatch):
+    """Q1: un 55P03 VERO (DO … RAISE … ERRCODE '55P03') nel corpo → 409 al primo colpo, il corpo gira
+    una volta sola (la riprova è solo per 40P01/40001), niente scritto."""
+    prepara(amb, secondo_titolare=True)
+    vero = PL._esci
+    chiamate = []
+
+    def finto(cur, uid, d, locale_id):
+        chiamate.append(uid)
+        cur.execute("DO $$BEGIN RAISE EXCEPTION 'attesa simulata' USING ERRCODE = '55P03'; END$$")
+        return vero(cur, uid, d, locale_id)
+    monkeypatch.setattr(PL, "_esci", finto)
+    prima = _impronta_dati(amb)
+    r = _post("/v1/locali/%d/esci" % A, 10)
+    assert r.status_code == 409 and r.get_json()["codice"] == "conflitto", r.get_json()
+    assert chiamate == [10] and _impronta_dati(amb) == prima
+
+
+def test_q2_bis_la_pulizia_non_aspetta_una_riga_bloccata(amb):
+    """Q2: pulisci_inviti_scaduti chiamata da sola, con lock_timeout di 1 s, mentre un'altra
+    connessione tiene uno scaduto: niente errore, niente attesa, cancella solo gli altri."""
+    prepara(amb)
+    bloccato, libero = _scaduto(amb, A, 21), _scaduto(amb, B, 22, creato_da=6)
+    blocco = amb()
+    blocco.cursor().execute("SELECT 1 FROM locale_invito WHERE id = %s FOR UPDATE", (bloccato,))
+    c = amb()
+    try:
+        cur = c.cursor()
+        cur.execute("SET lock_timeout = '1s'")
+        t0 = time.time()
+        assert PL.pulisci_inviti_scaduti(cur) == 1
+        assert time.time() - t0 < 1
+        c.commit()
+    finally:
+        c.close()
+        blocco.rollback()
+        blocco.close()
+    assert sql(amb, "SELECT id FROM locale_invito WHERE id IN (%s, %s)", (bloccato, libero)) == [(bloccato,)]
+
+
+@pytest.mark.parametrize("caso", ["ultimo_titolare", "non_trovato", "altro_titolare"])
+def test_q3_bis_ogni_rifiuto_del_corpo_pulisce_gli_scaduti(amb, caso):
+    """Q3: altri rifiuti decisi nel corpo (409 esci dell'unico titolare, 404 membro inesistente, 403
+    regola 2) cancellano gli scaduti prima del COMMIT, come il 403 dell'invito."""
+    prepara(amb, secondo_titolare=caso == "altro_titolare")
+    _scaduto(amb, A, 31)
+    _scaduto(amb, B, 32, creato_da=6)
+    if caso == "ultimo_titolare":
+        r, atteso = _post("/v1/locali/%d/esci" % B, 6), 409
+    elif caso == "non_trovato":
+        r, atteso = _post("/v1/locali/%d/membri/%d/rimuovi" % (A, 999999), 1), 404
+    else:
+        r, atteso = _rimuovi(A, 10, 1, amb), 403
+    assert r.status_code == atteso and r.get_json()["codice"] == caso, r.get_json()
+    assert _scaduti_con_hmac(amb) == 0
+
+
 # ═══════════════════ 4. scrubber di Sentry: chiavi una dentro l'altra ═══════════════════
 
 CORTA = "chiave-corta-0123456789abcdef-solo-test"                  # ≥ 32 caratteri
