@@ -26,7 +26,7 @@ DECLARE
                                 'locale_pkey', 'locale_invito_pkey', 'locale_invito_token_uq',
                                 'locale_invito_aperti_ix', 'locale_membro_pkey', 'locale_membro_attivo_uq',
                                 'locale_membro_utente_ix', 'locale_limiti_pkey'];
-    atteso      text := 'f7bde146c83e18fa1055e15e6908337d';
+    atteso      text := 'ef540076ab0c53fbd138992d2232d5fd';
     n_nodi      bigint;
     n_prodotti  bigint;
     n_presenti  int;

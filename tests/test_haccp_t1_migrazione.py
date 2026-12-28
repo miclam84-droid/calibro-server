@@ -237,9 +237,14 @@ def test_testi_dei_file():
     assert len(drop) == 4 and all("RESTRICT" in d and "IF EXISTS" not in d.upper() for d in drop)
     drop_f = re.findall(r"DROP\s+FUNCTION[^;]*;", ann, re.I)
     assert drop_f == ["DROP FUNCTION locale_almeno_un_titolare() RESTRICT;"]
-    # parole ammesse in lista chiusa: FK RESTRICT, il lucchetto e gli eventi del trigger di vincolo
-    com = (_codice_senza_commenti(SQL_COMANDO).replace("ON DELETE RESTRICT", "")
-           .replace("AND chiuso_il IS NULL FOR UPDATE;", "").replace("AFTER UPDATE OR DELETE ON locale_membro", ""))
+    # parole ammesse in lista chiusa: FK RESTRICT, il lucchetto del trigger (scrittura senza effetti
+    # sulla riga del locale, verifica interna #873 P3-b: SOLO questa istruzione, esatta) e gli eventi
+    # del trigger di vincolo
+    com = _codice_senza_commenti(SQL_COMANDO)
+    assert com.count("UPDATE locale SET id = id WHERE id = OLD.locale_id AND chiuso_il IS NULL;") == 1
+    com = (com.replace("ON DELETE RESTRICT", "")
+           .replace("UPDATE locale SET id = id WHERE id = OLD.locale_id AND chiuso_il IS NULL;", "")
+           .replace("AFTER UPDATE OR DELETE ON locale_membro", ""))
     assert not re.search(r"\b(DROP|TRUNCATE|DELETE|UPDATE|INSERT)\b", com, re.I)
     assert not re.search(r"ALTER\s+TABLE", com, re.I)
     # stessa impronta strutturale attesa nei tre file

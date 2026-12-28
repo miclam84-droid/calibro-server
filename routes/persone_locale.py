@@ -31,7 +31,17 @@
 #    all'accettazione si ricontrolla; rimozione, uscita, declassamento e cancellazione dell'account
 #    revocano i suoi inviti aperti;
 #  - chiavi: HMAC dell'email e CSRF da una chiave PROPRIA (HACCP_LOCALE_CHIAVE), non da ADMIN_SECRET,
-#    con rotazione a due chiavi (HACCP_LOCALE_CHIAVE_PRECEDENTE): vedi _chiavi_radice().
+#    con rotazione a due chiavi (HACCP_LOCALE_CHIAVE_PRECEDENTE): vedi _chiavi_radice(). Senza la
+#    chiave (o corta) tutte le rotte /v1/locali*, GET comprese, rispondono 503;
+#  - IN ATTESA DEL SÌ DEL TITOLARE, decisione (b) della verifica interna #873 — titolare con
+#    l'account BLOCCATO (utenti.attivo = FALSE): resta titolare sulla carta (conta per l'invariante
+#    «almeno un titolare» e per la chiusura, vedi _chiudi); lui riceve 401 su ogni rotta (SEC-23,
+#    auth.blocca_account / sessione); il locale continua a funzionare per gli altri membri, ciascuno
+#    nei limiti del suo ruolo; i suoi inviti aperti non si accettano finché è bloccato
+#    (_creatore_puo_ancora). Se era l'UNICO titolare, le operazioni da titolare (inviti e revoche di
+#    titolare/responsabile, cambi di ruolo, rimozione di titolare/responsabile, chiusura) non le può
+#    fare nessuno: per quelle il locale è in sola lettura. La riassegnazione del titolo è riservata
+#    all'assistenza, a mano, fuori da questo modulo: in questa PR NESSUNA rotta admin nuova.
 # ============================================================
 import hashlib
 import hmac
@@ -87,7 +97,7 @@ VINCOLO_TITOLARE = "locale_almeno_un_titolare"         # nome del vincolo del tr
 _STATI = {"autenticazione_richiesta": 401, "origine_non_ammessa": 403, "csrf_non_valido": 403,
           "ruolo_insufficiente": 403, "dati_non_validi": 400, "non_trovato": 404, "ultimo_titolare": 409,
           "gia_membro": 409, "invito_chiuso": 409, "troppi_tentativi": 429, "servizio_non_disponibile": 503,
-          "conferma_mancante": 400}
+          "conferma_mancante": 400, "conflitto": 409, "altri_titolari": 409}
 _TESTI = {
     "autenticazione_richiesta": {"it": "Accedi con il tuo account.", "en": "Sign in with your account.",
                                  "es": "Inicia sesión con tu cuenta."},
@@ -113,6 +123,15 @@ _TESTI = {
     "conferma_mancante": {"it": "Per chiudere il locale scrivi il suo nome esatto.",
                           "en": "To close the business, type its exact name.",
                           "es": "Para cerrar el local, escribe su nombre exacto."},
+    "conflitto": {"it": "Un'altra modifica allo stesso locale era in corso: niente è stato cambiato. Riprova.",
+                  "en": "Another change to the same business was in progress: nothing was changed. Try again.",
+                  "es": "Otro cambio en el mismo local estaba en curso: no se ha cambiado nada. Inténtalo de nuevo."},
+    "altri_titolari": {"it": "Il locale ha altri titolari: può chiuderlo solo l'unico titolare rimasto. Prima gli altri "
+                             "titolari escono dal locale o passano a un altro ruolo; poi potrai chiuderlo.",
+                       "en": "The business has other owners: it can be closed only by its only remaining owner. First "
+                             "the other owners leave the business or move to another role; then you can close it.",
+                       "es": "El local tiene otros titulares: solo puede cerrarlo el único titular que queda. Primero "
+                             "los demás titulares salen del local o pasan a otro rol; después podrás cerrarlo."},
 }
 
 
@@ -318,6 +337,16 @@ def _resta_un_titolare(cur, locale_id, ruolo_che_esce):
     return cur.fetchone()[0] > 1
 
 
+def _unico_titolare(cur, locale_id, uid):
+    """True se `uid` è l'UNICO titolare attivo del locale (appartenenze attive, account bloccati
+    compresi). Va chiamata col lucchetto del locale già preso."""
+    cur.execute("SELECT count(*) FILTER (WHERE user_id <> %s), count(*) FILTER (WHERE user_id = %s) "
+                "FROM locale_membro WHERE locale_id = %s AND stato = 'attivo' AND ruolo = 'titolare_osa'",
+                (int(uid), int(uid), int(locale_id)))
+    altri, io = cur.fetchone()
+    return io == 1 and altri == 0
+
+
 def blocca_locali(cur, ids):
     """IL lucchetto dell'invariante «almeno un titolare»: righe dei locali FOR UPDATE, sempre in
     ordine di id (chi ne blocca più di uno, come la cancellazione dell'account, non va in stallo con
@@ -344,7 +373,8 @@ def pulisci_inviti_scaduti(cur, limite=PULIZIA_INVITI_BLOCCO):
     """Cancella gli inviti mai usati e già scaduti (con il loro HMAC dell'email e la forma
     mascherata), a blocchi, saltando quelli che un'altra transazione sta toccando. Gli inviti usati
     restano (li cita locale_membro.invito_id) ma hanno già l'email svuotata.
-    Si esegue a ogni POST delle rotte Persone (dentro la transazione, dopo i limiti), nella
+    Si esegue a ogni POST delle rotte Persone (dentro la transazione, DOPO il corpo e prima del
+    COMMIT, anche quando il corpo rifiuta: verifica interna #873, P3-a), nella
     cancellazione di un account e con `flask pulisci-inviti-locale` (a mano o da un job: oggi
     NESSUN cron lo lancia). Le GET non scrivono (SEC-5): fra la scadenza e la prima scrittura
     l'invito scaduto resta, e la pagina lo mostra come «scaduto»."""
@@ -394,10 +424,20 @@ def _intero_id(v):
 
 # ── esecuzione delle scritture ─────────────────────────────────────────────────────────
 
+_SQLSTATE_RIPROVA = ("40P01", "40001")   # stallo rilevato, serializzazione: transazione annullata per intero
+_SQLSTATE_ATTESA = "55P03"                # lock_timeout (5 s): niente riprova, 409 pulito
+
+
 def _scrittura(corpo_fn, *args, limiti_prima=()):
     """Cornice unica dei POST: sessione → stesso sito + JSON → CSRF → transazione con
-    blocca_account come prima istruzione → limiti → corpo. I limiti (azione + limiti_prima)
-    restano consumati anche se il corpo rifiuta (punto di salvataggio): i tentativi falliti contano."""
+    blocca_account come prima istruzione → limiti → corpo → pulizia degli inviti scaduti → COMMIT.
+    I limiti (azione + limiti_prima) restano consumati anche se il corpo rifiuta (punto di
+    salvataggio): i tentativi falliti contano.
+
+    Verifica interna #873 (P3-a, stallo): se Postgres annulla la transazione per uno stallo (40P01) o
+    per serializzazione (40001), si riprova UNA volta da capo (la transazione è stata annullata per
+    intero, limiti compresi: nessun doppio effetto); al secondo fallimento, come per un lock_timeout
+    (55P03), risposta 409 «conflitto», niente scritto. Mai un 500 per la concorrenza."""
     d = request.get_json(silent=True) if request.is_json else None
     uid, sessione = _sessione()
     if not uid:
@@ -413,45 +453,69 @@ def _scrittura(corpo_fn, *args, limiti_prima=()):
         return _errore("servizio_non_disponibile")
     if not csrf_ok:
         return _errore("csrf_non_valido")
+    for tentativo in (1, 2):
+        try:
+            esito = _transazione_di_scrittura(corpo_fn, uid, d, args, limiti_prima)
+        except Exception as e:
+            codice = getattr(e, "pgcode", None)
+            if codice in _SQLSTATE_RIPROVA or codice == _SQLSTATE_ATTESA:
+                if codice in _SQLSTATE_RIPROVA and tentativo == 1:
+                    _log.warning("persone_locale: transazione annullata (SQLSTATE %s), riprovo una volta", codice)
+                    continue
+                _log.warning("persone_locale: conflitto (SQLSTATE %s, tentativo %d): 409, niente scritto",
+                             codice, tentativo)
+                return _errore("conflitto")
+            if _tabelle_mancanti(e):
+                _log.error("persone_locale: tabelle HACCP T1 mancanti (sql/haccp_t1_locale.sql non eseguito)")
+                return _errore("servizio_non_disponibile")
+            if e_vincolo_titolare(e):
+                # seconda difesa: il trigger in DB ha rifiutato il COMMIT (una via che ha saltato il
+                # controllo applicativo). Tutto annullato, anche i contatori.
+                _log.error("persone_locale: COMMIT rifiutato dal vincolo %s", VINCOLO_TITOLARE)
+                return _errore("ultimo_titolare")
+            return _interno(e)
+        if not isinstance(esito, tuple):
+            return esito                                        # rifiuto già pronto (401, 4xx del corpo, 429)
+        esito, stato, dopo = esito
+        if dopo:
+            esito.update(dopo())
+        return _ok(esito, stato)
+
+
+def _transazione_di_scrittura(corpo_fn, uid, d, args, limiti_prima):
+    """Una transazione intera. Restituisce una risposta di rifiuto oppure (esito, stato, dopo).
+    Le eccezioni di Postgres risalgono a _scrittura (riprova, 409, 503 o 500)."""
     import auth
-    dopo = None
-    try:
-        with _db.connessione() as conn:
-            cur = conn.cursor()
-            try:
-                if not auth.blocca_account(cur, uid):          # prima istruzione (SEC-23, corsa con la cancellazione)
-                    conn.rollback()
-                    return _errore("autenticazione_richiesta")
-                cur.execute("SET LOCAL lock_timeout = '5s'")
-                for nome in ("azione",) + tuple(limiti_prima):
-                    _consuma(cur, nome, uid)
-            except _Rifiuto as r:
+    with _db.connessione() as conn:
+        cur = conn.cursor()
+        try:
+            if not auth.blocca_account(cur, uid):              # prima istruzione (SEC-23, corsa con la cancellazione)
                 conn.rollback()
-                return _errore(r.codice, r.attesa)
-            pulisci_inviti_scaduti(cur)                         # DATI: niente HMAC di inviti scaduti
-            cur.execute("SAVEPOINT corpo")
-            try:
-                esito = corpo_fn(cur, uid, d, *args)
-            except _Rifiuto as r:
-                cur.execute("ROLLBACK TO SAVEPOINT corpo")
-                conn.commit()                                   # resta solo il consumo dei limiti
-                return _errore(r.codice, r.attesa)
-            stato = esito.pop("_stato", 200)
-            dopo = esito.pop("_dopo", None)
-            conn.commit()
-    except Exception as e:
-        if _tabelle_mancanti(e):
-            _log.error("persone_locale: tabelle HACCP T1 mancanti (sql/haccp_t1_locale.sql non eseguito)")
-            return _errore("servizio_non_disponibile")
-        if e_vincolo_titolare(e):
-            # seconda difesa: il trigger in DB ha rifiutato il COMMIT (una via che ha saltato il
-            # controllo applicativo). Tutto annullato, anche i contatori.
-            _log.error("persone_locale: COMMIT rifiutato dal vincolo %s", VINCOLO_TITOLARE)
-            return _errore("ultimo_titolare")
-        return _interno(e)
-    if dopo:
-        esito.update(dopo())
-    return _ok(esito, stato)
+                return _errore("autenticazione_richiesta")
+            cur.execute("SET LOCAL lock_timeout = '5s'")
+            for nome in ("azione",) + tuple(limiti_prima):
+                _consuma(cur, nome, uid)
+        except _Rifiuto as r:
+            conn.rollback()
+            return _errore(r.codice, r.attesa)
+        cur.execute("SAVEPOINT corpo")
+        try:
+            esito = corpo_fn(cur, uid, d, *args)
+        except _Rifiuto as r:
+            cur.execute("ROLLBACK TO SAVEPOINT corpo")
+            pulisci_inviti_scaduti(cur)                         # DATI: anche dopo un rifiuto
+            conn.commit()                                       # restano il consumo dei limiti e la pulizia
+            return _errore(r.codice, r.attesa)
+        # DATI: niente HMAC di inviti scaduti. DOPO il corpo (verifica interna #873, P3-a): il corpo
+        # ha già preso il lucchetto del locale e fatto le sue scritture, quindi questa transazione
+        # non aspetta più nessuno mentre tiene le righe cancellate (SKIP LOCKED: non aspetta
+        # nemmeno qui). Prima, la pulizia PRIMA del corpo cancellava un invito che un'altra
+        # transazione, già titolare del lucchetto del locale, stava per revocare → stallo.
+        pulisci_inviti_scaduti(cur)
+        stato = esito.pop("_stato", 200)
+        dopo = esito.pop("_dopo", None)
+        conn.commit()
+    return esito, stato, dopo
 
 
 def e_vincolo_titolare(e):
@@ -461,12 +525,20 @@ def e_vincolo_titolare(e):
 
 
 def _lettura(corpo_fn, *args):
-    """Cornice unica dei GET: solo sessione e SELECT, nessuna scrittura (SEC-5)."""
+    """Cornice unica dei GET: solo sessione e SELECT, nessuna scrittura (SEC-5).
+
+    Senza chiave propria valida → 503 anche qui (verifica interna #873, nota): il servizio Persone è
+    acceso o spento per intero (fail-closed, SEC-3). Prima il dettaglio rispondeva 200 e l'elenco
+    503 (gli serve la chiave per il CSRF): una pagina a metà, e la PR diceva «503 su tutte le rotte»."""
     uid, sessione = _sessione()
     if not uid:
         return _errore("autenticazione_richiesta")
     from config import DATABASE_URL
     if not DATABASE_URL:
+        return _errore("servizio_non_disponibile")
+    try:
+        _chiavi_radice()
+    except _ChiaveMancante:
         return _errore("servizio_non_disponibile")
     try:
         with _db.connessione() as conn:
@@ -795,7 +867,14 @@ def _chiudi(cur, uid, d, locale_id):
     Il locale NON si cancella (M8: la riga e il suo storico restano): chiuso_il/chiuso_da, tutte le
     appartenenze attive chiuse con stato 'locale_chiuso', inviti aperti revocati. Da quel momento
     nessuno ne è membro (404 per tutti) e non si riapre (in T1 non c'è una via per riaprirlo).
-    Conferma: il nome esatto del locale nel corpo (conferma_nome)."""
+    Conferma: il nome esatto del locale nel corpo (conferma_nome).
+
+    IN ATTESA DEL SÌ DEL TITOLARE (decisione (a), verifica interna #873): chiude SOLO l'unico
+    titolare attivo rimasto. Con più titolari → 409 «altri_titolari»: prima gli altri escono o
+    passano a un altro ruolo. Contano le appartenenze attive, anche di un titolare con l'account
+    bloccato (decisione (b): resta titolare sulla carta), quindi in quel caso la chiusura passa
+    dall'assistenza. Così un cotitolare appena entrato non chiude per sempre il locale facendo
+    uscire gli altri titolari con un solo gesto."""
     mio = _membro_o_404(cur, locale_id, uid, blocca=True)
     if mio != "titolare_osa":
         raise _Rifiuto("ruolo_insufficiente")
@@ -803,6 +882,8 @@ def _chiudi(cur, uid, d, locale_id):
     r = cur.fetchone()
     if r is None:
         raise _Rifiuto("non_trovato")
+    if not _unico_titolare(cur, locale_id, uid):
+        raise _Rifiuto("altri_titolari")
     conferma = d.get("conferma_nome")
     if not isinstance(conferma, str) or conferma.strip() != r[0]:
         raise _Rifiuto("conferma_mancante")

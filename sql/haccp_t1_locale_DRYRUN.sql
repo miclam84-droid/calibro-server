@@ -26,7 +26,7 @@ par AS (
                  'locale_pkey', 'locale_invito_pkey', 'locale_invito_token_uq',
                  'locale_invito_aperti_ix', 'locale_membro_pkey', 'locale_membro_attivo_uq',
                  'locale_membro_utente_ix', 'locale_limiti_pkey']::text[] AS relazioni,
-           'f7bde146c83e18fa1055e15e6908337d'::text AS atteso
+           'ef540076ab0c53fbd138992d2232d5fd'::text AS atteso
 ),
 impronta AS (
     SELECT (SELECT count(*) FROM nodes) AS nodi,

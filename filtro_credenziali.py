@@ -29,7 +29,8 @@
 #        qui sotto, che toglie query string e credenziali.
 # 2) Scrubber di Sentry (before_send, before_send_transaction): via la query string, via le
 #    intestazioni con credenziali, e in ogni testo dell'evento (anche le variabili locali dei frame)
-#    «mtc1_…», «minv1_…», le chiavi di servizio e le email diventano [OSCURATO]. Una transazione con
+#    «mtc1_…», «minv1_…», le chiavi di servizio, le chiavi HACCP dei locali (HACCP_LOCALE_CHIAVE e
+#    HACCP_LOCALE_CHIAVE_PRECEDENTE) e le email diventano [OSCURATO]. Una transazione con
 #    «mtc1_» o «minv1_» nell'indirizzo viene scartata.
 # ============================================================
 import re
@@ -202,14 +203,28 @@ def _contiene_token(v):
     return False
 
 
+VAR_CHIAVI_LOCALE = ("HACCP_LOCALE_CHIAVE", "HACCP_LOCALE_CHIAVE_PRECEDENTE")   # routes/persone_locale (testato)
+MIN_CHIAVE_DA_OSCURARE = 8      # sotto, una sostituzione testuale rovinerebbe l'evento (e la rotta è già 503)
+
+
+def _chiavi_locale_configurate():
+    """Valori di HACCP_LOCALE_CHIAVE e HACCP_LOCALE_CHIAVE_PRECEDENTE (verifica interna #873, nota)."""
+    import os
+    return [v for v in (os.environ.get(n) or "" for n in VAR_CHIAVI_LOCALE) if len(v) >= MIN_CHIAVE_DA_OSCURARE]
+
+
 def pulisci_evento(evento, hint=None):
     """before_send di Sentry: restituisce l'evento ripulito (mai None per gli errori: si vuole
-    sapere che è successo, senza credenziali)."""
+    sapere che è successo, senza credenziali). Oscura anche le chiavi HACCP dei locali."""
     try:
         import cifra_utils
-        chiavi = cifra_utils.chiavi_servizio_configurate()
+        chiavi = list(cifra_utils.chiavi_servizio_configurate())
     except Exception:
         chiavi = []
+    try:
+        chiavi += _chiavi_locale_configurate()
+    except Exception:
+        return None                                          # nel dubbio, niente evento
     try:
         req = evento.get("request")
         if isinstance(req, dict):

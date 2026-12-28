@@ -16,9 +16,16 @@
 --   5. locale_almeno_un_titolare() + trigger di vincolo locale_membro_titolare_tg (seconda difesa,
 --      revisione interna #873 P1): DEFERRABLE INITIALLY DEFERRED, al COMMIT rifiuta una transazione
 --      che lascia un locale aperto (chiuso_il IS NULL) senza titolare attivo. Prima di contare prende
---      lo STESSO lucchetto delle rotte (riga del locale FOR UPDATE), quindi vale anche contro due
---      transazioni concorrenti che hanno dimenticato il lucchetto. Non copre TRUNCATE (salta i
---      trigger di riga; serve il proprietario della tabella).
+--      il lucchetto sulla riga del locale (lo stesso delle rotte) con una SCRITTURA SENZA EFFETTI
+--      (UPDATE locale SET id = id), non con un semplice SELECT … FOR UPDATE (verifica interna #873,
+--      P3-b): in READ COMMITTED si comporta come FOR UPDATE (aspetta chi tiene la riga, poi il
+--      conteggio vede i suoi cambi); in REPEATABLE READ e SERIALIZABLE, se un'altra transazione
+--      confermata dopo la nostra fotografia ha già tolto un titolare dello stesso locale, il suo
+--      trigger ha scritto la riga del locale e il nostro fallisce con 40001. Un FOR UPDATE da solo
+--      non basta: Postgres dà 40001 solo se l'altra transazione ha MODIFICATO la riga, non se l'ha
+--      soltanto bloccata, e la fotografia vedrebbe ancora attivo il titolare uscito (provato: zero
+--      titolari). La scrittura non cambia nessun valore. Non copre TRUNCATE (salta i trigger di
+--      riga; serve il proprietario della tabella).
 --
 -- NESSUNA chiave esterna verso utenti(id), di proposito: cancellazione_account.py annulla tutto se
 -- trova vincoli verso utenti che non conosce, e la decisione M8 vuole che il locale e i suoi registri
@@ -50,7 +57,7 @@ DECLARE
                                 'locale_pkey', 'locale_invito_pkey', 'locale_invito_token_uq',
                                 'locale_invito_aperti_ix', 'locale_membro_pkey', 'locale_membro_attivo_uq',
                                 'locale_membro_utente_ix', 'locale_limiti_pkey'];
-    atteso      text := 'f7bde146c83e18fa1055e15e6908337d';
+    atteso      text := 'ef540076ab0c53fbd138992d2232d5fd';
     n_nodi      bigint;
     n_prodotti  bigint;
     n_presenti  int;
@@ -182,7 +189,9 @@ BEGIN
 
         -- seconda difesa dell'invariante «almeno un titolare» (le rotte e cancellazione_account lo
         -- controllano già, sotto lo stesso lucchetto): al COMMIT, per ogni riga che era un titolare
-        -- attivo, lucchetto sul locale e conteggio con una fotografia nuova (READ COMMITTED)
+        -- attivo, lucchetto sul locale con una scrittura senza effetti (in REPEATABLE READ e
+        -- SERIALIZABLE: 40001 se un'altra transazione confermata l'ha già scritta, vedi punto 5) e
+        -- conteggio (in READ COMMITTED con una fotografia nuova)
         CREATE FUNCTION locale_almeno_un_titolare() RETURNS trigger
             LANGUAGE plpgsql
             SET search_path = public, pg_catalog
@@ -191,7 +200,7 @@ BEGIN
             IF OLD.stato <> 'attivo' OR OLD.ruolo <> 'titolare_osa' THEN
                 RETURN NULL;
             END IF;
-            PERFORM 1 FROM locale WHERE id = OLD.locale_id AND chiuso_il IS NULL FOR UPDATE;
+            UPDATE locale SET id = id WHERE id = OLD.locale_id AND chiuso_il IS NULL;
             IF NOT FOUND THEN
                 RETURN NULL;
             END IF;
