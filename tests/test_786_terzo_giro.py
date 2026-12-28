@@ -497,13 +497,11 @@ def test_ogni_campo_della_scheda_aperta_con_ogni_forma(forma):
             {"ricetta": {"nome": "Ricetta di prova", "punto_critico": x}},
             {"ricetta": {"nome": "Ricetta di prova", "numeri": x}},
             {"ricetta": {"nome": "Ricetta di prova", "target": x}},
-            {"ricetta": {"nome": "Ricetta di prova", "ingredienti": [{"nome": x}]}},
             {"ingrediente": {"nome": "Ingrediente di prova", "caratteristica": x}},
             {"ingrediente": {"nome": "Ingrediente di prova", "uso_tipico": x}},
             {"ingrediente": {"nome": "Ingrediente di prova", "dialoga_con": [x]}},
             {"ingrediente": {"nome": "Ingrediente di prova", "fenomeni": [x]}},
-            {"planner": {"ricette": [x]}},
-        ]
+        ] + ([] if forma == "stringa" else [{"planner": {"ricette": [x]}}])
         for sc in schede:
             for lang in LINGUE:
                 t = RC._testo_contesto_scheda(sc, lang)
@@ -511,6 +509,16 @@ def test_ogni_campo_della_scheda_aperta_con_ogni_forma(forma):
                 assert v not in cornice, (v, sc)
                 assert ai.togli_fonti(v) in blocco or all(p.strip() in blocco for p in ai._SEP_FRASI.split(v)[::2]), (v, sc)
                 assert "{'" not in t and "['" not in t and not _ORIENTATIVO.search(cornice), (v, sc)
+        # quarto giro (28/12): il NOME di un ingrediente e il piatto del Planner scritto come stringa sono
+        # identificatori, non si separano mai: restano interi nella cornice e ne va una copia nel blocco
+        # (test_786_quarto_giro.py)
+        ident = [{"ricetta": {"nome": "Ricetta di prova", "ingredienti": [{"nome": x}]}}]
+        if forma == "stringa":
+            ident.append({"planner": {"ricette": [x]}})
+        for sc in ident:
+            for lang in LINGUE:
+                cornice, blocco = _cornice_e_blocco(RC._testo_contesto_scheda(sc, lang))
+                assert v in cornice and v in blocco, (v, sc)
 
 
 def test_ricetta_del_database_con_strutture_annidate():
@@ -766,12 +774,14 @@ ORACOLO_SEED = [
     ("seed-parametri-fisici.sql", "t_sicurezza", "74°C interno"),
     ("seed-parametri-fisici.sql", "t_sicurezza", "63°C interno"),
     ("seed-parametri-fisici.sql", "variabilita", "essiccazione porta Aw <0.70"),
+    # quarto giro (28/12): frase che segue una frase di sicurezza e ne è il seguito («Tra…»): finestra di una
+    # frase. Era fra i non riconosciuti.
+    ("seed-fenomeno-aw.sql", "scheda", "Tra 0,70 e 0,85 sopravvivono solo muffe e lieviti osmofili."),
 ]
 # Valori legati alla sicurezza che la regola lessicale NON riconosce (scelta dichiarata): restano fuori dal
 # blocco, ma con lo stato neutro e prudente, mai «orientativo».
 NON_RICONOSCIUTI_SEED = [
     ("seed-fenomeno-aw.sql", "target", "<0,85 per shelf life estesa"),
-    ("seed-fenomeno-aw.sql", "scheda", "Tra 0,70 e 0,85 sopravvivono solo muffe e lieviti osmofili."),
 ]
 
 

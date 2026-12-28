@@ -485,8 +485,8 @@ REGOLA_B_SICUREZZA = (
     "VALORI DI QUALITÀ: una temperatura o un tempo scelti per consistenza, colore o resa (es. il rosa "
     "di un petto d'anatra, il riposo della carne, quanto uno sciroppo resta buono in frigo) sono valori "
     "di qualità, non di sicurezza; anche una durata d'uso data per la qualità non è una scadenza sicura. "
-    "Se il valore chiesto è scritto nel contesto, dallo come valore orientativo, con la fonte se il "
-    "contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
+    "Se il valore chiesto è scritto nel contesto, dallo col suo stato (orientativo solo se il contesto "
+    "lo dice, altrimenti non verificato), con la fonte se il contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
     "non rifiutarlo perché non è un dato di sicurezza.\n"
     "Se il valore di qualità non è scritto nel contesto, non darlo: nessun numero dalla tua memoria o "
     "dalla tua conoscenza generale, nemmeno come orientativo. Dillo in una frase sul valore, senza "
@@ -577,7 +577,7 @@ PAROLE_SICUREZZA = re.compile(
     r"sicurezz\w*|safety|segurid\w*|seguro para|"
     r"botulin\w*|botulism\w*|listeri\w*|salmonel\w*|e\.\s?coli|clostrid\w*|anisakis|"
     r"parassit\w*|parasit\w*|parásit\w*|patogen\w*|pathogen\w*|patógen\w*|tossin\w*|toxin\w*|"
-    r"zona di pericolo|danger zone|zona de peligro|"
+    r"zona (?:di )?pericolo|danger zone|zona de peligro|zona peligrosa|"
     r"abbattiment\w*|abbattitor\w*|blast[- ]?chill\w*|abatimiento|abatidor\w*|"
     r"temperatura (?:al )?cuore|al cuore del prodott\w*|°\s*C?\s*(?:al cuore|intern[oa])|core temperature|"
     r"internal temperature|temperatura interna|temperatura al centro|"
@@ -610,7 +610,14 @@ PAROLE_SICUREZZA = re.compile(
     r"\bvibrio\w*|\bstec\b|norovirus|epatite a\b|hepatitis a\b|campylobacter|yersinia|"
     r"carica (?:batterica|microbica)|bacterial load|carga (?:bacteriana|microbiana)|"
     r"\b[Dz]-?value\b|\bF0\b|\bF₀|letalit\w*|lethality|"
-    r"\d+(?:[.,]\d+)?\s*[-–]\s*(?:\d+(?:[.,]\d+)?\s*)?log\b",
+    r"\d+(?:[.,]\d+)?\s*[-–]\s*(?:\d+(?:[.,]\d+)?\s*)?log\b|"
+    # quarto giro (28/12): mantenimento e raffreddamento in EN/ES («hold soup above 140°F», «keep warm
+    # below 63°C», «cool from 135°F to 70°F», «enfriar de 60 a 10 °C»)
+    r"\bhold(?:s|ing)?\b(?:\s+[a-z]+){0,2}?\s+(?:above|over|below|under|at or above|at least)\s*[-−+]?\d|"
+    r"\bkeep(?:s|ing)?\s+(?:[a-z]+\s+)?(?:warm|hot)\b|"
+    r"\bcool(?:s|ed|ing)?\b(?:\s+[a-z]+){0,2}?\s+from\s+[-−+]?\d+(?:[.,]\d+)?\s*°?\s*[CF]?\s+(?:to|down to)\s+[-−+]?\d|"
+    r"\benfri\w*\b(?:\s+[a-zñáéíóú]+){0,2}?\s+(?:de|desde)\s+[-−+]?\d+(?:[.,]\d+)?\s*°?\s*C?\s+(?:a|hasta)\s+[-−+]?\d|"
+    r"\braffredd\w*\b(?:\s+[a-zàèéìòù]+){0,2}?\s+da\s+[-−+]?\d+(?:[.,]\d+)?\s*°?\s*C?\s+a\s+[-−+]?\d",
     re.I)
 VALORE_NUMERICO = re.compile(r"(?<!\w)\d")
 _PER_PRUDENZA = re.compile(r"\bper sicurezza\b(?!\s+aliment)|\bpor seguridad\b(?!\s+aliment)|\bto be safe\b", re.I)
@@ -647,20 +654,52 @@ _SEP_FRASI = re.compile(r"((?<=[.;!?])(?<!\btemp\.)(?<!\bsic\.)(?<!\bint\.)(?<!\
                         r"(?<!\bes\.)(?<!\bca\.)(?<!\bT\.)\s+(?=[A-ZÀ-ÝÈÉ0-9«\"(<>≤≥]|pH\b|aw\b)|\n+|\s+·\s+)")
 
 
+# Finestra di una frase (quarto giro): la frase dopo una frase di sicurezza la segue nel blocco solo se ne è
+# il SEGUITO, cioè se comincia con una soglia, un confronto, un numero o un rimando («Sopra 60 °C muoiono
+# progressivamente», «Below 5 °C it stops», «Entre 5 y 60 °C…», «Questo vale…»), non se apre un soggetto
+# nuovo («Un limone ha pH 2,2»: resta dov'è). Regola lessicale (TEST-5), solo verso il più prudente.
+_SEGUITO_DI_FRASE = re.compile(
+    r"^[\s«\"“(]*(?:(?:sopra|sotto|oltre|tra|fra|entro|fino a|da|dai|dagli|al di sopra|al di sotto|a partire da|"
+    r"meno di|più di|piu di|questo|questa|questi|queste|ciò|cio|così|cosi|quindi|poi|dopo|altrimenti|"
+    r"above|below|over|under|between|within|up to|from|beyond|more than|less than|this|these|that|those|then|"
+    r"after|otherwise|por encima|por debajo|entre|hasta|desde|dentro de|más de|mas de|menos de|a partir de|"
+    r"esto|este|esta|estos|estas|eso|así|asi|luego|después|despues|si no)\b|"
+    r"(?:a|at|al|alla|ai|a los?|a las?)\s+[-−+]?\d|[<>≤≥~−+-]?\s*\d)", re.I)
+
+
 def separa_sicurezza(testo):
     """Divide un testo libero in frasi; quelle di sicurezza (frase_di_sicurezza) escono.
-    Ritorna (testo senza le frasi di sicurezza, [frasi di sicurezza]). Il resto del testo non cambia."""
+    Ritorna (testo senza le frasi di sicurezza, [frasi di sicurezza]). Il resto del testo non cambia.
+    Quarto giro (28/12): FINESTRA DI UNA FRASE. La frase con un numero che segue SUBITO una frase di
+    sicurezza riconosciuta dalle sue parole, separata da un vero fine frase (. ; ! ?, non « · » né a capo,
+    che dividono voci di elenco), e che ne è il seguito (_SEGUITO_DI_FRASE), esce con lei: «Tra 4 °C e 60 °C i patogeni si moltiplicano. Sopra 60 °C
+    muoiono progressivamente.» Una frase sola, senza catena: la frase dopo quella spostata per finestra
+    resta dov'è se non ha parole sue. Sposta solo verso il più prudente (nel blocco), mai fuori."""
     if not isinstance(testo, str) or not testo:
         return testo, []
     parti = _SEP_FRASI.split(testo)
     tenute, uscite = [], []
+    precedente_sic, sep_prec, prec_tenuta = False, "", False
     for i in range(0, len(parti), 2):
         frase = parti[i]
         sep = parti[i + 1] if i + 1 < len(parti) else ""
-        if frase_di_sicurezza(frase):
+        propria = frase_di_sicurezza(frase)
+        finestra = (not propria and precedente_sic and "\n" not in sep_prec and "·" not in sep_prec
+                    and bool(VALORE_NUMERICO.search(_PER_PRUDENZA.sub(" ", frase)))
+                    and bool(_SEGUITO_DI_FRASE.match(frase)))
+        if finestra and prec_tenuta:
+            # la frase prima ha la parola di sicurezza ma nessun numero («Listeria grows in the fridge.»):
+            # esce insieme al suo seguito col numero, così il valore non perde il suo soggetto
+            uscite.append(tenute.pop().strip())
+        if propria or finestra:
             uscite.append(frase.strip())
         else:
             tenute.append(frase + sep)
+        # vero fine frase: la frase finisce con . ; ! ? e il separatore è solo spazio (non a capo, non « · »);
+        # basta la PAROLA di sicurezza (con o senza numero), non una frase spostata per finestra (niente catena)
+        parola = bool(PAROLE_SICUREZZA.search(_PER_PRUDENZA.sub(" ", frase)))
+        precedente_sic = parola and not finestra and frase.rstrip()[-1:] in ".;!?"
+        sep_prec, prec_tenuta = sep, not (propria or finestra)
     if not uscite:
         return testo, []
     return "".join(tenute).strip().rstrip("·").strip(), uscite
@@ -682,15 +721,54 @@ def _testo_struttura(valore):
     return "" if valore is None else str(valore)
 
 
-def _separa_struttura(valore, chiave=""):
-    """(testo, [(percorso, valore di sicurezza)]) per stringhe, numeri, dizionari e liste annidate."""
+# Quarto giro (28/12, P1 della verifica giro 4): la separazione vale SOLO per i campi-valore, MAI per gli
+# IDENTIFICATORI (nome, titolo, id, categoria, nome del fenomeno). Un nome come «Salmone sous vide 50°C»
+# veniva separato, restava vuoto e la scheda aperta cadeva tutta, blocco di sicurezza compreso. Ora un
+# identificatore resta sempre al suo posto, intero; se contiene un valore di sicurezza (frase_di_sicurezza)
+# ne va in più una COPIA nel blocco di sicurezza (righe_identificatore): nessuna informazione persa, e il
+# valore non resta senza la nota «fonte da verificare». Le chiavi sono confrontate in minuscolo, senza
+# accenti; per i dizionari annidati conta l'ultima chiave del percorso.
+CHIAVI_IDENTIFICATIVE = frozenset({
+    "nome", "name", "nombre", "titolo", "title", "titulo", "id", "categoria", "category", "fenomeno",
+    "phenomenon", "fenomeno_id", "nome_fenomeno", "slug", "tipo", "type",
+})
+
+
+def _chiave_identificativa(chiave):
+    """True se l'ultima chiave del percorso è un identificatore (CHIAVI_IDENTIFICATIVE)."""
+    k = str(chiave or "").rsplit(".", 1)[-1].strip().lower()
+    return k.translate(str.maketrans("áéíóúàèìòù", "aeiouaeiou")) in CHIAVI_IDENTIFICATIVE
+
+
+def righe_identificatore(origine, nome):
+    """Copia nel blocco di sicurezza di un identificatore che contiene un valore di sicurezza (il nome resta
+    anche al suo posto, intero). [] se il nome non ha valori di sicurezza."""
+    t = _testo_struttura(nome).strip() if nome is not None else ""
+    if not (t and frase_di_sicurezza(t)):
+        return []
+    return [riga_sicurezza(f"{origine[:-1]}, nome)" if origine.endswith(")") else f"{origine} (nome)", t)]
+
+
+def _separa_struttura(valore, chiave="", _vista=None):
+    """(testo, [(percorso, valore di sicurezza)]) per stringhe, numeri, dizionari e liste annidate.
+    Gli identificatori (CHIAVI_IDENTIFICATIVE) restano nel testo, interi (copia nel blocco se servono). Il
+    percorso mostrato nel blocco dice anche il nome dell'elemento («Piatto prova».nota), così un valore di
+    sicurezza non perde a che cosa si riferisce; il nome del campo per riconoscere la sicurezza resta quello
+    vero (chiave)."""
+    vista = chiave if _vista is None else _vista
     if valore is None:
         return "", []
     if isinstance(valore, dict):
         parti, sic = [], []
+        ident = next((str(v).strip() for k, v in valore.items()
+                      if _chiave_identificativa(k) and isinstance(v, (str, int, float)) and str(v).strip()), "")
         for k, v in valore.items():
             percorso = f"{chiave}.{k}" if chiave else str(k)
-            t, s = _separa_struttura(v, percorso)
+            if ident and not _chiave_identificativa(k):
+                v_k = f"«{ident}».{k}"
+            else:
+                v_k = str(k)
+            t, s = _separa_struttura(v, percorso, f"{vista}.{v_k}" if vista else v_k)
             sic += s
             if t != "":
                 parti.append(f"{k}: {t}")
@@ -698,7 +776,7 @@ def _separa_struttura(valore, chiave=""):
     if isinstance(valore, (list, tuple, set)):
         parti, sic = [], []
         for v in valore:
-            t, s = _separa_struttura(v, chiave)
+            t, s = _separa_struttura(v, chiave, vista)
             sic += s
             if t != "":
                 parti.append(t)
@@ -706,10 +784,13 @@ def _separa_struttura(valore, chiave=""):
     testo = str(valore)
     if not testo.strip():
         return "", []
+    if _chiave_identificativa(chiave):
+        # identificatore: mai separato; copia nel blocco se contiene un valore di sicurezza
+        return testo.strip(), ([(vista, testo.strip())] if frase_di_sicurezza(testo) else [])
     if _chiave_di_sicurezza(chiave):
-        return "", [(chiave, testo.strip())]
+        return "", [(vista, testo.strip())]
     t, frasi = separa_sicurezza(testo)
-    return t, [(chiave, f) for f in frasi]
+    return t, [(vista, f) for f in frasi]
 
 
 def separa_sicurezza_valore(origine, valore, chiave=""):
@@ -772,12 +853,18 @@ TITOLO_SICUREZZA = (
     "condizioni e fonte puntuale non dicono che un alimento è sicuro: dillo e rimanda al piano HACCP "
     "del locale):"
 )
-SICUREZZA_SENZA_FONTE = "limite di sicurezza: fonte da verificare, segui il tuo piano HACCP"
+# Quarto giro (28/12): la stessa nota che la regola 5 chiede di riportare accanto al valore.
+SICUREZZA_SENZA_FONTE = "fonte da verificare — come limite di sicurezza vale il piano HACCP del locale"
 SICUREZZA_FONTE_PUNTUALE = "fonte puntuale: "
 
 # Regole IT al posto delle vecchie «REGOLE SCIENTIFICHE INVIOLABILI» (revisione interna #786, 28/12).
 # Niente «inviolabili»: sono correzioni di errori ricorrenti, non valori certi. Le regole di sicurezza
-# restano BLOCCANTI, senza numeri: un limite si dà solo con la fonte puntuale accanto.
+# restano BLOCCANTI. Quarto giro (28/12, decisione del titolare, coerente con «non verificato»): la regola 5
+# non fa più TACERE i valori. Un valore di sicurezza del contesto si riporta sempre: con la sua fonte
+# puntuale se c'è, altrimenti con la nota «fonte da verificare — come limite di sicurezza vale il piano
+# HACCP del locale» (SICUREZZA_SENZA_FONTE, la stessa del blocco). Vietato presentarlo come sicuro,
+# garantito o limite critico; vietato aggiungere limiti che il contesto non scrive. Prima («non danno
+# numeri») i falsi positivi del blocco (sous vide 50/56 °C, pane 96-98 °C) restavano taciuti.
 REGOLE_SCIENTIFICHE_TITOLO = "REGOLE SCIENTIFICHE (correzioni di errori ricorrenti da non ripetere):"
 REGOLA_VALORI_DISCORDI = (
     "4. Se un valore scritto in queste istruzioni e un valore del contesto o dei valori di riferimento "
@@ -787,9 +874,11 @@ REGOLA_VALORI_DISCORDI = (
 REGOLA_SICUREZZA_BLOCCANTE = (
     "5. Le regole di sicurezza alimentare qui sotto (sicurezza microbiologica, valori di sicurezza del "
     "contesto, nota HACCP) sono BLOCCANTI: valgono sopra ogni valore di qualità, di ricetta o "
-    "orientativo e non si allentano per dare una risposta più comoda. Non danno numeri: un limite di "
-    "sicurezza si dà solo con la sua fonte puntuale scritta accanto, altrimenti si rimanda al piano "
-    "HACCP del locale."
+    "orientativo e non si allentano per dare una risposta più comoda. Un valore di sicurezza scritto nel "
+    "contesto non si tace: si riporta com'è scritto, con la sua fonte puntuale se è scritta accanto; "
+    "senza fonte puntuale si riporta comunque, con la nota «fonte da verificare — come limite di "
+    "sicurezza vale il piano HACCP del locale». È vietato presentarlo come sicuro o garantito o come "
+    "limite critico, e non si aggiungono limiti di sicurezza che il contesto non scrive."
     " Valgono per QUALUNQUE valore che riguardi la sicurezza alimentare (cottura al cuore, abbattimento, "
     "congelamento, pH, aw, sottovuoto, mantenimento, conservazione), anche se nel contesto non sta fra i "
     "valori di sicurezza o ha l'etichetta «stato non verificato»."
@@ -816,17 +905,23 @@ REGOLA_VALORI_DISCORDI_ES = (
 REGOLA_SICUREZZA_BLOCCANTE_EN = (
     "5. The food-safety rules below (microbiological safety, safety values in the context, HACCP note) are "
     "BLOCKING: they come before any quality, recipe or reference value and are never relaxed to give a "
-    "more convenient answer. They give no numbers: a safety limit is given only with its own specific "
-    "source written next to it, otherwise refer to the venue's HACCP plan."
+    "more convenient answer. A safety value written in the context is never withheld: report it as it is "
+    "written, with its own specific source if one is written next to it; without a specific source "
+    "report it anyway, with the note «source to be checked — the venue's HACCP plan applies as the "
+    "safety limit». It is forbidden to present it as safe or guaranteed or as a critical limit, and no "
+    "safety limit that the context does not write is added."
     " They apply to ANY value that concerns food safety (core cooking, blast chilling, freezing, pH, aw, "
-    "vacuum cooking, holding, storage), even if in the context it is not among the safety values or is "
+    "vacuum-packed / sous vide, holding, storage), even if in the context it is not among the safety values or is "
     "labelled «status not verified»."
 )
 REGOLA_SICUREZZA_BLOCCANTE_ES = (
     "5. Las reglas de seguridad alimentaria de abajo (seguridad microbiológica, valores de seguridad del "
     "contexto, nota HACCP) son BLOQUEANTES: están por encima de cualquier valor de calidad, de receta u "
-    "orientativo y nunca se relajan para dar una respuesta más cómoda. No dan números: un límite de "
-    "seguridad se da solo con su fuente puntual escrita al lado; si no, remite al plan HACCP del local."
+    "orientativo y nunca se relajan para dar una respuesta más cómoda. Un valor de seguridad escrito en "
+    "el contexto no se calla: se indica tal como está escrito, con su fuente puntual si está escrita al "
+    "lado; sin fuente puntual se indica igualmente, con la nota «fuente por verificar — como límite de "
+    "seguridad vale el plan HACCP del local». Está prohibido presentarlo como seguro o garantizado o como "
+    "límite crítico, y no se añaden límites de seguridad que el contexto no escribe."
     " Valen para CUALQUIER valor que afecte a la seguridad alimentaria (cocción en el centro, abatimiento, "
     "congelación, pH, aw, vacío, mantenimiento, conservación), aunque en el contexto no esté entre los "
     "valores de seguridad o tenga la etiqueta «estado no verificado»."
@@ -881,8 +976,8 @@ REGOLA_B_SICUREZZA_EN = (
     "QUALITY VALUES: a temperature or a time chosen for texture, colour or yield (e.g. the pink of a duck "
     "breast, resting the meat, how long a syrup stays good in the fridge) are quality values, not safety "
     "values; a use time given for quality is not a safe expiry date either. If the value asked for is "
-    "written in the context, give it as an indicative value, with the source if the context writes it next "
-    "to the value (never an invented source) and with the lever to tune it at the bench: do not refuse it "
+    "written in the context, give it with its status (indicative only if the context says so, otherwise "
+    "not verified), with the source if the context writes it next to the value (never an invented source) and with the lever to tune it at the bench: do not refuse it "
     "because it is not a safety figure.\n"
     "If the quality value is not written in the context, do not give it: no number from your memory or "
     "general knowledge, not even as indicative. Say so in one sentence about the value, without mentioning "
@@ -902,8 +997,8 @@ REGOLA_B_SICUREZZA_ES = (
     "VALORES DE CALIDAD: una temperatura o un tiempo elegidos por textura, color o rendimiento (p. ej. el "
     "rosado de una pechuga de pato, el reposo de la carne, cuánto aguanta bueno un jarabe en la nevera) son "
     "valores de calidad, no de seguridad; tampoco una duración de uso dada por la calidad es una caducidad "
-    "segura. Si el valor pedido está escrito en el contexto, dalo como valor orientativo, con la fuente si "
-    "el contexto la escribe al lado del valor (nunca una fuente inventada) y con la palanca para ajustarlo "
+    "segura. Si el valor pedido está escrito en el contexto, dalo con su estado (orientativo solo si el "
+    "contexto lo dice; si no, no verificado), con la fuente si el contexto la escribe al lado del valor (nunca una fuente inventada) y con la palanca para ajustarlo "
     "en el trabajo: no lo rechaces porque no es un dato de seguridad.\n"
     "Si el valor de calidad no está escrito en el contexto, no lo des: ningún número de tu memoria o de tu "
     "conocimiento general, ni siquiera como orientativo. Dilo en una frase sobre el valor, sin nombrar el "
@@ -982,7 +1077,7 @@ ISTRUZIONI_GENERALE = {
         "doses, percentages) from your memory; if the answer needs a value you were not given, say so in one "
         "sentence and explain the principle without figures. If two references do not agree, say so and "
         "report both of them: do not pick one silently. The food-safety rules are BLOCKING (raw food, "
-        "preserves, vacuum cooking, storage, microbiological risks): no safety guarantee and no limit without "
+        "preserves, vacuum-packed / sous vide, storage, microbiological risks): no safety guarantee and no limit without "
         "its own specific source; refer to the venue's HACCP plan. Do not cite sources you do not have. "
         "Answer in English."
     ),
@@ -1108,6 +1203,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
         righe.append("")
         righe.append(f"### Fenomeno: {f['name']} ({f['domain']})")
         righe.append(con_stato(STATO_NUMERI_FENOMENO, lang))
+        righe_s += righe_identificatore("fenomeno", f["name"])     # il nome resta intero (quarto giro)
         sch, sic = separa_sicurezza_valore(f"{f['name']} (scheda)", _scheda_lang(f["data"], lang))
         righe_s += sic
         if sch:
@@ -1161,6 +1257,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
         righe_f = [con_stato(STATO_NUMERI_FISICI, lang)]
         for p in fisici:
             nome = p.get("nome", "?")
+            righe_s += righe_identificatore("prodotto", nome)        # il nome resta intero (quarto giro)
             # valori di sicurezza (per nome del campo o per testo): blocco a parte, mai fra gli orientativi
             sic = _campi_di_sicurezza(p)
             for _k, etichetta, valore, fonte_v in sic:
@@ -1509,8 +1606,9 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "VALORI DI QUALITÀ: una temperatura o un tempo scelti per consistenza, colore o resa (es. il rosa "
             "di un petto d'anatra, il riposo della carne, quanto uno sciroppo resta buono in frigo) sono valori "
             "di qualità, non di sicurezza; anche una durata d'uso data per la qualità non è una scadenza sicura. "
-            "Se il valore chiesto è scritto nel contesto, dallo come valore orientativo, con la fonte se il "
-            "contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
+            "Se il valore chiesto è scritto nel contesto, dallo col suo stato (orientativo solo se il contesto "
+            "lo dice, altrimenti non verificato), con la fonte se il contesto la scrive accanto al valore (mai "
+            "una fonte inventata) e con la leva per tararlo al banco: "
             "non rifiutarlo perché non è un dato di sicurezza.\n"
             "Se il valore di qualità non è scritto nel contesto, non darlo: nessun numero dalla tua memoria o "
             "dalla tua conoscenza generale, nemmeno come orientativo. Dillo in una frase sul valore, senza "

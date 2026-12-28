@@ -103,7 +103,9 @@ DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 # 28/12, secondo giro: anche il testo dei costruttori dei blocchi di routes/chat.py su dati segnaposto
 # (ricetta, abbinamenti, Quaderno, schede aperte), manifest, guide, strumenti; blocco di sicurezza esteso;
 # esempi delle istruzioni senza numeri; regola 8 senza «334 J/g».
-IMPRONTA_Q3Q4 = "fdc77477c0323cc5d89667403897f42bc29a7634d5cf7fd6db7028692be47a88"
+# 28/12, quarto giro: regola 5 (i valori non si tacciono, nota «fonte da verificare»), regola B col suo stato,
+# etichetta del blocco senza fonte, schede con identificatori interi.
+IMPRONTA_Q3Q4 = "02ed6a949db5cdf99c64f0b7b068a60ae99d57050ca88af335c62a0ae0e5221a"
 
 
 def _senza_data(testo):

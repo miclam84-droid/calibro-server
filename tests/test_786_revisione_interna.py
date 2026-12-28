@@ -425,7 +425,8 @@ def test_valore_di_sicurezza_senza_fonte_puntuale():
     _, sicurezza = _blocchi()
     riga = next(r for r in sicurezza.split("\n") if r.startswith("  Prodotto di sicurezza:"))
     # la fonte della riga («Ente della riga») NON copre il valore di sicurezza
-    assert riga.endswith("· limite di sicurezza: fonte da verificare, segui il tuo piano HACCP"), riga
+    # quarto giro (28/12): la stessa nota che la regola 5 chiede di riportare accanto al valore
+    assert riga.endswith("· fonte da verificare — come limite di sicurezza vale il piano HACCP del locale"), riga
     assert "Ente della riga" not in riga
 
 
@@ -459,7 +460,9 @@ def test_nessun_blocco_si_dichiara_verificato_e_il_motivo_e_scritto():
 
 # ───────────────────────── 7. impronta con le etichette dei blocchi ─────────────────────────
 
-IMPRONTA = "fdc77477c0323cc5d89667403897f42bc29a7634d5cf7fd6db7028692be47a88"
+# 28/12, quarto giro: regola 5 (i valori non si tacciono, nota «fonte da verificare»), regola B col suo stato,
+# etichetta del blocco senza fonte, schede con identificatori interi.
+IMPRONTA = "02ed6a949db5cdf99c64f0b7b068a60ae99d57050ca88af335c62a0ae0e5221a"
 
 
 def test_impronta_fissata():

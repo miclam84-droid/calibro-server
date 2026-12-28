@@ -59,7 +59,9 @@ def test_nota_haccp_invariata():
 def test_qualita_distinta_e_orientativa_solo_se_nel_contesto():
     r = ai.REGOLA_B_SICUREZZA
     assert "VALORI DI QUALITÀ" in r
-    assert "come valore orientativo" in r
+    # quarto giro della #786 (28/12): col suo stato, come la regola 9 (non più «come valore orientativo»)
+    assert "dallo col suo stato (orientativo solo se il contesto lo dice, altrimenti non verificato)" in r
+    assert "come valore orientativo" not in r
     assert "Se il valore chiesto è scritto nel contesto" in r
     assert "non rifiutarlo perché non è un dato di sicurezza" in r
     assert "Tieni le due cose separate" in r

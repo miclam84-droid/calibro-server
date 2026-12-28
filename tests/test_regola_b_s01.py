@@ -1,6 +1,9 @@
 """Regola B (S01), approvata dal revisore il 15/12/2026; testo aggiornato con Q3 (qualità vs sicurezza,
 direzione approvata il 19/12/2026, insieme a Q4). Testo identico nei tre punti, solo nelle istruzioni IT.
-La parte di sicurezza (prime 6 righe) è invariata parola per parola: vedi test_q3q4_istruzioni_chat.py."""
+La parte di sicurezza (prime 6 righe) è invariata parola per parola: vedi test_q3q4_istruzioni_chat.py.
+Quarto giro della #786 (28/12, decisione del titolare): «dallo come valore orientativo» diventa «dallo col suo
+stato (orientativo solo se il contesto lo dice, altrimenti non verificato)», come la regola 9: un valore senza
+stato è «non verificato», non «orientativo». Nessun'altra parola cambia."""
 import ai
 
 TESTO_APPROVATO = (
@@ -16,8 +19,8 @@ TESTO_APPROVATO = (
     "VALORI DI QUALITÀ: una temperatura o un tempo scelti per consistenza, colore o resa (es. il rosa "
     "di un petto d'anatra, il riposo della carne, quanto uno sciroppo resta buono in frigo) sono valori "
     "di qualità, non di sicurezza; anche una durata d'uso data per la qualità non è una scadenza sicura. "
-    "Se il valore chiesto è scritto nel contesto, dallo come valore orientativo, con la fonte se il "
-    "contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
+    "Se il valore chiesto è scritto nel contesto, dallo col suo stato (orientativo solo se il contesto "
+    "lo dice, altrimenti non verificato), con la fonte se il contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
     "non rifiutarlo perché non è un dato di sicurezza.\n"
     "Se il valore di qualità non è scritto nel contesto, non darlo: nessun numero dalla tua memoria o "
     "dalla tua conoscenza generale, nemmeno come orientativo. Dillo in una frase sul valore, senza "
