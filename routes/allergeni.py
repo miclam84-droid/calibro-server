@@ -932,6 +932,13 @@ _MOTIVO_LAVORAZIONE = ("lavorazione che di solito aggiunge ingredienti (panatura
                        "marinatura, glassatura, mantecatura, spezie): verificare cosa è stato aggiunto")
 _MOTIVO_TROPPE_VOCI = ("elenco tra parentesi troppo lungo (oltre 30 voci): non letto come composizione dichiarata, "
                        "verificare a mano")
+# Revisione #871 (CI 27/12): un nome di ingrediente si legge al più per _MAX_CARATTERI_INGREDIENTE caratteri.
+# Su una macchina lenta (runner di GitHub) un ingrediente ostile da 100.000 caratteri costava 2-4 s su una rotta
+# pubblica. Il limite resta largo perché una composizione dichiarata da etichetta può superare i 500 caratteri. Oltre il limite si legge l'inizio e la voce va
+# in «informazione insufficiente» (quindi nessun bollino dieta «sì»): mai una perdita silenziosa.
+_MAX_CARATTERI_INGREDIENTE = 2000
+_MOTIVO_INGREDIENTE_LUNGO = ("nome dell'ingrediente troppo lungo (oltre 2000 caratteri): letto solo l'inizio, "
+                             "verificare a mano")
 # «lievito per dolci/torte/biscotti…» è il lievito chimico (agenti lievitanti e un amido, che secondo marca può essere
 # di frumento): un prodotto composto diverso dal lievito, che la regola «per …» (uso, non composizione) spiegava solo
 # in apparenza. «lievito per focaccia/pizza/pane» resta il lievito di birra (decisione D3 della revisione #867),
@@ -1264,6 +1271,10 @@ _MOTIVI_TR = {
         ("list in brackets too long (over 30 items): not read as a declared composition, check by hand",
          "lista entre paréntesis demasiado larga (más de 30 elementos): no se lee como composición declarada, "
          "comprobar a mano"),
+    _MOTIVO_INGREDIENTE_LUNGO:
+        ("ingredient name too long (over 2,000 characters): only the beginning was read, check by hand",
+         "nombre del ingrediente demasiado largo (más de 2000 caracteres): solo se ha leído el principio, "
+         "comprobar a mano"),
     _MOTIVO_SOLO_NOME:
         ("dish name only, without ingredients: the actual recipe may contain other allergens",
          "solo el nombre del plato, sin ingredientes: la elaboración real puede llevar otros "
@@ -1314,8 +1325,19 @@ def _nomi_ingredienti(ingredienti):
         nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
         nome = (nome or "").strip()
         if nome:
-            nomi.append(nome)
+            nomi.append(nome[:_MAX_CARATTERI_INGREDIENTE])
     return nomi
+
+
+def _nomi_troppo_lunghi(ingredienti):
+    """Nomi di ingrediente oltre _MAX_CARATTERI_INGREDIENTE (già troncati da _nomi_ingredienti)."""
+    lunghi = []
+    for ing in (ingredienti or []):
+        nome = ing.get("nome", "") if isinstance(ing, dict) else str(ing)
+        nome = (nome or "").strip()
+        if len(nome) > _MAX_CARATTERI_INGREDIENTE:
+            lunghi.append(nome)
+    return lunghi
 
 
 _RE_PAROLA_VOCE = re.compile(r"[a-zàâäèéêëìîïòóôöùûüç]+")
@@ -2316,6 +2338,7 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
     dagli ingredienti si aggiungono ai POSSIBILI (vedi _da_procedimento). Senza, esito identico a prima.
     Deterministica (non AI). È una PROPOSTA: la verifica finale spetta al ristoratore."""
     lang = _lingua(lang)
+    nome_piatto = (nome_piatto or "")[:_MAX_CARATTERI_INGREDIENTE]
     nomi = _nomi_ingredienti(ingredienti)
     testo, ambigui, _ = _normalizza(" ".join([nome_piatto or ""] + nomi))
     certi = _certi(testo)
@@ -2368,6 +2391,9 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
     if not nomi and (nome_piatto or "").strip():
         insufficiente.append({"ingrediente": nome_piatto.strip(),
                               "motivo": _traduci_motivo(_MOTIVO_SOLO_NOME, lang)})
+    for lungo in _nomi_troppo_lunghi(ingredienti):      # #871: oltre il limite lo si dice, sempre
+        insufficiente.append({"ingrediente": _frase_breve(lungo, 60),
+                              "motivo": _traduci_motivo(_MOTIVO_INGREDIENTE_LUNGO, lang)})
     possibili = {aid: (termine, _traduci_motivo(motivo, lang))
                  for aid, (termine, motivo) in possibili.items()}
     if procedimento:
@@ -2884,6 +2910,7 @@ def analizza_dieta(ingredienti, nome_piatto="", procedimento=None):
     """Regimi con stato e motivi: {"dieta": {vegano, vegetariano, senza_glutine, senza_lattosio},
     "stato": {regime: "si"|"no"|"non_determinabile"}, "motivi": {regime: [motivo, …]}}.
     Il bollino è vero SOLO con stato «si». Vedi DIETE CONSERVATIVE qui sopra."""
+    nome_piatto = (nome_piatto or "")[:_MAX_CARATTERI_INGREDIENTE]
     nomi = _nomi_ingredienti(ingredienti)
     testo_ing = " " + " ".join(n.lower() for n in nomi) + " "
     nome_low = " " + (nome_piatto or "").lower() + " "

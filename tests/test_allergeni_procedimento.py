@@ -878,3 +878,49 @@ def test_871b_a2_quantita_in_testa_lineare():
     t = time.process_time()
     assert al._n_da_saltare(["e"] * 1_000_000 + ["burro"]) == 1_000_000
     assert time.process_time() - t < 1.0
+
+
+# ── #871, CI 27/12: tetto per singolo nome di ingrediente ─────────────────────────────────────────────
+def test_871c_ingrediente_oltre_2000_caratteri_va_in_insufficiente():
+    from routes.allergeni import analizza_allergeni, _MAX_CARATTERI_INGREDIENTE
+    lungo = "farina di frumento " + "x" * 2100
+    r = analizza_allergeni([lungo])
+    assert 1 in r["allergeni"], "un allergene scritto all'inizio resta certo"
+    assert any("2000" in v["motivo"] for v in r["informazione_insufficiente"]), "il taglio va dichiarato"
+    assert _MAX_CARATTERI_INGREDIENTE == 2000
+
+
+@pytest.mark.parametrize("lang,parola", [("it", "troppo lungo"), ("en", "too long"), ("es", "demasiado largo")])
+def test_871c_motivo_tradotto(lang, parola):
+    from routes.allergeni import analizza_allergeni
+    r = analizza_allergeni(["a" * 2001], lang=lang)
+    assert any(parola in v["motivo"] for v in r["informazione_insufficiente"])
+
+
+def test_871c_dieta_non_determinabile_con_ingrediente_troncato():
+    from routes.allergeni import analizza_dieta
+    r = analizza_dieta(["zucchine " + "e " * 1100])
+    assert all(v != "si" for v in r["stato"].values()), "una voce letta a metà non può dare bollini «sì»"
+
+
+def test_871c_composizione_da_etichetta_letta_intera():
+    from routes.allergeni import analizza_allergeni
+    comp = "biscotti (" + ", ".join(["farina di riso", "zucchero di canna", "olio di girasole"] * 12) + ", latte in polvere)"
+    assert 500 < len(comp) < 2000
+    r = analizza_allergeni([comp])
+    assert 7 in r["allergeni"], "il latte in fondo a una composizione lunga ma legittima resta certo"
+
+
+@pytest.mark.parametrize("testo", ["(" * 99_000, "( a" * 33_000, "e " * 50_000, "(" * 50_000 + ")" * 49_000])
+def test_871c_ingrediente_ostile_resta_veloce_anche_su_macchina_lenta(testo):
+    """Con il tetto il costo non dipende più dalla lunghezza dell'input (CI 27/12: 2-4 s senza tetto)."""
+    import time
+    from routes.allergeni import analizza_allergeni, analizza_dieta
+    t = time.process_time()
+    analizza_allergeni([testo]); analizza_dieta([testo])
+    assert time.process_time() - t < 0.5
+
+
+def test_871c_nomi_normali_invariati():
+    from routes.allergeni import _nomi_ingredienti
+    assert _nomi_ingredienti(["farina 00", {"nome": " burro "}, ""]) == ["farina 00", "burro"]
