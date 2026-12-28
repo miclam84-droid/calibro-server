@@ -5,7 +5,10 @@ SOLO STRUMENTO DI COLLAUDO ADMIN: nessun modulo della chat pubblica lo importa (
   divisione sistema/messaggio), senza memoria del Quaderno e senza storia, come il collaudo del 12/12.
 - Due varianti delle istruzioni: «attuale» (il testo che la chat pubblica usa oggi, byte per byte)
   e «candidata» (il testo della PR #786, Q3+Q4 con l'intestazione corretta il 19/12).
-  La candidata esiste SOLO qui: si ottiene applicando a quello attuale le sostituzioni esatte di #786.
+  Prima dell'unione di #786 la candidata esisteva SOLO qui: si otteneva applicando a quello attuale
+  le sostituzioni esatte di #786. Con #786 unita il testo della chat È la candidata: le sostituzioni
+  risultano già applicate, la candidata coincide con l'attuale (lo dice candidata_gia_in_uso()) e
+  lo strumento resta utile come regressione, non più come confronto.
 - Chiama il modello direttamente (come lo strumento Q1): nessun registro costi su database.
   Anche l'estrazione dei termini-chiave (ai.estrai_entita, che nella chat passa dal gateway)
   si fa con una chiamata diretta: stesso prompt, stesso modello, nessun altro fornitore.
@@ -29,16 +32,17 @@ MAX_TOKENS = 8192            # come /chiedi/stream (prima chiamata)
 MAX_TOKENS_CALCOLA = 1400    # come /chiedi/stream (continuazione dopo «calcola»)
 
 # ── Intestazione dei valori del grounding ─────────────────────────────────────────────────────
-# «attuale»: il testo di /chiedi/stream oggi (routes/chat.py, ramo master).
-# «candidata»: il testo della PR #786 dopo la correzione chiesta dal revisore il 19/12.
-INTESTAZIONE_GROUNDING = {
-    "attuale": "PARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi se pertinenti):",
-    "candidata": (
-        "VALORI DI RIFERIMENTO (orientativi, da tarare al banco; usali se pertinenti al caso chiesto, "
-        "con la fonte solo se è scritta accanto al valore; se per lo stesso caso non concordano con "
-        "altri valori che ricevi, dillo e riporta i valori, non sceglierne uno in silenzio):"
-    ),
-}
+# Prima di #786 /chiedi/stream usava INTESTAZIONE_PRIMA_786. La PR #786 (correzione del revisore
+# del 19/12) la sostituisce con INTESTAZIONE_786, ora in routes/chat.py (INTESTAZIONE_GROUNDING).
+# «attuale»: il testo di /chiedi/stream oggi (un test lo confronta con routes/chat.py).
+# «candidata»: il testo della PR #786.
+INTESTAZIONE_PRIMA_786 = "PARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi se pertinenti):"
+INTESTAZIONE_786 = (
+    "VALORI DI RIFERIMENTO (orientativi, da tarare al banco; usali se pertinenti al caso chiesto, "
+    "con la fonte solo se è scritta accanto al valore; se per lo stesso caso non concordano con "
+    "altri valori che ricevi, dillo e riporta i valori, non sceglierne uno in silenzio):"
+)
+INTESTAZIONE_GROUNDING = {"attuale": INTESTAZIONE_786, "candidata": INTESTAZIONE_786}
 
 # ── Istruzioni IT: le sostituzioni esatte della PR #786 (prima → dopo, occorrenze attese) ────────
 # Si applicano al testo prodotto da ai.costruisci_prompt (lingua IT). Se un «prima» non compare
@@ -49,8 +53,8 @@ _Q3_REGOLA_B_NUOVA = (
     "VALORI DI QUALITÀ: una temperatura o un tempo scelti per consistenza, colore o resa (es. il rosa "
     "di un petto d'anatra, il riposo della carne, quanto uno sciroppo resta buono in frigo) sono valori "
     "di qualità, non di sicurezza; anche una durata d'uso data per la qualità non è una scadenza sicura. "
-    "Se il valore chiesto è scritto nel contesto, dallo come valore orientativo, con la fonte se il "
-    "contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
+    "Se il valore chiesto è scritto nel contesto, dallo col suo stato (orientativo solo se il contesto "
+    "lo dice, altrimenti non verificato), con la fonte se il contesto la scrive accanto al valore (mai una fonte inventata) e con la leva per tararlo al banco: "
     "non rifiutarlo perché non è un dato di sicurezza.\n"
     "Se il valore di qualità non è scritto nel contesto, non darlo: nessun numero dalla tua memoria o "
     "dalla tua conoscenza generale, nemmeno come orientativo. Dillo in una frase sul valore, senza "
@@ -92,18 +96,85 @@ SOSTITUZIONI_CANDIDATA = (
     ("9. MAI inventare dati numerici non presenti nel contesto — usa range verificati\n"
      "10. Non inventare mai un numero: senza dato verificato, spiega il fenomeno senza cifre\n",
      "9. MAI inventare dati numerici non presenti nel contesto. Un numero presente nel contesto non è "
-     "per questo «verificato»: presentalo come valore di riferimento o orientativo.\n"
+     "per questo «verificato»: presentalo col suo stato, orientativo solo se il contesto lo dice, "
+     "altrimenti non verificato.\n"
      "10. Non inventare mai un numero: senza un valore nel contesto, spiega il fenomeno senza cifre\n", 1),
+    # 6-8. C2, ripresa del 27/12 e revisione interna del 28/12: niente «numeri esatti», niente
+    #      «REGOLE … INVIOLABILI», via le regole 4 e 5 (numeri senza fonte, nel registro R786-01/02),
+    #      al loro posto la regola sulle divergenze e quella che rende bloccante la sicurezza.
+    #      Le etichette dei blocchi del contesto (ai.costruisci_prompt, routes/chat.py) non sono
+    #      sostituzioni: lo strumento le prende dal codice in esecuzione, e l'impronta del testo
+    #      (impronta_testo) le comprende, così un giro registra anche quali etichette ha usato.
+    ("- Usa i numeri-bersaglio esatti del contesto quando ci sono. ",
+     "- Usa i numeri-bersaglio del contesto quando ci sono, con lo stato scritto accanto "
+     "(orientativo, fonte indicata, non verificato, misura dell'utente): non presentare mai un "
+     "numero come più certo di così. ", 1),
+    ("fai emergere NEL TESTO il numero-bersaglio esatto come la soglia che ",
+     "fai emergere NEL TESTO il numero-bersaglio del contesto, col suo stato, come la soglia che ", 1),
+    ("REGOLE SCIENTIFICHE INVIOLABILI:\n"
+     "1. Il glutine NON contiene collagene — sono proteine diverse\n"
+     "2. Acido citrico e malico NON sono volatili — non evaporano con la cottura\n"
+     "3. Q10 si applica solo a reazioni biologiche/enzimatiche — NON al rilassamento glutinico\n"
+     "4. Pasta madre: pH ottimale 4.2-4.5, non 3.8-4.2\n"
+     "5. Latte per cappuccino: temperatura target 65-68°C, non 60-65°C\n",
+     "REGOLE SCIENTIFICHE (correzioni di errori ricorrenti da non ripetere):\n"
+     "1. Il glutine NON contiene collagene — sono proteine diverse\n"
+     "2. Acido citrico e malico NON sono volatili — non evaporano con la cottura\n"
+     "3. Q10 si applica solo a reazioni biologiche/enzimatiche — NON al rilassamento glutinico\n"
+     "4. Se un valore scritto in queste istruzioni e un valore del contesto o dei valori di riferimento "
+     "non concordano per lo stesso caso, di' che i valori non concordano e riportali tutti e due: non "
+     "scartarne uno e non sceglierne uno in silenzio.\n"
+     "5. Le regole di sicurezza alimentare qui sotto (sicurezza microbiologica, valori di sicurezza del "
+     "contesto, nota HACCP) sono BLOCCANTI: valgono sopra ogni valore di qualità, di ricetta o "
+     "orientativo e non si allentano per dare una risposta più comoda. Un valore di sicurezza scritto nel "
+     "contesto non si tace: si riporta com'è scritto, con la sua fonte puntuale se è scritta accanto; "
+     "senza fonte puntuale si riporta comunque, con la nota «fonte da verificare — come limite di "
+     "sicurezza vale il piano HACCP del locale». È vietato presentarlo come sicuro o garantito o come "
+     "limite critico, e non si aggiungono limiti di sicurezza che il contesto non scrive. Valgono per QUALUNQUE valore che riguardi la sicurezza alimentare (cottura al "
+     "cuore, abbattimento, congelamento, pH, aw, sottovuoto, mantenimento, conservazione), anche se nel "
+     "contesto non sta fra i valori di sicurezza o ha l'etichetta «stato non verificato».\n", 1),
+    # 9-12. Secondo giro del 28/12: negli esempi delle istruzioni nessun numero di dominio (l'esempio del
+    #       burro contraddiceva il grounding dell'emulsione; 3:2:1 «dolce» contraddiceva il whisky sour;
+    #       «12 decise» il «pestare delicatamente» del mojito; «shake 8s» i 10-15 s del grounding);
+    #       «334 J/g» tolto dalla regola 8 (registro R786-04).
+    ("governa tutto (es. sopra i 60 gradi il burro fonde e l'emulsione tiene). Il numero e il cardine ",
+     "governa tutto (es. «sopra X °C l'emulsione si spacca», con X e il suo stato presi dal contesto). "
+     "Il numero e il cardine ", 1),
+    ("e due estremi da confrontare (es. '6 pestate leggere contro 12 decise', 'shake 8s contro 15s'). ",
+     "e due estremi da confrontare (es. 'poche pestate leggere contro il doppio, sempre leggere', 'shake "
+     "breve contro shake lungo'). ", 1),
+    ("«l'ultima volta la tua ganache era 1:1, troppo molle»",
+     "«l'ultima volta la tua ganache era al rapporto X, troppo molle»", 1),
+    ("«**Porta lo sciroppo a 15 ml**: il tuo 3:2:1 pende sul dolce»",
+     "«**Porta lo sciroppo a X ml**: il tuo drink pende sul dolce»", 1),
+    ("8. Il calore latente di fusione del ghiaccio (334 J/g) non c'entra con la crosta in padella\n",
+     "8. Il calore latente di fusione del ghiaccio non c'entra con la crosta in padella\n", 1),
 )
 
 
+def _gia_applicata(prompt):
+    """True se il testo contiene già TUTTE le sostituzioni di #786 (e nessun «prima» residuo)."""
+    for prima, dopo, attese in SOSTITUZIONI_CANDIDATA:
+        if prompt.count(dopo) != attese:
+            return False
+        if prima not in dopo and prima in prompt:
+            return False
+    return True
+
+
 def istruzioni_variante(prompt, variante):
-    """Testo di ai.costruisci_prompt (IT) → la variante chiesta. «attuale» lo lascia identico."""
+    """Testo di ai.costruisci_prompt (IT) → la variante chiesta. «attuale» lo lascia identico.
+    «candidata»: se #786 è già nel testo (dopo l'unione) lo lascia identico; altrimenti applica
+    le sostituzioni esatte; un testo applicato a metà è sempre un errore, mai un testo ibrido."""
     if variante == "attuale":
         return prompt
     if variante != "candidata":
         raise ValueError(f"variante sconosciuta: {variante!r}")
+    if _gia_applicata(prompt):
+        return prompt
     for prima, dopo, attese in SOSTITUZIONI_CANDIDATA:
+        if prima in dopo and dopo in prompt:
+            raise ValueError(f"variante candidata non applicabile: «{dopo[:50]}…» è già nel testo (applicata a metà)")
         n = prompt.count(prima)
         if n != attese:
             raise ValueError(f"variante candidata non applicabile: «{prima[:50]}…» compare {n} volte, attese {attese}")
@@ -119,6 +190,101 @@ def senza_data(testo):
     """Le due righe con la data e i prodotti di stagione cambiano ogni giorno: l'impronta
     «senza data» resta uguale per tutto il giro anche se il giro passa la mezzanotte."""
     return re.sub(r"^Data odierna: [^\n]*\nProdotti di stagione ora [^\n]*\n", "", testo or "", count=1)
+
+
+def candidata_gia_in_uso():
+    """True quando la chat pubblica usa già il testo di #786: le due varianti coincidono e il
+    collaudo è una regressione, non un confronto. Va registrato in ogni giro."""
+    from ai import costruisci_prompt
+    p = costruisci_prompt(DOMANDA_IMPRONTA, {"fenomeni": []}, lang="it")
+    return _gia_applicata(p) and INTESTAZIONE_GROUNDING["attuale"] == INTESTAZIONE_GROUNDING["candidata"]
+
+
+# ── Impronta del testo (revisione interna #786, 28/12; esteso nel secondo giro) ───────────────
+# Prima copriva solo istruzioni IT + intestazione, a contesto vuoto: le etichette dei blocchi (stato dei
+# numeri, valori di sicurezza, ricetta, Quaderno, guide, scheda aperta, manifest) restavano fuori, e un
+# giro non registrava con quali etichette era stato fatto. Ora l'impronta comprende anche quelle: il
+# prompt costruito su un contesto finto fisso che attraversa ogni blocco di ai.costruisci_prompt, più le
+# costanti dei blocchi che aggiunge routes/chat.py. Valori segnaposto, senza significato scientifico.
+# Secondo giro (28/12): oltre alle costanti, il testo che producono i costruttori dei blocchi di
+# routes/chat.py su dati segnaposto fissi (ricetta e abbinamenti, Quaderno, schede aperte di /chiedi),
+# il manifest intero, le guide di dominio e la descrizione degli strumenti (_TOOLS): così entra
+# nell'impronta ogni etichetta scritta nel codice («### Ricetta di riferimento», «### Abbinamenti
+# aromatici», le cornici delle schede…), anche quelle che verranno aggiunte dentro quelle funzioni.
+# Il contesto segnaposto attraversa anche il blocco di sicurezza per ogni sua origine (campo per nome,
+# nota del pH, frase di sicurezza nella scheda, nel bersaglio, nella causa di un errore).
+DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
+CONTESTO_IMPRONTA = {
+    "fenomeni": [{"name": "Fenomeno segnaposto", "domain": "cucina",
+                  "data": {"scheda": "Frase segnaposto. Soglia di sicurezza segnaposto 7 unità."},
+                  "collegamenti": [{"verso": "Prodotto segnaposto", "dominio": "cucina",
+                                    "relazione": "si_manifesta_in", "id": "p0", "tipo": "Prodotto",
+                                    "data": {"target": "1 unità · sicurezza segnaposto 8 unità",
+                                             "ruolo": "segnaposto"}}]}],
+    "errori": ["Errore segnaposto (cucina): 2 unità", "Errore di sicurezza segnaposto (cucina): patogeni 9 unità"],
+    "prodotti_fisici": [
+        {"nome": "Riga con fonte", "brix": 3, "fonte": "Fonte segnaposto"},
+        {"nome": "Riga senza fonte", "brix": 4},
+        {"nome": "Riga di sicurezza", "t_sicurezza": "5 unità"},
+        {"nome": "Riga di sicurezza con fonte", "t_sicurezza": "6 unità", "t_sicurezza_fonte": "Fonte segnaposto"},
+        {"nome": "Riga con nota di sicurezza", "ph_min": 10, "ph_max": 11, "ph_note": "soglia sicurezza segnaposto"},
+    ],
+}
+ETICHETTE_CHAT = ("INTESTAZIONE_GROUNDING", "STATO_RICETTA", "STATO_MEMORIA", "STATO_GUIDA",
+                  "STATO_SCHEDA_FENOMENO", "STATO_SCHEDA_INGREDIENTE", "MANIFEST_RICETTE")
+SCHEDE_IMPRONTA = (
+    {"fenomeno": "Fenomeno segnaposto", "target": "12 unità. Sicurezza segnaposto 13 unità."},
+    {"ricetta": {"nome": "Ricetta segnaposto", "ingredienti": [{"nome": "ingrediente segnaposto"}],
+                 "punto_critico": "punto segnaposto", "numeri": "14 unità"}},
+    {"ingrediente": {"nome": "Ingrediente segnaposto", "caratteristica": "valore 15 unità",
+                     "uso_tipico": "uso segnaposto", "dialoga_con": ["altro segnaposto"], "fenomeni": ["Fenomeno segnaposto"]}},
+    {"planner": {"ricette": ["Piatto segnaposto"]}},
+)
+
+
+class _RigheImpronta:
+    def __init__(self, righe):
+        self._r = righe
+
+    def fetchall(self):
+        return self._r
+
+
+class _DbImpronta:
+    """Database segnaposto per i costruttori dei blocchi di routes/chat.py (ricetta e abbinamenti)."""
+    def execute(self, sql, params=()):
+        if "FROM ricette" in sql:
+            return _RigheImpronta([{"nome": "Ricetta segnaposto", "punto_critico": "punto segnaposto 16 unità",
+                                    "numeri": {"campo": "17 unità", "sicurezza": "pastorizzazione 18 °C"}}])
+        if "abbinamento_aromatico" in sql or "contiene_composto" in sql:
+            return _RigheImpronta([{"name": "abbinamento segnaposto"}])
+        return _RigheImpronta([])
+
+
+def impronta_testo(variante="attuale"):
+    """Testo dell'impronta: istruzioni IT della variante, senza le righe della data, + ogni blocco del
+    contesto con le sue etichette (da ai.costruisci_prompt su CONTESTO_IMPRONTA) + le etichette di
+    routes/chat.py (l'intestazione del grounding della variante al posto di quella della chat) + il testo
+    dei costruttori dei blocchi di routes/chat.py su dati segnaposto + manifest, guide e strumenti."""
+    from ai import costruisci_prompt, _TOOLS
+    from routes import chat as RC
+    p = istruzioni_variante(costruisci_prompt(DOMANDA_IMPRONTA, CONTESTO_IMPRONTA, lang="it"), variante)
+    etichette = {k: getattr(RC, k) for k in ETICHETTE_CHAT}
+    etichette["INTESTAZIONE_GROUNDING"] = INTESTAZIONE_GROUNDING[variante]
+    blocchi = [
+        RC._contesto_ricette_abbinamenti(_DbImpronta(), "ricetta segnaposto, cosa abbino al segnaposto"),
+        RC._blocco_memoria([("fenomeno segnaposto", 19, "unità", "20 unità")], [("fen-segnaposto", "esito segnaposto")]),
+        *[RC._testo_contesto_scheda(sc) for sc in SCHEDE_IMPRONTA],
+        RC._APP_MANIFEST,
+        *[RC._KNOWLEDGE_MODULES[k] for k in sorted(RC._KNOWLEDGE_MODULES)],
+        json.dumps(_TOOLS, ensure_ascii=False, sort_keys=True),
+    ]
+    return senza_data(p + "\n\n" + "\n".join(f"{k}={etichette[k]}" for k in ETICHETTE_CHAT)
+                      + "\n\n" + "\n\n".join(blocchi))
+
+
+def impronta_testo_sha256(variante="attuale"):
+    return _sha(impronta_testo(variante))
 
 
 VARIANTI_SHA256 = _sha(json.dumps({"intestazioni": INTESTAZIONE_GROUNDING, "sostituzioni": SOSTITUZIONI_CANDIDATA},
@@ -154,6 +320,10 @@ def prepara(db, domanda, variante, estrai):
         pass
     if not contesto:
         contesto = cerca_contesto(db, domanda)
+    if not contesto:
+        # Nessun fenomeno: stesso contesto vuoto della chat (routes.chat._contesto_vuoto, PR #844).
+        # Replicato qui finché la #844 non è in master; il test lo tiene uguale alla chat.
+        contesto = {"fenomeni": [], "errori": [], "prodotti_fisici": []}
     prompt = istruzioni_variante(costruisci_prompt(domanda, contesto, lang="it"), variante)
     gnd = []
     try:
