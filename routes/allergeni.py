@@ -1709,6 +1709,13 @@ _GRUPPI_QUALIFICATORI = (
       "sultanina", "chianina", "podolico", "veraci", "arabica", "cascade", "citra", "saaz",
       "mosaic", "amarillo", "fuggles", "hallertau", "hallertauer", "mittelfrüh", "goldings", "special",
       "wyeast", "wlp", "brettanomyces", "saccharomyces", "pastorianus"}),
+    ("cottura_senza_aggiunte", "modo di cottura che non aggiunge un ingrediente (forno, griglia, piastra, brace, "
+                               "vapore): «Patate al forno» "
+                               "con patate, olio e rosmarino non è «da verificare» per «al forno» (28/12, dopo #871). Le "
+                               "lavorazioni che aggiungono (gratinato, fritto, impanato, arrosto…) restano fuori; la pasta "
+                               "«al forno» resta non determinabile per le diete (_pezzi_ignoti_pasta)",
+     # NON «della casa», «dello chef», «del giorno»: dicono che la ricetta è del locale, cioè composizione ignota
+     {"forno", "griglia", "piastra", "brace", "vapore"}),
     ("pianta", "pianta da cui viene un olio, uno zucchero o un miele, solo come qualificatore (da sola resta da "
                "verificare)",
      {"girasole", "canna", "palma", "agave", "millefiori", "fior", "fiori"}),

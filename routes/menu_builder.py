@@ -480,12 +480,7 @@ def _analizza_voci_allergeni(voci, lingua, salvate=None):
                     else:
                         # procedimento solo se la voce lo ha: per le altre la chiamata è quella di sempre
                         _kw = {"procedimento": _procedimento_voce(v)} if _procedimento_voce(v) else {}
-                        # 28/12 (dopo #871): con ingredienti o descrizione il nome va SOLO come nome del
-                        # piatto, non anche come ingrediente. Dà ancora i suoi allergeni («pizza» → glutine),
-                        # ma una parola del nome che il motore non conosce («Patate al forno», «alla
-                        # Nerano») non rende più la voce «non analizzata». Come fa già la dieta, qui sotto.
-                        _segn_ing = _segnali_voce(dict(v, nome="")) or segnali
-                        _r = analizza_allergeni(_segn_ing, nome_piatto=v.get("nome", ""), lang=lingua, **_kw)
+                        _r = analizza_allergeni(segnali, nome_piatto=v.get("nome", ""), lang=lingua, **_kw)
                     _ids, _warn = _r["allergeni"], _r["warning"]
                     _dv = [{"id": p["id"], "nome": _map_all[p["id"]][lingua], "motivo": p["motivo"]}
                            for p in _r["possibili"] if p["id"] in _map_all]
