@@ -21,7 +21,17 @@
 #  - il codice non crea tabelle: se la migrazione sql/haccp_t1_locale.sql non è stata eseguita
 #    le rotte rispondono 503 (nessun DDL nel codice in esercizio);
 #  - M8: il locale non si cancella da qui, e nemmeno quando un membro cancella l'account
-#    (cancellazione_account.py anonimizza le righe di appartenenza, il locale resta).
+#    (cancellazione_account.py anonimizza le righe di appartenenza, il locale resta);
+#  - invariante «almeno un titolare» (revisione interna #873, P1): OGNI operazione che può togliere
+#    un titolare (esci, rimuovi, cambia ruolo, chiudi, cancellazione dell'account) prende lo STESSO
+#    lucchetto, la riga del locale FOR UPDATE (blocca_locali: più locali sempre in ordine di id), e
+#    controlla l'invariante dentro la transazione. Seconda difesa in DB: il trigger di vincolo
+#    locale_membro_titolare_tg (sql/haccp_t1_locale.sql) rifiuta il COMMIT con zero titolari;
+#  - un invito vale solo finché chi l'ha creato può ancora concederlo (revisione interna #873, P1):
+#    all'accettazione si ricontrolla; rimozione, uscita, declassamento e cancellazione dell'account
+#    revocano i suoi inviti aperti;
+#  - chiavi: HMAC dell'email e CSRF da una chiave PROPRIA (HACCP_LOCALE_CHIAVE), non da ADMIN_SECRET,
+#    con rotazione a due chiavi (HACCP_LOCALE_CHIAVE_PRECEDENTE): vedi _chiavi_radice().
 # ============================================================
 import hashlib
 import hmac
@@ -53,6 +63,7 @@ PUO_CAMBIARE_RUOLO = frozenset({"titolare_osa"})
 VEDE_INVITI = frozenset({"titolare_osa", "responsabile_haccp"})
 
 DURATA_INVITO_GIORNI = 7
+PULIZIA_INVITI_BLOCCO = 200     # inviti scaduti cancellati per ogni scrittura (vedi pulisci_inviti_scaduti)
 PREFISSO_INVITO = "minv1_"
 _RE_INVITO = re.compile(r"minv1_[A-Za-z0-9_-]{43}")
 _RE_EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+")
@@ -68,10 +79,15 @@ LIMITI = {
 }
 
 ATTIVA_EMAIL_INVITI = "HACCP_INVITI_EMAIL"   # interruttore: invio vero solo con valore "1" (spento di default)
+VAR_CHIAVE = "HACCP_LOCALE_CHIAVE"                    # chiave propria (≥ 32 caratteri) per HMAC email e CSRF
+VAR_CHIAVE_PRECEDENTE = "HACCP_LOCALE_CHIAVE_PRECEDENTE"   # solo durante una rotazione
+LUNGHEZZA_MINIMA_CHIAVE = 32
+VINCOLO_TITOLARE = "locale_almeno_un_titolare"         # nome del vincolo del trigger in DB
 
 _STATI = {"autenticazione_richiesta": 401, "origine_non_ammessa": 403, "csrf_non_valido": 403,
           "ruolo_insufficiente": 403, "dati_non_validi": 400, "non_trovato": 404, "ultimo_titolare": 409,
-          "gia_membro": 409, "invito_chiuso": 409, "troppi_tentativi": 429, "servizio_non_disponibile": 503}
+          "gia_membro": 409, "invito_chiuso": 409, "troppi_tentativi": 429, "servizio_non_disponibile": 503,
+          "conferma_mancante": 400}
 _TESTI = {
     "autenticazione_richiesta": {"it": "Accedi con il tuo account.", "en": "Sign in with your account.",
                                  "es": "Inicia sesión con tu cuenta."},
@@ -94,6 +110,9 @@ _TESTI = {
                          "es": "Demasiadas solicitudes. Inténtalo más tarde."},
     "servizio_non_disponibile": {"it": "Servizio non disponibile in questo momento.",
                                  "en": "Service not available right now.", "es": "Servicio no disponible en este momento."},
+    "conferma_mancante": {"it": "Per chiudere il locale scrivi il suo nome esatto.",
+                          "en": "To close the business, type its exact name.",
+                          "es": "Para cerrar el local, escribe su nombre exacto."},
 }
 
 
@@ -154,24 +173,65 @@ def _stesso_sito():
     return stesso_sito()
 
 
-def _chiave(etichetta):
-    """Chiave derivata da ADMIN_SECRET con un'etichetta propria (come collegamento.ip_hmac e il CSRF
-    del consenso). Senza ADMIN_SECRET: _ChiaveMancante → 503."""
-    segreto = os.environ.get("ADMIN_SECRET") or ""
-    if not segreto:
+def _chiavi_radice():
+    """[chiave corrente, chiave precedente?] da HACCP_LOCALE_CHIAVE e HACCP_LOCALE_CHIAVE_PRECEDENTE.
+
+    Revisione interna #873 (P2): NON derivata da ADMIN_SECRET, così ruotare la chiave admin non
+    chiude in silenzio gli inviti né scollega la cancellazione dell'account dai suoi inviti.
+    Ripiego sicuro (documentato): senza HACCP_LOCALE_CHIAVE, o se è più corta di 32 caratteri,
+    _ChiaveMancante → le rotte rispondono 503 e non scrivono niente (fail-closed); nessun ripiego
+    su ADMIN_SECRET o su una chiave fissa.
+    ROTAZIONE: la chiave vecchia va in HACCP_LOCALE_CHIAVE_PRECEDENTE, la nuova in HACCP_LOCALE_CHIAVE.
+    Gli inviti nuovi usano la corrente; accettazione, revoca dei doppioni e cancellazione dell'account
+    riconoscono l'email con tutte e due, quindi gli inviti aperti restano validi. Dopo la durata
+    massima di un invito (7 giorni; CHECK in DB ≤ 30) la precedente si toglie: da quel momento un
+    invito ancora aperto fatto con la vecchia chiave non si può più accettare (404 neutro) e la
+    pulizia lo cancella alla scadenza. Anche il CSRF vale con le due chiavi (una pagina aperta prima
+    della rotazione non si rompe)."""
+    corrente = os.environ.get(VAR_CHIAVE) or ""
+    if len(corrente) < LUNGHEZZA_MINIMA_CHIAVE:
         raise _ChiaveMancante()
-    return hmac.new(segreto.encode("utf-8"), etichetta, hashlib.sha256).digest()
+    chiavi = [corrente.encode("utf-8")]
+    precedente = os.environ.get(VAR_CHIAVE_PRECEDENTE) or ""
+    if len(precedente) >= LUNGHEZZA_MINIMA_CHIAVE and precedente != corrente:
+        chiavi.append(precedente.encode("utf-8"))
+    return chiavi
+
+
+def _chiavi(etichetta):
+    """Sottochiavi per un uso (etichetta separata per CSRF ed email), corrente per prima."""
+    return [hmac.new(k, etichetta, hashlib.sha256).digest() for k in _chiavi_radice()]
+
+
+def _csrf_con(chiave, uid, sessione):
+    dati = "%d|%s" % (int(uid), hashlib.sha256(sessione.encode("utf-8")).hexdigest())
+    return hmac.new(chiave, dati.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def csrf_per(uid, sessione):
-    """Token CSRF legato ad account e sessione (64 cifre esadecimali)."""
-    dati = "%d|%s" % (int(uid), hashlib.sha256(sessione.encode("utf-8")).hexdigest())
-    return hmac.new(_chiave(b"matter-locale-csrf-v1"), dati.encode("utf-8"), hashlib.sha256).hexdigest()
+    """Token CSRF legato ad account e sessione (64 cifre esadecimali), con la chiave corrente."""
+    return _csrf_con(_chiavi(b"matter-locale-csrf-v2")[0], uid, sessione)
+
+
+def csrf_valido(uid, sessione, ricevuto):
+    """True se `ricevuto` è il CSRF di questo account e sessione con una delle chiavi configurate."""
+    r = str(ricevuto or "").encode()
+    esiti = [hmac.compare_digest(r, _csrf_con(k, uid, sessione).encode()) for k in _chiavi(b"matter-locale-csrf-v2")]
+    return any(esiti)
+
+
+def _email_hmac_con(chiave, email):
+    return hmac.new(chiave, _norm_email(email).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def email_hmac(email):
-    return hmac.new(_chiave(b"matter-locale-email-v1"), _norm_email(email).encode("utf-8"),
-                    hashlib.sha256).hexdigest()
+    """HMAC dell'email con la chiave corrente (si scrive negli inviti nuovi)."""
+    return _email_hmac_con(_chiavi(b"matter-locale-email-v2")[0], email)
+
+
+def email_hmac_tutte(email):
+    """HMAC dell'email con ogni chiave configurata (corrente e, in rotazione, precedente)."""
+    return [_email_hmac_con(k, email) for k in _chiavi(b"matter-locale-email-v2")]
 
 
 def _norm_email(email):
@@ -258,6 +318,41 @@ def _resta_un_titolare(cur, locale_id, ruolo_che_esce):
     return cur.fetchone()[0] > 1
 
 
+def blocca_locali(cur, ids):
+    """IL lucchetto dell'invariante «almeno un titolare»: righe dei locali FOR UPDATE, sempre in
+    ordine di id (chi ne blocca più di uno, come la cancellazione dell'account, non va in stallo con
+    chi ne blocca uno). Restituisce gli id bloccati (quelli che esistono)."""
+    ids = sorted({int(i) for i in ids})
+    if not ids:
+        return []
+    cur.execute("SELECT id FROM locale WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (ids,))
+    return [r[0] for r in cur.fetchall()]
+
+
+def revoca_inviti_di(cur, locale_id, user_id, ruolo_rimasto=None):
+    """Revoca gli inviti APERTI creati da `user_id` nel locale che con `ruolo_rimasto` non potrebbe
+    più concedere (None = tutti: rimosso, uscito, locale chiuso). Va chiamata col lucchetto del
+    locale. L'email si svuota come in ogni revoca."""
+    ammessi = sorted(PUO_INVITARE.get(ruolo_rimasto, ()))
+    cur.execute("UPDATE locale_invito SET revocato_il = now(), email_hmac = NULL, email_mascherata = NULL "
+                "WHERE locale_id = %s AND creato_da = %s AND usato_il IS NULL AND revocato_il IS NULL "
+                "AND NOT (ruolo = ANY(%s::text[]))", (int(locale_id), int(user_id), ammessi))
+    return cur.rowcount
+
+
+def pulisci_inviti_scaduti(cur, limite=PULIZIA_INVITI_BLOCCO):
+    """Cancella gli inviti mai usati e già scaduti (con il loro HMAC dell'email e la forma
+    mascherata), a blocchi, saltando quelli che un'altra transazione sta toccando. Gli inviti usati
+    restano (li cita locale_membro.invito_id) ma hanno già l'email svuotata.
+    Si esegue a ogni POST delle rotte Persone (dentro la transazione, dopo i limiti), nella
+    cancellazione di un account e con `flask pulisci-inviti-locale` (a mano o da un job: oggi
+    NESSUN cron lo lancia). Le GET non scrivono (SEC-5): fra la scadenza e la prima scrittura
+    l'invito scaduto resta, e la pagina lo mostra come «scaduto»."""
+    cur.execute("DELETE FROM locale_invito WHERE id IN (SELECT id FROM locale_invito WHERE usato_il IS NULL "
+                "AND scade_il <= now() ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED)", (int(limite),))
+    return cur.rowcount
+
+
 def _bersaglio(cur, locale_id, membro_id):
     """(user_id, ruolo) del membro ATTIVO `membro_id` di QUESTO locale, bloccato; altrimenti 404
     (un membro di un altro locale non si tocca da qui)."""
@@ -271,7 +366,8 @@ def _bersaglio(cur, locale_id, membro_id):
 
 def permessi_di(ruolo):
     return {"invita": sorted(PUO_INVITARE.get(ruolo, ())), "rimuove": sorted(PUO_RIMUOVERE.get(ruolo, ())),
-            "cambia_ruolo": ruolo in PUO_CAMBIARE_RUOLO, "vede_inviti": ruolo in VEDE_INVITI}
+            "cambia_ruolo": ruolo in PUO_CAMBIARE_RUOLO, "vede_inviti": ruolo in VEDE_INVITI,
+            "chiude": ruolo == "titolare_osa"}
 
 
 # ── validazione ────────────────────────────────────────────────────────────────────────
@@ -312,10 +408,10 @@ def _scrittura(corpo_fn, *args, limiti_prima=()):
     if not DATABASE_URL:
         return _errore("servizio_non_disponibile")
     try:
-        atteso = csrf_per(uid, sessione)
+        csrf_ok = csrf_valido(uid, sessione, request.headers.get("X-CSRF-Token"))
     except _ChiaveMancante:
         return _errore("servizio_non_disponibile")
-    if not hmac.compare_digest(str(request.headers.get("X-CSRF-Token") or "").encode(), atteso.encode()):
+    if not csrf_ok:
         return _errore("csrf_non_valido")
     import auth
     dopo = None
@@ -332,6 +428,7 @@ def _scrittura(corpo_fn, *args, limiti_prima=()):
             except _Rifiuto as r:
                 conn.rollback()
                 return _errore(r.codice, r.attesa)
+            pulisci_inviti_scaduti(cur)                         # DATI: niente HMAC di inviti scaduti
             cur.execute("SAVEPOINT corpo")
             try:
                 esito = corpo_fn(cur, uid, d, *args)
@@ -346,10 +443,21 @@ def _scrittura(corpo_fn, *args, limiti_prima=()):
         if _tabelle_mancanti(e):
             _log.error("persone_locale: tabelle HACCP T1 mancanti (sql/haccp_t1_locale.sql non eseguito)")
             return _errore("servizio_non_disponibile")
+        if e_vincolo_titolare(e):
+            # seconda difesa: il trigger in DB ha rifiutato il COMMIT (una via che ha saltato il
+            # controllo applicativo). Tutto annullato, anche i contatori.
+            _log.error("persone_locale: COMMIT rifiutato dal vincolo %s", VINCOLO_TITOLARE)
+            return _errore("ultimo_titolare")
         return _interno(e)
     if dopo:
         esito.update(dopo())
     return _ok(esito, stato)
+
+
+def e_vincolo_titolare(e):
+    """True se l'eccezione di Postgres viene dal trigger di vincolo «almeno un titolare»."""
+    diag = getattr(e, "diag", None)
+    return getattr(diag, "constraint_name", None) == VINCOLO_TITOLARE
 
 
 def _lettura(corpo_fn, *args):
@@ -473,10 +581,11 @@ def _invita(cur, uid, d, locale_id):
         raise _Rifiuto("ruolo_insufficiente")
     _consuma(cur, "invita", locale_id)
     eh, masc = email_hmac(email), maschera_email(email)
-    # un solo invito aperto per persona e locale: i precedenti si revocano
+    # un solo invito aperto per persona e locale: i precedenti si revocano (anche quelli fatti con la
+    # chiave precedente, durante una rotazione)
     cur.execute("UPDATE locale_invito SET revocato_il = now(), email_hmac = NULL, email_mascherata = NULL "
-                "WHERE locale_id = %s AND email_hmac = %s AND usato_il IS NULL AND revocato_il IS NULL",
-                (locale_id, eh))
+                "WHERE locale_id = %s AND email_hmac = ANY(%s) AND usato_il IS NULL AND revocato_il IS NULL",
+                (locale_id, email_hmac_tutte(email)))
     token = PREFISSO_INVITO + secrets.token_urlsafe(32)
     cur.execute("INSERT INTO locale_invito (locale_id, token_sha256, ruolo, email_hmac, email_mascherata, creato_da, "
                 "scade_il) VALUES (%s, %s, %s, %s, %s, %s, now() + make_interval(days => %s)) "
@@ -566,15 +675,24 @@ def _accetta(cur, uid, d):
     if r is None:
         raise _Rifiuto("non_trovato")
     locale_id = r[0]
-    cur.execute("SELECT id FROM locale WHERE id = %s FOR UPDATE", (locale_id,))
-    cur.execute("SELECT id, ruolo, email_hmac FROM locale_invito WHERE token_sha256 = %s AND usato_il IS NULL "
-                "AND revocato_il IS NULL AND scade_il > now() FOR UPDATE", (sha,))
+    # lucchetto del locale (lo stesso di rimuovi/esci/cambia ruolo/cancellazione): l'appartenenza di
+    # chi ha creato l'invito non può cambiare fra il controllo e l'ingresso
+    cur.execute("SELECT id FROM locale WHERE id = %s AND chiuso_il IS NULL FOR UPDATE", (locale_id,))
+    if cur.fetchone() is None:
+        raise _Rifiuto("non_trovato")
+    cur.execute("SELECT id, ruolo, email_hmac, creato_da FROM locale_invito WHERE token_sha256 = %s "
+                "AND usato_il IS NULL AND revocato_il IS NULL AND scade_il > now() FOR UPDATE", (sha,))
     inv = cur.fetchone()
     cur.execute("SELECT email FROM utenti WHERE id = %s", (uid,))
     mia = cur.fetchone()
     # scaduto, già usato, revocato o per un'altra email: stessa risposta di un token inesistente,
     # e l'invito NON si consuma (chi l'ha ricevuto davvero può ancora usarlo)
-    if inv is None or mia is None or not hmac.compare_digest(inv[2] or "", email_hmac(mia[0])):
+    if inv is None or mia is None or not any(hmac.compare_digest(inv[2] or "", h) for h in email_hmac_tutte(mia[0])):
+        raise _Rifiuto("non_trovato")
+    # revisione interna #873 (P1, «autorizzazione verificata solo alla creazione»): l'invito vale
+    # solo se chi l'ha creato è ANCORA membro attivo, con l'account attivo e con un ruolo che può
+    # concedere quel ruolo. Altrimenti è nullo: 404 neutro, uguale a un token inesistente.
+    if not _creatore_puo_ancora(cur, locale_id, inv[3], inv[1]):
         raise _Rifiuto("non_trovato")
     if _mio_ruolo(cur, locale_id, uid) is not None:
         raise _Rifiuto("gia_membro")
@@ -585,6 +703,17 @@ def _accetta(cur, uid, d):
                 "WHERE id = %s", (uid, inv[0]))
     cur.execute("SELECT nome FROM locale WHERE id = %s", (locale_id,))
     return {"locale": {"id": locale_id, "nome": cur.fetchone()[0]}, "ruolo": inv[1], "mio_membro_id": mid}
+
+
+def _creatore_puo_ancora(cur, locale_id, creato_da, ruolo_invito):
+    """True se `creato_da` è oggi membro attivo del locale (account attivo) e il suo ruolo può
+    concedere `ruolo_invito` (PUO_INVITARE). Va chiamata col lucchetto del locale."""
+    if creato_da is None:
+        return False                       # account del creatore cancellato
+    cur.execute("SELECT m.ruolo FROM locale_membro m JOIN utenti u ON u.id = m.user_id AND u.attivo = TRUE "
+                "WHERE m.locale_id = %s AND m.user_id = %s AND m.stato = 'attivo'", (int(locale_id), int(creato_da)))
+    r = cur.fetchone()
+    return r is not None and _permesso(r[0], PUO_INVITARE, ruolo_invito)
 
 
 @bp_persone_locale.route("/v1/locali/inviti/accetta", methods=["POST"])
@@ -611,7 +740,9 @@ def _cambia_ruolo(cur, uid, d, locale_id, membro_id):
                 (uid, membro_id))
     cur.execute("INSERT INTO locale_membro (locale_id, user_id, ruolo) VALUES (%s, %s, %s) RETURNING id",
                 (locale_id, utente, nuovo))
-    return {"ok": True, "membro_id": cur.fetchone()[0], "ruolo": nuovo}
+    nuovo_id = cur.fetchone()[0]
+    revoca_inviti_di(cur, locale_id, utente, nuovo)    # declassato: via gli inviti che non può più concedere
+    return {"ok": True, "membro_id": nuovo_id, "ruolo": nuovo}
 
 
 @bp_persone_locale.route("/v1/locali/<int:locale_id>/membri/<int:membro_id>/ruolo", methods=["POST"])
@@ -631,6 +762,7 @@ def _rimuovi(cur, uid, d, locale_id, membro_id):
         raise _Rifiuto("ultimo_titolare")
     cur.execute("UPDATE locale_membro SET stato = 'rimosso', al = now(), chiuso_da = %s WHERE id = %s",
                 (uid, membro_id))
+    revoca_inviti_di(cur, locale_id, utente)          # rimosso: via tutti i suoi inviti aperti
     return {"ok": True}
 
 
@@ -646,6 +778,7 @@ def _esci(cur, uid, d, locale_id):
         raise _Rifiuto("ultimo_titolare")
     cur.execute("UPDATE locale_membro SET stato = 'uscito', al = now(), chiuso_da = %s "
                 "WHERE locale_id = %s AND user_id = %s AND stato = 'attivo'", (uid, locale_id, uid))
+    revoca_inviti_di(cur, locale_id, uid)             # uscito: via tutti i suoi inviti aperti
     return {"ok": True}
 
 
@@ -653,6 +786,38 @@ def _esci(cur, uid, d, locale_id):
 def esci(locale_id):
     """Esce dal locale. L'ultimo titolare non può uscire."""
     return _scrittura(_esci, locale_id)
+
+
+def _chiudi(cur, uid, d, locale_id):
+    """IN ATTESA DEL SÌ DEL TITOLARE (decisione M8-bis, raccomandazione della revisione interna #873):
+    il titolare chiude il locale. È l'altra via, oltre a nominare un altro titolare, per poter poi
+    cancellare il proprio account (l'unico titolare non può cancellarlo, cancellazione_account.py).
+    Il locale NON si cancella (M8: la riga e il suo storico restano): chiuso_il/chiuso_da, tutte le
+    appartenenze attive chiuse con stato 'locale_chiuso', inviti aperti revocati. Da quel momento
+    nessuno ne è membro (404 per tutti) e non si riapre (in T1 non c'è una via per riaprirlo).
+    Conferma: il nome esatto del locale nel corpo (conferma_nome)."""
+    mio = _membro_o_404(cur, locale_id, uid, blocca=True)
+    if mio != "titolare_osa":
+        raise _Rifiuto("ruolo_insufficiente")
+    cur.execute("SELECT nome FROM locale WHERE id = %s AND chiuso_il IS NULL", (int(locale_id),))
+    r = cur.fetchone()
+    if r is None:
+        raise _Rifiuto("non_trovato")
+    conferma = d.get("conferma_nome")
+    if not isinstance(conferma, str) or conferma.strip() != r[0]:
+        raise _Rifiuto("conferma_mancante")
+    cur.execute("UPDATE locale SET chiuso_il = now(), chiuso_da = %s WHERE id = %s", (uid, int(locale_id)))
+    cur.execute("UPDATE locale_membro SET stato = 'locale_chiuso', al = now(), chiuso_da = %s "
+                "WHERE locale_id = %s AND stato = 'attivo'", (uid, int(locale_id)))
+    cur.execute("UPDATE locale_invito SET revocato_il = now(), email_hmac = NULL, email_mascherata = NULL "
+                "WHERE locale_id = %s AND usato_il IS NULL AND revocato_il IS NULL", (int(locale_id),))
+    return {"ok": True}
+
+
+@bp_persone_locale.route("/v1/locali/<int:locale_id>/chiudi", methods=["POST"])
+def chiudi_locale(locale_id):
+    """Chiude il locale (solo il titolare, con il nome esatto come conferma). In attesa del sì del titolare."""
+    return _scrittura(_chiudi, locale_id)
 
 
 # ── pagina ─────────────────────────────────────────────────────────────────────────────

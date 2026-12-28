@@ -61,6 +61,12 @@ TABELLE_COLLEGAMENTO = ("collegamento", "collegamento_token", "collegamento_rich
 # HACCP T1 (sql/haccp_t1_locale.sql, routes/persone_locale.py): nessuna chiave esterna verso utenti.
 # Decisione M8 del titolare: il locale e i suoi registri restano al locale anche se una persona
 # cancella l'account; dell'account si tolgono i riferimenti (id) e gli inviti aperti alla sua email.
+# Revisione interna #873 (P1): la cancellazione è una delle operazioni che possono togliere un
+# titolare, quindi prende lo STESSO lucchetto delle rotte (righe dei locali FOR UPDATE, in ordine di
+# id, persone_locale.blocca_locali) PRIMA di toccare le appartenenze, e controlla l'invariante lì.
+# IN ATTESA DEL SÌ DEL TITOLARE: l'unico titolare di un locale aperto NON può cancellare l'account
+# (UltimoTitolareLocale → 409 con il testo «ultimo_titolare»): prima nomina un altro titolare o
+# chiude il locale (POST /v1/locali/<id>/chiudi).
 TABELLE_LOCALE = ("locale", "locale_membro", "locale_invito", "locale_limiti")
 
 # Promemoria leggibile (va nel corpo della PR e nei test): cosa succede a ogni tabella.
@@ -92,11 +98,13 @@ ELENCO_DECISIONI = {
                             "data, categoria, endpoint, esito, codice, durata)",
     "collegamento_limiti": "CANCELLA i contatori dei collegamenti dell'account",
     "collegamento_avviso_reset": "CANCELLA (avviso dopo il reset della password, riserve di M2)",
-    "locale": "RESTA al locale (M8); creato_da = NULL",
+    "locale": "RESTA al locale (M8); creato_da e chiuso_da = NULL. Prima: lucchetto sui locali dell'account "
+              "(in ordine di id); se è l'unico titolare di un locale aperto la cancellazione si ferma (409)",
     "locale_membro": "ANONIMIZZA: appartenenze attive chiuse (stato account_cancellato, al = ora), "
                      "user_id e chiuso_da = NULL; restano locale, ruolo e date (M8)",
-    "locale_invito": "CANCELLA gli inviti aperti all'email dell'account (se ADMIN_SECRET c'è: l'email è "
-                     "salvata solo come HMAC); creato_da e usato_da = NULL negli altri",
+    "locale_invito": "CANCELLA gli inviti aperti all'email dell'account (HMAC con HACCP_LOCALE_CHIAVE e, in "
+                     "rotazione, con la precedente) e gli inviti scaduti di tutti; REVOCA gli inviti aperti "
+                     "creati dall'account; creato_da e usato_da = NULL negli altri",
     "locale_limiti": "CANCELLA i contatori dell'account (azione, crea, accetta)",
     "sessioni": "CANCELLA",
     "utenti": "CANCELLA la riga (per ultima, dopo sessioni)",
@@ -130,6 +138,9 @@ MESSAGGI = {
                "tempi di quei servizi e degli obblighi di legge: per chiederne la cancellazione scrivi a "
                "privacy@matterlab.app. Se facevi parte di un locale in Matter, il locale e le sue registrazioni "
                "restano al locale, che deve conservarle: lì il tuo account non compare più."),
+        "ultimo_titolare": ("Sei l'unico titolare di un locale in Matter (Account → Persone): l'account non è "
+                            "stato cancellato e nessun dato è stato toccato. Prima nomina titolare un'altra persona "
+                            "del locale, oppure chiudi il locale; poi potrai cancellare l'account."),
         "errore": ("Non è stato possibile cancellare l'account: nessun dato è stato cancellato. "
                    "Riprova tra poco o scrivi a privacy@matterlab.app."),
         "autenticazione": "autenticazione richiesta",
@@ -155,6 +166,9 @@ MESSAGGI = {
                "remains for those services' own periods and for legal obligations: to ask for its deletion, write "
                "to privacy@matterlab.app. If you were a member of a business in Matter, the business and its "
                "records stay with the business, which must keep them: your account no longer appears there."),
+        "ultimo_titolare": ("You are the only owner of a business in Matter (Account → People): the account was "
+                            "not deleted and no data was touched. First make another person in the business an "
+                            "owner, or close the business; then you can delete the account."),
         "errore": ("The account could not be deleted: no data has been deleted. "
                    "Try again shortly or write to privacy@matterlab.app."),
         "autenticazione": "authentication required",
@@ -180,6 +194,9 @@ MESSAGGI = {
                "datos se mantienen durante los plazos de esos servicios y de las obligaciones legales: para pedir "
                "su eliminación escribe a privacy@matterlab.app. Si formabas parte de un local en Matter, el local "
                "y sus registros se quedan en el local, que debe conservarlos: allí tu cuenta ya no aparece."),
+        "ultimo_titolare": ("Eres el único titular de un local en Matter (Cuenta → Personas): la cuenta no se ha "
+                            "eliminado y no se ha tocado ningún dato. Primero nombra titular a otra persona del "
+                            "local, o cierra el local; después podrás eliminar la cuenta."),
         "errore": ("No se ha podido eliminar la cuenta: no se ha eliminado ningún dato. "
                    "Inténtalo de nuevo en un momento o escribe a privacy@matterlab.app."),
         "autenticazione": "autenticación requerida",
@@ -198,6 +215,42 @@ def testo(chiave, lang=None):
 
 class VincoloNonGestito(RuntimeError):
     """Nel database c'è un vincolo verso utenti(id) da una tabella che questo modulo non gestisce."""
+
+
+class UltimoTitolareLocale(RuntimeError):
+    """L'account è l'unico titolare attivo di almeno un locale aperto (HACCP T1): la cancellazione si
+    ferma prima di toccare qualsiasi riga. IN ATTESA DEL SÌ DEL TITOLARE (vedi TABELLE_LOCALE)."""
+
+    def __init__(self, locali):
+        super().__init__("unico titolare di %d locale/i" % len(locali))
+        self.locali = list(locali)
+
+
+def _blocca_locali_e_controlla(cur, uid, col):
+    """Revisione interna #873 (P1): lucchetto comune dell'invariante «almeno un titolare» sui locali
+    in cui l'account è membro attivo o che cita (creato_da, chiuso_da), in ordine di id, poi il
+    controllo: unico titolare di un locale aperto → UltimoTitolareLocale. Chiamata subito dopo il
+    lucchetto su utenti (nessuno può più aggiungere appartenenze a questo account: le scritture
+    dell'account passano da auth.blocca_account, FOR KEY SHARE sulla stessa riga)."""
+    if not ("locale" in col and {"id", "creato_da", "chiuso_il", "chiuso_da"} <= col["locale"]
+            and "locale_membro" in col and {"locale_id", "user_id", "stato", "ruolo"} <= col["locale_membro"]):
+        return
+    cur.execute("SELECT locale_id FROM locale_membro WHERE user_id = %s AND stato = 'attivo' "
+                "UNION SELECT id FROM locale WHERE creato_da = %s OR chiuso_da = %s", (int(uid), int(uid), int(uid)))
+    ids = [r[0] for r in (cur.fetchall() or [])]
+    from routes.persone_locale import blocca_locali
+    bloccati = blocca_locali(cur, ids)
+    if not bloccati:
+        return
+    # dopo il lucchetto: fotografia nuova (READ COMMITTED), vede i cambi di chi aveva il lucchetto prima
+    cur.execute("SELECT m.locale_id FROM locale_membro m JOIN locale l ON l.id = m.locale_id AND l.chiuso_il IS NULL "
+                "WHERE m.user_id = %s AND m.stato = 'attivo' AND m.ruolo = 'titolare_osa' AND m.locale_id = ANY(%s) "
+                "AND NOT EXISTS (SELECT 1 FROM locale_membro a WHERE a.locale_id = m.locale_id AND a.stato = 'attivo' "
+                "AND a.ruolo = 'titolare_osa' AND a.user_id <> m.user_id) ORDER BY m.locale_id",
+                (int(uid), bloccati))
+    soli = [r[0] for r in (cur.fetchall() or [])]
+    if soli:
+        raise UltimoTitolareLocale(soli)
 
 
 def _vincoli_verso_utenti(cur):
@@ -266,6 +319,8 @@ def cancella_dati_account(cur, user_id):
     estranei = sorted(_vincoli_verso_utenti(cur) - VINCOLI_GESTITI)
     if estranei:
         raise VincoloNonGestito("vincolo verso utenti non gestito da: " + ", ".join(estranei))
+    # HACCP T1: lucchetto comune sui locali e invariante «almeno un titolare», prima di ogni modifica
+    _blocca_locali_e_controlla(cur, uid, col)
     token = []
     if ha("sessioni", "token", "user_id"):
         cur.execute("SELECT token FROM sessioni WHERE user_id = %s", (int(uid),))
@@ -389,24 +444,36 @@ def cancella_dati_account(cur, user_id):
     if ha("locale", "creato_da"):
         esegui("locale (creato_da, anonimizzate)", "UPDATE locale SET creato_da = NULL WHERE creato_da = %s",
                (int(uid),))
-    if ha("locale_invito", "creato_da", "usato_da", "email_hmac", "usato_il"):
+    if ha("locale", "chiuso_da"):
+        esegui("locale (chiuso_da, anonimizzate)", "UPDATE locale SET chiuso_da = NULL WHERE chiuso_da = %s",
+               (int(uid),))
+    if ha("locale_invito", "creato_da", "usato_da", "email_hmac", "usato_il", "revocato_il", "scade_il"):
+        # gli inviti aperti creati dall'account muoiono con lui (come alla rimozione)
+        esegui("locale_invito (aperti creati dall'account, revocati)",
+               "UPDATE locale_invito SET revocato_il = now(), email_hmac = NULL, email_mascherata = NULL "
+               "WHERE creato_da = %s AND usato_il IS NULL AND revocato_il IS NULL", (int(uid),))
         esegui("locale_invito (creato_da, anonimizzate)",
                "UPDATE locale_invito SET creato_da = NULL WHERE creato_da = %s", (int(uid),))
         esegui("locale_invito (usato_da, anonimizzate)",
                "UPDATE locale_invito SET usato_da = NULL WHERE usato_da = %s", (int(uid),))
-        hmac_email = None
+        hmac_email = []
         if email:
             try:
-                from routes.persone_locale import email_hmac as _email_hmac, _ChiaveMancante
+                from routes.persone_locale import email_hmac_tutte as _email_hmac_tutte, _ChiaveMancante
                 try:
-                    hmac_email = _email_hmac(email)
+                    hmac_email = _email_hmac_tutte(email)
                 except _ChiaveMancante:
-                    hmac_email = None   # senza ADMIN_SECRET non si riconoscono: scadono da soli (7 giorni)
+                    # senza HACCP_LOCALE_CHIAVE non si riconoscono per email: restano fino alla
+                    # scadenza (≤ 7 giorni) e poi li cancella pulisci_inviti_scaduti (qui sotto, a ogni
+                    # scrittura delle rotte Persone o con `flask pulisci-inviti-locale`)
+                    hmac_email = []
             except ImportError:
-                hmac_email = None
+                hmac_email = []
         if hmac_email:
             esegui("locale_invito (aperti all'email dell'account, cancellati)",
-                   "DELETE FROM locale_invito WHERE email_hmac = %s AND usato_il IS NULL", (hmac_email,))
+                   "DELETE FROM locale_invito WHERE email_hmac = ANY(%s) AND usato_il IS NULL", (hmac_email,))
+        from routes.persone_locale import pulisci_inviti_scaduti
+        conti["locale_invito (scaduti, cancellati)"] = max(pulisci_inviti_scaduti(cur) or 0, 0)
     if ha("locale_limiti", "chiave"):
         esegui("locale_limiti", "DELETE FROM locale_limiti WHERE chiave = ANY(%s)",
                (["azione:" + uid, "crea:" + uid, "accetta:" + uid],))

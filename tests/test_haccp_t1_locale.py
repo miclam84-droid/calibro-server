@@ -17,6 +17,7 @@ migrazione vero (sql/haccp_t1_locale.sql). Prove:
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 
@@ -34,6 +35,7 @@ N_UTENTI = 10
 SESS = {n: "sessione-finta-haccp-%02d-" % n + "s" * 24 for n in range(1, N_UTENTI + 1)}
 EMAIL = {n: "persona%02d@example.com" % n for n in range(1, N_UTENTI + 1)}
 ADMIN_FINTO = "admin-finto-solo-test-haccp-t1"
+CHIAVE_FINTA = "chiave-locale-finta-solo-test-haccp-t1-0123456789"     # ≥ 32 caratteri
 # chi è chi (id utente = n): 1 titolare di A, 2 responsabile A, 3 operatore A, 4 verificatore A,
 # 5 consulente A, 6 titolare di B, 7 nessun locale, 8 operatore A ma account disattivato,
 # 9 secondo operatore A (bersaglio), 10 libero (per gli inviti)
@@ -62,6 +64,8 @@ def amb(base, monkeypatch):
     monkeypatch.setattr(config, "DATABASE_URL", "postgres://test-locale")
     monkeypatch.setattr(auth, "DATABASE_URL", "postgres://test-locale")
     monkeypatch.setenv("ADMIN_SECRET", ADMIN_FINTO)
+    monkeypatch.setenv(PL.VAR_CHIAVE, CHIAVE_FINTA)
+    monkeypatch.delenv(PL.VAR_CHIAVE_PRECEDENTE, raising=False)
     monkeypatch.delenv(PL.ATTIVA_EMAIL_INVITI, raising=False)
     monkeypatch.setenv("MATTER_BASE_URL", "https://matter.example")
     prepara(base)
@@ -392,12 +396,17 @@ def test_csrf_mancante_sbagliato_di_altra_sessione_o_altro_account(amb):
     assert _get("/v1/locali", 1).get_json()["csrf"] == PL.csrf_per(1, SESS[1])
 
 
-def test_senza_admin_secret_503_e_nessuna_scrittura(amb, monkeypatch):
-    monkeypatch.delenv("ADMIN_SECRET")
+def test_senza_chiave_propria_503_e_nessuna_scrittura_anche_con_admin_secret(amb, monkeypatch):
+    """Revisione interna #873 (P2): HMAC dell'email e CSRF NON vengono da ADMIN_SECRET. Senza
+    HACCP_LOCALE_CHIAVE (o con una chiave corta) le rotte rispondono 503 anche se ADMIN_SECRET c'è."""
+    monkeypatch.delenv(PL.VAR_CHIAVE)
+    assert os.environ.get("ADMIN_SECRET")
     prima = _impronta_dati(amb)
     r = _cl().post("/v1/locali", json={"nome": "X", "tipo_attivita": "bar"},
                    headers={"Authorization": "Bearer " + SESS[1], "X-CSRF-Token": "0" * 64})
     assert r.status_code == 503
+    assert _get("/v1/locali", 1).status_code == 503
+    monkeypatch.setenv(PL.VAR_CHIAVE, "corta-" + "x" * 20)              # < 32 caratteri: come assente
     assert _get("/v1/locali", 1).status_code == 503
     assert _impronta_dati(amb) == prima
 
@@ -590,21 +599,25 @@ def _cancella(nuova, uid):
 
 
 def test_cancellazione_account_il_locale_resta_la_persona_sparisce(amb):
+    prepara(amb, secondo_titolare=True)                                # 1 e 10 titolari
     tok, iid = _invito_sql(amb, A, email=EMAIL[7])                     # invito aperto all'email di 7
-    _invito_sql(amb, A, email=EMAIL[10], creato_da=2, n="da2")
+    _tok2, iid2 = _invito_sql(amb, A, email="altra@example.com", creato_da=2, n="da2")
     assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 9)), 1, {"ruolo": "verificatore"}).status_code == 200
     _cancella(amb, 3)            # operatore
     _cancella(amb, 7)            # destinatario dell'invito aperto
     _cancella(amb, 2)            # responsabile che aveva creato un invito
-    _cancella(amb, 1)            # unico titolare e creatore del locale
+    _cancella(amb, 1)            # titolare e creatore del locale (resta il titolare 10)
     assert sql(amb, "SELECT nome, creato_da FROM locale WHERE id = %s", (A,)) == [("Forno A", None)]
     assert sql(amb, "SELECT count(*) FROM locale_membro WHERE user_id IN (1, 2, 3) OR chiuso_da IN (1, 2, 3)")[0][0] == 0
     assert sql(amb, "SELECT count(*) FROM locale_membro WHERE stato = 'account_cancellato'")[0][0] == 3
     assert sql(amb, "SELECT count(*) FROM locale_invito WHERE id = %s", (iid,))[0][0] == 0
     assert sql(amb, "SELECT count(*) FROM locale_invito WHERE creato_da IN (1, 2)")[0][0] == 0
-    # gli altri restano membri, e il locale resta loro (CASO NON COPERTO: senza titolare, vedi PR)
+    # l'invito aperto creato dal responsabile cancellato è revocato, con l'email svuotata
+    assert sql(amb, "SELECT revocato_il IS NOT NULL, email_hmac, email_mascherata FROM locale_invito WHERE id = %s",
+               (iid2,)) == [(True, None, None)]
+    # gli altri restano membri, e il locale resta loro, con un titolare
     assert sorted(r[0] for r in sql(amb, "SELECT user_id FROM locale_membro WHERE locale_id = %s AND stato = 'attivo'",
-                                    (A,))) == [4, 5, 8, 9]
+                                    (A,))) == [4, 5, 8, 9, 10]
     assert _get("/v1/locali/%d" % A, 1).status_code == 401
     assert _get("/v1/locali/%d" % A, 4).status_code == 200
 

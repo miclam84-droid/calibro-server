@@ -14,7 +14,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 
 from haccp_t1_ambiente import pg_haccp, sql  # noqa: E402,F401
-from test_haccp_t1_locale import SESS, amb, base, membro  # noqa: E402,F401
+from test_haccp_t1_locale import EMAIL, SESS, _invito_sql, amb, base, membro  # noqa: E402,F401
 from app import app as APP  # noqa: E402
 
 TEL = {"viewport": {"width": 412, "height": 915}, "is_mobile": True, "has_touch": True}
@@ -123,6 +123,82 @@ def test_operatore_vede_persone_ma_non_invita_ne_rimuove(browser, srv):
     assert p.query_selector("text=Rimuovi") is None and p.query_selector("select") is None
     assert "(tu)" in p.text_content("#pe-vista")
     _controlli_telefono(p)
+    ctx.close()
+
+
+@pytest.mark.parametrize("lingua", ["it", "en", "es"])
+def test_senza_accesso_il_token_d_invito_non_si_perde(browser, srv, lingua):
+    """Revisione interna #873 (P2): chi apre il link senza aver fatto l'accesso non perde l'invito.
+    Il token esce dall'indirizzo, resta in sessionStorage (solo questa scheda), NON va al server
+    prima dell'accesso; dopo l'accesso, tornando alla pagina nella stessa scheda, si accetta."""
+    tok, _iid = _invito_sql(amb_db(), 1, ruolo="verificatore", email=EMAIL[10], creato_da=1, n="pw-" + lingua)
+    ctx, p, reg = _telefono(browser, srv, lingua, None)
+    p.goto(srv + "/account/persone#invito=" + tok)
+    p.wait_for_selector("#pe-msg:not([hidden])")
+    assert p.evaluate("location.hash") == ""
+    assert p.evaluate("sessionStorage.getItem('matter_invito_locale')") == tok
+    assert p.query_selector("#pe-accetta") is None
+    assert {"it": "accedi", "en": "sign in", "es": "inicia sesión"}[lingua] in p.text_content("#pe-msg").lower()
+    _controlli_telefono(p)
+    assert not any("/v1/" in u for u in reg["url"])                    # niente al server prima dell'accesso
+    # «accesso» fatto (stessa scheda), si torna alla pagina senza frammento
+    p.evaluate("t => localStorage.setItem('matter_token', t)", SESS[10])
+    p.goto(srv + "/account/persone")
+    p.wait_for_selector("#pe-accetta")
+    _controlli_telefono(p)
+    p.click("#pe-accetta")
+    p.wait_for_selector("#pe-esci")
+    assert membro(amb_db(), 1, 10) is not None
+    assert p.evaluate("sessionStorage.getItem('matter_invito_locale')") is None
+    assert all(tok not in u for u in reg["url"])                       # mai in un indirizzo
+    assert reg["errori"] == []
+    ctx.close()
+
+
+def test_con_accesso_il_token_resta_anche_ricaricando_la_pagina(browser, srv):
+    """Con l'accesso già fatto: il link si apre, la pagina si ricarica prima di accettare (il
+    frammento non c'è più) e l'invito resta; dopo un 404 il token si dimentica."""
+    tok, _iid = _invito_sql(amb_db(), 1, ruolo="operatore", email=EMAIL[10], creato_da=1, n="pw-ricarica")
+    ctx, p, reg = _telefono(browser, srv, "it", SESS[10])
+    p.goto(srv + "/account/persone#invito=" + tok)
+    p.wait_for_selector("#pe-accetta")
+    p.reload()
+    p.wait_for_selector("#pe-accetta")
+    sql(amb_db(), "UPDATE locale_invito SET revocato_il = now(), email_hmac = NULL, email_mascherata = NULL "
+                  "WHERE id = %s", (_iid,))
+    p.click("#pe-accetta")
+    p.wait_for_selector("#pe-msg.err")
+    assert p.evaluate("sessionStorage.getItem('matter_invito_locale')") is None
+    assert p.query_selector("#pe-accetta") is None
+    assert all(tok not in u for u in reg["url"])
+    ctx.close()
+
+
+def test_titolare_chiude_il_locale_con_il_nome_esatto(browser, srv):
+    ctx, p, reg = _telefono(browser, srv, "it", SESS[1])
+    p.goto(srv + "/account/persone")
+    p.click("#pe-apri-1")
+    p.wait_for_selector("#pe-chiudi")
+    _controlli_telefono(p)
+    p.fill("#pe-chiudi-nome", "Forno sbagliato")
+    p.click("#pe-chiudi-si")
+    p.wait_for_selector("#pe-msg.err")
+    assert "nome esatto" in p.text_content("#pe-msg")
+    p.fill("#pe-chiudi-nome", "Forno A")
+    p.click("#pe-chiudi-si")
+    p.wait_for_selector("#pe-nuovo")
+    assert p.query_selector("#pe-apri-1") is None
+    assert sql(amb_db(), "SELECT chiuso_il IS NOT NULL FROM locale WHERE id = 1") == [(True,)]
+    assert reg["errori"] == []
+    ctx.close()
+
+
+def test_chi_non_e_titolare_non_vede_chiudi(browser, srv):
+    ctx, p, _reg = _telefono(browser, srv, "it", SESS[2])
+    p.goto(srv + "/account/persone")
+    p.click("#pe-apri-1")
+    p.wait_for_selector("#pe-esci")
+    assert p.query_selector("#pe-chiudi") is None
     ctx.close()
 
 

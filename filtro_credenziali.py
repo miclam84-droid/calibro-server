@@ -9,7 +9,11 @@
 #        token: testa e grazia, addendum 6), con una riga nel registro (non_autorizzato,
 #        motivo token_in_url). Il rifiuto NON dipende dall'estrazione: basta il prefisso;
 #      - la chiave di servizio (corrente o precedente) → 400; non si può revocare da sé: va
-#        ruotata a mano (cifra_utils, rotazione con due chiavi).
+#        ruotata a mano (cifra_utils, rotazione con due chiavi);
+#      - «minv1_» (token d'invito a un locale, HACCP T1; revisione interna #873, P2) → stesso 400.
+#        Il link d'invito porta il token nel frammento (#), che il browser non manda: se arriva
+#        nell'indirizzo qualcuno l'ha incollato male ed è finito nel log dell'edge, quindi ogni
+#        token intero trovato si considera compromesso e il suo invito, se ancora aperto, si revoca.
 #    Il filtro risponde PRIMA di Flask: niente routing, before_request, after_request, app_logs
 #    (oss.log_write), gestori di errore o hook Flask di Sentry.
 #    DOVE STA, e il suo LIMITE (dichiarato): Railway avvia «gunicorn app:app» dal pannello e il
@@ -24,16 +28,19 @@
 #        non genera un evento d'errore; una transazione campionata (10%) passa dallo scrubber
 #        qui sotto, che toglie query string e credenziali.
 # 2) Scrubber di Sentry (before_send, before_send_transaction): via la query string, via le
-#    intestazioni con credenziali, e in ogni testo dell'evento «mtc1_…», le chiavi di servizio e
-#    le email diventano [OSCURATO]. Una transazione con «mtc1_» nell'indirizzo viene scartata.
+#    intestazioni con credenziali, e in ogni testo dell'evento (anche le variabili locali dei frame)
+#    «mtc1_…», «minv1_…», le chiavi di servizio e le email diventano [OSCURATO]. Una transazione con
+#    «mtc1_» o «minv1_» nell'indirizzo viene scartata.
 # ============================================================
 import re
 from urllib.parse import unquote_plus
 
 PREFISSO = "mtc1_"
 MAX_DECODIFICHE = 5
+PREFISSO_INVITO = "minv1_"        # routes/persone_locale.PREFISSO_INVITO (stesso valore, testato)
 _RE_TOKEN = re.compile(r"mtc1_[A-Za-z0-9_-]{43}")
-_RE_PREFISSO = re.compile(r"mtc1_", re.I)
+_RE_INVITO = re.compile(r"minv1_[A-Za-z0-9_-]{43}")
+_RE_PREFISSO = re.compile(r"mtc1_|minv1_", re.I)
 _RE_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 TESTO_RIFIUTO = b'{"codice":"credenziale_nell_indirizzo","errore":"credenziale nell\'indirizzo, rifiutata"}'
 
@@ -73,6 +80,7 @@ def esamina(environ, chiavi_servizio=()):
         if _RE_PREFISSO.search(f):
             rifiuta = True
             token.update(_RE_TOKEN.findall(f))
+            token.update(_RE_INVITO.findall(f))
         if any(k and k in f for k in chiavi_servizio):
             rifiuta = True
     return rifiuta, sorted(token)
@@ -82,6 +90,10 @@ def revoca_token_compromessi(token):
     """Revoca il collegamento di ogni token trovato (tutti i suoi token), con una riga nel
     registro. Lucchetti nell'ordine di M1 (collegamento, poi token). Nessun errore verso
     l'esterno: senza database il rifiuto 400 resta, e lo dice una riga fissa nel log."""
+    inviti = [t for t in token if t.startswith(PREFISSO_INVITO)]
+    token = [t for t in token if not t.startswith(PREFISSO_INVITO)]
+    if inviti:
+        revoca_inviti_compromessi(inviti)
     if not token:
         return 0
     import config
@@ -111,6 +123,32 @@ def revoca_token_compromessi(token):
     return revocati
 
 
+def revoca_inviti_compromessi(token):
+    """Inviti ai locali (minv1_) finiti in un indirizzo: se ancora aperti si revocano (email
+    svuotata, come ogni revoca). Senza database o senza tabelle HACCP T1 il rifiuto 400 resta."""
+    import config
+    if not token or not config.DATABASE_URL:
+        return 0
+    import hashlib
+    import db as _db
+    try:
+        with _db.connessione() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT to_regclass('public.locale_invito') IS NOT NULL")
+            if not cur.fetchone()[0]:
+                conn.rollback()
+                return 0
+            cur.execute("UPDATE locale_invito SET revocato_il = now(), email_hmac = NULL, email_mascherata = NULL "
+                        "WHERE token_sha256 = ANY(%s) AND usato_il IS NULL AND revocato_il IS NULL",
+                        ([hashlib.sha256(t.encode()).hexdigest() for t in token],))
+            n = cur.rowcount
+            conn.commit()
+            return n
+    except Exception as e:
+        print("[filtro-credenziali] revoca dell'invito non riuscita: %s" % type(e).__name__)
+        return 0
+
+
 class FiltroCredenzialiURL:
     """Middleware WSGI: avvolge l'applicazione Flask (app.wsgi_app = FiltroCredenzialiURL(...))."""
 
@@ -136,7 +174,8 @@ _INTESTAZIONI_VIA = {"authorization", "x-user-email", "x-admin-secret", "cookie"
 
 def _oscura_testo(s, chiavi):
     s = _RE_TOKEN.sub("[OSCURATO]", s)
-    s = re.sub(r"(?i)mtc1_\S*", "[OSCURATO]", s)
+    s = _RE_INVITO.sub("[OSCURATO]", s)
+    s = re.sub(r"(?i)(mtc1_|minv1_)\S*", "[OSCURATO]", s)
     for k in chiavi:
         if k:
             s = s.replace(k, "[OSCURATO]")

@@ -401,7 +401,7 @@ def cancella_account():
     si cancella. Richiede token attivo + conferma password. L'utente è solo quello del token:
     id, email o device_id nel corpo della richiesta vengono ignorati. `lang` (it|en|es) sceglie
     la lingua dei testi. Specifica: docs/sprint5/SPEC-CANCELLAZIONE-ACCOUNT.md."""
-    from cancellazione_account import cancella_dati_account, testo
+    from cancellazione_account import UltimoTitolareLocale, cancella_dati_account, testo
     body = request.get_json(silent=True) or {}
     lang = body.get("lang")
     token = request.headers.get("Authorization","").replace("Bearer ","")
@@ -427,7 +427,22 @@ def cancella_account():
         conn.commit(); cur.close()
         _log.info("cancella-account: righe toccate per tabella %s", conti)
         return jsonify({"ok": True, "messaggio": testo("ok", lang)})
-    except Exception:
+    except UltimoTitolareLocale as e:
+        # HACCP T1, in attesa del sì del titolare: l'unico titolare di un locale aperto prima nomina
+        # un altro titolare o chiude il locale. Niente è stato toccato.
+        conn.rollback()
+        _log.info("cancella-account: fermata, unico titolare di %d locale/i", len(e.locali))
+        return jsonify({"errore": testo("ultimo_titolare", lang), "codice": "ultimo_titolare"}), 409
+    except Exception as e:
+        from routes.persone_locale import e_vincolo_titolare
+        if e_vincolo_titolare(e):
+            # seconda difesa (trigger in DB al COMMIT): stessa risposta, tutto annullato
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            _log.error("cancella-account: COMMIT rifiutato dal vincolo locale_almeno_un_titolare")
+            return jsonify({"errore": testo("ultimo_titolare", lang), "codice": "ultimo_titolare"}), 409
         _log.exception("cancella-account: errore, annullo tutto")
         try:
             if conn is not None:

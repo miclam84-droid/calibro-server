@@ -772,6 +772,42 @@ def pulisci_registro_collegamento(prova):
     click.echo("OK: cancellate %d righe del registro (più vecchie di %d giorni) e %d contatori scaduti."
                % (n, _coll.CONSERVAZIONE_REGISTRO_GIORNI, m))
 
+@app.cli.command("pulisci-inviti-locale")
+@click.option("--prova", is_flag=True, help="Conta soltanto: non cancella niente.")
+def pulisci_inviti_locale(prova):
+    """HACCP T1 (revisione interna #873, P2): cancella gli inviti ai locali mai usati e scaduti, con
+    il loro HMAC dell'email e la forma mascherata. La stessa pulizia gira a ogni POST delle rotte
+    Persone e nella cancellazione di un account; questo comando serve per un job o a mano dalla
+    Console Railway (`flask pulisci-inviti-locale --prova`, poi senza). NON è pianificato: nessun
+    cron lo lancia. Senza le tabelle HACCP T1 non fa niente."""
+    import config as _cfg
+    if not _cfg.DATABASE_URL:
+        click.echo("DATABASE_URL non impostato — nessuna modifica")
+        return
+    from db import connessione
+    from routes.persone_locale import PULIZIA_INVITI_BLOCCO, pulisci_inviti_scaduti
+    with connessione() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT to_regclass('public.locale_invito') IS NOT NULL")
+        if not cur.fetchone()[0]:
+            conn.rollback()
+            click.echo("Tabelle HACCP T1 assenti — nessuna modifica")
+            return
+        if prova:
+            cur.execute("SELECT count(*) FROM locale_invito WHERE usato_il IS NULL AND scade_il <= now()")
+            n = cur.fetchone()[0]
+            conn.rollback()
+            click.echo("PROVA: da cancellare %d inviti scaduti. Nessuna modifica." % n)
+            return
+        totale = 0
+        while True:
+            n = pulisci_inviti_scaduti(cur, PULIZIA_INVITI_BLOCCO)
+            totale += max(n or 0, 0)
+            if not n or n < PULIZIA_INVITI_BLOCCO:
+                break
+        conn.commit()
+    click.echo("OK: cancellati %d inviti scaduti." % totale)
+
 @app.cli.command("import-usda")
 def import_usda():
     """DS4 — Importa parametri fisici da USDA FoodData Central.

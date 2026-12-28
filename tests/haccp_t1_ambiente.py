@@ -166,6 +166,16 @@ def catalogo(nuova):
           JOIN pg_namespace n ON n.oid = k.connamespace WHERE n.nspname = 'public'
         UNION ALL
         SELECT 'typ ' || t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public'
+        UNION ALL
+        SELECT 'fun ' || p.proname || ' ' || md5(pg_get_functiondef(p.oid)) FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
+        UNION ALL
+        SELECT 'trg ' || c.relname || ' ' || g.tgname || ' ' || g.tgenabled::text FROM pg_trigger g
+          JOIN pg_class c ON c.oid = g.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND NOT g.tgisinternal
+        UNION ALL
+        SELECT 'rls ' || c.relname || ' ' || c.relrowsecurity::text || ' ' || c.relforcerowsecurity::text FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r'
     """)
     voci = sorted(r[0] for r in cur.fetchall())
     contenuto = {}

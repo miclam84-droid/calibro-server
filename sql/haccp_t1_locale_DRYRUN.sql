@@ -11,7 +11,8 @@
 --   ok = true  e dettaglio «crea»          → le 4 tabelle mancano, niente omonimi: il comando le crea;
 --   ok = true  e dettaglio «nessuna modifica» → le 4 tabelle ci sono già con la struttura attesa;
 --   ok = false                              → il comando si fermerebbe (vedi le righe con ok = false).
--- L'impronta strutturale attesa è la stessa del comando (stessa query).
+-- L'impronta strutturale attesa è la stessa del comando (stessa query: colonne, vincoli, indici,
+-- trigger con il loro stato, RLS, policy, regole e definizione della funzione del trigger).
 -- ============================================================================
 
 BEGIN TRANSACTION READ ONLY;
@@ -25,7 +26,7 @@ par AS (
                  'locale_pkey', 'locale_invito_pkey', 'locale_invito_token_uq',
                  'locale_invito_aperti_ix', 'locale_membro_pkey', 'locale_membro_attivo_uq',
                  'locale_membro_utente_ix', 'locale_limiti_pkey']::text[] AS relazioni,
-           'd37167875b369fb3fbdb84fdc3487f74'::text AS atteso
+           'f7bde146c83e18fa1055e15e6908337d'::text AS atteso
 ),
 impronta AS (
     SELECT (SELECT count(*) FROM nodes) AS nodi,
@@ -44,6 +45,10 @@ omonimi AS (
     SELECT t.typname || '(tipo)'
       FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace, par
      WHERE n.nspname = 'public' AND t.typname = ANY(par.tabelle) AND t.typrelid = 0
+    UNION ALL
+    SELECT p.proname || '(funzione)'
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public' AND p.proname = 'locale_almeno_un_titolare'
 ),
 struttura AS (
     SELECT md5(coalesce(string_agg(riga, E'\n' ORDER BY riga), '')) AS trovato FROM (
@@ -61,6 +66,29 @@ struttura AS (
           FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid
                JOIN pg_namespace n ON n.oid = t.relnamespace, par
          WHERE n.nspname = 'public' AND t.relname = ANY(par.tabelle)
+        UNION ALL
+        SELECT 'trigger ' || t.relname || ' ' || g.tgname || ' abilitato=' || g.tgenabled::text || ' '
+               || pg_get_triggerdef(g.oid)
+          FROM pg_trigger g JOIN pg_class t ON t.oid = g.tgrelid JOIN pg_namespace n ON n.oid = t.relnamespace, par
+         WHERE n.nspname = 'public' AND t.relname = ANY(par.tabelle) AND NOT g.tgisinternal
+        UNION ALL
+        SELECT 'rls ' || t.relname || ' attiva=' || t.relrowsecurity::text || ' forzata=' || t.relforcerowsecurity::text
+          FROM pg_class t JOIN pg_namespace n ON n.oid = t.relnamespace, par
+         WHERE n.nspname = 'public' AND t.relname = ANY(par.tabelle)
+        UNION ALL
+        SELECT 'policy ' || t.relname || ' ' || p.polname || ' ' || p.polcmd::text || ' ' || p.polpermissive::text
+               || ' ' || p.polroles::text || ' ' || coalesce(pg_get_expr(p.polqual, p.polrelid), '-')
+               || ' ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '-')
+          FROM pg_policy p JOIN pg_class t ON t.oid = p.polrelid JOIN pg_namespace n ON n.oid = t.relnamespace, par
+         WHERE n.nspname = 'public' AND t.relname = ANY(par.tabelle)
+        UNION ALL
+        SELECT 'regola ' || t.relname || ' ' || w.rulename || ' ' || pg_get_ruledef(w.oid)
+          FROM pg_rewrite w JOIN pg_class t ON t.oid = w.ev_class JOIN pg_namespace n ON n.oid = t.relnamespace, par
+         WHERE n.nspname = 'public' AND t.relname = ANY(par.tabelle)
+        UNION ALL
+        SELECT 'funzione ' || p.proname || ' ' || pg_get_functiondef(p.oid)
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public' AND p.proname = 'locale_almeno_un_titolare'
     ) s
 ),
 controlli AS (

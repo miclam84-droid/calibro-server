@@ -235,7 +235,11 @@ def test_testi_dei_file():
     assert not re.search(r"\bCASCADE\b", ann, re.I)
     drop = re.findall(r"DROP\s+TABLE[^;]*;", ann, re.I)
     assert len(drop) == 4 and all("RESTRICT" in d and "IF EXISTS" not in d.upper() for d in drop)
-    com = _codice_senza_commenti(SQL_COMANDO).replace("ON DELETE RESTRICT", "")
+    drop_f = re.findall(r"DROP\s+FUNCTION[^;]*;", ann, re.I)
+    assert drop_f == ["DROP FUNCTION locale_almeno_un_titolare() RESTRICT;"]
+    # parole ammesse in lista chiusa: FK RESTRICT, il lucchetto e gli eventi del trigger di vincolo
+    com = (_codice_senza_commenti(SQL_COMANDO).replace("ON DELETE RESTRICT", "")
+           .replace("AND chiuso_il IS NULL FOR UPDATE;", "").replace("AFTER UPDATE OR DELETE ON locale_membro", ""))
     assert not re.search(r"\b(DROP|TRUNCATE|DELETE|UPDATE|INSERT)\b", com, re.I)
     assert not re.search(r"ALTER\s+TABLE", com, re.I)
     # stessa impronta strutturale attesa nei tre file
@@ -250,3 +254,83 @@ def test_nessun_ddl_nel_codice_delle_rotte():
     testo = (pathlib.Path(__file__).resolve().parent.parent / "routes" / "persone_locale.py").read_text()
     codice = "\n".join(r for r in testo.splitlines() if not r.lstrip().startswith("#"))
     assert not re.search(r"\b(CREATE|ALTER|DROP|TRUNCATE)\s+(TABLE|INDEX|UNIQUE)", codice, re.I)
+
+
+# ═══════════════════ revisione interna #873: impronta estesa, trigger di vincolo ═══════════════════
+
+GUASTI_INVISIBILI_PRIMA = [
+    # trigger estraneo (il caso provato dal revisore)
+    ("CREATE FUNCTION estranea() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NEW; END $f$; "
+     "CREATE TRIGGER estraneo_tg BEFORE INSERT ON locale FOR EACH ROW EXECUTE FUNCTION estranea()"),
+    "ALTER TABLE locale_membro ENABLE ROW LEVEL SECURITY",
+    "ALTER TABLE locale_invito FORCE ROW LEVEL SECURITY",
+    "CREATE POLICY tutti ON locale USING (true)",
+    "ALTER TABLE locale_membro DISABLE TRIGGER locale_membro_titolare_tg",
+    "CREATE RULE niente AS ON DELETE TO locale_limiti DO INSTEAD NOTHING",
+    ("CREATE OR REPLACE FUNCTION locale_almeno_un_titolare() RETURNS trigger LANGUAGE plpgsql "
+     "SET search_path = public, pg_catalog AS $f$ BEGIN RETURN NULL; END $f$"),
+]
+
+
+@pytest.mark.parametrize("guasto", GUASTI_INVISIBILI_PRIMA,
+                         ids=["trigger_estraneo", "rls", "rls_forzata", "policy", "trigger_disabilitato", "regola",
+                              "funzione_cambiata"])
+def test_impronta_vede_trigger_rls_policy_regole_e_funzione(db, guasto):
+    """LOTTO-15 esteso: prima l'impronta guardava solo colonne, vincoli e indici, e con un trigger
+    estraneo o la RLS accesa il comando diceva «GIÀ PRESENTE» e il DRY-RUN «nessuna modifica»."""
+    esegui_file(db, SQL_COMANDO)
+    sql(db, guasto)
+    prima = catalogo(db)
+    assert "struttura diversa" in _errore(db, SQL_COMANDO)
+    assert catalogo(db) == prima
+    esito = _dryrun(db)
+    assert esito["struttura"][0] is False and esito["esito"][0] is False, esito
+    assert "struttura diversa" in _errore(db, SQL_ANNULLA)
+
+
+def test_comando_crea_il_trigger_di_vincolo_rinviato(db):
+    esegui_file(db, SQL_COMANDO)
+    r = sql(db, "SELECT tgname, tgdeferrable, tginitdeferred, tgenabled FROM pg_trigger "
+                "WHERE tgrelid = 'locale_membro'::regclass AND NOT tgisinternal")
+    assert r == [("locale_membro_titolare_tg", True, True, "O")]
+    assert sql(db, "SELECT prosecdef, proconfig FROM pg_proc WHERE proname = 'locale_almeno_un_titolare'") == \
+        [(False, ["search_path=public, pg_catalog"])]
+
+
+def test_comando_stop_funzione_omonima(db):
+    sql(db, "CREATE FUNCTION locale_almeno_un_titolare() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+    prima = catalogo(db)
+    assert "omonimi" in _errore(db, SQL_COMANDO)
+    assert catalogo(db) == prima
+    assert _dryrun(db)["omonimi"][0] is False
+
+
+def test_vincolo_almeno_un_titolare_e_chiusura(db):
+    psycopg2 = pytest.importorskip("psycopg2")
+    esegui_file(db, SQL_COMANDO)
+    sql(db, "INSERT INTO locale (nome, tipo_attivita) VALUES ('A', 'bar')")
+    sql(db, "INSERT INTO locale_membro (locale_id, user_id, ruolo) VALUES (1, 1, 'titolare_osa'), (1, 2, 'operatore')")
+    with pytest.raises(psycopg2.Error):
+        sql(db, "UPDATE locale_membro SET stato = 'uscito', al = now() WHERE user_id = 1")
+    with pytest.raises(psycopg2.Error):
+        sql(db, "UPDATE locale_membro SET ruolo = 'operatore' WHERE user_id = 1")
+    sql(db, "UPDATE locale_membro SET stato = 'uscito', al = now() WHERE user_id = 2")      # non titolare: libero
+    # locale chiuso: le appartenenze si chiudono tutte
+    sql(db, "UPDATE locale SET chiuso_il = now(), chiuso_da = 1 WHERE id = 1; "
+            "UPDATE locale_membro SET stato = 'locale_chiuso', al = now() WHERE locale_id = 1 AND stato = 'attivo'")
+    assert sql(db, "SELECT count(*) FROM locale_membro WHERE stato = 'attivo'")[0][0] == 0
+    with pytest.raises(psycopg2.Error):                                            # chiuso_da senza chiuso_il
+        sql(db, "INSERT INTO locale (nome, tipo_attivita, chiuso_da) VALUES ('B', 'bar', 1)")
+
+
+def test_annullamento_toglie_anche_la_funzione_e_si_ferma_se_un_altro_la_usa(db):
+    prima = catalogo(db)
+    esegui_file(db, SQL_COMANDO)
+    sql(db, "CREATE TABLE altra (x int); CREATE CONSTRAINT TRIGGER usa_funzione AFTER DELETE ON altra "
+            "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION locale_almeno_un_titolare()")
+    assert "dipendono" in _errore(db, SQL_ANNULLA)
+    sql(db, "DROP TABLE altra")
+    _, avvisi = esegui_file(db, SQL_ANNULLA)
+    assert any("ANNULLA ok" in a for a in avvisi), avvisi
+    assert catalogo(db) == prima
+    assert sql(db, "SELECT count(*) FROM pg_proc WHERE proname = 'locale_almeno_un_titolare'")[0][0] == 0

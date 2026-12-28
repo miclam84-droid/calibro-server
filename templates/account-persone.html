@@ -128,15 +128,25 @@ window.I18N_DICT = {
     hai_invito: {it:"Hai ricevuto un invito a un locale. Accettandolo entri con il tuo account e con il ruolo scelto da chi ti ha invitato.", en:"You received an invitation to a business. If you accept, you join with your account and the role chosen by whoever invited you.", es:"Has recibido una invitación a un local. Si la aceptas, entras con tu cuenta y con el rol elegido por quien te invitó."},
     accetta: {it:"Accetta l'invito", en:"Accept the invitation", es:"Aceptar la invitación"},
     accettato: {it:"Invito accettato: ora fai parte di ", en:"Invitation accepted: you are now a member of ", es:"Invitación aceptada: ahora formas parte de "},
+    accedi_invito: {it:"Hai ricevuto un invito a un locale. Per accettarlo accedi da Account con l'email a cui è arrivato, poi torna indietro a questa pagina nella stessa scheda (o riapri il link): l'invito resta qui finché non chiudi la scheda.", en:"You received an invitation to a business. To accept it, sign in from Account with the email it was sent to, then go back to this page in the same tab (or open the link again): the invitation stays here until you close the tab.", es:"Has recibido una invitación a un local. Para aceptarla, inicia sesión desde Cuenta con el email al que llegó y vuelve a esta página en la misma pestaña (o abre de nuevo el enlace): la invitación se queda aquí hasta que cierres la pestaña."},
+    chiudi: {it:"Chiudi il locale", en:"Close the business", es:"Cerrar el local"},
+    chiudi_spiega: {it:"Chiudere il locale fa uscire tutte le persone e annulla gli inviti aperti. Il locale non si cancella e in questa versione non si può riaprire. Per confermare scrivi il nome esatto del locale.", en:"Closing the business removes everyone from it and cancels open invitations. The business is not deleted and in this version it cannot be reopened. To confirm, type the exact name of the business.", es:"Cerrar el local saca a todas las personas y anula las invitaciones abiertas. El local no se elimina y en esta versión no se puede volver a abrir. Para confirmar, escribe el nombre exacto del local."},
+    chiudi_nome: {it:"Nome del locale", en:"Business name", es:"Nombre del local"},
+    chiudi_si: {it:"Chiudi definitivamente", en:"Close permanently", es:"Cerrar definitivamente"},
     fatto: {it:"Fatto.", en:"Done.", es:"Hecho."}
   };
 
   var stato = {csrf:"", locali:null, aperto:null, dettaglio:null, invito:null, link:null};
 
-  // token d'invito: solo nel frammento (#), letto e tolto subito dall'indirizzo
+  // token d'invito: solo nel frammento (#), letto e tolto subito dall'indirizzo. Si conserva in
+  // sessionStorage (solo questa scheda, mai inviato al server prima dell'accesso) finché non viene
+  // accettato o rifiutato: chi apre il link senza aver fatto l'accesso non lo perde (rev. int. #873).
+  var CHIAVE_INVITO = "matter_invito_locale", RE_INVITO = /^minv1_[A-Za-z0-9_-]{43}$/;
+  function salvaInvito(t){ try{ if(t) sessionStorage.setItem(CHIAVE_INVITO, t); else sessionStorage.removeItem(CHIAVE_INVITO); }catch(e){} }
   (function(){
     var m = /(?:^#|&)invito=(minv1_[A-Za-z0-9_-]{43})/.exec(location.hash || "");
-    if(m){ stato.invito = m[1]; try{ history.replaceState(null, "", location.pathname); }catch(e){} }
+    if(m){ stato.invito = m[1]; salvaInvito(m[1]); try{ history.replaceState(null, "", location.pathname); }catch(e){} return; }
+    try{ var t = sessionStorage.getItem(CHIAVE_INVITO) || ""; if(RE_INVITO.test(t)) stato.invito = t; else salvaInvito(null); }catch(e){}
   })();
 
   function chiama(metodo, url, corpo){
@@ -190,15 +200,15 @@ window.I18N_DICT = {
   }
 
   function renderInvito(){
-    var box = $("pe-invito"); box.textContent = ""; box.hidden = !stato.invito;
-    if(!stato.invito) return;
+    var box = $("pe-invito"); box.textContent = ""; box.hidden = !(stato.invito && tok());
+    if(box.hidden) return;                      // senza accesso: solo il messaggio, nessuna chiamata
     var c = el("div", "pe-card"); c.appendChild(el("p", "pe-riga", LL(T.hai_invito)));
     var az = el("div", "pe-az");
     var b = bottone(LL(T.accetta), "", function(){
       b.disabled = true;
       chiama("POST", "/v1/locali/inviti/accetta", {token: stato.invito}).then(function(res){
-        if(res.s === 200){ stato.invito = null; msg(LL(T.accettato) + res.j.locale.nome + "."); carica(res.j.locale.id); }
-        else { b.disabled = false; if(res.s === 404 || res.s === 409) stato.invito = null; errore(res); render(); }
+        if(res.s === 200){ stato.invito = null; salvaInvito(null); msg(LL(T.accettato) + res.j.locale.nome + "."); carica(res.j.locale.id); }
+        else { b.disabled = false; if(res.s === 404 || res.s === 409){ stato.invito = null; salvaInvito(null); } errore(res); render(); }
       }).catch(function(){ b.disabled = false; msg(LL(T.err), true); });
     });
     b.id = "pe-accetta"; az.appendChild(b); c.appendChild(az); box.appendChild(c);
@@ -287,6 +297,25 @@ window.I18N_DICT = {
     var ce = el("div", "pe-card"); var aze = el("div", "pe-az");
     var be = bottone(LL(T.esci), "pe-rosso", function(){ conferma(aze, LL(T.conferma_esci), "/v1/locali/" + d.locale.id + "/esci", true); });
     be.id = "pe-esci"; aze.appendChild(be); ce.appendChild(aze); v.appendChild(ce);
+
+    // chiudere il locale (solo il titolare; in attesa del sì del titolare): nome esatto come conferma
+    if(p.chiude){
+      var cc = el("form", "pe-card pe-form"); cc.id = "pe-chiudi";
+      cc.appendChild(el("h2", null, LL(T.chiudi)));
+      cc.appendChild(el("p", "pe-riga", LL(T.chiudi_spiega)));
+      var nc = el("input", "pe-campo"); nc.maxLength = 120; nc.autocomplete = "off";
+      cc.appendChild(campo("pe-chiudi-nome", LL(T.chiudi_nome), nc));
+      var azc = el("div", "pe-az"); var bc = el("button", "btn pe-rosso", LL(T.chiudi_si)); bc.type = "submit"; bc.id = "pe-chiudi-si";
+      azc.appendChild(bc); cc.appendChild(azc);
+      cc.addEventListener("submit", function(ev){
+        ev.preventDefault(); bc.disabled = true;
+        chiama("POST", "/v1/locali/" + d.locale.id + "/chiudi", {conferma_nome: nc.value}).then(function(res){
+          bc.disabled = false;
+          if(res.s === 200){ msg(LL(T.fatto)); stato.aperto = null; stato.dettaglio = null; carica(); } else errore(res);
+        }).catch(function(){ bc.disabled = false; msg(LL(T.err), true); });
+      });
+      v.appendChild(cc);
+    }
   }
 
   // due passi dentro la pagina, nessuna finestra del browser
@@ -313,7 +342,7 @@ window.I18N_DICT = {
   }
 
   function carica(apriId){
-    if(!tok()){ msg(LL(T.accedi)); return; }
+    if(!tok()){ msg(LL(stato.invito ? T.accedi_invito : T.accedi)); return; }
     chiama("GET", "/v1/locali").then(function(res){
       if(res.s === 200){ stato.csrf = res.j.csrf || ""; stato.locali = res.j.locali || []; if(apriId) apri(apriId); else render(); return; }
       msg(res.s === 401 ? LL(T.accedi) : (res.j.errore || LL(T.err)), res.s !== 401);
