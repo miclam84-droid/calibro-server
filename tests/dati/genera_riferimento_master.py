@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Genera il riferimento CONGELATO per il test «mai meno severo di master» (revisione interna #867, D5).
 
-Uso (da una copia del repo ferma su master b51ce06, mai dal ramo):
+Uso (da una copia del repo ferma su master, mai dal ramo; ultimo: 0c3626d, PR allergeni-procedimento):
     python3 tests/dati/genera_riferimento_master.py <radice-repo-master> tests/dati/corpus_mai_meno_severo.txt \
-        tests/dati/riferimento_master_b51ce06.json
+        tests/dati/riferimento_master_0c3626d.json
 
 Per ogni nome del corpus salva gli esiti VERI del motore di master: allergeni certi, possibili,
 informazione insufficiente («da verificare»), presenza dell'avviso e stato dei quattro regimi (senza e
