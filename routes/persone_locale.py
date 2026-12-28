@@ -33,15 +33,22 @@
 #  - chiavi: HMAC dell'email e CSRF da una chiave PROPRIA (HACCP_LOCALE_CHIAVE), non da ADMIN_SECRET,
 #    con rotazione a due chiavi (HACCP_LOCALE_CHIAVE_PRECEDENTE): vedi _chiavi_radice(). Senza la
 #    chiave (o corta) tutte le rotte /v1/locali*, GET comprese, rispondono 503;
-#  - IN ATTESA DEL SÌ DEL TITOLARE, decisione (b) della verifica interna #873 — titolare con
+#  - DECISIONE DEL TITOLARE 28/12 (regola 2, nuova): un titolare NON rimuove né declassa un ALTRO
+#    titolare (403 «altro_titolare»), su ogni rotta che cambia ruolo o toglie (_cambia_ruolo,
+#    _rimuovi; le altre rotte non toccano l'appartenenza di un altro titolare: _chiudi vale solo per
+#    l'unico titolare, regola 1). Può uscire lui o cambiare il PROPRIO ruolo (mai zero titolari), e
+#    può promuovere altri a titolare. Le liti fra titolari vanno all'assistenza. Il fondatore
+#    (locale.creato_da) non ha privilegi: la regola vale per ogni titolare;
+#  - DECISIONE DEL TITOLARE 28/12 (regola 3, decisione (b) della verifica interna #873) — titolare con
 #    l'account BLOCCATO (utenti.attivo = FALSE): resta titolare sulla carta (conta per l'invariante
 #    «almeno un titolare» e per la chiusura, vedi _chiudi); lui riceve 401 su ogni rotta (SEC-23,
 #    auth.blocca_account / sessione); il locale continua a funzionare per gli altri membri, ciascuno
 #    nei limiti del suo ruolo; i suoi inviti aperti non si accettano finché è bloccato
 #    (_creatore_puo_ancora). Se era l'UNICO titolare, le operazioni da titolare (inviti e revoche di
 #    titolare/responsabile, cambi di ruolo, rimozione di titolare/responsabile, chiusura) non le può
-#    fare nessuno: per quelle il locale è in sola lettura. La riassegnazione del titolo è riservata
-#    all'assistenza, a mano, fuori da questo modulo: in questa PR NESSUNA rotta admin nuova.
+#    fare nessuno: per quelle il locale è in sola lettura. Se ci sono altri titolari, nemmeno loro
+#    lo tolgono (regola 2). La riassegnazione del titolo è riservata all'assistenza, a mano, fuori da
+#    questo modulo: in questa PR NESSUNA rotta admin nuova.
 # ============================================================
 import hashlib
 import hmac
@@ -67,8 +74,11 @@ _RUOLI_BASE = frozenset({"operatore", "verificatore", "consulente_lettura"})
 # Matrice dei permessi (unica fonte, usata dalle rotte e restituita alla pagina).
 #   invitare / rimuovere: quali ruoli può dare o togliere chi ha questo ruolo;
 #   cambiare ruolo: solo il titolare (OSA); vedere gli inviti aperti: titolare e responsabile.
+#   Regola 2 (decisione del titolare 28/12): il titolare rimuove tutti TRANNE un titolare (per sé c'è
+#   «Esci», per gli altri titolari nessuna via); così la pagina non offre il bottone. Il controllo
+#   con il messaggio spiegato è in _tocca_altro_titolare (rimuovi e cambia ruolo).
 PUO_INVITARE = {"titolare_osa": frozenset(RUOLI), "responsabile_haccp": _RUOLI_BASE}
-PUO_RIMUOVERE = {"titolare_osa": frozenset(RUOLI), "responsabile_haccp": _RUOLI_BASE}
+PUO_RIMUOVERE = {"titolare_osa": frozenset(RUOLI) - {"titolare_osa"}, "responsabile_haccp": _RUOLI_BASE}
 PUO_CAMBIARE_RUOLO = frozenset({"titolare_osa"})
 VEDE_INVITI = frozenset({"titolare_osa", "responsabile_haccp"})
 
@@ -97,7 +107,7 @@ VINCOLO_TITOLARE = "locale_almeno_un_titolare"         # nome del vincolo del tr
 _STATI = {"autenticazione_richiesta": 401, "origine_non_ammessa": 403, "csrf_non_valido": 403,
           "ruolo_insufficiente": 403, "dati_non_validi": 400, "non_trovato": 404, "ultimo_titolare": 409,
           "gia_membro": 409, "invito_chiuso": 409, "troppi_tentativi": 429, "servizio_non_disponibile": 503,
-          "conferma_mancante": 400, "conflitto": 409, "altri_titolari": 409}
+          "conferma_mancante": 400, "conflitto": 409, "altri_titolari": 409, "altro_titolare": 403}
 _TESTI = {
     "autenticazione_richiesta": {"it": "Accedi con il tuo account.", "en": "Sign in with your account.",
                                  "es": "Inicia sesión con tu cuenta."},
@@ -132,6 +142,12 @@ _TESTI = {
                              "the other owners leave the business or move to another role; then you can close it.",
                        "es": "El local tiene otros titulares: solo puede cerrarlo el único titular que queda. Primero "
                              "los demás titulares salen del local o pasan a otro rol; después podrás cerrarlo."},
+    "altro_titolare": {"it": "Un titolare non può togliere o declassare un altro titolare: può uscire o passare il "
+                             "proprio ruolo; per le controversie contatta l'assistenza.",
+                       "en": "An owner cannot remove or demote another owner: they can leave or hand over their own "
+                             "role; for disputes, contact support.",
+                       "es": "Un titular no puede quitar ni degradar a otro titular: puede salir o ceder su propio rol; "
+                             "para las disputas, contacta con la asistencia."},
 }
 
 
@@ -345,6 +361,15 @@ def _unico_titolare(cur, locale_id, uid):
                 (int(uid), int(uid), int(locale_id)))
     altri, io = cur.fetchone()
     return io == 1 and altri == 0
+
+
+def _tocca_altro_titolare(uid, utente_bersaglio, ruolo_bersaglio):
+    """Regola 2, DECISIONE DEL TITOLARE 28/12: True se il bersaglio è un titolare attivo DIVERSO da
+    chi agisce → la rotta risponde 403 «altro_titolare» (un titolare non rimuove né declassa un altro
+    titolare; può uscire o cambiare il proprio ruolo; liti all'assistenza). Vale per ogni titolare,
+    fondatore compreso, e anche se il bersaglio ha l'account bloccato (regola 3). Il bersaglio va
+    letto con _bersaglio (riga bloccata, lucchetto del locale già preso)."""
+    return ruolo_bersaglio == "titolare_osa" and int(utente_bersaglio) != int(uid)
 
 
 def blocca_locali(cur, ids):
@@ -805,6 +830,8 @@ def _cambia_ruolo(cur, uid, d, locale_id, membro_id):
     utente, attuale = _bersaglio(cur, locale_id, membro_id)
     if nuovo == attuale:
         return {"ok": True, "membro_id": membro_id, "ruolo": attuale, "invariato": True}
+    if _tocca_altro_titolare(uid, utente, attuale):
+        raise _Rifiuto("altro_titolare")              # regola 2: declassare SÉ stessi sì, un altro titolare no
     if not _resta_un_titolare(cur, locale_id, attuale):
         raise _Rifiuto("ultimo_titolare")
     # periodo chiuso + periodo nuovo: chi aveva quale ruolo e quando resta scritto
@@ -819,7 +846,8 @@ def _cambia_ruolo(cur, uid, d, locale_id, membro_id):
 
 @bp_persone_locale.route("/v1/locali/<int:locale_id>/membri/<int:membro_id>/ruolo", methods=["POST"])
 def cambia_ruolo(locale_id, membro_id):
-    """Cambia il ruolo di un membro (solo il titolare). Mai senza almeno un titolare."""
+    """Cambia il ruolo di un membro (solo il titolare). Mai senza almeno un titolare. Un altro
+    titolare non si declassa (regola 2, decisione del titolare 28/12); sé stessi sì, promuovere sì."""
     return _scrittura(_cambia_ruolo, locale_id, membro_id)
 
 
@@ -828,6 +856,8 @@ def _rimuovi(cur, uid, d, locale_id, membro_id):
     utente, ruolo = _bersaglio(cur, locale_id, membro_id)
     if utente == uid:
         raise _Rifiuto("dati_non_validi")     # per sé stessi c'è «Esci dal locale»
+    if mio == "titolare_osa" and _tocca_altro_titolare(uid, utente, ruolo):
+        raise _Rifiuto("altro_titolare")      # regola 2 (il responsabile riceve «ruolo_insufficiente» qui sotto)
     if not _permesso(mio, PUO_RIMUOVERE, ruolo):
         raise _Rifiuto("ruolo_insufficiente")
     if not _resta_un_titolare(cur, locale_id, ruolo):
@@ -840,7 +870,8 @@ def _rimuovi(cur, uid, d, locale_id, membro_id):
 
 @bp_persone_locale.route("/v1/locali/<int:locale_id>/membri/<int:membro_id>/rimuovi", methods=["POST"])
 def rimuovi_membro(locale_id, membro_id):
-    """Toglie un membro (titolare: chiunque; responsabile: solo ruoli base). Mai l'ultimo titolare."""
+    """Toglie un membro (titolare: chiunque tranne un altro titolare, regola 2; responsabile: solo
+    ruoli base). Mai l'ultimo titolare."""
     return _scrittura(_rimuovi, locale_id, membro_id)
 
 
@@ -861,7 +892,7 @@ def esci(locale_id):
 
 
 def _chiudi(cur, uid, d, locale_id):
-    """IN ATTESA DEL SÌ DEL TITOLARE (decisione M8-bis, raccomandazione della revisione interna #873):
+    """DECISIONE DEL TITOLARE 28/12 (decisione M8-bis, raccomandazione della revisione interna #873):
     il titolare chiude il locale. È l'altra via, oltre a nominare un altro titolare, per poter poi
     cancellare il proprio account (l'unico titolare non può cancellarlo, cancellazione_account.py).
     Il locale NON si cancella (M8: la riga e il suo storico restano): chiuso_il/chiuso_da, tutte le
@@ -869,12 +900,13 @@ def _chiudi(cur, uid, d, locale_id):
     nessuno ne è membro (404 per tutti) e non si riapre (in T1 non c'è una via per riaprirlo).
     Conferma: il nome esatto del locale nel corpo (conferma_nome).
 
-    IN ATTESA DEL SÌ DEL TITOLARE (decisione (a), verifica interna #873): chiude SOLO l'unico
-    titolare attivo rimasto. Con più titolari → 409 «altri_titolari»: prima gli altri escono o
-    passano a un altro ruolo. Contano le appartenenze attive, anche di un titolare con l'account
-    bloccato (decisione (b): resta titolare sulla carta), quindi in quel caso la chiusura passa
-    dall'assistenza. Così un cotitolare appena entrato non chiude per sempre il locale facendo
-    uscire gli altri titolari con un solo gesto."""
+    DECISIONE DEL TITOLARE 28/12 (regola 1, decisione (a) della verifica interna #873): chiude SOLO
+    l'unico titolare attivo rimasto. Con più titolari → 409 «altri_titolari»: prima gli altri escono
+    o passano a un altro ruolo (da sé: regola 2, nessun titolare toglie un altro). Contano le
+    appartenenze attive, anche di un titolare con l'account bloccato (regola 3: resta titolare
+    sulla carta), quindi in quel caso la chiusura passa dall'assistenza. Così un cotitolare appena
+    entrato non chiude per sempre il locale: né con un gesto solo (regola 1) né togliendo prima gli
+    altri titolari (regola 2)."""
     mio = _membro_o_404(cur, locale_id, uid, blocca=True)
     if mio != "titolare_osa":
         raise _Rifiuto("ruolo_insufficiente")
@@ -897,7 +929,7 @@ def _chiudi(cur, uid, d, locale_id):
 
 @bp_persone_locale.route("/v1/locali/<int:locale_id>/chiudi", methods=["POST"])
 def chiudi_locale(locale_id):
-    """Chiude il locale (solo il titolare, con il nome esatto come conferma). In attesa del sì del titolare."""
+    """Chiude il locale (solo l'unico titolare, con il nome esatto come conferma). Decisione del titolare 28/12."""
     return _scrittura(_chiudi, locale_id)
 
 

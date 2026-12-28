@@ -428,7 +428,7 @@ def cancella_account():
         _log.info("cancella-account: righe toccate per tabella %s", conti)
         return jsonify({"ok": True, "messaggio": testo("ok", lang)})
     except UltimoTitolareLocale as e:
-        # HACCP T1, in attesa del sì del titolare: l'unico titolare di un locale aperto prima nomina
+        # HACCP T1, decisione del titolare 28/12 (regola 4): l'unico titolare di un locale aperto prima nomina
         # un altro titolare o chiude il locale. Niente è stato toccato.
         conn.rollback()
         _log.info("cancella-account: fermata, unico titolare di %d locale/i", len(e.locali))

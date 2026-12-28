@@ -177,9 +177,10 @@ def _oscura_testo(s, chiavi):
     s = _RE_TOKEN.sub("[OSCURATO]", s)
     s = _RE_INVITO.sub("[OSCURATO]", s)
     s = re.sub(r"(?i)(mtc1_|minv1_)\S*", "[OSCURATO]", s)
-    for k in chiavi:
-        if k:
-            s = s.replace(k, "[OSCURATO]")
+    # dalla chiave più LUNGA (verifica interna #873 rifiniture, nota 4): se una chiave contiene
+    # l'altra, sostituire prima la corta lascerebbe in chiaro il resto della lunga
+    for k in sorted({k for k in chiavi if k}, key=len, reverse=True):
+        s = s.replace(k, "[OSCURATO]")
     return _RE_EMAIL.sub("[OSCURATO]", s)
 
 

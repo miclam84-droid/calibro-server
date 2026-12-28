@@ -6,7 +6,7 @@ rosso su 42a332c e verde dopo (verificato a mano, vedi PR):
      stesso lucchetto delle rotte; coppie concorrenti con l'ordine forzato da lucchetti PostgreSQL
      (TEST-3: una connessione di prova tiene una riga, si aspetta che la richiesta sia IN ATTESA su
      pg_stat_activity, poi si parte con la seconda); seconda difesa in DB (trigger di vincolo);
-  2. decisione in attesa del sì del titolare: l'unico titolare non cancella l'account (409 IT/EN/ES),
+  2. decisione del titolare 28/12 (regola 4): l'unico titolare non cancella l'account (409 IT/EN/ES),
      prima nomina un altro titolare o chiude il locale; matrice completa del responsabile HACCP;
   3. invito valido solo finché chi l'ha creato può concederlo (P1): ricontrollo all'accettazione,
      revoca alla rimozione / uscita / declassamento / cancellazione;
@@ -122,6 +122,8 @@ def _op(nome, n_titolari=None):
         return lambda: _post("/v1/locali/%d/esci" % A, 10)
     if nome == "declassa1_da1":
         return lambda: _post("/v1/locali/%d/membri/%d/ruolo" % (A, MEMBRI[1]), 1, {"ruolo": "operatore"})
+    if nome == "declassa10_da10":
+        return lambda: _post("/v1/locali/%d/membri/%d/ruolo" % (A, MEMBRI[10]), 10, {"ruolo": "operatore"})
     if nome == "declassa10_da1":
         return lambda: _post("/v1/locali/%d/membri/%d/ruolo" % (A, MEMBRI[10]), 1, {"ruolo": "operatore"})
     if nome == "rimuovi10_da1":
@@ -139,8 +141,12 @@ CORSE = [
     ("sessioni10", "canc10", "esci1", {"canc10": 200, "esci1": 409}),            # difetto 1 del revisore
     ("sessioni10", "canc10", "declassa1_da1", {"canc10": 200, "declassa1_da1": 409}),
     ("sessioni10", "canc10", "canc1", {"canc10": 200, "canc1": 409}),            # i due titolari insieme
-    ("membro10", "declassa10_da1", "canc10", {"declassa10_da1": 200, "canc10": 200}),   # difetto 6
-    ("locale", "rimuovi1_da10", "canc10", {"rimuovi1_da10": 200, "canc10": 409}),
+    # difetto 6 (declassamento del 10 durante la sua cancellazione): con la regola 2 (decisione del
+    # titolare 28/12) l'1 non declassa più il 10 → 403 anche in corsa; il 10 può declassare sé stesso
+    ("membro10", "declassa10_da1", "canc10", {"declassa10_da1": 403, "canc10": 200}),
+    ("membro10", "declassa10_da10", "canc10", {"declassa10_da10": 200, "canc10": 200}),
+    # regola 2: il 10 non rimuove l'1 (prima 200, poi la cancellazione del 10, unico, 409)
+    ("locale", "rimuovi1_da10", "canc10", {"rimuovi1_da10": 403, "canc10": 200}),
     # su 42a332c qui «almeno un titolare» teneva già (le rotte erano in fila); le due con canc10 per
     # seconda cambiano esito perché ora la cancellazione aspetta il lucchetto del locale
     ("sessioni10", "canc10", "rimuovi10_da1", {"canc10": 200, "rimuovi10_da1": 404}),
@@ -148,7 +154,8 @@ CORSE = [
     ("locale", "esci1", "canc10", {"esci1": 200, "canc10": 409}),
     ("locale", "declassa1_da1", "canc10", {"declassa1_da1": 200, "canc10": 409}),
     ("locale", "esci1", "esci10", {"esci1": 200, "esci10": 409}),
-    ("locale", "rimuovi10_da1", "declassa1_da1", {"rimuovi10_da1": 200, "declassa1_da1": 409}),
+    ("locale", "rimuovi10_da1", "declassa1_da1", {"rimuovi10_da1": 403, "declassa1_da1": 200}),   # regola 2
+    ("locale", "declassa10_da10", "declassa1_da1", {"declassa10_da10": 200, "declassa1_da1": 409}),
 ]
 _BLOCCHI = {"sessioni10": BLOCCA_SESSIONI_10, "locale": BLOCCA_LOCALE, "membro10": BLOCCA_MEMBRO_10}
 
@@ -312,7 +319,7 @@ def test_cancellazione_senza_trigger_si_ferma_lo_stesso(amb2):
         sql(amb2, "ALTER TABLE locale_membro ENABLE TRIGGER locale_membro_titolare_tg")
 
 
-# ═══════════════════ 2. l'unico titolare non cancella l'account (in attesa del sì) ═══════════════════
+# ═══════════════════ 2. l'unico titolare non cancella l'account (decisione del titolare 28/12) ═══════════════════
 
 TESTI_UNICO = {None: "Sei l'unico titolare", "it": "Sei l'unico titolare", "en": "You are the only owner",
                "es": "Eres el único titular"}
@@ -379,9 +386,11 @@ ATTORI = {"titolare": 1, "responsabile": 2, "operatore": 3, "verificatore": 4, "
 BASE = {"operatore", "verificatore", "consulente_lettura"}
 
 
-def _atteso(attore, ruolo, ok):
+def _atteso(attore, ruolo, ok, regola2=False):
     if attore in ("estraneo", "nessuno"):
         return 404
+    if regola2 and attore == "titolare" and ruolo == "titolare_osa":
+        return 403                       # regola 2 (decisione del titolare 28/12): un altro titolare no
     if attore == "titolare" or (attore == "responsabile" and ruolo in BASE):
         return ok
     return 403
@@ -414,7 +423,9 @@ def test_matrice_rimuovi_per_ogni_ruolo(amb, attore, ruolo):
     sql(amb, "INSERT INTO locale_membro (locale_id, user_id, ruolo) VALUES (%s, 10, %s)", (A, ruolo))
     prima = _impronta_dati(amb)
     r = _post("/v1/locali/%d/membri/%d/rimuovi" % (A, membro(amb, A, 10)), ATTORI[attore])
-    assert r.status_code == _atteso(attore, ruolo, 200), (attore, ruolo, r.get_json())
+    assert r.status_code == _atteso(attore, ruolo, 200, regola2=True), (attore, ruolo, r.get_json())
+    if attore == "titolare" and ruolo == "titolare_osa":
+        assert r.get_json()["codice"] == "altro_titolare"
     assert (membro(amb, A, 10) is None) == (r.status_code == 200)
     if r.status_code != 200:
         assert _impronta_dati(amb) == prima
@@ -423,13 +434,15 @@ def test_matrice_rimuovi_per_ogni_ruolo(amb, attore, ruolo):
 # ═══════════════════ 3. invito valido solo finché chi l'ha creato può concederlo ═══════════════════
 
 def test_scenario_del_revisore_invito_sopravvive_alla_rimozione(amb):
-    """Il titolare 10 invita come titolare una sua seconda email (account 7), l'1 lo rimuove: la
-    seconda email NON entra (404 neutro) e non può togliere l'1."""
+    """Il titolare 10 invita come titolare una sua seconda email (account 7), poi esce (con la regola
+    2, decisione del titolare 28/12, l'1 non può più rimuoverlo: 403): la seconda email NON entra
+    (404 neutro) e non può togliere l'1. La rimozione con revoca resta provata sul responsabile."""
     prepara(amb, secondo_titolare=True)
     r = _post("/v1/locali/%d/inviti" % A, 10, {"email": EMAIL[7], "ruolo": "titolare_osa"})
     assert r.status_code == 201
     tok = r.get_json()["link"].split("#invito=")[1]
-    assert _post("/v1/locali/%d/membri/%d/rimuovi" % (A, membro(amb, A, 10)), 1).status_code == 200
+    assert _post("/v1/locali/%d/membri/%d/rimuovi" % (A, membro(amb, A, 10)), 1).status_code == 403
+    assert _post("/v1/locali/%d/esci" % A, 10).status_code == 200
     r = _post("/v1/locali/inviti/accetta", 7, {"token": tok})
     assert r.status_code == 404
     assert r.get_json() == _post("/v1/locali/inviti/accetta", 7, {"token": PL.PREFISSO_INVITO + "z" * 43}).get_json()
@@ -469,7 +482,7 @@ def test_accettazione_valida_se_il_creatore_puo_ancora(amb):
     # declassato a un ruolo che può ancora concedere quel ruolo: l'invito resta valido
     prepara(amb, secondo_titolare=True)
     tok, _ = _invito_sql(amb, A, ruolo="operatore", email=EMAIL[7], creato_da=10, n="r")
-    assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 10)), 1,
+    assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 10)), 10,      # da sé (regola 2)
                  {"ruolo": "responsabile_haccp"}).status_code == 200
     assert _post("/v1/locali/inviti/accetta", 7, {"token": tok}).status_code == 200
 
@@ -487,8 +500,8 @@ def test_rimozione_uscita_declassamento_revocano_gli_inviti_aperti(amb):
     _t, i_op10 = _invito_sql(amb, A, ruolo="operatore", email="b@example.com", creato_da=10, n="2")
     _t, i_op2 = _invito_sql(amb, A, ruolo="operatore", email="c@example.com", creato_da=2, n="3")
     _t, i_op1 = _invito_sql(amb, A, ruolo="operatore", email="d@example.com", creato_da=1, n="4")
-    # declassamento a responsabile: via l'invito da titolare, resta quello da operatore
-    assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 10)), 1,
+    # declassamento a responsabile (da sé, regola 2): via l'invito da titolare, resta quello da operatore
+    assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 10)), 10,
                  {"ruolo": "responsabile_haccp"}).status_code == 200
     assert (_aperto(amb, i_tit), _aperto(amb, i_op10)) == (False, True)
     # rimozione del responsabile 2: via i suoi inviti, non quelli degli altri

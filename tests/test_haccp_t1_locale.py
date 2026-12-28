@@ -193,7 +193,18 @@ MATRICE = {
     "rimuovi_operatore": _attesi(200, 200, 403, 403, 403),
     "rimuovi_responsabile": _attesi(200, 400, 403, 403, 403),     # il responsabile su sé stesso: usa «Esci»
     "esci": _attesi(409, 200, 200, 200, 200),                      # 409: è l'unico titolare
+    # regola 2 (decisione del titolare 28/12), con un secondo titolare (10) nel locale A:
+    "promuovi_a_titolare": _attesi(200, 403, 403, 403, 403),        # l'operatore 9 diventa titolare
+    "declassa_altro_titolare": _attesi(403, 403, 403, 403, 403),    # bersaglio: il titolare 10
+    "rimuovi_altro_titolare": _attesi(403, 403, 403, 403, 403),
+    "declassa_se_stesso": _attesi(200, 403, 403, 403, 403),         # il titolare sì (resta il 10)
+    "esci_con_due_titolari": _attesi(200, 200, 200, 200, 200),
 }
+DUE_TITOLARI = {"promuovi_a_titolare", "declassa_altro_titolare", "rimuovi_altro_titolare", "declassa_se_stesso",
+                "esci_con_due_titolari"}
+CODICE_ATTESO = {("declassa_altro_titolare", T): "altro_titolare", ("rimuovi_altro_titolare", T): "altro_titolare",
+                 ("declassa_altro_titolare", R_): "ruolo_insufficiente",
+                 ("rimuovi_altro_titolare", R_): "ruolo_insufficiente"}
 
 
 def _esegui_caso(nuova, caso, n):
@@ -213,15 +224,24 @@ def _esegui_caso(nuova, caso, n):
         return _post("/v1/locali/%d/membri/%d/rimuovi" % (A, membro(nuova, A, 9)), n)
     if caso == "rimuovi_responsabile":
         return _post("/v1/locali/%d/membri/%d/rimuovi" % (A, membro(nuova, A, 2)), n)
-    if caso == "esci":
+    if caso in ("esci", "esci_con_due_titolari"):
         return _post("/v1/locali/%d/esci" % A, n)
+    if caso == "promuovi_a_titolare":
+        return _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(nuova, A, 9)), n, {"ruolo": "titolare_osa"})
+    if caso == "declassa_altro_titolare":
+        return _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(nuova, A, 10)), n, {"ruolo": "operatore"})
+    if caso == "rimuovi_altro_titolare":
+        return _post("/v1/locali/%d/membri/%d/rimuovi" % (A, membro(nuova, A, 10)), n)
+    if caso == "declassa_se_stesso":     # la propria appartenenza (estraneo e nessuno: quella dell'1)
+        mid = membro(nuova, A, n) or membro(nuova, A, 1)
+        return _post("/v1/locali/%d/membri/%d/ruolo" % (A, mid), n, {"ruolo": "consulente_lettura"})
     raise AssertionError(caso)
 
 
 @pytest.mark.parametrize("caso", sorted(MATRICE))
 @pytest.mark.parametrize("attore", [T, R_, O, V, C, E, N])
 def test_matrice_ruoli_per_rotte(amb, caso, attore):
-    prepara(amb)
+    prepara(amb, secondo_titolare=caso in DUE_TITOLARI)
     if caso.startswith("revoca_invito_"):
         prima = None    # l'invito si crea dentro il caso
     else:
@@ -234,6 +254,8 @@ def test_matrice_ruoli_per_rotte(amb, caso, attore):
     if atteso >= 400:
         corpo = r.get_json()
         assert set(corpo) == {"errore", "codice"}, corpo
+        if (caso, attore) in CODICE_ATTESO:
+            assert corpo["codice"] == CODICE_ATTESO[(caso, attore)], (caso, attore, corpo)
 
 
 def test_responsabile_non_toglie_ne_declassa_i_titolari(amb):
@@ -269,23 +291,26 @@ def test_con_due_titolari_uno_puo_uscire_il_secondo_no(amb):
     assert _post("/v1/locali/%d/esci" % A, 10).status_code == 200
     assert _post("/v1/locali/%d/esci" % A, 1).status_code == 409
     prepara(amb, secondo_titolare=True)
-    assert _post("/v1/locali/%d/membri/%d/rimuovi" % (A, membro(amb, A, 10)), 1).status_code == 200
+    # regola 2 (decisione del titolare 28/12): l'1 non toglie il 10; il 10 passa da sé a un altro ruolo
+    assert _post("/v1/locali/%d/membri/%d/rimuovi" % (A, membro(amb, A, 10)), 1).status_code == 403
+    assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 10)), 10, {"ruolo": "operatore"}).status_code == 200
     assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 1)), 1, {"ruolo": "operatore"}).status_code == 409
 
 
 def test_concorrenza_due_titolari_resta_sempre_un_titolare(amb):
-    """Il titolare 1 toglie il 10 mentre il 10 esce e poi prova a declassare l'1: con il lucchetto
-    sulla riga del locale (preso qui da una connessione di prova e poi rilasciato) le richieste si
-    mettono in fila; alla fine c'è sempre almeno un titolare."""
+    """Il titolare 1 esce mentre il titolare 10 passa da sé a operatore (regola 2, decisione del
+    titolare 28/12: nessuno dei due può togliere l'altro): con il lucchetto sulla riga del locale
+    (preso qui da una connessione di prova e poi rilasciato) le richieste si mettono in fila; ne
+    passa una sola e alla fine c'è sempre un titolare."""
     prepara(amb, secondo_titolare=True)
-    m10, m1 = membro(amb, A, 10), membro(amb, A, 1)
+    m10 = membro(amb, A, 10)
     blocco = amb()
     blocco.cursor().execute("SELECT id FROM locale WHERE id = %s FOR UPDATE", (A,))
     esiti = {}
-    fili = [threading.Thread(target=lambda: esiti.__setitem__("rimuovi", _post(
-                "/v1/locali/%d/membri/%d/rimuovi" % (A, m10), 1).status_code)),
-            threading.Thread(target=lambda: esiti.__setitem__("declassa", _post(
-                "/v1/locali/%d/membri/%d/ruolo" % (A, m1), 10, {"ruolo": "operatore"}).status_code))]
+    fili = [threading.Thread(target=lambda: esiti.__setitem__("esci1", _post(
+                "/v1/locali/%d/esci" % A, 1).status_code)),
+            threading.Thread(target=lambda: esiti.__setitem__("declassa10", _post(
+                "/v1/locali/%d/membri/%d/ruolo" % (A, m10), 10, {"ruolo": "operatore"}).status_code))]
     for f in fili:
         f.start()
     time.sleep(0.5)
@@ -294,8 +319,8 @@ def test_concorrenza_due_titolari_resta_sempre_un_titolare(amb):
     blocco.close()
     for f in fili:
         f.join(30)
-    # rimuovi prima: il 10 non è più membro (404); declassa prima: l'1 è operatore e non può togliere un titolare (403)
-    assert sorted(esiti.values()) in ([200, 403], [200, 404]), esiti
+    # chi arriva secondo trova un solo titolare (sé stesso): 409 «ultimo_titolare»
+    assert sorted(esiti.values()) == [200, 409], esiti
     n = sql(amb, "SELECT count(*) FROM locale_membro WHERE locale_id = %s AND stato = 'attivo' "
                  "AND ruolo = 'titolare_osa'", (A,))[0][0]
     assert n == 1

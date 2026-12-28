@@ -64,7 +64,7 @@ TABELLE_COLLEGAMENTO = ("collegamento", "collegamento_token", "collegamento_rich
 # Revisione interna #873 (P1): la cancellazione è una delle operazioni che possono togliere un
 # titolare, quindi prende lo STESSO lucchetto delle rotte (righe dei locali FOR UPDATE, in ordine di
 # id, persone_locale.blocca_locali) PRIMA di toccare le appartenenze, e controlla l'invariante lì.
-# IN ATTESA DEL SÌ DEL TITOLARE: l'unico titolare di un locale aperto NON può cancellare l'account
+# DECISIONE DEL TITOLARE 28/12 (regola 4): l'unico titolare di un locale aperto NON può cancellare l'account
 # (UltimoTitolareLocale → 409 con il testo «ultimo_titolare»): prima nomina un altro titolare o
 # chiude il locale (POST /v1/locali/<id>/chiudi).
 TABELLE_LOCALE = ("locale", "locale_membro", "locale_invito", "locale_limiti")
@@ -219,7 +219,7 @@ class VincoloNonGestito(RuntimeError):
 
 class UltimoTitolareLocale(RuntimeError):
     """L'account è l'unico titolare attivo di almeno un locale aperto (HACCP T1): la cancellazione si
-    ferma prima di toccare qualsiasi riga. IN ATTESA DEL SÌ DEL TITOLARE (vedi TABELLE_LOCALE)."""
+    ferma prima di toccare qualsiasi riga. Decisione del titolare 28/12, regola 4 (vedi TABELLE_LOCALE)."""
 
     def __init__(self, locali):
         super().__init__("unico titolare di %d locale/i" % len(locali))

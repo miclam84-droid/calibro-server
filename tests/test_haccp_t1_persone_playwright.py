@@ -202,6 +202,30 @@ def test_chi_non_e_titolare_non_vede_chiudi(browser, srv):
     ctx.close()
 
 
+def test_regola2_su_un_altro_titolare_nessun_cambio_di_ruolo_ne_rimuovi(browser, srv):
+    """Regola 2 (decisione del titolare 28/12): con due titolari la pagina dell'1 non offre «Cambia
+    ruolo» né «Rimuovi» sulla riga dell'altro titolare; li offre sulla propria riga (solo il cambio
+    di ruolo: per uscire c'è «Esci») e sugli altri membri."""
+    from test_haccp_t1_locale import prepara
+    prepara(amb_db(), secondo_titolare=True)
+    m1, m9, m10 = (membro(amb_db(), 1, n) for n in (1, 9, 10))
+    ctx, p, reg = _telefono(browser, srv, "it", SESS[1])
+    p.goto(srv + "/account/persone")
+    p.click("#pe-apri-1")
+    p.wait_for_selector("#pe-ruolo-%d" % m9)
+    assert p.query_selector("#pe-ruolo-%d" % m10) is None
+    assert p.query_selector("#pe-ruolo-%d" % m1) is not None
+    righe = p.evaluate("""() => Array.from(document.querySelectorAll('.pe-membro')).map(r => ({
+        t: r.querySelector('.pe-chip').textContent, rimuovi: Array.from(r.querySelectorAll('button'))
+        .some(b => b.textContent.trim() === 'Rimuovi'), tu: r.textContent.indexOf('(tu)') >= 0}))""")
+    titolari = [x for x in righe if x["t"].startswith("Titolare")]
+    assert len(titolari) == 2 and not any(x["rimuovi"] for x in titolari), titolari
+    assert any(x["rimuovi"] for x in righe if not x["t"].startswith("Titolare"))
+    _controlli_telefono(p)
+    assert reg["errori"] == []
+    ctx.close()
+
+
 _DB = {}
 
 

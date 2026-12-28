@@ -227,7 +227,8 @@ window.I18N_DICT = {
       r.appendChild(el("p", "pe-riga", m.email_mascherata + (m.sei_tu ? LL(T.tu) : "")));
       r.appendChild(el("span", "pe-chip", (RUOLI[m.ruolo] ? LL(RUOLI[m.ruolo]) : m.ruolo) + " · " + LL(T.dal) + data(m.dal)));
       var az = el("div", "pe-az");
-      if(p.cambia_ruolo){
+      // regola 2 (decisione del titolare 28/12): niente cambio di ruolo su un ALTRO titolare (su di sé sì)
+      if(p.cambia_ruolo && (m.sei_tu || m.ruolo !== "titolare_osa")){
         var s = selezione(Object.keys(RUOLI), m.ruolo, RUOLI); s.setAttribute("aria-label", LL(T.ruolo)); s.id = "pe-ruolo-" + m.id;
         var w = el("div"); w.style.flex = "1 1 100%"; w.appendChild(s); az.appendChild(w);
         az.appendChild(bottone(LL(T.salva_ruolo), "btn--ghost", function(){
@@ -298,7 +299,7 @@ window.I18N_DICT = {
     var be = bottone(LL(T.esci), "pe-rosso", function(){ conferma(aze, LL(T.conferma_esci), "/v1/locali/" + d.locale.id + "/esci", true); });
     be.id = "pe-esci"; aze.appendChild(be); ce.appendChild(aze); v.appendChild(ce);
 
-    // chiudere il locale (solo il titolare; in attesa del sì del titolare): nome esatto come conferma
+    // chiudere il locale (solo l'unico titolare; decisione del titolare 28/12): nome esatto come conferma
     if(p.chiude){
       var cc = el("form", "pe-card pe-form"); cc.id = "pe-chiudi";
       cc.appendChild(el("h2", null, LL(T.chiudi)));

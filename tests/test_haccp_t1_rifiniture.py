@@ -12,7 +12,7 @@ Rotte Flask VERE, Postgres VERO usa e getta (schema dal file di migrazione vero)
      HACCP_LOCALE_CHIAVE e HACCP_LOCALE_CHIAVE_PRECEDENTE.
   4. Copertura: un secondo test indipendente per ogni mutazione del verificatore presa da un solo
      test dell'autore (V3, V4, V5, V6, V8, V9).
-  5. DECISIONI IN ATTESA DEL SÌ DEL TITOLARE: (a) chiudere solo se si è l'unico titolare rimasto
+  5. DECISIONI DEL TITOLARE 28/12: (a) = regola 1, chiudere solo se si è l'unico titolare rimasto
      (409 IT/EN/ES); (b) titolare con l'account bloccato: resta titolare sulla carta (regressione,
      nessun codice nuovo).
 """
@@ -288,11 +288,12 @@ def test_scrubber_di_sentry_oscura_le_chiavi_haccp(monkeypatch):
 
 def test_v4_declassamento_a_operatore_revoca_ogni_suo_invito(amb):
     """V4 (il declassamento non revoca). Un operatore non può concedere nessun ruolo: declassato,
-    tutti i suoi inviti aperti si chiudono, con l'email svuotata, e non si accettano."""
+    tutti i suoi inviti aperti si chiudono, con l'email svuotata, e non si accettano. Il 10 si
+    declassa da sé (regola 2, decisione del titolare 28/12: l'1 non può declassarlo)."""
     prepara(amb, secondo_titolare=True)
     t_op = _tok(_post("/v1/locali/%d/inviti" % A, 10, {"email": EMAIL[7], "ruolo": "operatore"}))
     _post("/v1/locali/%d/inviti" % A, 10, {"email": "seconda@example.com", "ruolo": "verificatore"})
-    assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 10)), 1, {"ruolo": "operatore"}).status_code == 200
+    assert _post("/v1/locali/%d/membri/%d/ruolo" % (A, membro(amb, A, 10)), 10, {"ruolo": "operatore"}).status_code == 200
     assert sql(amb, "SELECT count(*) FROM locale_invito WHERE creato_da = 10 AND revocato_il IS NULL")[0][0] == 0
     assert sql(amb, "SELECT count(*) FROM locale_invito WHERE creato_da = 10 AND email_hmac IS NOT NULL")[0][0] == 0
     assert _post("/v1/locali/inviti/accetta", 7, {"token": t_op}).status_code == 404
@@ -345,12 +346,12 @@ def test_v9_filtro_minv1_nel_percorso_o_nella_query_revoca_l_invito(amb):
     assert rifiuta and trovati == [tok]
 
 
-# ═══════════════════ 5. decisioni in attesa del sì del titolare ═══════════════════
+# ═══════════════════ 5. decisioni del titolare 28/12 (regole 1 e 3) ═══════════════════
 
 @pytest.mark.parametrize("lingua,parola", [(None, "unico titolare rimasto"), ("en", "only remaining owner"),
                                            ("es", "único titular que queda")])
 def test_a_chiudere_con_altri_titolari_409_e_niente_toccato(amb, lingua, parola):
-    """(a) IN ATTESA DEL SÌ DEL TITOLARE: con più titolari attivi nessuno chiude (409 spiegato);
+    """(a) DECISIONE DEL TITOLARE 28/12, regola 1: con più titolari attivi nessuno chiude (409 spiegato);
     prima gli altri escono o passano il ruolo. Su 1dc0ca2: 200 (un cotitolare appena entrato
     chiudeva per sempre e faceva uscire gli altri titolari)."""
     prepara(amb, secondo_titolare=True)
@@ -387,7 +388,7 @@ def test_a_cotitolare_con_account_bloccato_conta_come_titolare_per_chiudere(amb)
 
 
 def test_b_titolare_bloccato_resta_sulla_carta_e_il_locale_funziona_per_gli_altri(amb):
-    """(b) IN ATTESA DEL SÌ DEL TITOLARE — regressione (comportamento già così su 1dc0ca2, ora
+    """(b) DECISIONE DEL TITOLARE 28/12, regola 3 — regressione (comportamento già così su 1dc0ca2, ora
     dichiarato): l'unico titolare con l'account bloccato (utenti.attivo = FALSE) resta titolare
     sulla carta; lui riceve 401 su ogni operazione (SEC-23); gli altri lavorano nei limiti del loro
     ruolo; le operazioni da titolare non le può fare nessuno (sola lettura per quelle) e i suoi
