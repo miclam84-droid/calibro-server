@@ -72,7 +72,8 @@ def assembla_contesto_scienza(db, domanda, lingua="it", device_id=""):
         _gnd = grounding_per_richiesta(domanda, "")
         if _gnd:
             grounding_note = list(_gnd[:6])
-            prompt = prompt + ("\n\nPARAMETRI VERIFICATI DA FONTI PROFESSIONALI (usa ESATTAMENTE questi se pertinenti):\n"
+            # Stessa intestazione della chat (PR #786): una sola costante, in routes/chat.py.
+            prompt = prompt + ("\n\n" + RC.INTESTAZIONE_GROUNDING + "\n"
                                + "\n".join(f"- {g}" for g in grounding_note) + "\n")
     except Exception:
         pass
@@ -80,9 +81,9 @@ def assembla_contesto_scienza(db, domanda, lingua="it", device_id=""):
     # Gli stessi quattro arricchimenti della pagina: ricette/abbinamenti, Quaderno
     # dell'utente, knowledge module di dominio, manifest. Isolati: se falliscono,
     # il prompt resta valido (come nel live).
-    for _fn in (lambda: RC._contesto_ricette_abbinamenti(db, domanda),
+    for _fn in (lambda: RC._contesto_ricette_abbinamenti(db, domanda, lingua),
                 lambda: RC._contesto_memoria_utente(device_id),
-                lambda: RC._contesto_knowledge_module(domanda, contesto),
+                lambda: RC._contesto_knowledge_module(domanda, contesto, lingua),
                 lambda: RC._contesto_manifest(domanda)):
         try:
             _ex = _fn()
@@ -406,9 +407,15 @@ def ad_navigazione(ctx, accumulato=None):
 
 
 # ── GENERALE — avvolge route_chat (Sonnet→gpt-4o-mini, no web) ─────────────────
+# Revisione #786 (secondo giro, 28/12): prima la domanda arrivava al modello NUDA, senza istruzioni.
+# Ci finiscono le domande non di mestiere ma anche ogni domanda che il classificatore non riconosce
+# (ripiego «generale» e «_default»): ora porta le istruzioni minime ai.ISTRUZIONI_GENERALE nella
+# lingua della domanda (numeri, divergenze, sicurezza bloccante), come istruzioni di sistema.
 def ad_generale(ctx, accumulato=None):
     import ai_gateway as GW
+    from ai import ISTRUZIONI_GENERALE
     domanda = (ctx.get("domanda") or "").strip()
+    sistema = ISTRUZIONI_GENERALE.get(ctx.get("lingua") or "it", ISTRUZIONI_GENERALE["it"])
     storico = ctx.get("storico", [])
     history = None
     if isinstance(storico, list) and storico:
@@ -419,7 +426,7 @@ def ad_generale(ctx, accumulato=None):
                 history.append({"role": "assistant", "content": _h["r"]})
     chat_fn = ctx.get("_chat_fn") or GW.route_chat
     try:
-        out = chat_fn(domanda, history=history)
+        out = chat_fn(domanda, history=history, sistema=sistema)
         if not out:
             return {"testo": "", "tokens": 0, "errore": "risposta_vuota"}
         return {"testo": out, "tokens": 0}

@@ -3681,8 +3681,8 @@ def admin_adattatori_test():
 
     # 9) GENERALE — route_chat iniettato: parametri (domanda + history) + testo
     _rg = {}
-    def _fake_chat(domanda, history=None):
-        _rg["domanda"] = domanda; _rg["history"] = history; return "risposta generale"
+    def _fake_chat(domanda, history=None, sistema=None):
+        _rg["domanda"] = domanda; _rg["history"] = history; _rg["sistema"] = sistema; return "risposta generale"
     g = A.ad_generale({"domanda": "chi ha inventato lo spritz?", "lingua": "it",
                        "storico": [{"q": "ciao", "r": "ciao a te"}], "_chat_fn": _fake_chat}, [])
     out["ad_generale"] = {
@@ -3793,7 +3793,7 @@ def admin_portab_test():
     def _stream_finto(model, messages, max_tokens=1500, tools=None):
         for e in ({"tipo": "testo", "delta": "Risposta."}, {"tipo": "stop"}):
             yield e
-    def _chat(d, history=None): return "risposta generale"
+    def _chat(d, history=None, sistema=None): return "risposta generale"
     def _web(d, modello="gpt-4o-mini"): return ("dato dal web", None)
 
     def run(dom):
