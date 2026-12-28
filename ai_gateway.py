@@ -479,10 +479,10 @@ def _openai_call(endpoint, payload, timeout=30):
 
 # ── ROUTE PUBBLICHE ───────────────────────────────────────────────────────────
 
-def _gpt_chat(prompt, history=None, max_tokens=1500):
+def _gpt_chat(prompt, history=None, max_tokens=1500, sistema=None):
     """Chat via GPT-4o mini (economico). Per domande semplici senza tool.
-    Ritorna testo o None."""
-    messages = []
+    sistema: istruzioni di sistema (solo dal percorso «generale», vedi route_chat). Ritorna testo o None."""
+    messages = [{"role": "system", "content": sistema}] if sistema else []
     if history:
         for h in history[-6:]:
             # normalizzo il formato Anthropic → OpenAI (content può essere lista)
@@ -517,7 +517,7 @@ def _serve_tool(prompt):
     return any(s in p for s in segnali)
 
 
-def route_chat(prompt, tools=None, history=None, modello=None):
+def route_chat(prompt, tools=None, history=None, modello=None, sistema=None):
     """
     Route principale per la chat F&B.
     Provider: Claude Sonnet 4.6 con tool-calling → fallback Mistral.
@@ -529,6 +529,8 @@ def route_chat(prompt, tools=None, history=None, modello=None):
         prompt: stringa del prompt completo (system + contesto + domanda)
         tools: lista tool definitions (per il motore deterministico)
         history: lista di dict {"role","content"} per mini-history
+        sistema: istruzioni di sistema esplicite (adattatori.ad_generale, revisione #786 del 28/12),
+            per un prompt che non contiene «CONTESTO DAL GRAFO:». None = come prima.
 
     Returns:
         str: testo della risposta, sanitizzato
@@ -543,6 +545,8 @@ def route_chat(prompt, tools=None, history=None, modello=None):
         _parti = prompt.split("CONTESTO DAL GRAFO:", 1)
         _system_cache = _parti[0].strip()          # le regole (statiche → cachate)
         _prompt_msg = "CONTESTO DAL GRAFO:" + _parti[1]  # contesto + domanda (dinamico)
+    elif sistema:
+        _system_cache = sistema
 
     messages = []
     if history:
@@ -555,7 +559,7 @@ def route_chat(prompt, tools=None, history=None, modello=None):
     # torna vuoto, cade su Sonnet. Le domande operative saltano questo e vanno
     # direttamente a Sonnet con tool-calling (dove la qualità conta).
     if not _serve_tool(prompt):
-        out = _gpt_chat(prompt, history=history, max_tokens=1500)
+        out = _gpt_chat(prompt, history=history, max_tokens=1500, sistema=sistema)
         if out:
             return _sanitize(out)
         print("[GW] GPT vuoto su domanda semplice → provo Sonnet", flush=True)
@@ -615,7 +619,7 @@ def route_chat(prompt, tools=None, history=None, modello=None):
 
     # Fallback 1: GPT-4o mini (economico, quasi sempre disponibile)
     try:
-        out = _gpt_chat(prompt, history=history)
+        out = _gpt_chat(prompt, history=history, sistema=sistema)
         if out:
             print("[GW] fallback GPT ok", flush=True)
             return _sanitize(out)
