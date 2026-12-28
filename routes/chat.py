@@ -584,7 +584,7 @@ def _contesto_vuoto():
 
 def _testo_contesto_scheda(contesto_scheda, lang="it"):
     """Testo che /chiedi mette davanti alla domanda quando arriva da una scheda aperta (fenomeno,
-    ricetta, ingrediente, Planner). Come prima, se ce n'è più d'uno la cornice è quella dell'ultimo.
+    ricetta, ingrediente, Planner). Se ce n'è più d'uno, le cornici si sommano in ordine (quinto giro).
     Funzione pura (revisione #786, secondo giro, 28/12): la usa anche l'impronta del collaudo esteso.
     Terzo giro (28/12): ogni CAMPO-VALORE che arriva dal client (stringa, numero, dizionario o lista
     annidata, per esempio i «numeri» che chiediSuRicetta di matter.js manda come dizionario) passa per la
@@ -597,11 +597,15 @@ def _testo_contesto_scheda(contesto_scheda, lang="it"):
     blocco BLOCCANTE compresi. Ora nessuna condizione su un campo fa cadere gli altri: una scheda esce se
     ha QUALUNQUE contenuto (senza nome: «senza nome»), e le righe di sicurezza di TUTTE le schede presenti
     vanno nel blocco, anche quando la cornice è quella di un'altra scheda.
+    Quinto giro (28/12, P1 della verifica giro 5): con più schede nello stesso contesto le cornici si
+    SOMMANO in ordine, invece di sostituirsi («l'ultima vince»): una seconda scheda senza nome non può più
+    cancellare la cornice della prima con i suoi valori. Il client manda una scheda alla volta, quindi
+    l'uso normale non cambia.
     Ritorna "" se non c'è contesto."""
     if not (contesto_scheda and isinstance(contesto_scheda, dict)):
         return ""
     sic = []                    # righe del blocco di sicurezza di tutte le schede presenti
-    cornice = ""
+    cornici = []                # una cornice per scheda presente, in ordine
 
     def _val(origine, valore):
         """Campo-valore: separato (valori di sicurezza nel blocco), il resto come testo."""
@@ -624,7 +628,7 @@ def _testo_contesto_scheda(contesto_scheda, lang="it"):
         if tgt:
             _ctx_txt += f" ({_con_stato(STATO_SCHEDA_FENOMENO, lang)}: {tgt})"
         _ctx_txt += ". Rispondi restando su questo fenomeno, applicandolo al suo caso specifico.] "
-        cornice = _ctx_txt
+        cornici.append(_ctx_txt)
     # CONTESTO RICETTA: se l'utente ha aperto/creato una ricetta e clicca "chiedi",
     # la chat deve GIÀ sapere di quella ricetta (non partire vuota).
     ric = contesto_scheda.get("ricetta")
@@ -644,7 +648,7 @@ def _testo_contesto_scheda(contesto_scheda, lang="it"):
         _num = _val(f"{_orig} (numero bersaglio)", ric.get("numeri") or ric.get("target") or "")
         if _nome_r or _ing_txt or _pc or _num or len(sic) > _n0:
             _chi = f"la ricetta '{_nome_r}'" if _nome_r else "una ricetta senza nome"
-            cornice = (f"[L'utente ha appena aperto {_chi} ({_con_stato(STATO_RICETTA, lang)}).{_ing_txt}"
+            cornici.append(f"[L'utente ha appena aperto {_chi} ({_con_stato(STATO_RICETTA, lang)}).{_ing_txt}"
                        + (f" Punto critico: {_pc}." if _pc else "")
                        + (f" Numero bersaglio: {_num}." if _num else "")
                        + " Rispondi restando su QUESTA ricetta, senza chiedere di ripeterla: la conosci già.] ")
@@ -663,7 +667,7 @@ def _testo_contesto_scheda(contesto_scheda, lang="it"):
         _fen_i = _val(f"{_orig} (fenomeni)", _fen_i[:4] if isinstance(_fen_i, list) else _fen_i)
         if _nome_i or _car or _uso or _dial or _fen_i or len(sic) > _n0:
             _chi = f"l'ingrediente '{_nome_i}'" if _nome_i else "un ingrediente senza nome"
-            cornice = (f"[L'utente sta esplorando {_chi} nel Laboratorio "
+            cornici.append(f"[L'utente sta esplorando {_chi} nel Laboratorio "
                        f"({_con_stato(STATO_SCHEDA_INGREDIENTE, lang)})."
                        + (f" {_car}." if _car else "")
                        + (f" Uso tipico: {_uso}." if _uso else "")
@@ -688,9 +692,10 @@ def _testo_contesto_scheda(contesto_scheda, lang="it"):
                 if _t: _piatti.append(_t)
             _elenco = ", ".join(_piatti)
             if _n_piatti > 15: _elenco += f" (e altri {_n_piatti-15})"
-            cornice = (f"[L'utente ha pianificato un menu di {_n_piatti} piatti nel Planner: {_elenco}."
+            cornici.append(f"[L'utente ha pianificato un menu di {_n_piatti} piatti nel Planner: {_elenco}."
                        + " Rispondi su QUESTO menu concreto (food cost, varieta', bilanciamento,"
                        + " preparazioni condivise), senza chiedere di elencare di nuovo i piatti: li conosci.] ")
+    cornice = "".join(cornici)
     if not cornice:
         return ""               # ogni ramo che aggiunge righe di sicurezza scrive anche la sua cornice
     return cornice + (_blocco_sicurezza(sic).lstrip("\n") + "\n" if sic else "")
