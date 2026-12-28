@@ -1,7 +1,7 @@
 """Regola B (S01), approvata dal revisore il 15/12/2026; testo aggiornato con Q3 (qualità vs sicurezza,
 direzione approvata il 19/12/2026, insieme a Q4). Testo identico nei tre punti, solo nelle istruzioni IT.
 La parte di sicurezza (prime 6 righe) è invariata parola per parola: vedi test_q3q4_istruzioni_chat.py.
-Quarto giro della #786 (28/12, decisione del titolare): «dallo come valore orientativo» diventa «dallo col suo
+Quarto giro della #786 (28/12, proposta dello sviluppo da approvare): «dallo come valore orientativo» diventa «dallo col suo
 stato (orientativo solo se il contesto lo dice, altrimenti non verificato)», come la regola 9: un valore senza
 stato è «non verificato», non «orientativo». Nessun'altra parola cambia."""
 import ai

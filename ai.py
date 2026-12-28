@@ -859,7 +859,7 @@ SICUREZZA_FONTE_PUNTUALE = "fonte puntuale: "
 
 # Regole IT al posto delle vecchie «REGOLE SCIENTIFICHE INVIOLABILI» (revisione interna #786, 28/12).
 # Niente «inviolabili»: sono correzioni di errori ricorrenti, non valori certi. Le regole di sicurezza
-# restano BLOCCANTI. Quarto giro (28/12, decisione del titolare, coerente con «non verificato»): la regola 5
+# restano BLOCCANTI. Quarto giro (28/12, proposta dello sviluppo da approvare, coerente con «non verificato»): la regola 5
 # non fa più TACERE i valori. Un valore di sicurezza del contesto si riporta sempre: con la sua fonte
 # puntuale se c'è, altrimenti con la nota «fonte da verificare — come limite di sicurezza vale il piano
 # HACCP del locale» (SICUREZZA_SENZA_FONTE, la stessa del blocco). Vietato presentarlo come sicuro,
