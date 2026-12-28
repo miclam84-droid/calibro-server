@@ -931,6 +931,17 @@ def test_871c_nome_piatto_troppo_lungo_dichiarato():
     assert all(v != "si" for v in d["stato"].values())
 
 
+@pytest.mark.parametrize("testa,allergene,aid", [(" " * 100, "latte", 7), ("\t" * 100, "gamberi", 2)])
+def test_871c_spazi_in_testa_non_nascondono_il_taglio(client, testa, allergene, aid):
+    """Verifica tetto #871: misura e taglio sulla stessa stringa. Senza gli spazi in testa il nome sta sotto il
+    tetto e va letto INTERO: l'allergene in fondo resta certo, come su 8c6c1a3."""
+    from routes.allergeni import analizza_allergeni
+    nome = testa + "x" * 1950 + " " + allergene
+    assert aid in analizza_allergeni(["riso"], nome_piatto=nome)["allergeni"]
+    risp = client.post("/v1/allergeni/deduci", json={"ingredienti": ["riso"], "nome_piatto": nome}).get_json()
+    assert aid in risp["allergeni"], risp
+
+
 def test_871c_ingrediente_troncato_una_sola_riga():
     from routes.allergeni import analizza_allergeni
     r = analizza_allergeni(["zucchine " + "e " * 1100])

@@ -2338,9 +2338,11 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
     dagli ingredienti si aggiungono ai POSSIBILI (vedi _da_procedimento). Senza, esito identico a prima.
     Deterministica (non AI). È una PROPOSTA: la verifica finale spetta al ristoratore."""
     lang = _lingua(lang)
-    piatto_lungo = len((nome_piatto or "").strip()) > _MAX_CARATTERI_INGREDIENTE
+    # misura e taglio sulla STESSA stringa (verifica tetto #871: prima si misurava senza spazi in testa e si
+    # tagliava con gli spazi, e un allergene dopo il taglio spariva senza dichiararlo)
     nome_piatto_intero = (nome_piatto or "").strip()
-    nome_piatto = (nome_piatto or "")[:_MAX_CARATTERI_INGREDIENTE]
+    piatto_lungo = len(nome_piatto_intero) > _MAX_CARATTERI_INGREDIENTE
+    nome_piatto = nome_piatto_intero[:_MAX_CARATTERI_INGREDIENTE]
     nomi = _nomi_ingredienti(ingredienti)
     troncati = {n[:_MAX_CARATTERI_INGREDIENTE].lower() for n in _nomi_troppo_lunghi(ingredienti)}
     testo, ambigui, _ = _normalizza(" ".join([nome_piatto or ""] + nomi))
@@ -2917,7 +2919,7 @@ def analizza_dieta(ingredienti, nome_piatto="", procedimento=None):
     "stato": {regime: "si"|"no"|"non_determinabile"}, "motivi": {regime: [motivo, …]}}.
     Il bollino è vero SOLO con stato «si». Vedi DIETE CONSERVATIVE qui sopra."""
     nome_piatto_intero = nome_piatto or ""          # analizza_allergeni tronca e DICHIARA il taglio
-    nome_piatto = nome_piatto_intero[:_MAX_CARATTERI_INGREDIENTE]
+    nome_piatto = nome_piatto_intero.strip()[:_MAX_CARATTERI_INGREDIENTE]   # stessa misura di analizza_allergeni
     nomi = _nomi_ingredienti(ingredienti)
     testo_ing = " " + " ".join(n.lower() for n in nomi) + " "
     nome_low = " " + (nome_piatto or "").lower() + " "
