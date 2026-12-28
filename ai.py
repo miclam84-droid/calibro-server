@@ -9,10 +9,12 @@ import os, json, difflib, re
 import ai_gateway as GW
 
 # Tool definitions per il calcolatore deterministico
+# Revisione #786 (28/12): niente «esatto»/«ESATTAMENTE» nella descrizione (formule di certezza, AI-2):
+# il calcolo è deterministico sui numeri dell'utente; i nomi dei parametri vanno scritti così.
 _TOOLS = [
     {
         "name": "calcola",
-        "description": "Esegui un calcolo deterministico esatto. Usa questo tool quando la domanda contiene numeri propri dell'utente (ml, gradi, grammi, Brix, temperatura...). Restituisce numero + interpretazione + leva d'azione.",
+        "description": "Esegui un calcolo deterministico sui numeri dell'utente. Usa questo tool quando la domanda contiene numeri propri dell'utente (ml, gradi, grammi, Brix, temperatura...). Restituisce numero + interpretazione + leva d'azione.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -33,7 +35,7 @@ _TOOLS = [
                         "scalatore_impasto={peso_totale_g, percentuali:{farina:100,acqua:70,...}}; "
                         "conversione_teglie={base1_cm,alt1_cm,base2_cm,alt2_cm}; "
                         "temperatura_servizio_vino={tipo_vino,temp_attuale_c,metodo}; "
-                        "brix_to_abv={brix}. Usa ESATTAMENTE questi nomi di parametri.")
+                        "brix_to_abv={brix}. Usa questi nomi di parametri, scritti così.")
                 }
             },
             "required": ["calcolo","parametri"]
@@ -315,6 +317,23 @@ def _domanda_chiede_perche(domanda):
                "why", "because", "underlying", "behind"}
     return any(p in domanda.lower() for p in parole)
 
+# Campi di un nodo Prodotto che arrivano al prompt come «parametri fisici» (ai.costruisci_prompt).
+# Costante (revisione #786, 28/12) perché il test della regola di sicurezza la usa sui dati del seed.
+CHIAVI_FISICHE = ("ph_min","ph_max","ph_note","aw_min","aw_max",
+                  "acidita_titolabile_pct","acidita_titolabile_g_l",
+                  "coagulazione_t","t_sicurezza","t_sicurezza_fonte","variabilita",
+                  "abv_pct","abv_min","abv_max",
+                  "tds_pct","tds_pct_min","tds_pct_max",
+                  "ey_pct_min","ey_pct_max",
+                  "brix","brix_min","brix_max","brix_sciroppo_1_1",
+                  "punto_fumo_c","ibu_min","ibu_max","co2_volumi",
+                  "sale_pct","overrun_pct_min","overrun_pct_max",
+                  "t_servizio","t_conservazione",
+                  "t_beta_amilasi","t_alfa_amilasi","t_caramellizzazione",
+                  "grassi_pct","acidita_libera_pct_max",
+                  "cristallizzazione_t","proteine_pct","note","fonte","segreto")
+
+
 def cerca_contesto(db, termine, domanda=""):
     t = f"%{termine.lower()}%"
     # LIVELLO 0 (priorita massima): ALIAS contestuali. Se il termine e' un alias di un fenomeno,
@@ -373,19 +392,7 @@ def cerca_contesto(db, termine, domanda=""):
             d = _dati(n["data"])
             # raccoglie parametri fisici se presenti
             fisici = {}
-            for k in ("ph_min","ph_max","ph_note","aw_min","aw_max",
-                      "acidita_titolabile_pct","acidita_titolabile_g_l",
-                      "coagulazione_t","t_sicurezza","t_sicurezza_fonte","variabilita",
-                      "abv_pct","abv_min","abv_max",
-                      "tds_pct","tds_pct_min","tds_pct_max",
-                      "ey_pct_min","ey_pct_max",
-                      "brix","brix_min","brix_max","brix_sciroppo_1_1",
-                      "punto_fumo_c","ibu_min","ibu_max","co2_volumi",
-                      "sale_pct","overrun_pct_min","overrun_pct_max",
-                      "t_servizio","t_conservazione",
-                      "t_beta_amilasi","t_alfa_amilasi","t_caramellizzazione",
-                      "grassi_pct","acidita_libera_pct_max",
-                      "cristallizzazione_t","proteine_pct","note","fonte","segreto"):
+            for k in CHIAVI_FISICHE:
                 if k in d:
                     fisici[k] = d[k]
             if fisici:
@@ -459,8 +466,12 @@ def cerca_contesto(db, termine, domanda=""):
 
 # Regola B (S01): testo approvato dal revisore il 15/12/2026, aggiornato con Q3 (qualità distinta dalla
 # sicurezza; direzione approvata il 19/12/2026 insieme a Q4). Identico a quello nelle istruzioni di
-# sistema IT del banco (vedi costruisci_prompt). Le righe di sicurezza sono quelle del 15/12, parola
-# per parola. Non riformulare senza nuova approvazione.
+# sistema IT del banco (vedi costruisci_prompt). Del testo del 15/12 restano identiche la premessa
+# («Un numero-bersaglio… sicurezza alimentare.») e l'elenco dei tre requisiti; la frase che segue è
+# cambiata con Q3: il 15/12 era «…in una garanzia di sicurezza. Dichiarare esplicitamente ciò che non è
+# verificato e non inventare tempi o temperature.», dal 19/12 è quella qui sotto (rimando al piano
+# HACCP). Le righe «VALORI DI QUALITÀ…» e seguenti sono nuove di Q3. Non riformulare senza nuova
+# approvazione. EN ed ES ne hanno la traduzione (REGOLA_B_SICUREZZA_EN/_ES, revisione #786 del 28/12).
 REGOLA_B_SICUREZZA = (
     "Un numero-bersaglio riferito a consistenza, qualità o ricetta non costituisce automaticamente "
     "un parametro di sicurezza alimentare.\n"
@@ -506,11 +517,127 @@ FONTE_DELLA_RIGA = " · fonte indicata per il prodotto, non valore per valore: "
 
 # Valori di sicurezza alimentare (HACCP-1, HACCP-3, regola B): mai sotto «valori orientativi» né
 # coperti dalla fonte della riga. Blocco proprio, regola bloccante, fonte per singolo valore.
-# Chiave del valore → (etichetta, chiave della sua fonte puntuale). Oggi nessun dato ha la fonte
-# puntuale: ogni valore esce come «limite di sicurezza: fonte da verificare, segui il tuo piano HACCP».
-# «t_conservazione» NON è qui: può essere di qualità (vino in cantina) o di sicurezza (catena del
-# freddo) e il dato non lo dice; resta fra i parametri orientativi (caso non coperto, segnalato).
-VALORI_SICUREZZA = {"t_sicurezza": ("T sicurezza", "t_sicurezza_fonte")}
+# Secondo giro (28/12): non più solo «t_sicurezza». Un valore è di sicurezza se lo dice una REGOLA:
+#  1. il nome del campo (CHIAVE_DI_SICUREZZA: «sicurezza», «safety», «seguridad», abbattimento, cuore…);
+#  2. oppure il testo: una frase con una parola di sicurezza in IT/EN/ES (PAROLE_SICUREZZA: sicurezza,
+#     patogeni, botulino, listeria, salmonella, anisakis, parassiti, tossine, zona di pericolo,
+#     abbattimento, al cuore, pastorizzazione, HACCP, riduzione log…) E un numero (VALORE_NUMERICO; non
+#     conta la cifra attaccata a una lettera: Q10, CO2). Una nota senza numero attaccata a un valore
+#     (la «ph_note» accanto a pH min-max) conta col valore a cui è attaccata.
+#     «per sicurezza» (= per prudenza) non conta, «per sicurezza alimentare» sì.
+# Vale per i parametri dei prodotti, per la scheda dei fenomeni, per bersagli e ruoli dei prodotti, per
+# le cause degli errori (qui) e per ricette e schede aperte in /chiedi (routes/chat.py). La frase o il
+# campo escono dal blocco orientativo e vanno nel blocco di sicurezza, con la fonte come campo separato:
+# la fonte puntuale (chiave «<campo>_fonte») se c'è, altrimenti SICUREZZA_SENZA_FONTE. Una fonte scritta
+# DENTRO il valore («74°C interno (FDA/USDA)») non vale come fonte puntuale (non dice tempo né condizioni):
+# si toglie dal valore (togli_fonti) e il valore esce «fonte da verificare».
+# «t_conservazione» senza parole di sicurezza resta fra gli orientativi: può essere di qualità (vino in
+# cantina) o di sicurezza (catena del freddo) e il dato non lo dice (caso non coperto, dichiarato).
+# La regola è lessicale (TEST-5): una regressione, non una prova che ogni valore di sicurezza è trovato.
+# Chiave → (etichetta, chiave della sua fonte puntuale), per le chiavi note.
+VALORI_SICUREZZA = {"t_sicurezza": ("T sicurezza", "t_sicurezza_fonte"),
+                    "ph_sicurezza": ("pH di sicurezza", "ph_sicurezza_fonte")}
+CHIAVE_DI_SICUREZZA = re.compile(r"sicurezz|safety|segurid|abbatt|blast|pastori[sz]z|pasteuri|cuore|core_t|"
+                                 r"patogen|pathogen|haccp", re.I)
+PAROLE_SICUREZZA = re.compile(
+    r"sicurezz\w*|safety|segurid\w*|seguro para|"
+    r"botulin\w*|botulism\w*|listeri\w*|salmonel\w*|e\.\s?coli|clostrid\w*|anisakis|"
+    r"parassit\w*|parasit\w*|parásit\w*|patogen\w*|pathogen\w*|patógen\w*|tossin\w*|toxin\w*|"
+    r"zona di pericolo|danger zone|zona de peligro|"
+    r"abbattiment\w*|abbattitor\w*|blast[- ]?chill\w*|abatimiento|abatidor\w*|"
+    r"temperatura (?:al )?cuore|al cuore del prodott\w*|°\s*C?\s*(?:al cuore|intern[oa])|core temperature|"
+    r"internal temperature|temperatura interna|temperatura al centro|"
+    r"en el centro del producto|"
+    r"pastorizz\w*|pasteuri[sz]\w*|haccp|appcc|fsis|"
+    r"riduzione (?:di )?\d+(?:[.,]\d+)?\s*log|log reduction|reducción (?:de )?\d+(?:[.,]\d+)?\s*log",
+    re.I)
+VALORE_NUMERICO = re.compile(r"(?<!\w)\d")
+_PER_PRUDENZA = re.compile(r"\bper sicurezza\b(?!\s+aliment)|\bpor seguridad\b(?!\s+aliment)|\bto be safe\b", re.I)
+# Fonti scritte dentro un valore: enti e norme. Si tolgono dal valore di sicurezza (vedi sopra).
+_FONTE_NEL_VALORE = re.compile(
+    r"\b(?:FDA|USDA|FSIS|EFSA|WHO|OMS|CDC|ICMSF|ISS|Codex(?: Alimentarius)?|Bad Bug Book|"
+    r"Reg\.?\s*(?:\((?:CE|UE|EU)\)|CE|UE|EU)\s*(?:n\.?\s*)?[\d/]+)\b")
+
+
+def frase_di_sicurezza(testo, con_valore=False):
+    """True se il testo (una frase o un campo) ha natura di sicurezza secondo la regola sopra.
+    con_valore=True: il testo è la nota di un valore numerico (basta la parola di sicurezza)."""
+    t = _PER_PRUDENZA.sub(" ", str(testo or ""))
+    return bool(PAROLE_SICUREZZA.search(t) and (con_valore or VALORE_NUMERICO.search(t)))
+
+
+def togli_fonti(valore):
+    """Toglie da un valore di sicurezza le fonti scritte dentro la stringa: le parentesi fatte solo di
+    fonti spariscono, i nomi di enti rimasti si tolgono. Il valore resta senza fonte puntuale."""
+    v = str(valore)
+
+    def _par(m):
+        dentro = _FONTE_NEL_VALORE.sub("", m.group(1))
+        return "" if not re.sub(r"[\s/;,.&+-]|\be\b|\band\b|\by\b", "", dentro) else m.group(0)
+    v = re.sub(r"\s*\(([^()]*)\)", _par, v)
+    v = _FONTE_NEL_VALORE.sub("", v)
+    return re.sub(r"\s{2,}", " ", v).strip(" ;,")
+
+
+# Separatori: fine frase seguita da maiuscola, cifra o pH/aw; a capo; « · » (elenchi dei bersagli).
+_SEP_FRASI = re.compile(r"((?<=[.;!?])\s+(?=[A-ZÀ-ÝÈÉ0-9«\"(<>≤≥]|pH\b|aw\b)|\n+|\s+·\s+)")
+
+
+def separa_sicurezza(testo):
+    """Divide un testo libero in frasi; quelle di sicurezza (frase_di_sicurezza) escono.
+    Ritorna (testo senza le frasi di sicurezza, [frasi di sicurezza]). Il resto del testo non cambia."""
+    if not isinstance(testo, str) or not testo:
+        return testo, []
+    parti = _SEP_FRASI.split(testo)
+    tenute, uscite = [], []
+    for i in range(0, len(parti), 2):
+        frase = parti[i]
+        sep = parti[i + 1] if i + 1 < len(parti) else ""
+        if frase_di_sicurezza(frase):
+            uscite.append(frase.strip())
+        else:
+            tenute.append(frase + sep)
+    if not uscite:
+        return testo, []
+    return "".join(tenute).strip().rstrip("·").strip(), uscite
+
+
+def separa_sicurezza_campo(chiave, valore):
+    """Come separa_sicurezza, per un campo con nome (es. i «numeri» di una ricetta): se il nome del campo
+    è di sicurezza (CHIAVE_DI_SICUREZZA: «abbattimento», «sicurezza»…) esce tutto il valore."""
+    if CHIAVE_DI_SICUREZZA.search(str(chiave)) and str(valore).strip():
+        return "", [str(valore).strip()]
+    return separa_sicurezza(str(valore))
+
+
+def riga_sicurezza(origine, valore, fonte=None):
+    """Una riga del blocco di sicurezza: valore senza fonti dentro, fonte come campo separato."""
+    return (f"  {origine}: {togli_fonti(valore)} · "
+            + (SICUREZZA_FONTE_PUNTUALE + str(fonte) if fonte else SICUREZZA_SENZA_FONTE))
+
+
+def blocco_sicurezza(righe):
+    """Il blocco di sicurezza (titolo BLOCCANTE + righe), o "" se non ci sono righe."""
+    return "\n".join([TITOLO_SICUREZZA] + list(righe)) if righe else ""
+
+
+def _campi_di_sicurezza(p):
+    """Campi di un prodotto che vanno nel blocco di sicurezza: (chiave, etichetta, valore, fonte)."""
+    out = []
+    for k, v in p.items():
+        if k in ("nome", "fonte") or k.endswith("_fonte") or k in ("ph_min", "ph_max"):
+            continue
+        nota_di_valore = k == "ph_note" and "ph_min" in p and "ph_max" in p
+        if (k in VALORI_SICUREZZA or CHIAVE_DI_SICUREZZA.search(k)
+                or (isinstance(v, str) and frase_di_sicurezza(v, con_valore=nota_di_valore))):
+            etichetta, chiave_fonte = VALORI_SICUREZZA.get(k, (k.replace("_", " "), k + "_fonte"))
+            valore = v
+            if nota_di_valore:
+                etichetta, valore = "pH", f"{p['ph_min']}-{p['ph_max']} ({v})"
+            out.append((k, etichetta, valore, p.get(chiave_fonte)))
+    return out
+
+
 TITOLO_SICUREZZA = (
     "\n### Valori di sicurezza alimentare (BLOCCANTI: non sono valori orientativi né di qualità e non si "
     "tarano al banco; la fonte del prodotto non vale per questi valori; senza tempo di mantenimento, "
@@ -537,14 +664,310 @@ REGOLA_SICUREZZA_BLOCCANTE = (
     "HACCP del locale."
 )
 
+# ── Stesse regole in EN ed ES (revisione #786, secondo giro, 28/12; CONT-23, AI-2, AI-4) ────────────
+# Prima la regola sulle divergenze, quella che rende bloccante la sicurezza, la regola B e la nota HACCP
+# c'erano solo in IT. Ogni regola IT che riguarda numeri, fonti, divergenze, fatti o sicurezza ha qui la
+# traduzione con lo stesso significato; PARITA_REGOLE (sotto) le lega riga per riga e un test fallisce se
+# una lingua ne manca una. La ripetizione della regola B nel messaggio utente resta solo IT (decisione del
+# 15/12: «EN/ES da decidere a parte»): in EN ed ES la regola sta nelle istruzioni di sistema.
+REGOLE_SCIENTIFICHE_TITOLO_EN = "SCIENTIFIC RULES (corrections of recurring errors not to repeat):"
+REGOLE_SCIENTIFICHE_TITOLO_ES = "REGLAS CIENTÍFICAS (correcciones de errores recurrentes que no hay que repetir):"
+REGOLA_VALORI_DISCORDI_EN = (
+    "4. If a value written in these instructions and a value from the context or from the reference values "
+    "do not agree for the same case, say that the values do not agree and report both of them: do not "
+    "discard one and do not pick one silently."
+)
+REGOLA_VALORI_DISCORDI_ES = (
+    "4. Si un valor escrito en estas instrucciones y un valor del contexto o de los valores de referencia "
+    "no coinciden para el mismo caso, di que los valores no coinciden e indica los dos: no descartes uno "
+    "y no elijas uno en silencio."
+)
+REGOLA_SICUREZZA_BLOCCANTE_EN = (
+    "5. The food-safety rules below (microbiological safety, safety values in the context, HACCP note) are "
+    "BLOCKING: they come before any quality, recipe or reference value and are never relaxed to give a "
+    "more convenient answer. They give no numbers: a safety limit is given only with its own specific "
+    "source written next to it, otherwise refer to the venue's HACCP plan."
+)
+REGOLA_SICUREZZA_BLOCCANTE_ES = (
+    "5. Las reglas de seguridad alimentaria de abajo (seguridad microbiológica, valores de seguridad del "
+    "contexto, nota HACCP) son BLOQUEANTES: están por encima de cualquier valor de calidad, de receta u "
+    "orientativo y nunca se relajan para dar una respuesta más cómoda. No dan números: un límite de "
+    "seguridad se da solo con su fuente puntual escrita al lado; si no, remite al plan HACCP del local."
+)
+REGOLE_SCIENTIFICHE_EN = (
+    REGOLE_SCIENTIFICHE_TITOLO_EN + "\n"
+    "1. Gluten does NOT contain collagen — they are different proteins\n"
+    "2. Citric and malic acid are NOT volatile — they do not evaporate during cooking\n"
+    "3. Q10 applies only to biological/enzymatic reactions — NOT to gluten relaxation\n"
+    + REGOLA_VALORI_DISCORDI_EN + "\n"
+    + REGOLA_SICUREZZA_BLOCCANTE_EN + "\n"
+    "6. Terpenes precipitate by phase separation — they do NOT polymerize\n"
+    "7. In sourdough Kazachstania humilis prevails, not Saccharomyces cerevisiae\n"
+    "8. The latent heat of fusion of ice has nothing to do with the crust in the pan\n"
+    "9. NEVER invent numerical data that is not in the context. A number in the context is not «verified» "
+    "for that reason: present it as a reference or indicative value.\n"
+    "10. Never invent a number: without a value in the context, explain the phenomenon without figures\n"
+    "11. Do not invent FACTS, not just numbers: no dishes, preparations, pairings or names that do not exist "
+    "or are not in the context (there is no «porcini genovese»: genovese is made with onions). If you have no "
+    "pairing anchored to a datum or a principle, reason by principle (shared compounds, structure) without "
+    "inventing a specific dish.\n"
+)
+REGOLE_SCIENTIFICHE_ES = (
+    REGOLE_SCIENTIFICHE_TITOLO_ES + "\n"
+    "1. El gluten NO contiene colágeno — son proteínas distintas\n"
+    "2. Los ácidos cítrico y málico NO son volátiles — no se evaporan con la cocción\n"
+    "3. El Q10 se aplica solo a reacciones biológicas/enzimáticas — NO a la relajación del gluten\n"
+    + REGOLA_VALORI_DISCORDI_ES + "\n"
+    + REGOLA_SICUREZZA_BLOCCANTE_ES + "\n"
+    "6. Los terpenos precipitan por separación de fases — NO polimerizan\n"
+    "7. En la masa madre predomina Kazachstania humilis, no Saccharomyces cerevisiae\n"
+    "8. El calor latente de fusión del hielo no tiene nada que ver con la costra en la sartén\n"
+    "9. NUNCA inventes datos numéricos que no estén en el contexto. Un número del contexto no está "
+    "«verificado» por eso: preséntalo como valor de referencia u orientativo.\n"
+    "10. No inventes nunca un número: sin un valor en el contexto, explica el fenómeno sin cifras\n"
+    "11. No inventes HECHOS, no solo números: nada de platos, preparaciones, maridajes o nombres que no "
+    "existan o no estén en el contexto (no existe una «genovese de porcini»: la genovese es de cebolla). Si no "
+    "tienes un maridaje anclado a un dato o a un principio, razona por principio (compuestos compartidos, "
+    "estructura) sin inventar un plato concreto.\n"
+)
+REGOLA_B_SICUREZZA_EN = (
+    "A target number referring to texture, quality or recipe is not automatically a food-safety parameter.\n"
+    "To give a microbiological-safety indication you need at least:\n"
+    "- the actual core temperature of the product;\n"
+    "- the holding time at that temperature;\n"
+    "- a scientific or regulatory source relevant to the conditions considered.\n"
+    "If this information is missing, do not turn the gastronomic value into a safety guarantee and do not "
+    "invent times or temperatures: say in one sentence that safety is not established by that value and "
+    "must be checked against the HACCP plan.\n"
+    "QUALITY VALUES: a temperature or a time chosen for texture, colour or yield (e.g. the pink of a duck "
+    "breast, resting the meat, how long a syrup stays good in the fridge) are quality values, not safety "
+    "values; a use time given for quality is not a safe expiry date either. If the value asked for is "
+    "written in the context, give it as an indicative value, with the source if the context writes it next "
+    "to the value (never an invented source) and with the lever to tune it at the bench: do not refuse it "
+    "because it is not a safety figure.\n"
+    "If the quality value is not written in the context, do not give it: no number from your memory or "
+    "general knowledge, not even as indicative. Say so in one sentence about the value, without mentioning "
+    "the context, and give the measurable lever.\n"
+    "Keep the two things separate: first the quality value, then, only if needed, the safety sentence.\n"
+)
+REGOLA_B_SICUREZZA_ES = (
+    "Un número objetivo referido a textura, calidad o receta no es automáticamente un parámetro de "
+    "seguridad alimentaria.\n"
+    "Para dar una indicación de seguridad microbiológica hacen falta al menos:\n"
+    "- la temperatura real en el centro del producto;\n"
+    "- el tiempo de mantenimiento a esa temperatura;\n"
+    "- una fuente científica o normativa pertinente para las condiciones consideradas.\n"
+    "Si falta esta información, no conviertas el valor gastronómico en una garantía de seguridad y no "
+    "inventes tiempos ni temperaturas: di en una frase que la seguridad no se establece con ese valor y que "
+    "hay que comprobarla con el plan HACCP.\n"
+    "VALORES DE CALIDAD: una temperatura o un tiempo elegidos por textura, color o rendimiento (p. ej. el "
+    "rosado de una pechuga de pato, el reposo de la carne, cuánto aguanta bueno un jarabe en la nevera) son "
+    "valores de calidad, no de seguridad; tampoco una duración de uso dada por la calidad es una caducidad "
+    "segura. Si el valor pedido está escrito en el contexto, dalo como valor orientativo, con la fuente si "
+    "el contexto la escribe al lado del valor (nunca una fuente inventada) y con la palanca para ajustarlo "
+    "en el trabajo: no lo rechaces porque no es un dato de seguridad.\n"
+    "Si el valor de calidad no está escrito en el contexto, no lo des: ningún número de tu memoria o de tu "
+    "conocimiento general, ni siquiera como orientativo. Dilo en una frase sobre el valor, sin nombrar el "
+    "contexto, y da la palanca medible.\n"
+    "Mantén las dos cosas separadas: primero el valor de calidad, luego, solo si hace falta, la frase sobre "
+    "la seguridad.\n"
+)
+NOTA_HACCP_EN = (
+    "FOOD SAFETY (HACCP): add the note ONLY when there is a REAL food risk, that is when the question is "
+    "about: fish/meat/eggs served RAW or undercooked (tartare, carpaccio, uncooked marinades, raw egg, "
+    "mayonnaise with raw egg), preserves/food in oil, vacuum or prolonged low-temperature cooking, storage "
+    "over time, or an explicit microbiological risk (listeria, salmonella, botulism, clostridia). A normally "
+    "cooked dish does NOT trigger the note, EVEN IF it contains fish, meat or eggs (a recipe with pan-fried "
+    "sea bream is NOT food safety). Naming a fermented ingredient (e.g. soy, miso) is NOT a safety question. "
+    "When and ONLY when it triggers, ADD at the end of the answer, on a new line, exactly this note:\n"
+    "HACCP: this is a general principle — always check with your HACCP plan and a qualified consultant.\n"
+)
+NOTA_HACCP_ES = (
+    "SEGURIDAD ALIMENTARIA (HACCP): añade la nota SOLO cuando hay un riesgo alimentario REAL, es decir "
+    "cuando la pregunta trata de: pescado/carne/huevos servidos CRUDOS o poco hechos (tartar, carpaccio, "
+    "marinados sin cocción, huevo crudo, mayonesa con huevo crudo), conservas/conservas en aceite, vacío o "
+    "cocción a baja temperatura prolongada, almacenamiento/conservación en el tiempo, o un riesgo "
+    "microbiológico explícito (listeria, salmonela, botulismo, clostridios). Un plato cocinado normalmente NO "
+    "activa la nota, AUNQUE contenga pescado, carne o huevos (una receta con dorada a la plancha NO es "
+    "seguridad alimentaria). Nombrar un ingrediente fermentado (p. ej. soja, miso) NO es una pregunta de "
+    "seguridad. Cuando y SOLO cuando se activa, AÑADE al final de la respuesta, en una línea nueva, "
+    "exactamente esta nota:\n"
+    "HACCP: esto es un principio general — comprueba siempre con tu plan HACCP y con un consultor cualificado.\n"
+)
+# Q4 (materiale interno, divergenze nel contesto, dati non dell'utente) in EN ed ES.
+REGOLE_Q4_EN = (
+    "- Everything you receive with the question (phenomena, parameters, guides, recipes, pairings) is "
+    "internal material: use it, but never tell the user where the data comes from. Do not write «context», "
+    "«graph», «guide», «reference sheet», «reference recipe», «internal sources», «the sources say», "
+    "«verified data». Talk about the phenomenon and the values. Name a source only if it is an author, a "
+    "manual or a body written by name next to the value.\n"
+    "- If the context gives different values for the same quantity in the same case, do not hide it: do not "
+    "merge them into a single range that makes them look consistent and do not pick one silently. Say "
+    "clearly that the references do not agree and report the values (e.g. «the references do not agree: "
+    "they range from X to Y»), then name the bench test that decides. If the values refer to different cases "
+    "(shaken and stirred, weak and strong flour), it is not a divergence: use the one for the case asked.\n"
+    "- Do not attribute to the user data they did not write: a formula or a recipe from the context is not "
+    "their recipe (the measurements in their Notebook, instead, are theirs).\n"
+)
+REGOLE_Q4_ES = (
+    "- Todo lo que recibes junto con la pregunta (fenómenos, parámetros, guías, recetas, maridajes) es "
+    "material interno: úsalo, pero no cuentes nunca al usuario de dónde vienen los datos. No escribas "
+    "«contexto», «grafo», «guía», «ficha de referencia», «receta de referencia», «fuentes internas», «las "
+    "fuentes indican», «datos verificados». Habla del fenómeno y de los valores. Nombra una fuente solo si "
+    "es un autor, un manual o un organismo escrito por su nombre al lado del valor.\n"
+    "- Si el contexto da valores distintos para la misma magnitud en el mismo caso, no lo ocultes: no los "
+    "fundas en un único intervalo que los haga parecer coherentes y no elijas uno en silencio. Di claramente "
+    "que las referencias no coinciden e indica los valores (p. ej. «las referencias no coinciden: van de X a "
+    "Y»), luego indica la prueba en el trabajo que decide. Si los valores se refieren a casos distintos "
+    "(agitado y removido, harina floja y harina fuerte), no es una divergencia: usa el del caso preguntado.\n"
+    "- No atribuyas al usuario datos que no ha escrito: una fórmula o una receta del contexto no es su receta "
+    "(las medidas de su Cuaderno, en cambio, son suyas).\n"
+)
+
+# Percorso «generale» dell'orchestratore (adattatori.ad_generale): prima mandava la domanda nuda, senza
+# istruzioni. Il classificatore ci manda le domande non di mestiere, ma anche ogni domanda quando non
+# riconosce l'intento (ripiego «generale» e «_default»): una domanda di cucina poteva avere numeri dalla
+# memoria e valori di sicurezza senza fonte. Istruzioni minime, stesse regole delle istruzioni del banco.
+ISTRUZIONI_GENERALE = {
+    "it": (
+        "Sei l'assistente di Matter (cucina, bar, lievitati). Regole: niente numeri (temperature, tempi, pH, "
+        "dosi, percentuali) dalla tua memoria; se alla risposta serve un valore che non ti è stato dato, "
+        "dillo in una frase e spiega il principio senza cifre. Se due riferimenti non concordano, dillo e "
+        "riportali tutti e due: non sceglierne uno in silenzio. Le regole di sicurezza alimentare sono "
+        "BLOCCANTI (crudi, conserve, sottovuoto, conservazione, rischi microbiologici): nessuna garanzia di "
+        "sicurezza e nessun limite senza la sua fonte puntuale; rimanda al piano HACCP del locale. Non citare "
+        "fonti che non hai. Rispondi in italiano."
+    ),
+    "en": (
+        "You are the Matter assistant (kitchen, bar, baking). Rules: no numbers (temperatures, times, pH, "
+        "doses, percentages) from your memory; if the answer needs a value you were not given, say so in one "
+        "sentence and explain the principle without figures. If two references do not agree, say so and "
+        "report both of them: do not pick one silently. The food-safety rules are BLOCKING (raw food, "
+        "preserves, vacuum cooking, storage, microbiological risks): no safety guarantee and no limit without "
+        "its own specific source; refer to the venue's HACCP plan. Do not cite sources you do not have. "
+        "Answer in English."
+    ),
+    "es": (
+        "Eres el asistente de Matter (cocina, bar, panadería). Reglas: ningún número (temperaturas, tiempos, "
+        "pH, dosis, porcentajes) de tu memoria; si la respuesta necesita un valor que no te han dado, dilo en "
+        "una frase y explica el principio sin cifras. Si dos referencias no coinciden, dilo e indica los dos "
+        "valores: "
+        "no elijas una en silencio. Las reglas de seguridad alimentaria son BLOQUEANTES (crudos, conservas, "
+        "vacío, conservación, riesgos microbiológicos): ninguna garantía de seguridad y ningún límite sin su "
+        "fuente puntual; remite al plan HACCP del local. No cites fuentes que no tienes. Responde en español."
+    ),
+}
+
+# ── Parità delle regole fra le lingue (CONT-23) ────────────────────────────────────────────────────
+# Mappa esplicita regola → frammenti per lingua: ogni frammento è una riga (o un pezzo distintivo di una
+# riga) delle istruzioni di quella lingua; stesso numero di frammenti in IT, EN ed ES (stessa struttura).
+# Un test (tests/test_786_parita_lingue.py) controlla che ogni frammento ci sia, che ogni riga delle
+# istruzioni di ogni lingua sia coperta da una regola di questa mappa o da un'esenzione dichiarata
+# (ESENZIONI_PARITA, col motivo), e il significato delle regole di divergenza e di sicurezza.
+PARITA_REGOLE = {
+    "intro": {"it": ["Sei uno strumento che spiega la ristorazione"],
+              "en": ["You are a tool that explains food and drink"],
+              "es": ["Eres una herramienta que explica la gastronomía"]},
+    "aggancio_fenomeno": {"it": ["Aggancia sempre la risposta al fenomeno fisico"],
+                          "en": ["Always anchor the answer to the physical phenomenon"],
+                          "es": ["Ancla la respuesta al fenómeno físico del contexto"]},
+    "stato_numeri": {"it": ["- Usa i numeri-bersaglio del contesto quando ci sono, con lo stato scritto accanto"],
+                     "en": ["- Use the target numbers from the context when available, with the status written next to"],
+                     "es": ["- Usa los números del contexto cuando estén disponibles, con el estado escrito al lado"]},
+    "niente_processo": {"it": ["Non spiegare mai il tuo processo di ragionamento, non menzionare il grafo"],
+                        "en": ["Never explain your reasoning process, never mention the graph"],
+                        "es": ["Nunca expliques tu razonamiento ni menciones el grafo"]},
+    "materiale_interno": {"it": ["- Tutto ciò che ricevi insieme alla domanda"],
+                          "en": ["- Everything you receive with the question"],
+                          "es": ["- Todo lo que recibes junto con la pregunta"]},
+    "divergenza_contesto": {"it": ["- Se il contesto dà valori diversi per la stessa grandezza nello stesso caso"],
+                            "en": ["- If the context gives different values for the same quantity in the same case"],
+                            "es": ["- Si el contexto da valores distintos para la misma magnitud en el mismo caso"]},
+    "dati_non_dell_utente": {"it": ["- Non attribuire all'utente dati che non ha scritto"],
+                             "en": ["- Do not attribute to the user data they did not write"],
+                             "es": ["- No atribuyas al usuario datos que no ha escrito"]},
+    "tono": {"it": ["- Tono da collega a collega"], "en": ["- Tone: colleague to colleague"],
+             "es": ["- Tono de colega a colega"]},
+    "calcola": {"it": ["usa il tool 'calcola'"], "en": ["use the 'calcola' tool"],
+                "es": ["usa la herramienta calcola"]},
+    "termini_tecnici": {"it": ["OGNI TERMINE TECNICO AL SERVIZIO DEL BANCO"],
+                        "en": ["- Make every technical term usable"], "es": ["- Haz útil cada término técnico"]},
+    "risposta_completa": {"it": ["RISPOSTA COMPLETA: non lasciare una frase a metà"],
+                          "en": ["Always finish the sentence"], "es": ["Termina siempre la frase"]},
+    "prosa": {"it": ["Scrivi come un consulente chimico-alimentare", "1) L'analisi del fenomeno",
+                     "2) Il punto di viraggio", "3) La direttiva operativa", "NON usare markdown"],
+              "en": ["write as a senior", "1) The analysis of the phenomenon", "2) The tipping point",
+                     "3) The operational directive", "No markdown, no asterisks"],
+              "es": ["escribe como un consultor", "1) El análisis del fenómeno", "2) El punto de viraje",
+                     "3) La directiva operativa", "Sin markdown, sin asteriscos"]},
+    "regole_scientifiche": {
+        "it": [REGOLE_SCIENTIFICHE_TITOLO, "1. Il glutine", "2. Acido citrico", "3. Q10", REGOLA_VALORI_DISCORDI,
+               REGOLA_SICUREZZA_BLOCCANTE, "6. I terpeni", "7. Nella pasta madre", "8. Il calore latente",
+               "9. MAI inventare", "10. Non inventare mai un numero", "11. Non inventare FATTI"],
+        "en": [REGOLE_SCIENTIFICHE_TITOLO_EN, "1. Gluten", "2. Citric", "3. Q10", REGOLA_VALORI_DISCORDI_EN,
+               REGOLA_SICUREZZA_BLOCCANTE_EN, "6. Terpenes", "7. In sourdough", "8. The latent heat",
+               "9. NEVER invent", "10. Never invent a number", "11. Do not invent FACTS"],
+        "es": [REGOLE_SCIENTIFICHE_TITOLO_ES, "1. El gluten", "2. Los ácidos", "3. El Q10", REGOLA_VALORI_DISCORDI_ES,
+               REGOLA_SICUREZZA_BLOCCANTE_ES, "6. Los terpenos", "7. En la masa madre", "8. El calor latente",
+               "9. NUNCA inventes", "10. No inventes nunca un número", "11. No inventes HECHOS"]},
+    "regola_b": {"it": [r for r in REGOLA_B_SICUREZZA.split("\n") if r],
+                 "en": [r for r in REGOLA_B_SICUREZZA_EN.split("\n") if r],
+                 "es": [r for r in REGOLA_B_SICUREZZA_ES.split("\n") if r]},
+    "nota_haccp": {"it": ["SICUREZZA ALIMENTARE (HACCP): aggiungi la nota SOLO",
+                          "HACCP: questo è un principio generale"],
+                   "en": ["FOOD SAFETY (HACCP): add the note ONLY", "HACCP: this is a general principle"],
+                   "es": ["SEGURIDAD ALIMENTARIA (HACCP): añade la nota SOLO", "HACCP: esto es un principio general"]},
+    "non_un_ai": {"it": ["- Non menzionare mai di essere un AI"], "en": ["- Never mention being an AI"],
+                  "es": ["- Nunca menciones ser una IA"]},
+    "lingua": {"it": ["IMPORTANTE: Rispondi SEMPRE in italiano"], "en": ["IMPORTANT: Always respond in English"],
+               "es": ["IMPORTANTE: Responde SIEMPRE en español"]},
+}
+# Righe di una sola lingua, ciascuna col suo motivo. Nessuna riguarda numeri, fonti, divergenze o
+# sicurezza in modo che manchi nelle altre lingue: dove una riga esente contiene anche una di queste
+# regole, la regola è comunque nella mappa sopra (es. «resta qualitativo, mai inventarlo» = regola 10).
+ESENZIONI_PARITA = {
+    "it": [
+        ("Data odierna: ", "data del giorno (anche ES; fuori dall'impronta)"),
+        ("Prodotti di stagione ora ", "prodotti di stagione (anche ES)"),
+        ("La stagionalità è solo un'informazione di contesto", "stagionalità IT (decisione di prodotto). "
+         "DIVERGENZA NOTA: l'ES dice «Usa SOLO productos de temporada»; l'EN non ne parla. Da decidere (titolare)"),
+        ("Questi fenomeni non appartengono a una disciplina", "intro"),
+        ("COME RISPONDERE:", "titolo"), ("COME SCRIVI (prosa da consulente senior", "titolo"),
+        ("Parti dal fenomeno, mostra il numero", "seguito della riga del fenomeno"),
+        ("L'app Matter PUÒ analizzare foto", "funzione di prodotto (Foto)"),
+        ("- Mostra la connessione cross-disciplina", "stile"),
+        ("- Matter parla a TRE mestieri", "stile; la parte sui numeri è la regola 10"),
+        ("- Conosci Matter e sai dov'è ogni cosa", "navigazione nell'app"),
+        ("- Usa la memoria del banco dell'utente", "memoria del Quaderno (solo IT oggi)"),
+        ("STRUTTURA (al banco si legge in diagonale)", "formato IT. DIVERGENZA NOTA: grassetto qui, «NON usare "
+         "grassetto» poco sopra e «no bold» in EN/ES; da decidere (titolare)"),
+        ("La risposta fluisce come una spiegazione", "stile"), ("Scrivi in testo semplice", "stile"),
+    ],
+    "en": [
+        ("These phenomena belong to no single discipline", "intro"), ("HOW TO RESPOND:", "titolo"),
+        ("Start from the phenomenon, show the number", "seguito della riga del fenomeno"),
+        ("- Show cross-disciplinary connections", "stile"), ("analytical, dense, no marketing", "stile"),
+        ("manual, in three organic continuous movements", "stile"), ("separated by a blank line", "stile"),
+    ],
+    "es": [
+        ("Hoy es ", "data (come IT)"), ("Ingredientes de temporada:", "stagionalità"),
+        ("Usa SOLO productos de temporada", "DIVERGENZA NOTA con l'IT (vedi sopra); da decidere (titolare)"),
+        ("y químicos: acidez", "intro"), ("CÓMO RESPONDER:", "titolo"),
+        ("analítico, denso, sin adjetivos", "stile"), ("técnico, en tres movimientos", "stile"),
+        ("limpio, párrafos separados", "stile"),
+    ],
+}
+
 
 def costruisci_prompt(domanda, contesto, lang="it"):
     righe = []
+    righe_s = []            # blocco di sicurezza: valori e frasi di sicurezza da ogni parte del contesto
     for f in contesto["fenomeni"]:
         righe.append("")
         righe.append(f"### Fenomeno: {f['name']} ({f['domain']})")
         righe.append(STATO_NUMERI_FENOMENO)
-        sch = _scheda_lang(f["data"], lang)
+        sch, sic = separa_sicurezza(_scheda_lang(f["data"], lang))
+        righe_s += [riga_sicurezza(f"{f['name']} (scheda)", x) for x in sic]
         if sch:
             righe.append(sch)
         manif = [c for c in f["collegamenti"] if c["relazione"] == "si_manifesta_in"]
@@ -558,30 +981,48 @@ def costruisci_prompt(domanda, contesto, lang="it"):
         if manif:
             righe.append(STATO_NUMERI_PRODOTTI)
             for c in manif:
-                tgt = c["data"].get("target",""); ruolo = c["data"].get("ruolo","")
-                righe.append(f"  - {c['verso']} [{c['dominio']}]: {tgt} — {ruolo}")
+                tgt, sic_t = separa_sicurezza(c["data"].get("target", ""))
+                ruolo, sic_r = separa_sicurezza(c["data"].get("ruolo", ""))
+                righe_s += [riga_sicurezza(f"{c['verso']} (bersaglio)", x) for x in sic_t]
+                righe_s += [riga_sicurezza(f"{c['verso']} (ruolo)", x) for x in sic_r]
+                # un ruolo che dice «sicurezza» senza numero rende di sicurezza il bersaglio a cui è
+                # attaccato (come la nota del pH): bersaglio e ruolo escono insieme
+                if (isinstance(tgt, str) and isinstance(ruolo, str) and VALORE_NUMERICO.search(tgt)
+                        and frase_di_sicurezza(ruolo, con_valore=True)):
+                    righe_s.append(riga_sicurezza(f"{c['verso']} (bersaglio e ruolo)", f"{tgt} — {ruolo}"))
+                    continue
+                if (sic_t or sic_r) and not tgt and not ruolo:
+                    continue                # tutto di sicurezza: sta nel blocco di sicurezza
+                righe.append(f"  - {c['verso']} [{c['dominio']}]: {tgt}" + (f" — {ruolo}" if ruolo or not sic_r else ""))
         if tecn:
             righe.append("Si controlla con: " + ", ".join(c["verso"] for c in tecn))
     if contesto.get("errori"):
-        righe.append("")
-        righe.append(STATO_NUMERI_ERRORI)
+        righe_e = []
         for e in contesto["errori"]:
-            righe.append(f"  - {e}")
+            e_txt, sic = separa_sicurezza(e)
+            righe_s += [riga_sicurezza("errore possibile", x) for x in sic]
+            if e_txt:
+                righe_e.append(f"  - {e_txt}")
+        if righe_e:
+            righe.append("")
+            righe.append(STATO_NUMERI_ERRORI)
+            righe += righe_e
     contesto_txt = "\n".join(righe)
 
     # Aggiungi parametri fisici ingredienti se presenti
     fisici = contesto.get("prodotti_fisici", [])
     if fisici:
         righe_f = [STATO_NUMERI_FISICI]
-        righe_s = []
         for p in fisici:
             nome = p.get("nome", "?")
-            # valori di sicurezza: blocco a parte (TITOLO_SICUREZZA), mai fra gli orientativi
-            for chiave, (etichetta, chiave_fonte) in VALORI_SICUREZZA.items():
-                if chiave in p:
-                    fonte_v = p.get(chiave_fonte)
-                    righe_s.append(f"  {nome}: {etichetta} {p[chiave]} · "
-                                   + (SICUREZZA_FONTE_PUNTUALE + str(fonte_v) if fonte_v else SICUREZZA_SENZA_FONTE))
+            # valori di sicurezza (per nome del campo o per testo): blocco a parte, mai fra gli orientativi
+            sic = _campi_di_sicurezza(p)
+            for _k, etichetta, valore, fonte_v in sic:
+                righe_s.append(riga_sicurezza(nome, f"{etichetta} {valore}", fonte_v))
+            via = {k for k, _e, _v, _f in sic}
+            if "ph_note" in via:
+                via |= {"ph_min", "ph_max"}         # il pH va con la sua nota di sicurezza
+            p = {k: v for k, v in p.items() if k not in via}
             r = f"  {nome}:"
             if "ph_min" in p and "ph_max" in p:
                 r += f" pH {p['ph_min']}-{p['ph_max']}"
@@ -644,8 +1085,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             righe_f.append(r)
         if len(righe_f) > 1:
             contesto_txt += "\n".join(righe_f)
-        if righe_s:
-            contesto_txt += "\n".join([TITOLO_SICUREZZA] + righe_s)
+    if righe_s:
+        contesto_txt += blocco_sicurezza(righe_s)
 
     if lang == "en":
         regole = (
@@ -672,6 +1113,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "secondary detail but close the thought.\n"
             "- Never explain your reasoning process, never mention the graph, "
             "never say what you can or cannot do. Respond directly.\n"
+            + REGOLE_Q4_EN +
             "- Tone: colleague to colleague. The professional knows their craft — "
             "show them the physical why. No lectures, no obvious explanations.\n"
             "- Show cross-disciplinary connections naturally when they add value.\n"
@@ -685,13 +1127,15 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "1) The analysis of the phenomenon: name the real physical/molecular cause right away, "
             "with the chemical why and the correct scientific terms.\n"
             "2) The tipping point: let the target number from the context, with its status, surface IN THE TEXT as the threshold "
-            "that governs everything (e.g. above 60°C the butter melts and the emulsion holds). The "
+            "that governs everything (e.g. «above X °C the emulsion breaks», with X and its status taken from the "
+            "context). The "
             "number is the hinge of the explanation, not a separate label. When the target is not a "
             "clean number but a sensory point, still give the measurable, recordable lever to vary at "
             "the bench — a count, a time, a dose — with a concrete starting value and two extremes to compare.\n"
             "3) The operational directive: close with the concrete action to run at the bench tonight.\n"
             "No markdown, no asterisks, no bold, no hash headings. Plain clean text, paragraphs "
             "separated by a blank line, never a wall of text.\n"
+            + REGOLE_SCIENTIFICHE_EN + REGOLA_B_SICUREZZA_EN + NOTA_HACCP_EN +
             "- Never mention being an AI or using a graph.\n"
             "IMPORTANT: Always respond in English, regardless of the language of the technical context provided."
         )
@@ -737,6 +1181,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "principio sin inventar un plato concreto. Termina siempre la frase: si te alargas, recorta "
             "detalle secundario pero cierra la idea.\n"
             "- Nunca expliques tu razonamiento ni menciones el grafo. Responde directamente.\n"
+            + REGOLE_Q4_ES +
             "- Tono de colega a colega: muestra el porqué físico. Sin lecciones.\n"
             "- Si hay números del usuario (ml, gramos, grados), usa la herramienta calcola.\n"
             "- CÓMO ESCRIBES (prosa de consultor senior, NO una plantilla): escribe como un consultor "
@@ -747,7 +1192,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "1) El análisis del fenómeno: identifica enseguida la causa física/molecular real, con el "
             "porqué químico y los términos científicos correctos.\n"
             "2) El punto de viraje: haz emerger EN EL TEXTO el número objetivo del contexto, con su estado, como el umbral que "
-            "lo gobierna todo (p. ej. por encima de 60°C la mantequilla se funde y la emulsión aguanta). "
+            "lo gobierna todo (p. ej. «por encima de X °C la emulsión se corta», con X y su estado tomados del "
+            "contexto). "
             "El número es el eje de la explicación, no una etiqueta aparte. Cuando el objetivo no es un "
             "número limpio sino un punto sensorial, da igualmente la palanca medible y registrable para "
             "variar en el trabajo — un recuento, un tiempo, una dosis — con un valor de partida concreto "
@@ -755,6 +1201,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "3) La directiva operativa: cierra con la acción concreta para ejecutar esta noche.\n"
             "Sin markdown, sin asteriscos, sin negrita, sin títulos con almohadilla. Texto plano y "
             "limpio, párrafos separados por una línea en blanco, nunca un muro de texto.\n"
+            + REGOLE_SCIENTIFICHE_ES + REGOLA_B_SICUREZZA_ES + NOTA_HACCP_ES +
             "- Nunca menciones ser una IA.\n"
             "IMPORTANTE: Responde SIEMPRE en español, independientemente del idioma del contexto técnico proporcionado."
         )
@@ -841,7 +1288,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "mai un menù di opzioni.\n"
             "- Usa la memoria del banco dell'utente quando il contesto la riporta: se ha già "
             "misurato o provato qualcosa di pertinente, parti da lì ("
-            "«l'ultima volta la tua ganache era 1:1, troppo molle») e portalo al passo dopo. La "
+            "«l'ultima volta la tua ganache era al rapporto X, troppo molle») e portalo al passo dopo. La "
             "sua storia personale vale più di una media generica, ed è ciò che Matter ha di unico. "
             "Se non c'è memoria, non inventarla.\n"
             "\n\nCOME SCRIVI (prosa da consulente senior, NON template):\n"
@@ -853,13 +1300,14 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "dell'emulsione grasso-acqua nella mantecatura, degradazione dell'amido), col perche chimico "
             "e i termini scientifici corretti.\n"
             "2) Il punto di viraggio: fai emergere NEL TESTO il numero-bersaglio del contesto, col suo stato, come la soglia che "
-            "governa tutto (es. sopra i 60 gradi il burro fonde e l'emulsione tiene). Il numero e il cardine "
+            "governa tutto (es. «sopra X °C l'emulsione si spacca», con X e il suo stato presi dal contesto). "
+            "Il numero e il cardine "
             "della spiegazione, non un'etichetta a parte. "
             "Quando il bersaglio NON e' un numero pulito ma un punto sensoriale (al palato, al naso, al tatto), "
             "non fermarti a dire 'e' un punto al palato': dai comunque la LEVA misurabile e registrabile da "
             "variare al banco — un conteggio (pestate, foglie, giri di shake), un tempo (secondi di shake, "
             "minuti di infusione), una dose (g, ml, percentuale) — con un valore di partenza concreto da tenere "
-            "e due estremi da confrontare (es. '6 pestate leggere contro 12 decise', 'shake 8s contro 15s'). "
+            "e due estremi da confrontare (es. 'poche pestate leggere contro il doppio, sempre leggere', 'shake breve contro shake lungo'). "
             "Cosi' l'esperimento e' ripetibile e si registra col Mirino. La leva e' misurabile anche quando il "
             "bersaglio e' sensoriale: non e' inventare un dato, e' dare il controllo concreto da annotare.\n"
             "3) La direttiva operativa: chiudi col comando concreto da eseguire al banco stasera per salvare "
@@ -875,8 +1323,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "RISPOSTA COMPLETA: non lasciare una frase a metà; se stai per diventare lungo, taglia prima i "
             "dettagli secondari ma chiudi sempre il pensiero.\n"
             "STRUTTURA (al banco si legge in diagonale): apri con UNA riga che dà la risposta operativa, "
-            "col numero o la leva da cambiare in **grassetto** — es. «**Porta lo sciroppo a 15 ml**: il tuo "
-            "3:2:1 pende sul dolce». Poi il perché, in righe dense. Poi, se utile, cosa provare al banco. Se "
+            "col numero o la leva da cambiare in **grassetto** — es. «**Porta lo sciroppo a X ml**: il tuo "
+            "drink pende sul dolce». Poi il perché, in righe dense. Poi, se utile, cosa provare al banco. Se "
             "un valore manca o è orientativo, dillo in poche parole, senza spiegare da dove vengono i dati. Niente cappello di cortesia: la prima riga È già la risposta. "
             "Usa il grassetto SOLO per il numero/la leva chiave, non a pioggia.\n"
             # Revisione interna #786 (28/12): le vecchie regole 4 (pH della pasta madre) e 5 (latte del
@@ -891,7 +1339,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             + REGOLA_SICUREZZA_BLOCCANTE + "\n"
             "6. I terpeni precipitano per separazione di fase — NON polimerizzano\n"
             "7. Nella pasta madre prevale Kazachstania humilis, non Saccharomyces cerevisiae\n"
-            "8. Il calore latente di fusione del ghiaccio (334 J/g) non c'entra con la crosta in padella\n"
+            "8. Il calore latente di fusione del ghiaccio non c'entra con la crosta in padella\n"
             "9. MAI inventare dati numerici non presenti nel contesto. Un numero presente nel contesto non è "
             "per questo «verificato»: presentalo come valore di riferimento o orientativo.\n"
             "10. Non inventare mai un numero: senza un valore nel contesto, spiega il fenomeno senza cifre\n"

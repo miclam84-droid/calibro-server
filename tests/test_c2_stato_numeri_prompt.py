@@ -249,9 +249,9 @@ def test_rotte_nessuna_formula_di_certezza_e_ogni_blocco_con_lo_stato(app_client
      "[L'utente ha appena aperto la ricetta 'Ricetta di prova' (numeri della ricetta: orientativi,"),
     ({"ingrediente": {"nome": "Ingrediente di prova", "caratteristica": "valore 26 unità"}},
      "nel Laboratorio (numeri della scheda: orientativi, fonte non indicata, non verificati)."),
+    # Planner: il food cost dal client non entra più (ramo tolto il 28/12, secondo giro della #786)
     ({"planner": {"ricette": ["Piatto di prova"], "food_cost_giorno": 27}},
-     "Food cost medio (calcolato da Matter dai prezzi inseriti dall'utente e, dove mancano, dai prezzi di "
-     "riferimento di Matter; stima non verificata): 27 euro/giorno."),
+     "[L'utente ha pianificato un menu di 1 piatti nel Planner: Piatto di prova. Rispondi su QUESTO menu"),
 ])
 def test_scheda_aperta_porta_lo_stato_dei_suoi_numeri(app_client, monkeypatch, scheda, atteso):
     p = _prompt_chiedi(app_client, monkeypatch, contesto=scheda)

@@ -407,9 +407,15 @@ def ad_navigazione(ctx, accumulato=None):
 
 
 # ── GENERALE — avvolge route_chat (Sonnet→gpt-4o-mini, no web) ─────────────────
+# Revisione #786 (secondo giro, 28/12): prima la domanda arrivava al modello NUDA, senza istruzioni.
+# Ci finiscono le domande non di mestiere ma anche ogni domanda che il classificatore non riconosce
+# (ripiego «generale» e «_default»): ora porta le istruzioni minime ai.ISTRUZIONI_GENERALE nella
+# lingua della domanda (numeri, divergenze, sicurezza bloccante), come istruzioni di sistema.
 def ad_generale(ctx, accumulato=None):
     import ai_gateway as GW
+    from ai import ISTRUZIONI_GENERALE
     domanda = (ctx.get("domanda") or "").strip()
+    sistema = ISTRUZIONI_GENERALE.get(ctx.get("lingua") or "it", ISTRUZIONI_GENERALE["it"])
     storico = ctx.get("storico", [])
     history = None
     if isinstance(storico, list) and storico:
@@ -420,7 +426,7 @@ def ad_generale(ctx, accumulato=None):
                 history.append({"role": "assistant", "content": _h["r"]})
     chat_fn = ctx.get("_chat_fn") or GW.route_chat
     try:
-        out = chat_fn(domanda, history=history)
+        out = chat_fn(domanda, history=history, sistema=sistema)
         if not out:
             return {"testo": "", "tokens": 0, "errore": "risposta_vuota"}
         return {"testo": out, "tokens": 0}

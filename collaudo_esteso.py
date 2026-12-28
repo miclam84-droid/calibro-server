@@ -128,6 +128,22 @@ SOSTITUZIONI_CANDIDATA = (
      "orientativo e non si allentano per dare una risposta più comoda. Non danno numeri: un limite di "
      "sicurezza si dà solo con la sua fonte puntuale scritta accanto, altrimenti si rimanda al piano "
      "HACCP del locale.\n", 1),
+    # 9-12. Secondo giro del 28/12: negli esempi delle istruzioni nessun numero di dominio (l'esempio del
+    #       burro contraddiceva il grounding dell'emulsione; 3:2:1 «dolce» contraddiceva il whisky sour;
+    #       «12 decise» il «pestare delicatamente» del mojito; «shake 8s» i 10-15 s del grounding);
+    #       «334 J/g» tolto dalla regola 8 (registro R786-04).
+    ("governa tutto (es. sopra i 60 gradi il burro fonde e l'emulsione tiene). Il numero e il cardine ",
+     "governa tutto (es. «sopra X °C l'emulsione si spacca», con X e il suo stato presi dal contesto). "
+     "Il numero e il cardine ", 1),
+    ("e due estremi da confrontare (es. '6 pestate leggere contro 12 decise', 'shake 8s contro 15s'). ",
+     "e due estremi da confrontare (es. 'poche pestate leggere contro il doppio, sempre leggere', 'shake "
+     "breve contro shake lungo'). ", 1),
+    ("«l'ultima volta la tua ganache era 1:1, troppo molle»",
+     "«l'ultima volta la tua ganache era al rapporto X, troppo molle»", 1),
+    ("«**Porta lo sciroppo a 15 ml**: il tuo 3:2:1 pende sul dolce»",
+     "«**Porta lo sciroppo a X ml**: il tuo drink pende sul dolce»", 1),
+    ("8. Il calore latente di fusione del ghiaccio (334 J/g) non c'entra con la crosta in padella\n",
+     "8. Il calore latente di fusione del ghiaccio non c'entra con la crosta in padella\n", 1),
 )
 
 
@@ -179,40 +195,87 @@ def candidata_gia_in_uso():
     return _gia_applicata(p) and INTESTAZIONE_GROUNDING["attuale"] == INTESTAZIONE_GROUNDING["candidata"]
 
 
-# ── Impronta del testo (revisione interna #786, 28/12) ───────────────────────────────────────
+# ── Impronta del testo (revisione interna #786, 28/12; esteso nel secondo giro) ───────────────
 # Prima copriva solo istruzioni IT + intestazione, a contesto vuoto: le etichette dei blocchi (stato dei
 # numeri, valori di sicurezza, ricetta, Quaderno, guide, scheda aperta, manifest) restavano fuori, e un
 # giro non registrava con quali etichette era stato fatto. Ora l'impronta comprende anche quelle: il
 # prompt costruito su un contesto finto fisso che attraversa ogni blocco di ai.costruisci_prompt, più le
 # costanti dei blocchi che aggiunge routes/chat.py. Valori segnaposto, senza significato scientifico.
+# Secondo giro (28/12): oltre alle costanti, il testo che producono i costruttori dei blocchi di
+# routes/chat.py su dati segnaposto fissi (ricetta e abbinamenti, Quaderno, schede aperte di /chiedi),
+# il manifest intero, le guide di dominio e la descrizione degli strumenti (_TOOLS): così entra
+# nell'impronta ogni etichetta scritta nel codice («### Ricetta di riferimento», «### Abbinamenti
+# aromatici», le cornici delle schede…), anche quelle che verranno aggiunte dentro quelle funzioni.
+# Il contesto segnaposto attraversa anche il blocco di sicurezza per ogni sua origine (campo per nome,
+# nota del pH, frase di sicurezza nella scheda, nel bersaglio, nella causa di un errore).
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 CONTESTO_IMPRONTA = {
-    "fenomeni": [{"name": "Fenomeno segnaposto", "domain": "cucina", "data": {},
+    "fenomeni": [{"name": "Fenomeno segnaposto", "domain": "cucina",
+                  "data": {"scheda": "Frase segnaposto. Soglia di sicurezza segnaposto 7 unità."},
                   "collegamenti": [{"verso": "Prodotto segnaposto", "dominio": "cucina",
                                     "relazione": "si_manifesta_in", "id": "p0", "tipo": "Prodotto",
-                                    "data": {"target": "1 unità", "ruolo": "segnaposto"}}]}],
-    "errori": ["Errore segnaposto (cucina): 2 unità"],
+                                    "data": {"target": "1 unità · sicurezza segnaposto 8 unità",
+                                             "ruolo": "segnaposto"}}]}],
+    "errori": ["Errore segnaposto (cucina): 2 unità", "Errore di sicurezza segnaposto (cucina): patogeni 9 unità"],
     "prodotti_fisici": [
         {"nome": "Riga con fonte", "brix": 3, "fonte": "Fonte segnaposto"},
         {"nome": "Riga senza fonte", "brix": 4},
         {"nome": "Riga di sicurezza", "t_sicurezza": "5 unità"},
         {"nome": "Riga di sicurezza con fonte", "t_sicurezza": "6 unità", "t_sicurezza_fonte": "Fonte segnaposto"},
+        {"nome": "Riga con nota di sicurezza", "ph_min": 10, "ph_max": 11, "ph_note": "soglia sicurezza segnaposto"},
     ],
 }
 ETICHETTE_CHAT = ("INTESTAZIONE_GROUNDING", "STATO_RICETTA", "STATO_MEMORIA", "STATO_GUIDA",
-                  "STATO_SCHEDA_FENOMENO", "STATO_SCHEDA_INGREDIENTE", "STATO_PLANNER", "MANIFEST_RICETTE")
+                  "STATO_SCHEDA_FENOMENO", "STATO_SCHEDA_INGREDIENTE", "MANIFEST_RICETTE")
+SCHEDE_IMPRONTA = (
+    {"fenomeno": "Fenomeno segnaposto", "target": "12 unità. Sicurezza segnaposto 13 unità."},
+    {"ricetta": {"nome": "Ricetta segnaposto", "ingredienti": [{"nome": "ingrediente segnaposto"}],
+                 "punto_critico": "punto segnaposto", "numeri": "14 unità"}},
+    {"ingrediente": {"nome": "Ingrediente segnaposto", "caratteristica": "valore 15 unità",
+                     "uso_tipico": "uso segnaposto", "dialoga_con": ["altro segnaposto"], "fenomeni": ["Fenomeno segnaposto"]}},
+    {"planner": {"ricette": ["Piatto segnaposto"]}},
+)
+
+
+class _RigheImpronta:
+    def __init__(self, righe):
+        self._r = righe
+
+    def fetchall(self):
+        return self._r
+
+
+class _DbImpronta:
+    """Database segnaposto per i costruttori dei blocchi di routes/chat.py (ricetta e abbinamenti)."""
+    def execute(self, sql, params=()):
+        if "FROM ricette" in sql:
+            return _RigheImpronta([{"nome": "Ricetta segnaposto", "punto_critico": "punto segnaposto 16 unità",
+                                    "numeri": {"campo": "17 unità", "sicurezza": "pastorizzazione 18 °C"}}])
+        if "abbinamento_aromatico" in sql or "contiene_composto" in sql:
+            return _RigheImpronta([{"name": "abbinamento segnaposto"}])
+        return _RigheImpronta([])
 
 
 def impronta_testo(variante="attuale"):
     """Testo dell'impronta: istruzioni IT della variante, senza le righe della data, + ogni blocco del
     contesto con le sue etichette (da ai.costruisci_prompt su CONTESTO_IMPRONTA) + le etichette di
-    routes/chat.py (l'intestazione del grounding della variante al posto di quella della chat)."""
-    from ai import costruisci_prompt
+    routes/chat.py (l'intestazione del grounding della variante al posto di quella della chat) + il testo
+    dei costruttori dei blocchi di routes/chat.py su dati segnaposto + manifest, guide e strumenti."""
+    from ai import costruisci_prompt, _TOOLS
     from routes import chat as RC
     p = istruzioni_variante(costruisci_prompt(DOMANDA_IMPRONTA, CONTESTO_IMPRONTA, lang="it"), variante)
     etichette = {k: getattr(RC, k) for k in ETICHETTE_CHAT}
     etichette["INTESTAZIONE_GROUNDING"] = INTESTAZIONE_GROUNDING[variante]
-    return senza_data(p + "\n\n" + "\n".join(f"{k}={etichette[k]}" for k in ETICHETTE_CHAT))
+    blocchi = [
+        RC._contesto_ricette_abbinamenti(_DbImpronta(), "ricetta segnaposto, cosa abbino al segnaposto"),
+        RC._blocco_memoria([("fenomeno segnaposto", 19, "unità", "20 unità")], [("fen-segnaposto", "esito segnaposto")]),
+        *[RC._testo_contesto_scheda(sc) for sc in SCHEDE_IMPRONTA],
+        RC._APP_MANIFEST,
+        *[RC._KNOWLEDGE_MODULES[k] for k in sorted(RC._KNOWLEDGE_MODULES)],
+        json.dumps(_TOOLS, ensure_ascii=False, sort_keys=True),
+    ]
+    return senza_data(p + "\n\n" + "\n".join(f"{k}={etichette[k]}" for k in ETICHETTE_CHAT)
+                      + "\n\n" + "\n\n".join(blocchi))
 
 
 def impronta_testo_sha256(variante="attuale"):

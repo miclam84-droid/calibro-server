@@ -20,6 +20,7 @@ guarda i testi che arrivano dal database (schede, ricette, abbinamenti reali).
 """
 import hashlib
 import inspect
+import json
 import re
 
 import pytest
@@ -49,10 +50,18 @@ AMMESSI = (
     r"\bnon verificat\w*", r"\bnot verified\b", r"\bno verificad\w*",   # negazione: è lo stato «non verificato»
     r"né come verificati",                   # STATO_GUIDA: «non presentarli come regola né come verificati»
     r"senza fonte verificata",               # guida bar: «senza fonte verificata: non presentarli come regola»
-    r"non è per questo «verificato»",        # regola 9: un numero del contesto non è per questo verificato
-    r"«dati verificati»",                    # Q4: fra le parole che la chat NON deve scrivere
+    r"non è per questo «verificato»", r"is not «verified» for that reason", r"no está\s+«verificado» por eso",
+                                             # regola 9: un numero del contesto non è per questo verificato
+    r"«dati verificati»", r"«verified data»", r"«datos verificados»",   # Q4: parole che la chat NON deve scrivere
     r"va verificata con il piano HACCP",     # regola B: rimando al piano HACCP, non un'attestazione
-    r"esattamente questa nota",              # nota HACCP da copiare parola per parola (testo di sicurezza approvato)
+    r"esattamente questa nota", r"exactly this note", r"exactamente esta nota",
+                                             # nota HACCP da copiare parola per parola (testo di sicurezza approvato)
+    # negazioni nei testi del calcolatore («calcola»): dicono che la fonte NON è verificata
+    r"\b(?:no|with no|without)\s+verified source", r"don't have a verified source", r"sin fuente verificada",
+    r"aún no tienen una fuente verificada", r"non hanno ancora una fonte verificata",
+    # calcolatore: istruzioni di pesata e di ripetizione all'utente, non certezza di un dato
+    r"(?i)pesa la farina esatta", r"(?i)weigh the flour exactly", r"(?i)pesa la harina exacta", r"repeat exactly",
+    r"is exact\b", r"es exacta\b", r"è esatt[oa]\b",       # «la cuenta (costo/precio×100) es exacta»: aritmetica
     r"per dare risultati esatti", r"for exact results", r"un calcolo esatto",   # risultato del calcolatore
                                              # sui numeri dell'utente ([CALCOLO]), non un dato dichiarato certo
     # «verificato» accompagnato dalla fonte (stato V, oggi non usato: vedi ai.py)
@@ -204,6 +213,34 @@ SCHEDE = {
     "planner": {"planner": {"ricette": ["Piatto di prova"], "food_cost_giorno": 27}},
 }
 
+# Un esempio per calcolo (numeri segnaposto plausibili), per la scansione dei testi di «calcola».
+CALCOLI_PROVA = (
+    ("diluizione", {"ingredienti": [{"nome": "gin", "vol_ml": 30, "abv_perc": 40}], "dil_perc": 20}),
+    ("bilanciamento_sour", {"spirit_vol": 45, "spirit_abv": 40, "agrume_vol": 25, "agrume_acid_perc": 6,
+                            "sciroppo_vol": 20, "sciroppo_brix": 50}),
+    ("idratazione_pane", {"farina_g": 1000, "acqua_g": 650}),
+    ("q10_fermentazione", {"tempo_base_h": 8, "temp_ref_c": 24, "temp_reale_c": 20}),
+    ("estrazione_caffe", {"dose_g": 18, "bevanda_g": 36, "tds_perc": 9}),
+    ("pareggia_acidita", {"vol_ml": 1000, "acido_cur_perc": 0.5, "acido_tgt_perc": 6}),
+    ("scalatore_impasto", {"peso_totale_g": 1000, "percentuali": {"farina": 100, "acqua": 65, "sale": 2}}),
+    ("conversione_teglie", {"base1_cm": 30, "alt1_cm": 40, "base2_cm": 20, "alt2_cm": 30}),
+    ("food_cost_piatto", {"ingredienti": [{"nome": "x", "grammi": 100, "prezzo_kg": 10}], "prezzo_vendita": 10}),
+    ("temperatura_servizio_vino", {"tipo_vino": "rosso", "temp_attuale_c": 20}),
+    ("brix_to_abv", {"brix": 22}),
+    ("resa_calo_peso", {"peso_crudo_g": 1000, "costo_kg": 10, "calo_perc": 25}),
+)
+
+
+def _prompt_nodo(app_client, monkeypatch, lang):
+    """Prompt che /nodo costruisce per un nodo vero del grafo locale (risposta non in cache)."""
+    _azzera_limitatori(monkeypatch)
+    visti = []
+    monkeypatch.setattr(RC, "chiedi_mistral", lambda prompt, *a, **k: visti.append(prompt) or "risposta di prova")
+    r = app_client.post(f"/nodo?lang={lang}", json={"id": "fen-acidita"})
+    assert r.status_code == 200, r.data[:300]
+    assert len(visti) == 1
+    return visti[0]
+
 
 def _tutti_i_testi(app_client, monkeypatch):
     """Ogni testo di prompt IT/EN/ES che i percorsi della chat costruiscono, coi dati finti sopra."""
@@ -223,7 +260,18 @@ def _tutti_i_testi(app_client, monkeypatch):
     t["intestazione grounding"] = RC.INTESTAZIONE_GROUNDING
     import adattatori
     from db import carica_grafo
-    t["orchestratore"] = adattatori.assembla_contesto_scienza(carica_grafo(), DOMANDA_ROTTE, "it", "")["prompt"]
+    for lang in LINGUE:                       # secondo giro: orchestratore anche EN/ES, e il «generale»
+        t[f"orchestratore {lang}"] = adattatori.assembla_contesto_scienza(carica_grafo(), DOMANDA_ROTTE, lang, "")["prompt"]
+        visti = {}
+        adattatori.ad_generale({"domanda": DOMANDA_ROTTE, "lingua": lang,
+                                "_chat_fn": lambda d, history=None, sistema=None: visti.update(s=sistema) or "ok"})
+        t[f"generale {lang}"] = visti["s"]
+        t[f"/nodo {lang}"] = _prompt_nodo(app_client, monkeypatch, lang)
+    t["strumenti (_TOOLS)"] = json.dumps(ai._TOOLS, ensure_ascii=False)
+    import motore
+    for lang in LINGUE:
+        t[f"calcola {lang}"] = json.dumps([motore.esegui(n, dict(pr), lang=lang) for n, pr in CALCOLI_PROVA],
+                                          ensure_ascii=False)
     p = C.prepara(carica_grafo(), DOMANDA_ROTTE, "candidata", lambda d: [])
     t["collaudo esteso"] = p["sistema"] + "\n\n" + p["messaggio"]
     t["impronta"] = C.impronta_testo()
@@ -234,7 +282,7 @@ def _tutti_i_testi(app_client, monkeypatch):
 
 def test_nessun_testo_di_prompt_contiene_formule_di_certezza(app_client, monkeypatch):
     testi = _tutti_i_testi(app_client, monkeypatch)
-    assert all(testi.values()) and len(testi) == 3 * 7 + 12
+    assert all(testi.values()) and len(testi) == 3 * 7 + 11 + 3 * 3 + 1 + 3
     trovate = {k: formule_di_certezza(v) for k, v in testi.items()}
     assert {k: v for k, v in trovate.items() if v} == {}
 
@@ -253,7 +301,11 @@ def test_m3_quaderno_pulito(monkeypatch):
 
 
 def test_m5_planner_con_esattamente_viene_trovato(app_client, monkeypatch):
-    monkeypatch.setattr(RC, "STATO_PLANNER", RC.STATO_PLANNER + ", usa ESATTAMENTE questo")
+    # M5 colpiva STATO_PLANNER, tolto col ramo del food cost (28/12): la stessa mutazione sulla cornice
+    # che resta (elenco dei piatti) viene trovata dalla scansione.
+    orig = RC._testo_contesto_scheda
+    monkeypatch.setattr(RC, "_testo_contesto_scheda", lambda cs: orig(cs).replace("Rispondi su QUESTO menu",
+                                                                                   "Usa ESATTAMENTE questo menu"))
     p = _prompt_chiedi(app_client, monkeypatch, contesto=SCHEDE["planner"])
     assert "ESATTAMENTE" in formule_di_certezza(p)
 
@@ -342,12 +394,14 @@ def test_manifest_senza_certificate_e_senza_conteggio_fisso_delle_ricette():
 
 
 # ───────────────────────── 3. Planner ─────────────────────────
+# Secondo giro (28/12): il ramo «food_cost_giorno» è tolto (nessuna pagina lo manda; il valore sarebbe
+# arrivato dal client). Un food cost mandato dal client non entra nel prompt; i piatti sì.
 
-def test_food_cost_del_planner_calcolato_da_matter(app_client, monkeypatch):
+def test_food_cost_del_planner_dal_client_ignorato(app_client, monkeypatch):
     p = _prompt_chiedi(app_client, monkeypatch, contesto=SCHEDE["planner"])
-    assert ("Food cost medio (calcolato da Matter dai prezzi inseriti dall'utente e, dove mancano, dai prezzi "
-            "di riferimento di Matter; stima non verificata): 27 euro/giorno.") in p
-    assert "dato suo" not in p
+    assert "menu di 1 piatti nel Planner: Piatto di prova." in p
+    assert "27" not in p.split("DOMANDA:", 1)[1] and "Food cost medio" not in p and "dato suo" not in p
+    assert not hasattr(RC, "STATO_PLANNER")
 
 
 # ───────────────────────── 4. valori di sicurezza ─────────────────────────
@@ -391,7 +445,7 @@ def test_fonte_della_riga_dichiarata_per_il_prodotto_non_per_ogni_valore():
 
 
 def test_cerca_contesto_porta_la_fonte_puntuale():
-    assert '"t_sicurezza_fonte"' in inspect.getsource(ai.cerca_contesto)
+    assert "t_sicurezza_fonte" in ai.CHIAVI_FISICHE and "CHIAVI_FISICHE" in inspect.getsource(ai.cerca_contesto)
 
 
 # ───────────────────────── 6. stato «verificato» ─────────────────────────
@@ -405,7 +459,7 @@ def test_nessun_blocco_si_dichiara_verificato_e_il_motivo_e_scritto():
 
 # ───────────────────────── 7. impronta con le etichette dei blocchi ─────────────────────────
 
-IMPRONTA = "a026b082dca4e62388537b3132c7b568f48dcd7b849fdb1f1042d9111825aa93"
+IMPRONTA = "c162199de926bc27aaebafedc752642694666f6b65cb53d215db084baa5d503c"
 
 
 def test_impronta_fissata():
@@ -418,7 +472,7 @@ def test_impronta_attraversa_ogni_blocco():
                       ai.STATO_NUMERI_FISICI.strip("\n"), ai.FONTE_NON_INDICATA, ai.FONTE_DELLA_RIGA,
                       ai.TITOLO_SICUREZZA.strip("\n"), ai.SICUREZZA_SENZA_FONTE, ai.SICUREZZA_FONTE_PUNTUALE,
                       RC.INTESTAZIONE_GROUNDING, RC.STATO_RICETTA, RC.STATO_MEMORIA, RC.STATO_GUIDA,
-                      RC.STATO_SCHEDA_FENOMENO, RC.STATO_SCHEDA_INGREDIENTE, RC.STATO_PLANNER,
+                      RC.STATO_SCHEDA_FENOMENO, RC.STATO_SCHEDA_INGREDIENTE,
                       RC.MANIFEST_RICETTE):
         assert etichetta in t, etichetta[:60]
 
@@ -428,7 +482,7 @@ def test_impronta_attraversa_ogni_blocco():
     (ai, "STATO_NUMERI_FISICI"), (ai, "FONTE_NON_INDICATA"), (ai, "FONTE_DELLA_RIGA"),
     (ai, "TITOLO_SICUREZZA"), (ai, "SICUREZZA_SENZA_FONTE"), (ai, "SICUREZZA_FONTE_PUNTUALE"),
     (RC, "STATO_RICETTA"), (RC, "STATO_MEMORIA"), (RC, "STATO_GUIDA"),
-    (RC, "STATO_SCHEDA_FENOMENO"), (RC, "STATO_SCHEDA_INGREDIENTE"), (RC, "STATO_PLANNER"),
+    (RC, "STATO_SCHEDA_FENOMENO"), (RC, "STATO_SCHEDA_INGREDIENTE"),
     (RC, "MANIFEST_RICETTE"),
 ])
 def test_cambiare_un_etichetta_cambia_l_impronta(monkeypatch, modulo, nome):

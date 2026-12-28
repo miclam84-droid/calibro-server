@@ -99,8 +99,11 @@ DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 # 27/12 (C2): era 426ef1d8…; cambia con «numeri esatti» tolti e le regole 4-5 etichettate (8ccdfec1…).
 # 28/12 (revisione interna #786): copre anche le etichette dei blocchi del contesto, che lo strumento
 # prende dal codice in esecuzione: prompt su un contesto finto fisso che passa per ogni blocco di
-# ai.costruisci_prompt + le costanti dei blocchi di routes/chat.py (intestazione compresa).
-IMPRONTA_Q3Q4 = "a026b082dca4e62388537b3132c7b568f48dcd7b849fdb1f1042d9111825aa93"
+# ai.costruisci_prompt + le costanti dei blocchi di routes/chat.py (intestazione compresa) (a026b082…).
+# 28/12, secondo giro: anche il testo dei costruttori dei blocchi di routes/chat.py su dati segnaposto
+# (ricetta, abbinamenti, Quaderno, schede aperte), manifest, guide, strumenti; blocco di sicurezza esteso;
+# esempi delle istruzioni senza numeri; regola 8 senza «334 J/g».
+IMPRONTA_Q3Q4 = "c162199de926bc27aaebafedc752642694666f6b65cb53d215db084baa5d503c"
 
 
 def _senza_data(testo):
@@ -111,8 +114,11 @@ def _testo_per_impronta():
     import collaudo_esteso as C
     t = _senza_data(ai.costruisci_prompt(DOMANDA_IMPRONTA, C.CONTESTO_IMPRONTA, lang="it")
                     + "\n\n" + "\n".join(f"{k}={getattr(RC, k)}" for k in C.ETICHETTE_CHAT))
-    assert t == C.impronta_testo()            # lo strumento calcola la stessa impronta
-    return t
+    # secondo giro (28/12): dopo istruzioni ed etichette, il testo dei costruttori dei blocchi di
+    # routes/chat.py su dati segnaposto, il manifest, le guide e gli strumenti (vedi collaudo_esteso)
+    assert C.impronta_testo().startswith(t + "\n\n")   # lo strumento parte dallo stesso testo
+    assert RC._APP_MANIFEST in C.impronta_testo() and "### Ricetta di riferimento" in C.impronta_testo()
+    return C.impronta_testo()
 
 
 def test_impronta_condivisa_con_lo_strumento_di_collaudo():
