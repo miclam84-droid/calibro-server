@@ -2338,8 +2338,11 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
     dagli ingredienti si aggiungono ai POSSIBILI (vedi _da_procedimento). Senza, esito identico a prima.
     Deterministica (non AI). È una PROPOSTA: la verifica finale spetta al ristoratore."""
     lang = _lingua(lang)
+    piatto_lungo = len((nome_piatto or "").strip()) > _MAX_CARATTERI_INGREDIENTE
+    nome_piatto_intero = (nome_piatto or "").strip()
     nome_piatto = (nome_piatto or "")[:_MAX_CARATTERI_INGREDIENTE]
     nomi = _nomi_ingredienti(ingredienti)
+    troncati = {n[:_MAX_CARATTERI_INGREDIENTE].lower() for n in _nomi_troppo_lunghi(ingredienti)}
     testo, ambigui, _ = _normalizza(" ".join([nome_piatto or ""] + nomi))
     certi = _certi(testo)
     possibili = {}
@@ -2368,7 +2371,7 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
     insufficiente, visti = [], set()
     for nome in nomi:
         chiave = nome.lower()
-        if chiave in visti:
+        if chiave in visti or chiave in troncati:   # una voce troncata ha la sua riga dedicata, sotto
             continue
         visti.add(chiave)
         norm = _normalizza(chiave)[0]
@@ -2393,6 +2396,9 @@ def analizza_allergeni(ingredienti, nome_piatto="", lang="it", procedimento=None
                               "motivo": _traduci_motivo(_MOTIVO_SOLO_NOME, lang)})
     for lungo in _nomi_troppo_lunghi(ingredienti):      # #871: oltre il limite lo si dice, sempre
         insufficiente.append({"ingrediente": _frase_breve(lungo, 60),
+                              "motivo": _traduci_motivo(_MOTIVO_INGREDIENTE_LUNGO, lang)})
+    if piatto_lungo:                                    # verifica tetto #871: anche il nome del piatto
+        insufficiente.append({"ingrediente": _frase_breve(nome_piatto_intero, 60),
                               "motivo": _traduci_motivo(_MOTIVO_INGREDIENTE_LUNGO, lang)})
     possibili = {aid: (termine, _traduci_motivo(motivo, lang))
                  for aid, (termine, motivo) in possibili.items()}
@@ -2910,14 +2916,15 @@ def analizza_dieta(ingredienti, nome_piatto="", procedimento=None):
     """Regimi con stato e motivi: {"dieta": {vegano, vegetariano, senza_glutine, senza_lattosio},
     "stato": {regime: "si"|"no"|"non_determinabile"}, "motivi": {regime: [motivo, …]}}.
     Il bollino è vero SOLO con stato «si». Vedi DIETE CONSERVATIVE qui sopra."""
-    nome_piatto = (nome_piatto or "")[:_MAX_CARATTERI_INGREDIENTE]
+    nome_piatto_intero = nome_piatto or ""          # analizza_allergeni tronca e DICHIARA il taglio
+    nome_piatto = nome_piatto_intero[:_MAX_CARATTERI_INGREDIENTE]
     nomi = _nomi_ingredienti(ingredienti)
     testo_ing = " " + " ".join(n.lower() for n in nomi) + " "
     nome_low = " " + (nome_piatto or "").lower() + " "
     testo = nome_low + testo_ing
     # procedimento (PR allergeni-procedimento): i suoi allergeni sono solo POSSIBILI, quindi al più
     # rendono un regime «non determinabile»; senza procedimento esito identico a prima
-    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto or "", procedimento=procedimento)
+    r = analizza_allergeni(ingredienti, nome_piatto=nome_piatto_intero, procedimento=procedimento)
     certi = set(r["allergeni"])
     possibili = {p["id"] for p in r["possibili"]}
     negati = _regimi_non_affermabili(testo)

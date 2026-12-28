@@ -921,6 +921,22 @@ def test_871c_ingrediente_ostile_resta_veloce_anche_su_macchina_lenta(testo):
     assert time.process_time() - t < 0.5
 
 
+def test_871c_nome_piatto_troppo_lungo_dichiarato():
+    """Verifica del tetto: un nome di piatto oltre il limite non può perdere allergeni in silenzio."""
+    from routes.allergeni import analizza_allergeni, analizza_dieta
+    nome = "x" * 2100 + " latte e gamberi"
+    r = analizza_allergeni(["riso"], nome_piatto=nome)
+    assert any("2000" in v["motivo"] for v in r["informazione_insufficiente"])
+    d = analizza_dieta(["riso"], nome_piatto=nome)
+    assert all(v != "si" for v in d["stato"].values())
+
+
+def test_871c_ingrediente_troncato_una_sola_riga():
+    from routes.allergeni import analizza_allergeni
+    r = analizza_allergeni(["zucchine " + "e " * 1100])
+    assert len(r["informazione_insufficiente"]) == 1
+
+
 def test_871c_nomi_normali_invariati():
     from routes.allergeni import _nomi_ingredienti
     assert _nomi_ingredienti(["farina 00", {"nome": " burro "}, ""]) == ["farina 00", "burro"]
