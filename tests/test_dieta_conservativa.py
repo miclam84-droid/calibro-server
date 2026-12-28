@@ -243,6 +243,6 @@ _CORPUS = MARE + CARNE + [
 
 
 # Il confronto «mai meno severo di master» ora è in tests/test_mai_meno_severo_master_congelato.py,
-# contro gli esiti VERI di master b51ce06 congelati in tests/dati/ (revisione interna #867, D5): la
+# contro gli esiti VERI di master congelati in tests/dati/ (0c3626d dalla PR allergeni-procedimento; prima b51ce06, #867 D5): la
 # copia della logica di master qui sopra (_master) usava il motore allergeni del ramo. I casi a un
 # solo ingrediente di _CORPUS sono nel corpus congelato.

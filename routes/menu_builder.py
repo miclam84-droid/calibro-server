@@ -370,12 +370,29 @@ def _nomi_ingredienti_voce(v):
     return nomi
 
 
+def _procedimento_voce(v):
+    """Procedimento della voce, se il client lo manda (lista di testi o {testo}, oppure un testo): va
+    all'analisi allergeni come in /v1/allergeni/deduci (PR allergeni-procedimento). Altrimenti None.
+    Lunghezza: il motore ne legge al più 20.000 caratteri e 300 frasi e, se taglia, lo segnala tra le
+    informazioni insufficienti della voce (revisione interna #871, A2: prima nessun limite qui)."""
+    p = v.get("procedimento")
+    if isinstance(p, str):
+        return p if p.strip() else None
+    if isinstance(p, list):
+        return p or None
+    return None
+
+
 def _impronta_voce(v):
     """Impronta di ciò da cui si deducono gli allergeni della voce: nome, descrizione e nomi
     degli ingredienti (minuscolo, spazi compattati, ingredienti in ordine alfabetico; grammature
     escluse, non cambiano gli allergeni). «sha256:<hex>», salvata nel JSON della voce."""
     dati = {"nome": _testo_norm(v.get("nome")), "descrizione": _testo_norm(v.get("descrizione")),
             "ingredienti": sorted(_nomi_ingredienti_voce(v))}
+    # PR allergeni-procedimento: il procedimento entra nell'impronta SOLO se la voce lo ha (le voci di
+    # prima, senza, mantengono la stessa impronta)
+    if _procedimento_voce(v):
+        dati["procedimento"] = _procedimento_voce(v)
     grezzo = json.dumps(dati, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return "sha256:" + hashlib.sha256(grezzo.encode("utf-8")).hexdigest()
 
@@ -464,7 +481,9 @@ def _analizza_voci_allergeni(voci, lingua, salvate=None):
                         _r = analizza_allergeni([], nome_piatto=str(v.get("nome") or ""),
                                                 lang=lingua)
                     else:
-                        _r = analizza_allergeni(segnali, nome_piatto=v.get("nome", ""), lang=lingua)
+                        # procedimento solo se la voce lo ha: per le altre la chiamata è quella di sempre
+                        _kw = {"procedimento": _procedimento_voce(v)} if _procedimento_voce(v) else {}
+                        _r = analizza_allergeni(segnali, nome_piatto=v.get("nome", ""), lang=lingua, **_kw)
                     _ids, _warn = _r["allergeni"], _r["warning"]
                     _dv = [{"id": p["id"], "nome": _map_all[p["id"]][lingua], "motivo": p["motivo"]}
                            for p in _r["possibili"] if p["id"] in _map_all]
@@ -499,8 +518,9 @@ def _analizza_voci_allergeni(voci, lingua, salvate=None):
                 # il nome della voce conta come per gli allergeni (ramo diete-conservative):
                 # «Paella» con riso e piselli non è vegana. Il nome va come NOME, non come
                 # ingrediente: un nome di fantasia non è un «ingrediente non riconosciuto»
+                _kw = {"procedimento": _procedimento_voce(v)} if _procedimento_voce(v) else {}
                 d = deduci_dieta(_segnali_voce(dict(v, nome="")) or segnali,
-                                 nome_piatto=str(v.get("nome") or ""))
+                                 nome_piatto=str(v.get("nome") or ""), **_kw)
             except Exception:
                 _log.error("deduzione dieta fallita per una voce: nessun bollino", exc_info=True)
                 d = dict(_DIETA_NESSUNA)
