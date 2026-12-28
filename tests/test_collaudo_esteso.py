@@ -39,7 +39,7 @@ DOMANDE_SHA256 = "676f9ab9cb98ac74a6493b76272dcdf91ea030ce106c005b1207f8f9fe6679
 # 28/12 (revisione interna #786): l'impronta comprende anche le etichette dei blocchi del contesto
 # (C.impronta_testo: contesto finto fisso + costanti di routes/chat.py), e le regole 4-5 sono tolte.
 # 28/12, secondo giro: + testo dei costruttori dei blocchi di routes/chat.py, manifest, guide, strumenti.
-IMPRONTA_Q3Q4 = "c162199de926bc27aaebafedc752642694666f6b65cb53d215db084baa5d503c"
+IMPRONTA_Q3Q4 = "fdc77477c0323cc5d89667403897f42bc29a7634d5cf7fd6db7028692be47a88"
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 
 ESTRATTI = "Maillard, carne, diluizione."      # risposta finta dell'estrattore di termini (stessa per chat e strumento)

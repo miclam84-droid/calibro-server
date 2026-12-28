@@ -8,8 +8,8 @@ from db import carica_grafo, _dati, _get_conn, _release_conn
 from ai import (cerca_contesto, costruisci_prompt, chiedi_mistral, estrai_entita,
                _scheda_tradotta, _traduci_nome, _numero_bersaglio as _nb,
                cerca_fuzzy, fenomeni_suggeriti, log_evento,
-               separa_sicurezza as _separa_sicurezza, separa_sicurezza_campo as _separa_sicurezza_campo,
-               riga_sicurezza as _riga_sicurezza,
+               separa_sicurezza_valore as _separa_sicurezza_valore, con_stato as _con_stato,
+               _testo_struttura as _testo_semplice,
                blocco_sicurezza as _blocco_sicurezza)
 from contenuto import _scheda_lang, _numero_bersaglio
 from utils import _err, _check_rate_limit, _check_rate_limit_ai, _chiave_rate, _ai_giu_response, ip_client, device_id_valido
@@ -36,9 +36,12 @@ INTESTAZIONE_GROUNDING = (
 # una ricetta del database non è verificata numero per numero (CONT-25), le guide di dominio non
 # hanno fonte, le misure del Quaderno sono dell'utente. Il manifest dell'app non porta numeri
 # scientifici (solo conteggi delle sezioni); la riga delle ricette è MANIFEST_RICETTE, qui sotto.
-STATO_RICETTA = "numeri della ricetta: orientativi, fonte solo se scritta accanto, altrimenti non verificati"
+# Terzo giro (28/12): niente più «orientativi» d'ufficio. Ricetta, guide e schede aperte hanno lo stato
+# neutro e prudente di ai.STATO_NON_VERIFICATO ({stato}, nella lingua della chat: ai.con_stato), lo stesso
+# dei blocchi del grafo. I valori di sicurezza vanno nel blocco BLOCCANTE (ai.separa_sicurezza_valore).
+STATO_RICETTA = "numeri della ricetta: fonte solo se scritta accanto; {stato}"
 STATO_MEMORIA = "misurate dall'utente: sono dati suoi, non verificati da Matter"
-STATO_GUIDA = ("(Numeri di questa nota: orientativi di mestiere, fonte non indicata, non verificati: "
+STATO_GUIDA = ("(Numeri di questa nota: fonte non indicata, {stato}: "
                "non presentarli come regola né come verificati.)")
 # Scheda aperta in /chiedi (revisione interna #786, 28/12: costanti, così entrano nell'impronta del
 # collaudo esteso). Planner: il ramo che scriveva il food cost («food_cost_giorno») è stato tolto nel
@@ -46,8 +49,8 @@ STATO_GUIDA = ("(Numeri di questa nota: orientativi di mestiere, fonte non indic
 # valore sarebbe arrivato dal client, per giorno, senza «parziale». Il food cost che l'utente vede nel
 # Planner arriva alla chat solo dentro il testo che l'utente stesso invia (matter-planner.js,
 # «Food cost medio stimato … (parziale: …)»), non come dato del contesto.
-STATO_SCHEDA_FENOMENO = "numero bersaglio della scheda, orientativo"
-STATO_SCHEDA_INGREDIENTE = "numeri della scheda: orientativi, fonte non indicata, non verificati"
+STATO_SCHEDA_FENOMENO = "numero bersaglio della scheda, {stato}"
+STATO_SCHEDA_INGREDIENTE = "numeri della scheda: fonte non indicata, {stato}"
 # Manifest: CONT-25 — una ricetta presente nel database non è «certificata», e il numero delle ricette
 # cambia coi lotti: niente conteggio fisso non verificato (era «454 ricette certificate»).
 MANIFEST_RICETTE = ("• RICETTE: ricette dell'archivio con punto critico e numeri (presenti nel database, "
@@ -154,7 +157,7 @@ def _stats_grafo():
     return d
 
 
-def _contesto_ricette_abbinamenti(db, domanda):
+def _contesto_ricette_abbinamenti(db, domanda, lang="it"):
     """SPRINT 1 — retrieval allargato: cerca ricette e abbinamenti pertinenti alla domanda e li
     restituisce come blocco di testo da aggiungere al prompt. Isolato e robusto: se qualcosa va
     storto, ritorna stringa vuota (la chat continua coi soli fenomeni)."""
@@ -172,10 +175,10 @@ def _contesto_ricette_abbinamenti(db, domanda):
                 ("%"+w+"%",)).fetchall()
             if rows:
                 r = rows[0]
-                blocco = f"\n\n### Ricetta di riferimento: {r['nome']} ({STATO_RICETTA})"
-                sic = []            # valori di sicurezza della ricetta: nel blocco BLOCCANTE (ai.py)
-                pc, s_pc = _separa_sicurezza(r["punto_critico"] or "")
-                sic += [_riga_sicurezza(f"{r['nome']} (punto critico)", x) for x in s_pc]
+                blocco = f"\n\n### Ricetta di riferimento: {r['nome']} ({_con_stato(STATO_RICETTA, lang)})"
+                # valori di sicurezza della ricetta (anche dentro dizionari e liste): nel blocco BLOCCANTE,
+                # con la funzione unica di ai.py
+                pc, sic = _separa_sicurezza_valore(f"{r['nome']} (punto critico)", r["punto_critico"] or "")
                 if pc:
                     blocco += f"\nPunto critico: {pc}"
                 nums = r["numeri"]
@@ -184,14 +187,10 @@ def _contesto_ricette_abbinamenti(db, domanda):
                         try: nums = json.loads(nums)
                         except Exception: nums = None
                     if isinstance(nums, dict) and nums:
-                        coppie = []
-                        for k, v in list(nums.items())[:5]:
-                            v_txt, s_v = _separa_sicurezza_campo(k, v)
-                            sic += [_riga_sicurezza(f"{r['nome']} ({k})", x) for x in s_v]
-                            if v_txt:
-                                coppie.append(f"{k}: {v_txt}")
-                        if coppie:
-                            blocco += f"\nNumeri chiave: {'; '.join(coppie)}"
+                        n_txt, s_n = _separa_sicurezza_valore(r["nome"], dict(list(nums.items())[:5]))
+                        sic += s_n
+                        if n_txt:
+                            blocco += f"\nNumeri chiave: {n_txt}"
                 if sic:
                     blocco += _blocco_sicurezza(sic)
                 parti.append(blocco)
@@ -262,22 +261,38 @@ def _contesto_memoria_utente(device_id):
 def _blocco_memoria(righe, exps=()):
     """Testo del Quaderno (misure e esperimenti dell'utente), senza database: lo usa anche l'impronta
     del collaudo esteso, così ogni etichetta scritta qui entra nell'impronta (revisione #786, 28/12)."""
-    parti = []
+    parti, sic = [], []
+    # terzo giro (28/12): anche le righe del Quaderno passano per la funzione unica di ai.py; una misura di
+    # sicurezza scritta dall'utente («74 °C al cuore») va nel blocco BLOCCANTE, non fra le misure
     if righe:
-        parti.append(f"\n\n### Misure recenti di QUESTO utente (dal suo Quaderno; {STATO_MEMORIA}) — usale se pertinenti:")
+        misure = []
         for r in righe:
             fen, val, uni, ber = r[0], r[1], r[2] or "", r[3] or ""
-            riga = f"  - {fen}: {val}{uni}"
+            riga = f"{fen}: {val}{uni}"
             if ber:
                 riga += f" (bersaglio: {ber})"
-            parti.append(riga)
+            riga, s_r = _separa_sicurezza_valore("misura del Quaderno", riga)
+            sic += s_r
+            if riga:
+                misure.append(f"  - {riga}")
+        if misure:
+            parti.append(f"\n\n### Misure recenti di QUESTO utente (dal suo Quaderno; {STATO_MEMORIA}) — usale se pertinenti:")
+            parti += misure
     if exps:
-        parti.append("\nEsperimenti che QUESTO utente ha già provato (riferisciti se pertinente):")
+        prove = []
         for e in exps:
-            riga_e = f"  - esperimento su {e[0]}"
+            riga_e = f"esperimento su {e[0]}"
             if e[1]:
                 riga_e += f" (esito: {e[1]})"
-            parti.append(riga_e)
+            riga_e, s_e = _separa_sicurezza_valore("esperimento del Quaderno", riga_e)
+            sic += s_e
+            if riga_e:
+                prove.append(f"  - {riga_e}")
+        if prove:
+            parti.append("\nEsperimenti che QUESTO utente ha già provato (riferisciti se pertinente):")
+            parti += prove
+    if sic:
+        parti.append(_blocco_sicurezza(sic))
     return "\n".join(parti) if parti else ""
 
 
@@ -366,11 +381,11 @@ def _dominio_domanda(domanda, contesto):
     return ""
 
 
-def _contesto_knowledge_module(domanda, contesto):
+def _contesto_knowledge_module(domanda, contesto, lang="it"):
     """Restituisce il knowledge module del dominio pertinente, se c'è."""
     dom = _dominio_domanda(domanda, contesto)
     if dom and dom in _KNOWLEDGE_MODULES:
-        return "\n\n" + _KNOWLEDGE_MODULES[dom] + "\n" + STATO_GUIDA
+        return "\n\n" + _KNOWLEDGE_MODULES[dom] + "\n" + _con_stato(STATO_GUIDA, lang)
     return ""
 
 
@@ -565,55 +580,61 @@ def _contesto_vuoto():
     return {"fenomeni": [], "errori": [], "prodotti_fisici": []}
 
 
-def _testo_contesto_scheda(contesto_scheda):
+def _testo_contesto_scheda(contesto_scheda, lang="it"):
     """Testo che /chiedi mette davanti alla domanda quando arriva da una scheda aperta (fenomeno,
     ricetta, ingrediente, Planner). Come prima, se ce n'è più d'uno vale l'ultimo. Funzione pura
-    (revisione #786, secondo giro, 28/12): la usa anche l'impronta del collaudo esteso, e i valori di
-    sicurezza dei testi della scheda escono nel blocco BLOCCANTE (ai.separa_sicurezza), non fra gli
-    orientativi. Ritorna "" se non c'è contesto."""
+    (revisione #786, secondo giro, 28/12): la usa anche l'impronta del collaudo esteso.
+    Terzo giro (28/12): ogni campo che arriva dal client (stringa, numero, dizionario o lista annidata,
+    per esempio i «numeri» che chiediSuRicetta di matter.js manda come dizionario) passa per la funzione
+    unica ai.separa_sicurezza_valore: i valori di sicurezza escono nel blocco BLOCCANTE, il resto come
+    testo, mai come rappresentazione Python. Stato neutro nella lingua della chat (ai.con_stato).
+    Ritorna "" se non c'è contesto."""
     testo = ""
     if not (contesto_scheda and isinstance(contesto_scheda, dict)):
         return testo
 
     def _sic(origine, valore, sic):
-        v, frasi = _separa_sicurezza(valore)
-        sic += [_riga_sicurezza(origine, x) for x in frasi]
-        return v
+        v, righe = _separa_sicurezza_valore(origine, valore)
+        sic += righe
+        return v.strip()
 
     def _chiudi(cornice, sic):
         return cornice + (_blocco_sicurezza(sic).lstrip("\n") + "\n" if sic else "")
 
-    fen = (contesto_scheda.get("fenomeno") or "").strip()
-    tgt = (contesto_scheda.get("target") or "").strip()
+    def _nome(valore):
+        return _testo_semplice(valore).strip()
+
+    fen = _nome(contesto_scheda.get("fenomeno"))
     if fen:
         sic = []
-        tgt = _sic(f"{fen} (bersaglio)", tgt, sic)
+        fen = _sic("fenomeno della scheda", fen, sic)
+        tgt = _sic(f"{fen} (bersaglio)", contesto_scheda.get("target"), sic)
         _ctx_txt = f"[L'utente sta studiando la scheda del fenomeno '{fen}'"
         if tgt:
-            _ctx_txt += f" ({STATO_SCHEDA_FENOMENO}: {tgt})"
+            _ctx_txt += f" ({_con_stato(STATO_SCHEDA_FENOMENO, lang)}: {tgt})"
         _ctx_txt += ". Rispondi restando su questo fenomeno, applicandolo al suo caso specifico.] "
         testo = _chiudi(_ctx_txt, sic)
     # CONTESTO RICETTA: se l'utente ha aperto/creato una ricetta e clicca "chiedi",
     # la chat deve GIÀ sapere di quella ricetta (non partire vuota).
     ric = contesto_scheda.get("ricetta")
     if ric and isinstance(ric, dict):
-        _nome_r = (ric.get("nome") or "").strip()
+        sic = []
+        _nome_r = _sic("ricetta aperta", _nome(ric.get("nome")), sic)
         if _nome_r:
-            sic = []
             _ings = ric.get("ingredienti") or []
             _ing_txt = ""
             if isinstance(_ings, list) and _ings:
                 _nomi = []
                 for _i in _ings[:12]:
-                    _n = _i.get("nome") if isinstance(_i, dict) else str(_i)
+                    _n = _i.get("nome") if isinstance(_i, dict) else _i
+                    _n = _sic(f"{_nome_r} (ingrediente)", _n, sic)
                     if _n: _nomi.append(_n)
                 if _nomi:
                     _ing_txt = " Ingredienti: " + ", ".join(_nomi) + "."
-            _pc = _sic(f"{_nome_r} (punto critico)", (ric.get("punto_critico") or "").strip(), sic)
-            _num = (ric.get("numeri") or ric.get("target") or "")
-            if isinstance(_num, str):
-                _num = _sic(f"{_nome_r} (numero bersaglio)", _num, sic)
-            _ctx_r = (f"[L'utente ha appena aperto la ricetta '{_nome_r}' ({STATO_RICETTA}).{_ing_txt}"
+            _pc = _sic(f"{_nome_r} (punto critico)", ric.get("punto_critico"), sic)
+            _num = ric.get("numeri") or ric.get("target") or ""
+            _num = _sic(f"{_nome_r} (numero bersaglio)", _num, sic)
+            _ctx_r = (f"[L'utente ha appena aperto la ricetta '{_nome_r}' ({_con_stato(STATO_RICETTA, lang)}).{_ing_txt}"
                       + (f" Punto critico: {_pc}." if _pc else "")
                       + (f" Numero bersaglio: {_num}." if _num else "")
                       + " Rispondi restando su QUESTA ricetta, senza chiedere di ripeterla: la conosci già.] ")
@@ -622,17 +643,19 @@ def _testo_contesto_scheda(contesto_scheda):
     # "chiedi su questo", la chat sa gia' proprieta', uso, fenomeni, con cosa dialoga.
     ing_ctx = contesto_scheda.get("ingrediente")
     if ing_ctx and isinstance(ing_ctx, dict):
-        _nome_i = (ing_ctx.get("nome") or "").strip()
+        sic = []
+        _nome_i = _sic("ingrediente aperto", _nome(ing_ctx.get("nome")), sic)
         if _nome_i:
-            sic = []
-            _car = _sic(f"{_nome_i} (caratteristica)", (ing_ctx.get("caratteristica") or "").strip(), sic)
-            _uso = _sic(f"{_nome_i} (uso tipico)", (ing_ctx.get("uso_tipico") or "").strip(), sic)
+            _car = _sic(f"{_nome_i} (caratteristica)", ing_ctx.get("caratteristica"), sic)
+            _uso = _sic(f"{_nome_i} (uso tipico)", ing_ctx.get("uso_tipico"), sic)
             _dial = ing_ctx.get("dialoga_con") or []
             _fen_i = ing_ctx.get("fenomeni") or []
-            _dtxt = (" Dialoga con: " + ", ".join(_dial[:6]) + ".") if isinstance(_dial,list) and _dial else ""
-            _ftxt = (" Fenomeni collegati: " + ", ".join(_fen_i[:4]) + ".") if isinstance(_fen_i,list) and _fen_i else ""
+            _dial = _sic(f"{_nome_i} (dialoga con)", _dial[:6], sic) if isinstance(_dial, list) else ""
+            _fen_i = _sic(f"{_nome_i} (fenomeni)", _fen_i[:4], sic) if isinstance(_fen_i, list) else ""
+            _dtxt = (" Dialoga con: " + _dial + ".") if _dial else ""
+            _ftxt = (" Fenomeni collegati: " + _fen_i + ".") if _fen_i else ""
             _ctx_i = (f"[L'utente sta esplorando l'ingrediente '{_nome_i}' nel Laboratorio "
-                      f"({STATO_SCHEDA_INGREDIENTE})."
+                      f"({_con_stato(STATO_SCHEDA_INGREDIENTE, lang)})."
                       + (f" {_car}." if _car else "")
                       + (f" Uso tipico: {_uso}." if _uso else "")
                       + _dtxt + _ftxt
@@ -644,12 +667,14 @@ def _testo_contesto_scheda(contesto_scheda):
     if plan_ctx and isinstance(plan_ctx, dict):
         _ric_p = plan_ctx.get("ricette") or []
         if isinstance(_ric_p, list) and _ric_p:
+            sic = []
             _n_piatti = len(_ric_p)
-            _elenco = ", ".join([str(x) for x in _ric_p[:15]])
+            _elenco = _sic("menu del Planner", _ric_p[:15], sic)
             if _n_piatti > 15: _elenco += f" (e altri {_n_piatti-15})"
             testo = (f"[L'utente ha pianificato un menu di {_n_piatti} piatti nel Planner: {_elenco}."
                      + " Rispondi su QUESTO menu concreto (food cost, varieta', bilanciamento,"
                      + " preparazioni condivise), senza chiedere di elencare di nuovo i piatti: li conosci.] ")
+            testo = _chiudi(testo, sic)
     return testo
 
 
@@ -865,7 +890,7 @@ def chiedi():
 
     # se la domanda arriva da una scheda (fenomeno, ricetta, ingrediente, Planner), inietto il contesto
     # così la chat risponde già informata (testo in _testo_contesto_scheda)
-    domanda_arricchita = _testo_contesto_scheda(contesto_scheda) + domanda
+    domanda_arricchita = _testo_contesto_scheda(contesto_scheda, lang) + domanda
 
     prompt = costruisci_prompt(domanda_arricchita, contesto, lang=lang)
     # GROUNDING BAR/BAKERY nella CHAT: se la domanda riguarda un cocktail/pane/piatto coperto,
@@ -882,7 +907,7 @@ def chiedi():
     # SPRINT 1 — retrieval allargato: aggiungo al prompt le ricette e gli abbinamenti pertinenti,
     # così la chat non sa solo di fenomeni ma sa rispondere anche su piatti e abbinamenti (specialista).
     try:
-        _extra = _contesto_ricette_abbinamenti(db, domanda)
+        _extra = _contesto_ricette_abbinamenti(db, domanda, lang)
         if _extra:
             prompt = prompt + _extra
     except Exception:
@@ -896,7 +921,7 @@ def chiedi():
         pass
     # SPRINT 1 — knowledge module: aggiungo le linee guida approfondite del dominio pertinente
     try:
-        _km = _contesto_knowledge_module(domanda, contesto)
+        _km = _contesto_knowledge_module(domanda, contesto, lang)
         if _km:
             prompt = prompt + _km
     except Exception:
@@ -1140,9 +1165,9 @@ def chiedi_stream():
                     prompt = prompt + ("\n\n" + INTESTAZIONE_GROUNDING + "\n" + "\n".join(f"- {g}" for g in _gnd[:6]) + "\n")
             except Exception:
                 pass
-            for _fn in (lambda: _contesto_ricette_abbinamenti(db, domanda),
+            for _fn in (lambda: _contesto_ricette_abbinamenti(db, domanda, lang),
                         lambda: ("" if _collaudo else _contesto_memoria_utente(device_id)),
-                        lambda: _contesto_knowledge_module(domanda, contesto),
+                        lambda: _contesto_knowledge_module(domanda, contesto, lang),
                         lambda: _contesto_manifest(domanda)):
                 try:
                     _ex = _fn()

@@ -105,11 +105,14 @@ CONTESTO_FINTO = {
 
 def test_ogni_blocco_del_grafo_dice_lo_stato_dei_numeri():
     _, utente = _parti("it", CONTESTO_FINTO)
+    # terzo giro della #786 (28/12): stato neutro e prudente, mai «orientativi» d'ufficio
+    n = "stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale"
     assert ("### Fenomeno: Fenomeno di prova (cucina)\n"
-            "Stato dei numeri: orientativi, fonte non indicata (non verificati).\n") in utente
-    assert "Si manifesta in questi prodotti (numeri-bersaglio orientativi, fonte non indicata):" in utente
-    assert "Errori possibili e loro causa (orientativi, fonte non indicata):" in utente
-    assert "### Parametri fisici ingredienti (dal dataset Matter; valori orientativi:" in utente
+            f"Stato dei numeri: {n}.\n") in utente
+    assert f"Si manifesta in questi prodotti (numeri-bersaglio: {n}):" in utente
+    assert f"Errori possibili e loro causa (numeri: {n}):" in utente
+    assert f"### Parametri fisici ingredienti (dal dataset Matter; numeri: {n};" in utente
+    assert "orientativ" not in utente.split("\n\nDOMANDA:", 1)[0]
 
 
 def test_parametri_fisici_fonte_riga_per_riga():
@@ -118,7 +121,7 @@ def test_parametri_fisici_fonte_riga_per_riga():
     riga_senza = next(r for r in utente.split("\n") if "Ingrediente senza fonte" in r)
     assert "fonte indicata per il prodotto, non valore per valore: Ente di prova" in riga_con
     assert "non verificat" not in riga_con
-    assert "fonte non indicata (non verificato)" in riga_senza
+    assert "fonte non indicata (stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale)" in riga_senza
 
 
 def test_contesto_del_grafo_senza_blocchi_muti():
@@ -149,7 +152,8 @@ class _DbFinto:
 def test_ricetta_non_certificata_e_con_lo_stato():
     b = RC._contesto_ricette_abbinamenti(_DbFinto(), "ricetta prova")
     assert "certificat" not in b
-    assert b.startswith("\n\n### Ricetta di riferimento: Ricetta di prova (numeri della ricetta: orientativi,")
+    assert b.startswith("\n\n### Ricetta di riferimento: Ricetta di prova (numeri della ricetta: fonte solo se "
+                        "scritta accanto; stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale)")
     assert _senza_stato(b) == []
 
 
@@ -187,9 +191,10 @@ def test_misure_del_quaderno_sono_dati_dell_utente_non_verificati(monkeypatch):
     ("caffetteria", "Perché succede?"), ("panificazione", "Perché succede nell'impasto?"),
 ])
 def test_guide_di_dominio_dichiarano_numeri_orientativi_senza_fonte(dominio, domanda):
+    # nome storico del test; dal terzo giro della #786 lo stato è neutro, non «orientativi»
     g = RC._contesto_knowledge_module(domanda, {"fenomeni": [{"domain": dominio}]})
     assert g.startswith("\n\n" + RC._KNOWLEDGE_MODULES[dominio])
-    assert g.endswith("\n(Numeri di questa nota: orientativi di mestiere, fonte non indicata, non verificati: "
+    assert g.endswith("\n(Numeri di questa nota: fonte non indicata, stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale: "
                       "non presentarli come regola né come verificati.)")
     assert _senza_stato(g) == []
 
@@ -244,11 +249,12 @@ def test_rotte_nessuna_formula_di_certezza_e_ogni_blocco_con_lo_stato(app_client
 
 @pytest.mark.parametrize("scheda,atteso", [
     ({"fenomeno": "Fenomeno di prova", "target": "24 unità"},
-     "(numero bersaglio della scheda, orientativo: 24 unità)"),
+     "(numero bersaglio della scheda, stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale: 24 unità)"),
     ({"ricetta": {"nome": "Ricetta di prova", "numeri": "25 unità"}},
-     "[L'utente ha appena aperto la ricetta 'Ricetta di prova' (numeri della ricetta: orientativi,"),
+     "[L'utente ha appena aperto la ricetta 'Ricetta di prova' (numeri della ricetta: fonte solo se scritta "
+     "accanto; stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale)."),
     ({"ingrediente": {"nome": "Ingrediente di prova", "caratteristica": "valore 26 unità"}},
-     "nel Laboratorio (numeri della scheda: orientativi, fonte non indicata, non verificati)."),
+     "nel Laboratorio (numeri della scheda: fonte non indicata, stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale)."),
     # Planner: il food cost dal client non entra più (ramo tolto il 28/12, secondo giro della #786)
     ({"planner": {"ricette": ["Piatto di prova"], "food_cost_giorno": 27}},
      "[L'utente ha pianificato un menu di 1 piatti nel Planner: Piatto di prova. Rispondi su QUESTO menu"),

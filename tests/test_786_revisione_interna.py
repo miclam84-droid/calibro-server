@@ -304,7 +304,7 @@ def test_m5_planner_con_esattamente_viene_trovato(app_client, monkeypatch):
     # M5 colpiva STATO_PLANNER, tolto col ramo del food cost (28/12): la stessa mutazione sulla cornice
     # che resta (elenco dei piatti) viene trovata dalla scansione.
     orig = RC._testo_contesto_scheda
-    monkeypatch.setattr(RC, "_testo_contesto_scheda", lambda cs: orig(cs).replace("Rispondi su QUESTO menu",
+    monkeypatch.setattr(RC, "_testo_contesto_scheda", lambda cs, *a: orig(cs, *a).replace("Rispondi su QUESTO menu",
                                                                                    "Usa ESATTAMENTE questo menu"))
     p = _prompt_chiedi(app_client, monkeypatch, contesto=SCHEDE["planner"])
     assert "ESATTAMENTE" in formule_di_certezza(p)
@@ -333,7 +333,7 @@ def test_v2c_una_nota_non_diventa_fonte():
     _, utente = ai.costruisci_prompt("domanda di prova", CONTESTO_COMPLETO, lang="it").split(SEP, 1)
     riga = next(r for r in utente.split("\n") if "Ingrediente con note" in r)
     assert "note: nota di prova" in riga
-    assert riga.endswith(ai.FONTE_NON_INDICATA) and "fonte indicata" not in riga
+    assert riga.endswith(ai.con_stato(ai.FONTE_NON_INDICATA)) and "fonte indicata" not in riga
     assert formule_di_certezza(riga) == []
 
 
@@ -408,7 +408,7 @@ def test_food_cost_del_planner_dal_client_ignorato(app_client, monkeypatch):
 
 def _blocchi():
     _, utente = ai.costruisci_prompt("domanda di prova", CONTESTO_COMPLETO, lang="it").split(SEP, 1)
-    fisici = utente.split(ai.STATO_NUMERI_FISICI, 1)[1].split(ai.TITOLO_SICUREZZA, 1)[0]
+    fisici = utente.split(ai.con_stato(ai.STATO_NUMERI_FISICI), 1)[1].split(ai.TITOLO_SICUREZZA, 1)[0]
     sicurezza = utente.split(ai.TITOLO_SICUREZZA, 1)[1].split("\n\nDOMANDA:", 1)[0]
     return fisici, sicurezza
 
@@ -459,7 +459,7 @@ def test_nessun_blocco_si_dichiara_verificato_e_il_motivo_e_scritto():
 
 # ───────────────────────── 7. impronta con le etichette dei blocchi ─────────────────────────
 
-IMPRONTA = "c162199de926bc27aaebafedc752642694666f6b65cb53d215db084baa5d503c"
+IMPRONTA = "fdc77477c0323cc5d89667403897f42bc29a7634d5cf7fd6db7028692be47a88"
 
 
 def test_impronta_fissata():
@@ -468,8 +468,10 @@ def test_impronta_fissata():
 
 def test_impronta_attraversa_ogni_blocco():
     t = C.impronta_testo()
-    for etichetta in (ai.STATO_NUMERI_FENOMENO, ai.STATO_NUMERI_PRODOTTI, ai.STATO_NUMERI_ERRORI,
-                      ai.STATO_NUMERI_FISICI.strip("\n"), ai.FONTE_NON_INDICATA, ai.FONTE_DELLA_RIGA,
+    # le etichette con lo stato neutro (terzo giro) entrano con lo stato IT (ai.con_stato)
+    for etichetta in (ai.con_stato(ai.STATO_NUMERI_FENOMENO), ai.con_stato(ai.STATO_NUMERI_PRODOTTI),
+                      ai.con_stato(ai.STATO_NUMERI_ERRORI), ai.con_stato(ai.STATO_NUMERI_FISICI).strip("\n"),
+                      ai.con_stato(ai.FONTE_NON_INDICATA), ai.FONTE_DELLA_RIGA,
                       ai.TITOLO_SICUREZZA.strip("\n"), ai.SICUREZZA_SENZA_FONTE, ai.SICUREZZA_FONTE_PUNTUALE,
                       RC.INTESTAZIONE_GROUNDING, RC.STATO_RICETTA, RC.STATO_MEMORIA, RC.STATO_GUIDA,
                       RC.STATO_SCHEDA_FENOMENO, RC.STATO_SCHEDA_INGREDIENTE,

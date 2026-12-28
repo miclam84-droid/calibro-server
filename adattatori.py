@@ -81,9 +81,9 @@ def assembla_contesto_scienza(db, domanda, lingua="it", device_id=""):
     # Gli stessi quattro arricchimenti della pagina: ricette/abbinamenti, Quaderno
     # dell'utente, knowledge module di dominio, manifest. Isolati: se falliscono,
     # il prompt resta valido (come nel live).
-    for _fn in (lambda: RC._contesto_ricette_abbinamenti(db, domanda),
+    for _fn in (lambda: RC._contesto_ricette_abbinamenti(db, domanda, lingua),
                 lambda: RC._contesto_memoria_utente(device_id),
-                lambda: RC._contesto_knowledge_module(domanda, contesto),
+                lambda: RC._contesto_knowledge_module(domanda, contesto, lingua),
                 lambda: RC._contesto_manifest(domanda)):
         try:
             _ex = _fn()

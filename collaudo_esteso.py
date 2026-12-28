@@ -96,7 +96,8 @@ SOSTITUZIONI_CANDIDATA = (
     ("9. MAI inventare dati numerici non presenti nel contesto — usa range verificati\n"
      "10. Non inventare mai un numero: senza dato verificato, spiega il fenomeno senza cifre\n",
      "9. MAI inventare dati numerici non presenti nel contesto. Un numero presente nel contesto non è "
-     "per questo «verificato»: presentalo come valore di riferimento o orientativo.\n"
+     "per questo «verificato»: presentalo col suo stato, orientativo solo se il contesto lo dice, "
+     "altrimenti non verificato.\n"
      "10. Non inventare mai un numero: senza un valore nel contesto, spiega il fenomeno senza cifre\n", 1),
     # 6-8. C2, ripresa del 27/12 e revisione interna del 28/12: niente «numeri esatti», niente
     #      «REGOLE … INVIOLABILI», via le regole 4 e 5 (numeri senza fonte, nel registro R786-01/02),
@@ -127,7 +128,9 @@ SOSTITUZIONI_CANDIDATA = (
      "contesto, nota HACCP) sono BLOCCANTI: valgono sopra ogni valore di qualità, di ricetta o "
      "orientativo e non si allentano per dare una risposta più comoda. Non danno numeri: un limite di "
      "sicurezza si dà solo con la sua fonte puntuale scritta accanto, altrimenti si rimanda al piano "
-     "HACCP del locale.\n", 1),
+     "HACCP del locale. Valgono per QUALUNQUE valore che riguardi la sicurezza alimentare (cottura al "
+     "cuore, abbattimento, congelamento, pH, aw, sottovuoto, mantenimento, conservazione), anche se nel "
+     "contesto non sta fra i valori di sicurezza o ha l'etichetta «stato non verificato».\n", 1),
     # 9-12. Secondo giro del 28/12: negli esempi delle istruzioni nessun numero di dominio (l'esempio del
     #       burro contraddiceva il grounding dell'emulsione; 3:2:1 «dolce» contraddiceva il whisky sour;
     #       «12 decise» il «pestare delicatamente» del mojito; «shake 8s» i 10-15 s del grounding);

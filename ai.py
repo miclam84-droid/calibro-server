@@ -496,15 +496,38 @@ REGOLA_B_SICUREZZA = (
 
 
 # C2 (stato dei numeri, revisore 19/12 e direzione C1 del 23/12): ogni numero che arriva al modello
-# porta il suo stato. Il contesto del grafo non dice per riga se un numero è verificato su fonte e
-# condizioni: quindi è «orientativo», e la fonte vale solo dove è scritta accanto al numero.
-# Nessun blocco del contesto si presenta come «verificato», «certificato» o da usare «esattamente».
-STATO_NUMERI_FENOMENO = "Stato dei numeri: orientativi, fonte non indicata (non verificati)."
-STATO_NUMERI_PRODOTTI = "Si manifesta in questi prodotti (numeri-bersaglio orientativi, fonte non indicata):"
-STATO_NUMERI_ERRORI = "Errori possibili e loro causa (orientativi, fonte non indicata):"
-STATO_NUMERI_FISICI = ("\n### Parametri fisici ingredienti (dal dataset Matter; valori orientativi: la fonte "
-                       "vale solo dove è indicata, senza fonte non verificati):")
-FONTE_NON_INDICATA = " · fonte non indicata (non verificato)"
+# porta il suo stato. Nessun blocco del contesto si presenta come «verificato», «certificato» o da usare
+# «esattamente».
+# Terzo giro (verifica interna del 28/12, P1): DEFAULT PRUDENTE. Prima ogni numero del grafo usciva
+# «orientativo, fonte non indicata»: un valore di sicurezza che la regola lessicale non riconosceva
+# diventava così MENO prudente di master (dove era neutro). Ora un numero senza fonte e senza stato noto
+# esce con un'etichetta neutra e prudente, uguale per tutti, nella lingua della chat (STATO_NON_VERIFICATO):
+# «stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale».
+# «Orientativo» lo dice solo un dato che si dichiara tale (oggi: i riferimenti del grounding, che si
+# marcano «riferimento orientativo» in grounding_bar_bakery/regole_uniche); nessun blocco del grafo.
+# La regola lessicale sotto (frase_di_sicurezza) serve solo a SPOSTARE un valore nel blocco di sicurezza
+# (più prudente), mai a declassarlo: un valore che non riconosce resta «non verificato», e la regola 5
+# delle istruzioni (BLOCCANTE) vale per QUALUNQUE valore che riguardi la sicurezza, riconosciuto o no.
+# Ordine di prudenza (test di proprietà e di confronto con master): sicurezza bloccante > non verificato
+# (= neutro di master) > orientativo > verificato.
+STATO_NON_VERIFICATO = {
+    "it": "stato non verificato — se riguarda la sicurezza alimentare, vale il piano HACCP del locale",
+    "en": "status not verified — if it concerns food safety, the venue's HACCP plan applies",
+    "es": "estado no verificado — si afecta a la seguridad alimentaria, vale el plan HACCP del local",
+}
+
+
+def con_stato(modello, lang="it"):
+    """Un'etichetta dei blocchi del contesto con lo stato neutro nella lingua della chat."""
+    return modello.format(stato=STATO_NON_VERIFICATO.get(lang) or STATO_NON_VERIFICATO["it"])
+
+
+STATO_NUMERI_FENOMENO = "Stato dei numeri: {stato}."
+STATO_NUMERI_PRODOTTI = "Si manifesta in questi prodotti (numeri-bersaglio: {stato}):"
+STATO_NUMERI_ERRORI = "Errori possibili e loro causa (numeri: {stato}):"
+STATO_NUMERI_FISICI = ("\n### Parametri fisici ingredienti (dal dataset Matter; numeri: {stato}; la fonte "
+                       "vale solo dove è indicata):")
+FONTE_NON_INDICATA = " · fonte non indicata ({stato})"
 # La fonte di un prodotto nel grafo è un campo unico per tutta la riga (es. «USDA FSIS» accanto a pH,
 # Aw e temperatura): non dice quale valore copre. Si scrive così, mai come fonte di ogni valore.
 FONTE_DELLA_RIGA = " · fonte indicata per il prodotto, non valore per valore: "
@@ -512,8 +535,8 @@ FONTE_DELLA_RIGA = " · fonte indicata per il prodotto, non valore per valore: "
 # Stato «verificato» (V): NON esiste nei dati di oggi. Per dire che un numero è verificato servirebbe,
 # accanto al singolo valore, un campo con fonte puntuale + condizioni + significato del valore; nessun
 # nodo, arco, ricetta o nota del grounding lo ha (le fonti sono per riga o assenti). Quindi nessun
-# blocco del prompt usa «verificato»: tutti i numeri escono come orientativi, con fonte della riga,
-# o non verificati. È voluto. Introdurre V richiede prima quel campo nei dati (decisione separata).
+# blocco del prompt usa «verificato»: tutti i numeri escono non verificati (con la fonte della riga se
+# c'è). È voluto. Introdurre V richiede prima quel campo nei dati (decisione separata).
 
 # Valori di sicurezza alimentare (HACCP-1, HACCP-3, regola B): mai sotto «valori orientativi» né
 # coperti dalla fonte della riga. Blocco proprio, regola bloccante, fonte per singolo valore.
@@ -525,20 +548,31 @@ FONTE_DELLA_RIGA = " · fonte indicata per il prodotto, non valore per valore: "
 #     conta la cifra attaccata a una lettera: Q10, CO2). Una nota senza numero attaccata a un valore
 #     (la «ph_note» accanto a pH min-max) conta col valore a cui è attaccata.
 #     «per sicurezza» (= per prudenza) non conta, «per sicurezza alimentare» sì.
+# Terzo giro (28/12): parole aggiunte (sicuro/sicura, safe/unsafe, seguro/inseguro, non «sono sicuro che»;
+# T al cuore, core temp, temp. interna, núcleo, abbattere, pH < 4,6, aw < 0,92, conserve acidificate e
+# sott'olio, sottovuoto/sous vide, mantenimento a caldo, catena del freddo, shelf stable, «−20 °C 24 h»,
+# altri patogeni, carica batterica, D/F0, riduzioni log). Le parole servono SOLO a spostare un valore nel
+# blocco di sicurezza: un falso positivo è più prudente (il valore esce BLOCCANTE), un falso negativo
+# resta «stato non verificato» (STATO_NON_VERIFICATO) e sotto la regola 5. Non coperti per scelta, perché
+# troppo spesso di qualità: «in frigo», «shelf life», «rinvenire», «−18 °C» senza durata, cibo + gradi
+# senza parola («pollo 74°C»): restano «non verificato».
 # Vale per i parametri dei prodotti, per la scheda dei fenomeni, per bersagli e ruoli dei prodotti, per
-# le cause degli errori (qui) e per ricette e schede aperte in /chiedi (routes/chat.py). La frase o il
-# campo escono dal blocco orientativo e vanno nel blocco di sicurezza, con la fonte come campo separato:
+# le cause degli errori (qui) e per ricette, Quaderno e schede aperte in /chiedi (routes/chat.py), anche
+# quando il valore è un dizionario o una lista annidata (separa_sicurezza_valore, punto unico). La frase o
+# il campo escono dagli altri blocchi e vanno nel blocco di sicurezza, con la fonte come campo separato:
 # la fonte puntuale (chiave «<campo>_fonte») se c'è, altrimenti SICUREZZA_SENZA_FONTE. Una fonte scritta
 # DENTRO il valore («74°C interno (FDA/USDA)») non vale come fonte puntuale (non dice tempo né condizioni):
 # si toglie dal valore (togli_fonti) e il valore esce «fonte da verificare».
-# «t_conservazione» senza parole di sicurezza resta fra gli orientativi: può essere di qualità (vino in
-# cantina) o di sicurezza (catena del freddo) e il dato non lo dice (caso non coperto, dichiarato).
+# «t_conservazione» senza parole di sicurezza resta fuori dal blocco: può essere di qualità (vino in
+# cantina) o di sicurezza (catena del freddo) e il dato non lo dice; esce «stato non verificato».
 # La regola è lessicale (TEST-5): una regressione, non una prova che ogni valore di sicurezza è trovato.
 # Chiave → (etichetta, chiave della sua fonte puntuale), per le chiavi note.
 VALORI_SICUREZZA = {"t_sicurezza": ("T sicurezza", "t_sicurezza_fonte"),
                     "ph_sicurezza": ("pH di sicurezza", "ph_sicurezza_fonte")}
 CHIAVE_DI_SICUREZZA = re.compile(r"sicurezz|safety|segurid|abbatt|blast|pastori[sz]z|pasteuri|cuore|core_t|"
-                                 r"patogen|pathogen|haccp", re.I)
+                                 r"patogen|pathogen|haccp|core[\s_-]?temp|intern[ao]?[\s_]t\b|t[\s_]intern|"
+                                 r"n[úu]cleo|sottovuoto|sous[\s_-]?vide|anisakis|parassit|botul|listeri|salmonel|"
+                                 r"mantenimento|holding", re.I)
 PAROLE_SICUREZZA = re.compile(
     r"sicurezz\w*|safety|segurid\w*|seguro para|"
     r"botulin\w*|botulism\w*|listeri\w*|salmonel\w*|e\.\s?coli|clostrid\w*|anisakis|"
@@ -549,7 +583,34 @@ PAROLE_SICUREZZA = re.compile(
     r"internal temperature|temperatura interna|temperatura al centro|"
     r"en el centro del producto|"
     r"pastorizz\w*|pasteuri[sz]\w*|haccp|appcc|fsis|"
-    r"riduzione (?:di )?\d+(?:[.,]\d+)?\s*log|log reduction|reducción (?:de )?\d+(?:[.,]\d+)?\s*log",
+    r"riduzione (?:di )?\d+(?:[.,]\d+)?\s*log|log reduction|reducción (?:de )?\d+(?:[.,]\d+)?\s*log|"
+    # terzo giro (28/12): «sicuro/safe/seguro» come giudizio sul cibo, non «sono sicuro che»
+    r"(?<!sono )(?<!sei )(?<!siamo )(?<!siete )(?<!essere )\bsicur[oaie]\b(?!\s+(?:che|di)\b)|"
+    r"\bunsafe\b|\bsafe\b|"
+    r"(?<!estoy )(?<!estás )(?<!estamos )(?<!está )\bsegur[oa]s?\b(?!\s+(?:que|de)\b)|\binsegur\w*|"
+    # temperatura al cuore / interna / al centro, in tutte le grafie delle sonde
+    r"\b(?:T|temp\.?|temperatura)\s*(?:al\s+)?cuore\b|\bcore\s*temp\w*\.?|\bcore\s*:?\s*[-−]?\d|"
+    r"\b(?:T\.?|temp\.?)\s*intern[ao]\b|temperatura de cocción interna|internal\s+temp\w*|"
+    r"°\s*[CF]?\s*(?:int\.|al centro|en el centro)|\bnúcleo\b|en el corazón|\bT\.?\s*sic\.|"
+    # abbattere, raffreddare da X a Y, congelamento con durata («−20 °C 24 h»), conservare sotto zero
+    r"\babbatt(?:ere|uto|uta|uti|ute|i|o|e)\b|raffredd\w*\s+da\s+[-−+]?\d+\s*°?\s*C?\s+a\s+[-−+]?\d|"
+    r"[-−]\s?\d+(?:[.,]\d+)?\s?°\s?C?\s*(?:per|x|×|for|por|durante)?\s*\d+\s*(?:h|ore|hours?|horas?)\b|"
+    r"\bconserv\w*\s+(?:a\s+)?[-−]\s?\d|"
+    # soglie di pH e aw, conserve
+    r"[<≤>≥]\s*4[.,]6\b|\ba_?w\s*[<≤>≥]\s*0?[.,]\d|"
+    r"\bconserv\w*\s+acidificat\w*|\bacidific\w*\s+a\s+pH|sott['’ ]?olio|olio aromatizzat\w*|aglio in olio|"
+    # sottovuoto, mantenimento, catena del freddo, stabile senza frigo
+    r"sottovuoto|sotto vuoto|sous[- ]?vide|al vac[ií]o|"
+    r"mantenimento a caldo|mantenere a caldo|hot[- ]holding|mantener(?:lo)? en caliente|mantenimiento en caliente|"
+    r"catena del freddo|cold chain|cadena de fr[ií]o|"
+    r"shelf[- ]?stable|stabile a temperatura ambiente|senza refrigerazione|without refrigeration|"
+    r"sin refrigeraci[oó]n|"
+    # altri patogeni, carica batterica, letalità
+    r"bacillus cereus|\bb\. ?cereus|staphylococc\w*|stafilococc\w*|\bs\. ?aureus|istamin\w*|histamin\w*|"
+    r"\bvibrio\w*|\bstec\b|norovirus|epatite a\b|hepatitis a\b|campylobacter|yersinia|"
+    r"carica (?:batterica|microbica)|bacterial load|carga (?:bacteriana|microbiana)|"
+    r"\b[Dz]-?value\b|\bF0\b|\bF₀|letalit\w*|lethality|"
+    r"\d+(?:[.,]\d+)?\s*[-–]\s*(?:\d+(?:[.,]\d+)?\s*)?log\b",
     re.I)
 VALORE_NUMERICO = re.compile(r"(?<!\w)\d")
 _PER_PRUDENZA = re.compile(r"\bper sicurezza\b(?!\s+aliment)|\bpor seguridad\b(?!\s+aliment)|\bto be safe\b", re.I)
@@ -580,7 +641,10 @@ def togli_fonti(valore):
 
 
 # Separatori: fine frase seguita da maiuscola, cifra o pH/aw; a capo; « · » (elenchi dei bersagli).
-_SEP_FRASI = re.compile(r"((?<=[.;!?])\s+(?=[A-ZÀ-ÝÈÉ0-9«\"(<>≤≥]|pH\b|aw\b)|\n+|\s+·\s+)")
+# Terzo giro (28/12): non dopo le abbreviazioni («core temp. 165°F», «T sic. 75°C», «74°C int. 2 min»),
+# che dividevano la parola di sicurezza dal suo numero.
+_SEP_FRASI = re.compile(r"((?<=[.;!?])(?<!\btemp\.)(?<!\bsic\.)(?<!\bint\.)(?<!\bmax\.)(?<!\bmin\.)"
+                        r"(?<!\bes\.)(?<!\bca\.)(?<!\bT\.)\s+(?=[A-ZÀ-ÝÈÉ0-9«\"(<>≤≥]|pH\b|aw\b)|\n+|\s+·\s+)")
 
 
 def separa_sicurezza(testo):
@@ -602,12 +666,75 @@ def separa_sicurezza(testo):
     return "".join(tenute).strip().rstrip("·").strip(), uscite
 
 
+def _chiave_di_sicurezza(chiave):
+    """True se il nome di un campo (o il suo percorso «a.b») dice sicurezza: CHIAVE_DI_SICUREZZA, oppure una
+    parola di sicurezza nel nome scritto per esteso («T al cuore», «core temp»)."""
+    k = str(chiave or "")
+    return bool(k) and bool(CHIAVE_DI_SICUREZZA.search(k) or PAROLE_SICUREZZA.search(k.replace("_", " ")))
+
+
+def _testo_struttura(valore):
+    """Dizionari e liste annidati come testo («k: v; k2: v2», liste con «, »), senza separare nulla."""
+    if isinstance(valore, dict):
+        return "; ".join(f"{k}: {_testo_struttura(v)}" for k, v in valore.items())
+    if isinstance(valore, (list, tuple, set)):
+        return ", ".join(_testo_struttura(v) for v in valore)
+    return "" if valore is None else str(valore)
+
+
+def _separa_struttura(valore, chiave=""):
+    """(testo, [(percorso, valore di sicurezza)]) per stringhe, numeri, dizionari e liste annidate."""
+    if valore is None:
+        return "", []
+    if isinstance(valore, dict):
+        parti, sic = [], []
+        for k, v in valore.items():
+            percorso = f"{chiave}.{k}" if chiave else str(k)
+            t, s = _separa_struttura(v, percorso)
+            sic += s
+            if t != "":
+                parti.append(f"{k}: {t}")
+        return "; ".join(parti), sic
+    if isinstance(valore, (list, tuple, set)):
+        parti, sic = [], []
+        for v in valore:
+            t, s = _separa_struttura(v, chiave)
+            sic += s
+            if t != "":
+                parti.append(t)
+        return ", ".join(parti), sic
+    testo = str(valore)
+    if not testo.strip():
+        return "", []
+    if _chiave_di_sicurezza(chiave):
+        return "", [(chiave, testo.strip())]
+    t, frasi = separa_sicurezza(testo)
+    return t, [(chiave, f) for f in frasi]
+
+
+def separa_sicurezza_valore(origine, valore, chiave=""):
+    """PUNTO UNICO (terzo giro, 28/12) per ogni valore che arriva al prompt dal grafo, dal database o dal
+    client: stringa, numero, dizionario o lista annidata. I valori di sicurezza (nome del campo o del suo
+    percorso, oppure frase_di_sicurezza) escono come righe del blocco di sicurezza («origine (percorso):
+    valore · fonte da verificare…»); il resto torna come testo («k: v; k2: v2», liste con «, »), senza
+    rappresentazioni Python di dizionari o liste. Ritorna (testo, [righe del blocco di sicurezza])."""
+    testo, voci = _separa_struttura(valore, chiave)
+    righe = []
+    for percorso, v in voci:
+        dentro = percorso[len(chiave):].lstrip(".") if chiave and percorso.startswith(chiave) else percorso
+        if dentro:
+            origine_v = f"{origine[:-1]}, {dentro})" if origine.endswith(")") else f"{origine} ({dentro})"
+        else:
+            origine_v = origine
+        righe.append(riga_sicurezza(origine_v, v))
+    return testo, righe
+
+
 def separa_sicurezza_campo(chiave, valore):
-    """Come separa_sicurezza, per un campo con nome (es. i «numeri» di una ricetta): se il nome del campo
-    è di sicurezza (CHIAVE_DI_SICUREZZA: «abbattimento», «sicurezza»…) esce tutto il valore."""
-    if CHIAVE_DI_SICUREZZA.search(str(chiave)) and str(valore).strip():
-        return "", [str(valore).strip()]
-    return separa_sicurezza(str(valore))
+    """Come separa_sicurezza, per un campo con nome (es. i «numeri» di una ricetta), anche annidato: se il
+    nome del campo è di sicurezza (CHIAVE_DI_SICUREZZA: «abbattimento», «sicurezza»…) esce tutto il valore."""
+    testo, voci = _separa_struttura(valore, chiave)
+    return testo, [v for _k, v in voci]
 
 
 def riga_sicurezza(origine, valore, fonte=None):
@@ -629,9 +756,10 @@ def _campi_di_sicurezza(p):
             continue
         nota_di_valore = k == "ph_note" and "ph_min" in p and "ph_max" in p
         if (k in VALORI_SICUREZZA or CHIAVE_DI_SICUREZZA.search(k)
-                or (isinstance(v, str) and frase_di_sicurezza(v, con_valore=nota_di_valore))):
+                or (isinstance(v, str) and frase_di_sicurezza(v, con_valore=nota_di_valore))
+                or (isinstance(v, (dict, list, tuple)) and _separa_struttura(v, k)[1])):
             etichetta, chiave_fonte = VALORI_SICUREZZA.get(k, (k.replace("_", " "), k + "_fonte"))
-            valore = v
+            valore = _testo_struttura(v) if isinstance(v, (dict, list, tuple)) else v
             if nota_di_valore:
                 etichetta, valore = "pH", f"{p['ph_min']}-{p['ph_max']} ({v})"
             out.append((k, etichetta, valore, p.get(chiave_fonte)))
@@ -662,6 +790,9 @@ REGOLA_SICUREZZA_BLOCCANTE = (
     "orientativo e non si allentano per dare una risposta più comoda. Non danno numeri: un limite di "
     "sicurezza si dà solo con la sua fonte puntuale scritta accanto, altrimenti si rimanda al piano "
     "HACCP del locale."
+    " Valgono per QUALUNQUE valore che riguardi la sicurezza alimentare (cottura al cuore, abbattimento, "
+    "congelamento, pH, aw, sottovuoto, mantenimento, conservazione), anche se nel contesto non sta fra i "
+    "valori di sicurezza o ha l'etichetta «stato non verificato»."
 )
 
 # ── Stesse regole in EN ed ES (revisione #786, secondo giro, 28/12; CONT-23, AI-2, AI-4) ────────────
@@ -687,12 +818,18 @@ REGOLA_SICUREZZA_BLOCCANTE_EN = (
     "BLOCKING: they come before any quality, recipe or reference value and are never relaxed to give a "
     "more convenient answer. They give no numbers: a safety limit is given only with its own specific "
     "source written next to it, otherwise refer to the venue's HACCP plan."
+    " They apply to ANY value that concerns food safety (core cooking, blast chilling, freezing, pH, aw, "
+    "vacuum cooking, holding, storage), even if in the context it is not among the safety values or is "
+    "labelled «status not verified»."
 )
 REGOLA_SICUREZZA_BLOCCANTE_ES = (
     "5. Las reglas de seguridad alimentaria de abajo (seguridad microbiológica, valores de seguridad del "
     "contexto, nota HACCP) son BLOQUEANTES: están por encima de cualquier valor de calidad, de receta u "
     "orientativo y nunca se relajan para dar una respuesta más cómoda. No dan números: un límite de "
     "seguridad se da solo con su fuente puntual escrita al lado; si no, remite al plan HACCP del local."
+    " Valen para CUALQUIER valor que afecte a la seguridad alimentaria (cocción en el centro, abatimiento, "
+    "congelación, pH, aw, vacío, mantenimiento, conservación), aunque en el contexto no esté entre los "
+    "valores de seguridad o tenga la etiqueta «estado no verificado»."
 )
 REGOLE_SCIENTIFICHE_EN = (
     REGOLE_SCIENTIFICHE_TITOLO_EN + "\n"
@@ -705,7 +842,8 @@ REGOLE_SCIENTIFICHE_EN = (
     "7. In sourdough Kazachstania humilis prevails, not Saccharomyces cerevisiae\n"
     "8. The latent heat of fusion of ice has nothing to do with the crust in the pan\n"
     "9. NEVER invent numerical data that is not in the context. A number in the context is not «verified» "
-    "for that reason: present it as a reference or indicative value.\n"
+    "for that reason: present it with its status, indicative only if the context says so, otherwise not "
+    "verified.\n"
     "10. Never invent a number: without a value in the context, explain the phenomenon without figures\n"
     "11. Do not invent FACTS, not just numbers: no dishes, preparations, pairings or names that do not exist "
     "or are not in the context (there is no «porcini genovese»: genovese is made with onions). If you have no "
@@ -723,7 +861,8 @@ REGOLE_SCIENTIFICHE_ES = (
     "7. En la masa madre predomina Kazachstania humilis, no Saccharomyces cerevisiae\n"
     "8. El calor latente de fusión del hielo no tiene nada que ver con la costra en la sartén\n"
     "9. NUNCA inventes datos numéricos que no estén en el contexto. Un número del contexto no está "
-    "«verificado» por eso: preséntalo como valor de referencia u orientativo.\n"
+    "«verificado» por eso: preséntalo con su estado, orientativo solo si el contexto lo dice; si no, no "
+    "verificado.\n"
     "10. No inventes nunca un número: sin un valor en el contexto, explica el fenómeno sin cifras\n"
     "11. No inventes HECHOS, no solo números: nada de platos, preparaciones, maridajes o nombres que no "
     "existan o no estén en el contexto (no existe una «genovese de porcini»: la genovese es de cebolla). Si no "
@@ -861,9 +1000,12 @@ ISTRUZIONI_GENERALE = {
 # ── Parità delle regole fra le lingue (CONT-23) ────────────────────────────────────────────────────
 # Mappa esplicita regola → frammenti per lingua: ogni frammento è una riga (o un pezzo distintivo di una
 # riga) delle istruzioni di quella lingua; stesso numero di frammenti in IT, EN ed ES (stessa struttura).
-# Un test (tests/test_786_parita_lingue.py) controlla che ogni frammento ci sia, che ogni riga delle
+# I test di tests/test_786_secondo_giro.py controllano che ogni frammento ci sia, che ogni riga delle
 # istruzioni di ogni lingua sia coperta da una regola di questa mappa o da un'esenzione dichiarata
-# (ESENZIONI_PARITA, col motivo), e il significato delle regole di divergenza e di sicurezza.
+# (ESENZIONI_PARITA, col motivo), e il significato delle regole di divergenza e di sicurezza. Le ancore
+# guardano solo l'inizio delle righe: tests/test_786_terzo_giro.py (terzo giro, 28/12) controlla anche,
+# regola per regola e in ogni lingua, gli ELEMENTI OBBLIGATORI nella riga della regola (rimando al piano
+# HACCP nella nota HACCP, contenuto della regola 11, niente numeri dalla memoria nel «generale»…).
 PARITA_REGOLE = {
     "intro": {"it": ["Sei uno strumento che spiega la ristorazione"],
               "en": ["You are a tool that explains food and drink"],
@@ -965,9 +1107,9 @@ def costruisci_prompt(domanda, contesto, lang="it"):
     for f in contesto["fenomeni"]:
         righe.append("")
         righe.append(f"### Fenomeno: {f['name']} ({f['domain']})")
-        righe.append(STATO_NUMERI_FENOMENO)
-        sch, sic = separa_sicurezza(_scheda_lang(f["data"], lang))
-        righe_s += [riga_sicurezza(f"{f['name']} (scheda)", x) for x in sic]
+        righe.append(con_stato(STATO_NUMERI_FENOMENO, lang))
+        sch, sic = separa_sicurezza_valore(f"{f['name']} (scheda)", _scheda_lang(f["data"], lang))
+        righe_s += sic
         if sch:
             righe.append(sch)
         manif = [c for c in f["collegamenti"] if c["relazione"] == "si_manifesta_in"]
@@ -979,14 +1121,18 @@ def costruisci_prompt(domanda, contesto, lang="it"):
         if proc:
             righe.append("Si realizza con: " + ", ".join(c["verso"] for c in proc))
         if manif:
-            righe.append(STATO_NUMERI_PRODOTTI)
+            righe.append(con_stato(STATO_NUMERI_PRODOTTI, lang))
             for c in manif:
-                tgt, sic_t = separa_sicurezza(c["data"].get("target", ""))
-                ruolo, sic_r = separa_sicurezza(c["data"].get("ruolo", ""))
-                righe_s += [riga_sicurezza(f"{c['verso']} (bersaglio)", x) for x in sic_t]
-                righe_s += [riga_sicurezza(f"{c['verso']} (ruolo)", x) for x in sic_r]
+                tgt, sic_t = separa_sicurezza_valore(f"{c['verso']} (bersaglio)", c["data"].get("target", ""))
+                ruolo, sic_r = separa_sicurezza_valore(f"{c['verso']} (ruolo)", c["data"].get("ruolo", ""))
+                righe_s += sic_t + sic_r
                 # un ruolo che dice «sicurezza» senza numero rende di sicurezza il bersaglio a cui è
-                # attaccato (come la nota del pH): bersaglio e ruolo escono insieme
+                # attaccato (come la nota del pH): bersaglio e ruolo escono insieme. Lo stesso per il nome
+                # del prodotto (terzo giro: «Manzo sous-vide», «Salmone abbattuto»)
+                if (VALORE_NUMERICO.search(f"{tgt} {ruolo}") and frase_di_sicurezza(c["verso"], con_valore=True)):
+                    righe_s.append(riga_sicurezza(f"{c['verso']} (bersaglio e ruolo)",
+                                                  " — ".join(x for x in (tgt, ruolo) if x)))
+                    continue
                 if (isinstance(tgt, str) and isinstance(ruolo, str) and VALORE_NUMERICO.search(tgt)
                         and frase_di_sicurezza(ruolo, con_valore=True)):
                     righe_s.append(riga_sicurezza(f"{c['verso']} (bersaglio e ruolo)", f"{tgt} — {ruolo}"))
@@ -999,20 +1145,20 @@ def costruisci_prompt(domanda, contesto, lang="it"):
     if contesto.get("errori"):
         righe_e = []
         for e in contesto["errori"]:
-            e_txt, sic = separa_sicurezza(e)
-            righe_s += [riga_sicurezza("errore possibile", x) for x in sic]
+            e_txt, sic = separa_sicurezza_valore("errore possibile", e)
+            righe_s += sic
             if e_txt:
                 righe_e.append(f"  - {e_txt}")
         if righe_e:
             righe.append("")
-            righe.append(STATO_NUMERI_ERRORI)
+            righe.append(con_stato(STATO_NUMERI_ERRORI, lang))
             righe += righe_e
     contesto_txt = "\n".join(righe)
 
     # Aggiungi parametri fisici ingredienti se presenti
     fisici = contesto.get("prodotti_fisici", [])
     if fisici:
-        righe_f = [STATO_NUMERI_FISICI]
+        righe_f = [con_stato(STATO_NUMERI_FISICI, lang)]
         for p in fisici:
             nome = p.get("nome", "?")
             # valori di sicurezza (per nome del campo o per testo): blocco a parte, mai fra gli orientativi
@@ -1023,6 +1169,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             if "ph_note" in via:
                 via |= {"ph_min", "ph_max"}         # il pH va con la sua nota di sicurezza
             p = {k: v for k, v in p.items() if k not in via}
+            # campi annidati (dizionari, liste): come testo, mai come rappresentazione Python
+            p = {k: (_separa_struttura(v)[0] if isinstance(v, (dict, list, tuple)) else v) for k, v in p.items()}
             r = f"  {nome}:"
             if "ph_min" in p and "ph_max" in p:
                 r += f" pH {p['ph_min']}-{p['ph_max']}"
@@ -1081,7 +1229,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             if p.get("fonte"):
                 r += FONTE_DELLA_RIGA + str(p["fonte"])
             else:
-                r += FONTE_NON_INDICATA
+                r += con_stato(FONTE_NON_INDICATA, lang)
             righe_f.append(r)
         if len(righe_f) > 1:
             contesto_txt += "\n".join(righe_f)
@@ -1341,7 +1489,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "7. Nella pasta madre prevale Kazachstania humilis, non Saccharomyces cerevisiae\n"
             "8. Il calore latente di fusione del ghiaccio non c'entra con la crosta in padella\n"
             "9. MAI inventare dati numerici non presenti nel contesto. Un numero presente nel contesto non è "
-            "per questo «verificato»: presentalo come valore di riferimento o orientativo.\n"
+            "per questo «verificato»: presentalo col suo stato, orientativo solo se il contesto lo dice, "
+            "altrimenti non verificato.\n"
             "10. Non inventare mai un numero: senza un valore nel contesto, spiega il fenomeno senza cifre\n"
             "11. Non inventare FATTI, non solo numeri: niente piatti, preparazioni, abbinamenti o nomi "
             "che non esistono o non sono nel contesto (NON esiste una «genovese di porcini»: la genovese "

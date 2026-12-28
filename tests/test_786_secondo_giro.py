@@ -310,6 +310,8 @@ def _fuori_dal_blocco(testo):
     out = []
     for riga in testo.split("\n"):
         riga = re.sub(r" \[[^\]]*\]:", ":", riga)
+        for etichetta in ai.STATO_NON_VERIFICATO.values():      # stato neutro (terzo giro): non è un valore
+            riga = riga.replace(etichetta, "")
         _, sic = ai.separa_sicurezza(riga)
         out += sic
         if "(soglia sicurezza" in riga or "T sicurezza" in riga:
@@ -557,8 +559,8 @@ def test_grounding_intero_scansionato():
     lambda mp: mp.setattr(RC, "_APP_MANIFEST", RC._APP_MANIFEST + " (cambiato)"),
     lambda mp: mp.setitem(RC._KNOWLEDGE_MODULES, "bar", RC._KNOWLEDGE_MODULES["bar"] + " (cambiata)"),
     lambda mp: mp.setattr(ai, "_TOOLS", ai._TOOLS + [{"name": "nuovo"}]),
-    lambda mp: mp.setattr(RC, "_testo_contesto_scheda", lambda cs: "[cornice cambiata] "),
-    lambda mp: mp.setattr(RC, "_contesto_ricette_abbinamenti", lambda db, d: "\n\n### Ricetta cambiata"),
+    lambda mp: mp.setattr(RC, "_testo_contesto_scheda", lambda cs, *a: "[cornice cambiata] "),
+    lambda mp: mp.setattr(RC, "_contesto_ricette_abbinamenti", lambda db, d, *a: "\n\n### Ricetta cambiata"),
     lambda mp: mp.setattr(RC, "_blocco_memoria", lambda r, e=(): "\n\n### Quaderno cambiato"),
     lambda mp: mp.setattr(ai, "SICUREZZA_SENZA_FONTE", "cambiata"),
     lambda mp: mp.setattr(ai, "PAROLE_SICUREZZA", re.compile("nessuna-parola")),
