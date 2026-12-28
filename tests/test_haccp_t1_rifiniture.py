@@ -50,7 +50,7 @@ def _tok(r):
 
 # ═══════════════════ 1. P3-a: niente stallo dalla pulizia, mai 500 ═══════════════════
 
-def test_stallo_pulizia_e_revoca_dei_doppioni_niente_500(amb):
+def test_stallo_pulizia_e_revoca_dei_doppioni_niente_500(amb, caplog):
     """Scenario del verificatore: un invito E alla stessa email scade FRA l'inizio di T1 e l'inizio
     di T2 (now() è fisso per transazione). T1 (titolare, reinvita la stessa email) tiene il lucchetto
     del locale e aspetta il contatore «invita»; T2 (responsabile, un altro invito) parte dopo la
@@ -81,6 +81,8 @@ def test_stallo_pulizia_e_revoca_dei_doppioni_niente_500(amb):
         t2.join(30)
     stati = {k: v.status_code for k, v in esiti.items()}
     assert stati == {"T1": 201, "T2": 201}, stati
+    # nessuno stallo nemmeno «assorbito» dalla riprova: la pulizia dopo il corpo lo evita da sola
+    assert "SQLSTATE 40P01" not in caplog.text, caplog.text
     # E revocato da T1 (doppione) e poi cancellato dalla pulizia di T2; i due inviti nuovi aperti
     assert sql(amb, "SELECT count(*) FROM locale_invito WHERE id = %s", (iid,))[0][0] == 0
     assert sql(amb, "SELECT count(*) FROM locale_invito WHERE usato_il IS NULL AND revocato_il IS NULL")[0][0] == 2

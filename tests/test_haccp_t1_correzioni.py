@@ -642,10 +642,11 @@ def test_scrubber_di_sentry_oscura_e_scarta_minv1(monkeypatch):
               "exception": {"values": [{"stacktrace": {"frames": [
                   {"vars": {"link": "'https://matterlab.app/account/persone#invito=%s'" % tok,
                             "d": "{'token': '%s', 'email': 'uno@example.com'}" % tok}}]}}]},
-              "message": "errore con " + tok.upper()}
+              "message": "errore con " + tok.upper() + " chiave " + CHIAVE_FINTA}
+    monkeypatch.setenv(PL.VAR_CHIAVE, CHIAVE_FINTA)          # verifica interna #873: anche la chiave propria
     e = F.pulisci_evento(evento)
     testo = repr(e)
-    for vietato in (tok, tok.upper(), tok[6:], "minv1_", "MINV1_", "@example"):
+    for vietato in (tok, tok.upper(), tok[6:], "minv1_", "MINV1_", "@example", CHIAVE_FINTA):
         assert vietato not in testo, vietato
     assert F.pulisci_transazione({"transaction": "/account/persone", "request": {"url": "/account/persone?i=" + tok}}) is None
 

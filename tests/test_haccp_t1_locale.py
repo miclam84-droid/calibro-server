@@ -408,6 +408,8 @@ def test_senza_chiave_propria_503_e_nessuna_scrittura_anche_con_admin_secret(amb
     assert _get("/v1/locali", 1).status_code == 503
     monkeypatch.setenv(PL.VAR_CHIAVE, "corta-" + "x" * 20)              # < 32 caratteri: come assente
     assert _get("/v1/locali", 1).status_code == 503
+    # verifica interna #873 (nota): anche il dettaglio in sola lettura, per tutti i ruoli
+    assert [_get("/v1/locali/%d" % A, n).status_code for n in (1, 2, 3, 6)] == [503] * 4
     assert _impronta_dati(amb) == prima
 
 
