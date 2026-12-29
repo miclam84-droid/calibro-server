@@ -167,6 +167,16 @@ def _no_store(r):
     return r
 
 
+def registra_codici(stati, testi):
+    """HACCP T2 (routes/registri_haccp.py): codici di rifiuto di un altro modulo che usa la stessa
+    cornice (_scrittura/_lettura). Un codice già presente con uno stato diverso è un errore."""
+    for k, v in stati.items():
+        if _STATI.get(k, v) != v or k not in testi or not all(testi[k].get(l) for l in ("it", "en", "es")):
+            raise ValueError("codice di rifiuto non valido: %s" % k)
+    _STATI.update(stati)
+    _TESTI.update({k: testi[k] for k in stati})
+
+
 def _errore(codice, attesa=None):
     lingua = lingua_richiesta()
     r = jsonify({"errore": _TESTI[codice].get(lingua, _TESTI[codice]["it"]), "codice": codice})
@@ -491,7 +501,8 @@ def _scrittura(corpo_fn, *args, limiti_prima=()):
                              codice, tentativo)
                 return _errore("conflitto")
             if _tabelle_mancanti(e):
-                _log.error("persone_locale: tabelle HACCP T1 mancanti (sql/haccp_t1_locale.sql non eseguito)")
+                _log.error("persone_locale: tabelle HACCP mancanti (sql/haccp_t1_locale.sql o "
+                           "sql/haccp_t2_registri.sql non eseguito)")
                 return _errore("servizio_non_disponibile")
             if e_vincolo_titolare(e):
                 # seconda difesa: il trigger in DB ha rifiutato il COMMIT (una via che ha saltato il
@@ -576,9 +587,12 @@ def _lettura(corpo_fn, *args):
         return _errore("servizio_non_disponibile")
     except Exception as e:
         if _tabelle_mancanti(e):
-            _log.error("persone_locale: tabelle HACCP T1 mancanti (sql/haccp_t1_locale.sql non eseguito)")
+            _log.error("persone_locale: tabelle HACCP mancanti (sql/haccp_t1_locale.sql o sql/haccp_t2_registri.sql "
+                       "non eseguito)")
             return _errore("servizio_non_disponibile")
         return _interno(e)
+    if hasattr(esito, "status_code"):        # HACCP T2: file già pronto (PDF/CSV del registro)
+        return _no_store(esito)
     return _ok(esito)
 
 
