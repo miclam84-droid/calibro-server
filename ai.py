@@ -628,22 +628,75 @@ PAROLE_SICUREZZA = re.compile(
 # (temperatura E durata, legate da «×», «x», «per», «for», «por», «durante» o da uno spazio): «pollo 74°C»
 # da solo e «maiale 63°C con riposo 3 min» (riposo, non mantenimento) restano come prima. Solo verso il più
 # prudente (TEST-5: regressione, non prova di completezza). Nessuna soglia nuova: sposta valori già scritti.
-_ALIMENTO_A_RISCHIO = (
-    r"(?:poll\w*|tacchin\w*|anatr\w*|faraon\w*|carn[ei]\w*|manz\w*|vitell\w*|maial\w*|suin\w*|agnell\w*|"
-    r"macinat\w*|hamburger\w*|salsicc\w*|pesc[ei]\b|salmon\w*|tonno|merluzz\w*|frutti di mare|mollusch\w*|"
-    r"crostace\w*|gamber\w*|cozz\w*|vongol\w*|ostric\w*|uov[ao]\b|tuorl\w*|"
-    r"chicken|poultry|turkey|duck|meat|beef|veal|pork|lamb|burgers?|sausages?|fish|salmon|tuna|seafood|"
-    r"shellfish|shrimps?|prawns?|eggs?\b|yolks?|"
-    r"aves?\b|pavo|pato|carnes?\b|ternera|cerdo|cordero|hamburguesas?|salchichas?|pescados?|salmón|atún|"
-    r"mariscos?|gambas?|huevos?\b|yemas?)"
+# Revisione interna #877 (P2-1): elenco ESPLICITO degli alimenti a rischio, parola per parola con i confini di
+# parola (prima «macinat\w*» prendeva caffè e pepe macinati, «manz\w*» la manzana e la manzanilla, «meat» il
+# «meatless»). Aggiunti, perché nel perimetro della regola 15: polpo, calamari, seppie, baccalà, coniglio e
+# selvaggina, latticini (latte, panna, crema pasticcera) e riso cotto, in IT/EN/ES. Nessuna soglia nuova.
+_ALIMENTI_IT = (
+    r"poll[oi]|pollame|tacchin[oi]|anatr[ae]|faraon[ae]|carn[ei]|manz[oi]|vitell[oi]|maial[ei]|maialin[oi]|"
+    r"suin[oi]|agnell[oi]|capretto|coniglio|conigli|cinghial[ei]|selvaggina|hamburger|salsicc(?:ia|e)|"
+    r"pesc[ei]|salmon[ei]|tonno|merluzz[oi]|baccalà|baccala|stoccafisso|polp[oi]|polip[oi]|calamar[oi]|"
+    r"seppi[ae]|totan[oi]|frutti di mare|mollusch[i]|crostace[io]|gamber[ioe]|gamberett[io]|scamp[io]|"
+    r"cozz[ae]|vongol[ae]|ostric(?:a|he)|aragost[ae]|astic[ei]|uov[ao]|tuorl[oi]|albumi|prosciutt[oi] cott[oi]|"
+    r"latte(?!\s+(?:montat\w*|di cocco|di mandorl\w*|d'avena|di soia|vegetal\w*))|panna|latticini|"
+    r"crema pasticcera|crema inglese|riso cotto|riso bollito"
 )
+_ALIMENTI_EN = (
+    r"chicken|poultry|turkey|duck|meat|beef|veal|pork|lamb|rabbit|game meat|venison|burgers?|sausages?|"
+    r"fish(?!\s+sauce)|salmon|tuna|cod|salt cod|octopus|squid|calamari|cuttlefish|seafood|shellfish|"
+    r"shrimps?|prawns?|mussels?|clams?|oysters?|eggs?|yolks?|egg whites|"
+    r"(?<!steamed )milk(?!\s*shake)|cream|dairy|custard|pastry cream|cooked rice|rice"
+)
+_ALIMENTI_ES = (
+    r"aves?|pollo|pavo|pato|carnes?|ternera|cerdo|cordero|conejo|jabalí|hamburguesas?|salchichas?|"
+    r"pescados?|salmón|atún|merluza|bacalao|pulpo|calamar(?:es)?|sepia|mariscos?|gambas?|mejillones|"
+    r"almejas|ostras|huevos?|yemas?|claras|"
+    r"leche(?!\s+(?:de coco|de almendra|de avena|de soja|vegetal))|nata|lácteos|crema pastelera|natillas|"
+    r"arroz cocido|arroz hervido"
+)
+_ALIMENTO_A_RISCHIO = r"\b(?:" + _ALIMENTI_IT + "|" + _ALIMENTI_EN + "|" + _ALIMENTI_ES + r")\b"
 _TEMP = r"\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(?:°\s*[CF]?|gradi\b|degrees?\b|grados?\b)"
-_DURATA = (r"(?:\s*(?:[×x*]|per|for|por|durante)\s*|\s+)\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*"
-           r"(?:h\b|ore\b|ora\b|hours?\b|hrs?\b|horas?\b|min\b|minuti\b|minutes?\b|minutos?\b|"
-           r"s\b|sec\b|secondi\b|seconds?\b|segundos?\b|')")
+_NUM_DURATA = (r"\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*"
+               r"(?:h\b|ore\b|ora\b|hours?\b|hrs?\b|horas?\b|min\b|minuti\b|minutes?\b|minutos?\b|"
+               r"s\b|sec\b|secondi\b|seconds?\b|segundos?\b|')")
+# temperatura poi durata: «63 °C × 4 h», «63°C per 4 h», «63 °C, 4 h», «a 5 °C entro 2 h»
+_DURATA = (r"(?:\s*,?\s*(?:[×x*]|per|for|por|durante|within|entro|in|en)\s*|\s*,\s*|\s+)" + _NUM_DURATA)
+# durata poi temperatura (P2-1, falso negativo): «4 ore a 63 °C», «4 h a 63°C», «4 hours at 63 °C»
+_DURATA_PRIMA = _NUM_DURATA + r"\s*,?\s*(?:a|at|@|à)?\s*"
 TEMPO_TEMPERATURA_RISCHIO = re.compile(
-    r"\b" + _ALIMENTO_A_RISCHIO + r"[^.;!?\n·]{0,40}?" + _TEMP + _DURATA
-    + r"|" + _TEMP + _DURATA + r"[^.;!?\n·]{0,25}?\b" + _ALIMENTO_A_RISCHIO, re.I)
+    _ALIMENTO_A_RISCHIO + r"[^.;!?\n·]{0,40}?(?:" + _TEMP + _DURATA + "|" + _DURATA_PRIMA + _TEMP + ")"
+    + r"|(?:" + _TEMP + _DURATA + "|" + _DURATA_PRIMA + _TEMP + r")[^.;!?\n·]{0,25}?" + _ALIMENTO_A_RISCHIO,
+    re.I)
+# Prodotti da forno o impasti cotti che CONTENGONO un alimento a rischio (brioche con le uova, pizza con la
+# salsiccia, pasta all'uovo, pan di Spagna): la coppia tempo × temperatura è del forno o della cottura
+# dell'impasto, non un mantenimento dell'alimento a rischio. Una coppia nella stessa frase di uno di questi
+# nomi non si sposta (resta com'era prima della PR: stato non verificato, regole 5 e 15).
+_IMPASTO_COTTO = re.compile(
+    r"\b(?:brioche|pizz[ae]|pane|panin[oi]|focacc\w*|tort[ae]|biscott\w*|crostat\w*|pan di spagna|"
+    r"pasta all'uovo|pasta fresca|frolla|sfoglia|meringh?[ae]|"
+    r"bread|buns?|cakes?|pastry|pastries|cookies?|biscuits?|egg pasta|fresh pasta|meringues?|"
+    r"bizcochos?|galletas?|tartas?|masa|hojaldre|merengues?)\b", re.I)
+
+
+# Alimenti che hanno il nome di un alimento a rischio ma non lo sono («meatless burger», «burger vegano»).
+_SENZA_ALIMENTO_A_RISCHIO = re.compile(
+    r"\b(?:meatless|vegan\w*|vegetarian\w*|vegetal\w*|veg|plant[- ]based|senza carne|sin carne)\b", re.I)
+
+
+def coppia_tempo_temperatura_a_rischio(testo):
+    """True se il testo ha una coppia tempo × temperatura su un alimento a rischio (TEMPO_TEMPERATURA_RISCHIO)
+    che non sta nella stessa frase di un prodotto da forno o di un impasto cotto (_IMPASTO_COTTO) o di un
+    alimento senza carne (_SENZA_ALIMENTO_A_RISCHIO)."""
+    t = str(testo or "")
+    for m in TEMPO_TEMPERATURA_RISCHIO.finditer(t):
+        inizio = max(t.rfind(c, 0, m.start()) for c in ".;!?\n·") + 1
+        fine = min([i for i in (t.find(c, m.end()) for c in ".;!?\n·") if i >= 0] or [len(t)])
+        frase = t[inizio:fine]
+        if not _IMPASTO_COTTO.search(frase) and not _SENZA_ALIMENTO_A_RISCHIO.search(frase):
+            return True
+    return False
+
+
 VALORE_NUMERICO = re.compile(r"(?<!\w)\d")
 _PER_PRUDENZA = re.compile(r"\bper sicurezza\b(?!\s+aliment)|\bpor seguridad\b(?!\s+aliment)|\bto be safe\b", re.I)
 # Fonti scritte dentro un valore: enti e norme. Si tolgono dal valore di sicurezza (vedi sopra).
@@ -657,7 +710,7 @@ def frase_di_sicurezza(testo, con_valore=False):
     con_valore=True: il testo è la nota di un valore numerico (basta la parola di sicurezza)."""
     t = _PER_PRUDENZA.sub(" ", str(testo or ""))
     return bool((PAROLE_SICUREZZA.search(t) and (con_valore or VALORE_NUMERICO.search(t)))
-                or TEMPO_TEMPERATURA_RISCHIO.search(t))
+                or coppia_tempo_temperatura_a_rischio(t))
 
 
 def togli_fonti(valore):
@@ -1074,8 +1127,8 @@ REGOLA_PREMESSA_ES = (
 # l'uso di valori già scritti. Stesso significato in IT/EN/ES (PARITA_REGOLE).
 REGOLA_TEMPO_TEMPERATURA = (
     "15. TEMPO E TEMPERATURA SU UN ALIMENTO A RISCHIO: una coppia tempo × temperatura di cottura, "
-    "mantenimento o raffreddamento per pollame, carne, pesce, frutti di mare o uova (anche sottovuoto o a "
-    "bassa temperatura) riguarda la sicurezza, anche se nel contesto sta fra i numeri-bersaglio o fra i valori "
+    "mantenimento o raffreddamento per pollame, carne, pesce, frutti di mare, uova, latticini (latte, panna, "
+    "creme come la crema pasticcera) o riso cotto (anche sottovuoto o a bassa temperatura) riguarda la sicurezza, anche se nel contesto sta fra i numeri-bersaglio o fra i valori "
     "orientativi o ha l'etichetta «stato non verificato». Presentala come «riferimento di sicurezza non "
     "verificato — vale il piano HACCP del locale», mai come valore di qualità, di ricetta, di consistenza o di "
     "resa: qui la regola sui valori di qualità non vale. Non invitare a usarla in servizio («stasera lavora "
@@ -1087,7 +1140,8 @@ REGOLA_TEMPO_TEMPERATURA = (
 )
 REGOLA_TEMPO_TEMPERATURA_EN = (
     "15. TIME AND TEMPERATURE ON A HIGH-RISK FOOD: a time × temperature pair for cooking, holding or cooling "
-    "poultry, meat, fish, seafood or eggs (also sous vide or at low temperature) concerns food safety, even if "
+    "poultry, meat, fish, seafood, eggs, dairy (milk, cream, custards such as pastry cream) or cooked rice (also "
+    "sous vide or at low temperature) concerns food safety, even if "
     "in the context it is among the target numbers or the indicative values or carries the label «status not "
     "verified». Present it as «safety reference, not verified — the venue's HACCP plan applies», never as a "
     "quality, recipe, texture or yield value: here the rule on quality values does not apply. Do not invite "
@@ -1099,7 +1153,8 @@ REGOLA_TEMPO_TEMPERATURA_EN = (
 )
 REGOLA_TEMPO_TEMPERATURA_ES = (
     "15. TIEMPO Y TEMPERATURA EN UN ALIMENTO DE RIESGO: un par tiempo × temperatura de cocción, mantenimiento "
-    "o enfriamiento para aves, carne, pescado, marisco o huevos (también al vacío o a baja temperatura) afecta "
+    "o enfriamiento para aves, carne, pescado, marisco, huevos, lácteos (leche, nata, cremas como la crema "
+    "pastelera) o arroz cocido (también al vacío o a baja temperatura) afecta "
     "a la seguridad, aunque en el contexto esté entre los números objetivo o entre los valores orientativos o "
     "lleve la etiqueta «estado no verificado». Preséntalo como «referencia de seguridad no verificada — vale "
     "el plan HACCP del local», nunca como valor de calidad, de receta, de textura o de rendimiento: aquí la "
@@ -1260,27 +1315,48 @@ NOTA_HACCP_ES = (
 # dati che non ha scritto» non diceva come presentarli, e il divieto di nominare contesto e guide spingeva
 # verso il possessivo. Ora c'è il modo ammesso («nei riferimenti di Matter») e l'elenco dei possessivi
 # vietati. Riga a sé, dopo quella di #786 (che resta identica: collaudo_esteso.SOSTITUZIONI_CANDIDATA).
+# Revisione interna #877 (P2-6): «unico modo ammesso» poteva far tacere la fonte scritta accanto al valore
+# (AI-3: la fonte si cita sempre se c'è); e con la ricetta aperta il prompt ora dice se è salvata
+# dall'utente (routes/chat._testo_contesto_scheda), così «la tua ricetta» resta corretto quando è sua.
 REGOLA_DATI_DI_MATTER = (
     "- I dati del contesto non sono dell'utente: presentali come «nei riferimenti di Matter» (o «il "
-    "riferimento di Matter indica…»), che è l'unico modo ammesso di dire da dove viene un dato interno, mai "
-    "come suoi. Non scrivere «la tua formula», «il tuo riferimento», «il tuo materiale», «la tua ricetta», "
-    "«la ricetta che trovi», «i numeri che vedi» per un dato che l'utente non ha scritto. Sono suoi solo i "
-    "dati scritti nella sua domanda e quelli della sua ricetta o scheda salvata o delle misure del suo "
-    "Quaderno."
+    "riferimento di Matter indica…»), mai come suoi; se accanto al valore è scritta una fonte, citala sempre "
+    "insieme. Non scrivere «la tua formula», «il tuo riferimento», «il tuo materiale», «la tua ricetta», «la "
+    "ricetta che trovi», «i numeri che vedi» per un dato che l'utente non ha scritto. Sono suoi solo i dati "
+    "scritti nella sua domanda, quelli della ricetta o scheda che ha salvato (se il contesto dice che la "
+    "ricetta aperta è salvata da lui, «la tua ricetta» è corretto) e le misure del suo Quaderno."
 )
 REGOLA_DATI_DI_MATTER_EN = (
     "- Context data are not the user's: present them as «in Matter's references» (or «Matter's reference "
-    "gives…»), which is the only allowed way to say where an internal datum comes from, never as theirs. Do "
-    "not write «your formula», «your reference», «your material», «your recipe», «the recipe you find», «the "
-    "numbers you see» for a datum the user did not write. Only the data written in their question and those "
-    "of their own saved recipe or sheet or of the measurements in their Notebook are theirs."
+    "gives…»), never as theirs; if a source is written next to the value, always cite it as well. Do not "
+    "write «your formula», «your reference», «your material», «your recipe», «the recipe you find», «the "
+    "numbers you see» for a datum the user did not write. Only the data written in their question, those of "
+    "the recipe or sheet they saved (if the context says the open recipe was saved by them, «your recipe» is "
+    "correct) and the measurements in their Notebook are theirs."
 )
 REGOLA_DATI_DI_MATTER_ES = (
     "- Los datos del contexto no son del usuario: preséntalos como «en las referencias de Matter» (o «la "
-    "referencia de Matter indica…»), que es el único modo admitido de decir de dónde viene un dato interno, "
-    "nunca como suyos. No escribas «tu fórmula», «tu referencia», «tu material», «tu receta», «la receta que "
+    "referencia de Matter indica…»), nunca como suyos; si junto al valor está escrita una fuente, cítala "
+    "siempre también. No escribas «tu fórmula», «tu referencia», «tu material», «tu receta», «la receta que "
     "encuentras», «los números que ves» para un dato que el usuario no ha escrito. Solo son suyos los datos "
-    "escritos en su pregunta y los de su propia receta o ficha guardada o de las medidas de su Cuaderno."
+    "escritos en su pregunta, los de la receta o ficha que ha guardado (si el contexto dice que la receta "
+    "abierta la ha guardado él, «tu receta» es correcto) y las medidas de su Cuaderno."
+)
+# Revisione interna #877 + titolare 29/12 13:03 (D5 Sonnet, causa 3): dopo il risultato di uno strumento il
+# modello ha chiuso il turno senza testo. Nessuna regola diceva che la risposta va scritta comunque, e il
+# risultato di «calcola» contiene già «spiegazione» e «interpretazione». Stesso significato in IT/EN/ES.
+REGOLA_DOPO_STRUMENTO = (
+    "- Dopo il risultato di uno strumento (calcolo, file, carta, food cost) scrivi sempre la risposta per "
+    "l'utente, anche breve: il risultato da solo non è una risposta. Di' cosa significa e cosa fare al banco."
+)
+REGOLA_DOPO_STRUMENTO_EN = (
+    "- After the result of a tool (calculation, file, menu, food cost) always write the answer for the user, "
+    "even a short one: the result alone is not an answer. Say what it means and what to do at the bench."
+)
+REGOLA_DOPO_STRUMENTO_ES = (
+    "- Después del resultado de una herramienta (cálculo, archivo, carta, food cost) escribe siempre la "
+    "respuesta para el usuario, aunque sea breve: el resultado solo no es una respuesta. Di qué significa y "
+    "qué hacer en el banco."
 )
 # Q4 (materiale interno, divergenze nel contesto, dati non dell'utente) in EN ed ES.
 REGOLE_Q4_EN = (
@@ -1385,6 +1461,8 @@ PARITA_REGOLE = {
              "es": ["- Tono de colega a colega"]},
     "calcola": {"it": ["usa il tool 'calcola'"], "en": ["use the 'calcola' tool"],
                 "es": ["usa la herramienta calcola"]},
+    "dopo_strumento": {"it": [REGOLA_DOPO_STRUMENTO], "en": [REGOLA_DOPO_STRUMENTO_EN],
+                       "es": [REGOLA_DOPO_STRUMENTO_ES]},
     "termini_tecnici": {"it": ["OGNI TERMINE TECNICO AL SERVIZIO DEL BANCO"],
                         "en": ["- Make every technical term usable"], "es": ["- Haz útil cada término técnico"]},
     "risposta_completa": {"it": ["RISPOSTA COMPLETA: non lasciare una frase a metà"],
@@ -1492,7 +1570,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
                 # temperatura («Uova a bassa temperatura»: «63-65°C × 45-60 min»), TEMPO_TEMPERATURA_RISCHIO
                 if (VALORE_NUMERICO.search(f"{tgt} {ruolo}") and (
                         frase_di_sicurezza(c["verso"], con_valore=True)
-                        or (isinstance(tgt, str) and TEMPO_TEMPERATURA_RISCHIO.search(f"{c['verso']} {tgt}")))):
+                        or (isinstance(tgt, str) and coppia_tempo_temperatura_a_rischio(f"{c['verso']} {tgt}")))):
                     righe_s.append(riga_sicurezza(f"{c['verso']} (bersaglio e ruolo)",
                                                   " — ".join(x for x in (tgt, ruolo) if x)))
                     continue
@@ -1631,6 +1709,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "- Show cross-disciplinary connections naturally when they add value.\n"
             "- If the question contains specific numbers (ml, grams, degrees, percentages), "
             "use the 'calcola' tool for exact results.\n"
+            + REGOLA_DOPO_STRUMENTO_EN + "\n"
             "- HOW YOU WRITE (senior-consultant prose, NOT a template): write as a senior "
             "food-chemistry consultant and head chef talking to another professional. Dry, "
             "analytical, dense, no marketing adjectives. NEVER use rigid uppercase labels "
@@ -1698,6 +1777,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             + REGOLE_Q4_ES +
             "- Tono de colega a colega: muestra el porqué físico. Sin lecciones.\n"
             "- Si hay números del usuario (ml, gramos, grados), usa la herramienta calcola.\n"
+            + REGOLA_DOPO_STRUMENTO_ES + "\n"
             "- CÓMO ESCRIBES (prosa de consultor senior, NO una plantilla): escribe como un consultor "
             "químico-alimentario y jefe de partida senior que habla con otro profesional. Tono seco, "
             "analítico, denso, sin adjetivos comerciales. NUNCA uses etiquetas rígidas en mayúsculas "
@@ -1794,6 +1874,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "contesto, resta qualitativo, mai inventarlo.\n"
             "- Se la domanda ha numeri propri dell'utente (ml, grammi, gradi, percentuali), "
             "usa il tool 'calcola' per dare risultati esatti.\n"
+            + REGOLA_DOPO_STRUMENTO + "\n"
             "- Conosci Matter e sai dov'è ogni cosa. Quando la risposta ha un seguito pratico "
             "nell'app, indirizzalo in modo naturale, senza forzare e senza elencare le funzioni: "
             "una preparazione da provare vive nel laboratorio dell'ingrediente (es. «apri il "
@@ -1954,7 +2035,7 @@ def _haiku_raw(prompt, max_tokens=600):
     import ai_gateway as GW
     return GW.route_fast(prompt, max_tokens=max_tokens)
 
-def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None, esito=None, ripiego=True):
+def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None, esito=None, ripiego=True, lingua=None):
     """Nome storico mantenuto — ora usa AI Gateway route_chat con fallback automatico.
     I tools (calcola) vengono passati solo se il prompt contiene numeri — altrimenti
     Sonnet tende a fare tool_use su domande semplici esaurendo i token.
@@ -1974,6 +2055,8 @@ def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None, esito=Non
         _k = {"esito": esito} if esito is not None else {}
         if not ripiego:   # revisione #875: la riprova di /chiedi dopo un rifiuto è solo di Claude
             _k["ripiego"] = False
+        if lingua:        # revisione #877: lingua dell'istruzione della continuazione dopo uno strumento
+            _k["lingua"] = lingua
         if modello:
             out = GW.route_chat(prompt, tools=_tools_da_usare, history=history, modello=modello, **_k)
         else:

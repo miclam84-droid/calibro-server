@@ -48,7 +48,10 @@ DOMANDE_SHA256 = "676f9ab9cb98ac74a6493b76272dcdf91ea030ce106c005b1207f8f9fe6679
 # «1–2 minuti» (era 39e737ae…).
 # 29/12, PR chat-mai-vuote: regola 15 (tempo × temperatura su alimento a rischio, colore della carne), riga
 # «nei riferimenti di Matter», intestazione dei riferimenti di sicurezza del grounding (era 532773d4…).
-IMPRONTA_Q3Q4 = "d3aec1698c74382a3a431b68c40f715c4859c1a6bf507b87bee870b8693b760b"
+# 29/12, revisione interna #877: regola 15 con latticini e riso cotto, riga «nei riferimenti di Matter» che
+# non zittisce la fonte, regola «dopo il risultato di uno strumento», cornice della ricetta salvata o no
+# (era d3aec169…).
+IMPRONTA_Q3Q4 = "6b10be246bf850e5b70e85a9b625f4d052c3e32273bdb3bf93280e76195243fe"
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 
 ESTRATTI = "Maillard, carne, diluizione."      # risposta finta dell'estrattore di termini (stessa per chat e strumento)

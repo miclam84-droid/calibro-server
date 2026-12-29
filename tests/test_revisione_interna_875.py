@@ -88,11 +88,14 @@ def test_gateway_dopo_rifiuto_o_risposta_vuota_niente_gpt(monkeypatch, gpt_attiv
     assert esito.get("senza_contenuto") is True
     # PR chat-mai-vuote: la continuazione dopo lo strumento ha il suo secondo tentativo (come lo stream), e
     # l'esito lo dice a /chiedi («continuazione», con gli stop_reason) perché non rifaccia tutto da capo
-    assert set(esito) <= {"senza_contenuto", "continuazione", "stop_continuazione"}
+    # Revisione #877 (titolare 29/12 13:03): la continuazione ha la catena unica (continuazione, istruzione
+    # esplicita, altro modello Anthropic collaudato): tre chiamate di Claude, i modelli nell'esito, mai GPT.
+    assert set(esito) <= {"senza_contenuto", "continuazione", "stop_continuazione", "modelli_effettivi"}
     dopo_strumento = risposte[0] is TOOL_USE
-    assert len(claude) == len(risposte) + (1 if dopo_strumento else 0)
+    assert len(claude) == len(risposte) + (2 if dopo_strumento else 0)
     if dopo_strumento:
-        assert esito["continuazione"] is True and esito["stop_continuazione"] == ["refusal", "refusal"]
+        assert esito["continuazione"] is True and esito["stop_continuazione"] == ["refusal"] * 3
+        assert claude == [GW._MODEL_HAIKU] * 3 + [GW._MODEL_SONNET]
 
 
 def test_gateway_errore_di_rete_resta_il_ripiego_gpt_come_su_master(monkeypatch, gpt_attivo):

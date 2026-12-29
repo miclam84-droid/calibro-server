@@ -74,7 +74,8 @@ def test_giro_mai_vuoto_due_giri_senza_contenuto(giro):
     apri, n = _apri([giro])
     stato = {}
     ev = list(GW.giro_mai_vuoto(apri, stato))
-    assert ev == [] and len(n) == 2
+    # revisione #877 (P2-4): fra i due tentativi un evento «riprova» (la pagina lo riceve come stato)
+    assert ev == [{"tipo": "riprova", "tentativo": 2}] and len(n) == 2
     assert stato["vuoto"] is True and stato["tentativi"] == 2 and not stato["interrotto"]
     assert len(stato["stop_reasons"]) == 2
 
@@ -168,7 +169,11 @@ def _copione_stream(monkeypatch, giri):
     chiamate = []
 
     def stream(model, messages, **k):
-        chiamate.append({"tools": bool(k.get("tools")), "max_tokens": k.get("max_tokens")})
+        chiamate.append({"tools": bool(k.get("tools")), "max_tokens": k.get("max_tokens"), "model": model,
+                         "messages": messages})
+        g = giri[min(len(chiamate), len(giri)) - 1]
+        if isinstance(g, Exception):
+            raise g
         if k.get("riporta_modello"):
             yield {"tipo": "modello", "model": model}
         for ev in giri[min(len(chiamate), len(giri)) - 1]:
@@ -211,17 +216,23 @@ def test_stream_calcola_continuazione_due_volte_vuota_errore_onesto(a, monkeypat
     assert MSG_DOPO_STRUMENTO[lang] in err[0]["messaggio"] and re.search(CODICE[lang], err[0]["messaggio"])
     assert err[0]["rif"] in err[0]["messaggio"] and err[0]["quota_rimborsata"] is True
     assert "<reasoning>" not in json.dumps(ev, ensure_ascii=False)
-    assert len(chiamate) == 3                     # primo giro + continuazione + UN secondo tentativo
+    # revisione #877 (titolare 29/12): primo giro + catena di tre (continuazione, istruzione, altro modello)
+    assert len(chiamate) == 4
     assert _righe(a) == 0                         # quota rimborsata
 
 
-def test_stream_componi_menu_continuazione_vuota_errore_onesto(a, monkeypatch):
+def test_stream_componi_menu_continuazione_vuota_nota_del_risultato(a, monkeypatch):
+    """Revisione #877 (P2-2, proposta in attesa del sì del titolare): l'anteprima è la risposta e resta valida;
+    dopo tutta la catena senza testo arriva la riga onesta, nessun errore, nessun rimborso (conta una volta)."""
     chiamate = _copione_stream(monkeypatch, [MENU, SENZA_TESTO])
     ev = _stream(a)
     assert [e for e in ev if e.get("tipo") == "widget" and e.get("widget") == "menu_anteprima"]
-    err = [e for e in ev if e.get("tipo") == "error"]
-    assert len(err) == 1 and err[0]["codice"] == "risposta_vuota" and MSG_DOPO_STRUMENTO["it"] in err[0]["messaggio"]
-    assert len(chiamate) == 3 and chiamate[1]["max_tokens"] == 400 and _righe(a) == 0
+    assert not [e for e in ev if e.get("tipo") in ("error", "avviso")]
+    nota = [e for e in ev if e.get("tipo") == "nota_risultato"]
+    assert len(nota) == 1 and ev[-1] is nota[0] and nota[0]["codice"] == "spiegazione_mancante"
+    assert nota[0]["messaggio"] == "La spiegazione non è arrivata: il menu qui sopra è valido."
+    assert nota[0]["quota_rimborsata"] is False
+    assert len(chiamate) == 4 and chiamate[1]["max_tokens"] == 400 and _righe(a) == 1
 
 
 def test_stream_testo_prima_dello_strumento_poi_continuazione_vuota_avviso(a, monkeypatch):
@@ -235,7 +246,7 @@ def test_stream_testo_prima_dello_strumento_poi_continuazione_vuota_avviso(a, mo
     assert len(av) == 1 and av[0]["codice"] == "risposta_vuota" and ev[-1] is av[0]
     assert MSG_DOPO_STRUMENTO["it"] in av[0]["messaggio"] and av[0]["quota_rimborsata"] is True
     assert not [e for e in ev if e.get("tipo") in ("error", "done")]
-    assert len(chiamate) == 3 and _righe(a) == 0
+    assert len(chiamate) == 4 and _righe(a) == 0
 
 
 def test_stream_continuazione_interrotta_da_un_rifiuto_avviso(a, monkeypatch):
@@ -264,10 +275,12 @@ def test_stream_collaudo_registra_gli_stop_reason_della_continuazione(a, monkeyp
     chiamate = _copione_stream(monkeypatch, [CALCOLA, RIFIUTO])
     ev = _stream(a, intestazioni={"X-Admin-Secret": "segreto-finto-per-il-test-9876543210"}, query="&collaudo=sonnet")
     fine = [e for e in ev if e.get("tipo") == "collaudo_fine"]
-    assert fine and fine[0]["esito_server"] == "risposta_vuota" and fine[0]["chiamate"] == 3
-    assert fine[0]["stop_reasons"] == {"primo": ["tool_use"], "continuazione": ["refusal", "refusal"]}
+    assert fine and fine[0]["esito_server"] == "risposta_vuota" and fine[0]["chiamate"] == 4
+    assert fine[0]["stop_reasons"] == {"primo": ["tool_use"], "continuazione": ["refusal"] * 3}
+    assert fine[0]["passi_continuazione"] == list(GW.PASSI_CONTINUAZIONE)
+    assert fine[0]["modelli_effettivi"] == [GW._MODEL_SONNET] * 3 + [GW._MODEL_HAIKU]
     assert [e["codice"] for e in ev if e.get("tipo") == "error"] == ["risposta_vuota"]
-    assert len(chiamate) == 3
+    assert len(chiamate) == 4
 
 
 def test_stream_collaudo_ok_registra_gli_stop_reason(a, monkeypatch):
@@ -300,7 +313,7 @@ def test_orchestratore_continuazione_vuota_errore_e_rimborso(a, monkeypatch):
     err = [e for e in ev if e.get("tipo") == "error"]
     assert len(err) == 1 and err[0]["codice"] == "risposta_vuota" and MSG_DOPO_STRUMENTO["it"] in err[0]["messaggio"]
     assert not [e for e in ev if e.get("tipo") in ("token", "done")]
-    assert len(chiamate) == 3 and _righe(a) == 0
+    assert len(chiamate) == 4 and _righe(a) == 0
 
 
 def test_orchestratore_primo_giro_vuoto_errore(a, monkeypatch):
@@ -349,7 +362,7 @@ def test_chiedi_continuazione_due_volte_vuota_errore_onesto_senza_altre_chiamate
     st, d = _chiedi(a)
     assert st == 503 and d["codice"] == "risposta_vuota" and "risposta" not in d
     assert re.search(CODICE["it"], d["messaggio"]) and d["quota_rimborsata"] is True
-    assert chiamate == [True, False, False]       # niente terza e quarta chiamata da /chiedi
+    assert chiamate == [True, False, False, False]   # la catena del gateway, niente altre chiamate da /chiedi
     assert _righe(a) == 0
 
 
@@ -378,8 +391,9 @@ def _esegui(monkeypatch, risposte):
 
 def test_collaudo_continuazione_due_volte_vuota(monkeypatch):
     rec, chiama = _esegui(monkeypatch, [TOOL_USE_CALL, _call("", "end_turn")])
-    assert rec["esito"] == "risposta_vuota" and rec["risposta"] == "" and chiama.n == 3
-    assert rec["stop_reasons"] == {"primo": ["tool_use"], "continuazione": ["end_turn", "end_turn"]}
+    assert rec["esito"] == "risposta_vuota" and rec["risposta"] == "" and chiama.n == 4
+    assert rec["stop_reasons"] == {"primo": ["tool_use"], "continuazione": ["end_turn"] * 3}
+    assert rec["passi_continuazione"] == list(GW.PASSI_CONTINUAZIONE)
     assert rec["strumenti"][0]["nome"] == "calcola" and rec["strumenti"][0]["eseguito"] is True
 
 

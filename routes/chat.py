@@ -838,10 +838,99 @@ def _avviso_risposta_interrotta(trial_info, lang, dettaglio):
     return {"codice": "risposta_interrotta", "messaggio": msg, "rif": rif, "quota_rimborsata": bool(rimborsata)}
 
 
+# Revisione interna #877 (P2-2, PROPOSTA DELLO SVILUPPO in attesa del sì del titolare): dopo un file, un'anteprima
+# della carta o un food cost GIÀ MOSTRATI, la spiegazione che non arriva (due giri senza testo, o un errore
+# di rete) non trasforma il risultato in un errore: il risultato è la risposta e resta valido. Riga onesta
+# sotto il risultato, nessun «Riprova» che rigenera (e farebbe pagare di nuovo il primo giro), nessun
+# rimborso e nessun secondo addebito: la domanda conta una volta sola. Per «calcola» (calcolatore senza
+# spiegazione, caso D5) resta l'errore onesto con rimborso. Chiave = widget che lo strumento ha mostrato.
+_STRUMENTO_CON_RISULTATO = {"genera_file": "download", "componi_menu": "menu_anteprima", "costo_voce": "costo_voce"}
+_SPIEGAZIONE_MANCANTE = {
+    "download": {"it": "La spiegazione non è arrivata: il file qui sopra è valido.",
+                 "en": "The explanation did not arrive: the file above is valid.",
+                 "es": "La explicación no ha llegado: el archivo de arriba es válido."},
+    "menu_anteprima": {"it": "La spiegazione non è arrivata: il menu qui sopra è valido.",
+                       "en": "The explanation did not arrive: the menu above is valid.",
+                       "es": "La explicación no ha llegado: la carta de arriba es válida."},
+    "costo_voce": {"it": "La spiegazione non è arrivata: il calcolo dei costi qui sopra è valido.",
+                   "en": "The explanation did not arrive: the cost calculation above is valid.",
+                   "es": "La explicación no ha llegado: el cálculo de costes de arriba es válido."},
+}
+
+
+def _fine_giro_chat(stato, quale, strumento, widget_mostrato, testo_gia_mostrato, trial_info, lang, dettaglio):
+    """Decisione UNICA sulla fine di un giro della chat in streaming (pagina /chiedi/stream e orchestratore,
+    adattatori.flusso_scienza). `stato`: quello di ai_gateway.giro_mai_vuoto. `quale`: "primo" o
+    "continuazione". `strumento`: nome dello strumento chiesto nel primo giro (o None). `widget_mostrato`: il
+    widget di risultato già mandato alla pagina ("download", "menu_anteprima", "costo_voce" o None).
+    `testo_gia_mostrato`: la pagina ha già del testo di questa risposta (prima dello strumento).
+    Ritorna None se il giro è a posto, altrimenti (esito, evento SSE):
+    - giro senza testo dopo un file, un'anteprima o un food cost mostrati → «nota_risultato» (risultato
+      valido, nessun rimborso, nessun Riprova);
+    - giro senza testo negli altri casi → errore onesto «risposta_vuota» (codice, quota rimborsata), come
+      «avviso» se la pagina ha già del testo a metà (così non lo salva come risposta completa);
+    - testo interrotto da un rifiuto → «avviso» «risposta_interrotta»."""
+    if stato.get("vuoto"):
+        w = _STRUMENTO_CON_RISULTATO.get(strumento) if quale == "continuazione" else None
+        if w and w == widget_mostrato:
+            from errori_interni import nuovo_rif, registra
+            rif = nuovo_rif()
+            registra(stato.get("errore") or dettaglio, rif, "chat: spiegazione mancante dopo un risultato valido: "
+                     + dettaglio)
+            lingua = lang if lang in _RISPOSTA_VUOTA else "it"
+            return "spiegazione_mancante", {"tipo": "nota_risultato", "codice": "spiegazione_mancante",
+                                            "messaggio": _SPIEGAZIONE_MANCANTE[w][lingua], "rif": rif,
+                                            "quota_rimborsata": False}
+        d = _errore_risposta_vuota(trial_info, lang, dettaglio,
+                                   dopo_strumento=bool(strumento) and quale == "continuazione")
+        return "risposta_vuota", {"tipo": "avviso" if testo_gia_mostrato else "error", "codice": d["codice"],
+                                  "messaggio": d["messaggio"], "rif": d["rif"],
+                                  "quota_rimborsata": d["quota_rimborsata"]}
+    if stato.get("interrotto"):
+        d = _avviso_risposta_interrotta(trial_info, lang, dettaglio)
+        return "risposta_interrotta", {"tipo": "avviso", "codice": d["codice"], "messaggio": d["messaggio"],
+                                       "rif": d["rif"], "quota_rimborsata": d["quota_rimborsata"]}
+    return None
+
+
+def messaggio_onesto_senza_risposta(esito, lang, dettaglio):
+    """Revisione interna #877 (P2-7): errore onesto UNICO per i percorsi dell'AI fuori dalla chat (/nodo,
+    /v1/chat-multimodale, analisi della foto) quando il modello non dà una risposta: «risposta_vuota» se il
+    modello ha risposto senza contenuto (esito["senza_contenuto"]), altrimenti «ai_non_disponibile»; sempre
+    col codice di riferimento (dettaglio solo nel log protetto). Questi percorsi non hanno una quota di prova
+    da rimborsare. Ritorna {"codice", "messaggio", "rif"}."""
+    from errori_interni import nuovo_rif, registra
+    lingua = lang if lang in _RISPOSTA_VUOTA else "it"
+    vuota = isinstance(esito, dict) and bool(esito.get("senza_contenuto"))
+    rif = nuovo_rif()
+    registra(dettaglio, rif, "AI senza risposta" + (" (senza contenuto)" if vuota else ""))
+    testo = (_RISPOSTA_VUOTA if vuota else _AI_NON_DISPONIBILE)[lingua]
+    return {"codice": "risposta_vuota" if vuota else "ai_non_disponibile",
+            "messaggio": testo + " " + _CODICE_DI_RIFERIMENTO[lingua] + rif, "rif": rif}
+
+
+# Revisione interna #877 (P2-4): testo dello stato che la pagina vede prima del secondo tentativo.
+_STATO_RIPROVA = {"it": "Ancora un momento…", "en": "One more moment…", "es": "Un momento más…"}
+
+
 def _contesto_vuoto():
     """Contesto vuoto ma valido quando il grafo non trova fenomeni (cerca_contesto -> None).
     Uno solo per /chiedi e /chiedi/stream: costruisci_prompt lo regge (for su lista vuota)."""
     return {"fenomeni": [], "errori": [], "prodotti_fisici": []}
+
+
+# Revisione interna #877 (P2-6): la cornice della ricetta aperta dice se la ricetta è salvata dall'utente
+# (il client manda salvata_dall_utente=true per una ricetta del suo account, cioè con _ricetta_id), così la
+# regola «nei riferimenti di Matter» non trasforma in «di Matter» una ricetta sua. Solo il vero esplicito
+# vale «sua»; senza il campo la cornice dice di non chiamarla «la tua ricetta» (lettura prudente).
+_PROPRIETA_RICETTA = {
+    True: {"it": " È una ricetta salvata nel suo account: «la tua ricetta» è corretto.",
+           "en": " It is a recipe saved in their account: «your recipe» is correct.",
+           "es": " Es una receta guardada en su cuenta: «tu receta» es correcto."},
+    False: {"it": " Non risulta salvata nel suo account: non chiamarla «la tua ricetta».",
+            "en": " It is not saved in their account: do not call it «your recipe».",
+            "es": " No consta guardada en su cuenta: no la llames «tu receta»."},
+}
 
 
 def _testo_contesto_scheda(contesto_scheda, lang="it"):
@@ -913,6 +1002,8 @@ def _testo_contesto_scheda(contesto_scheda, lang="it"):
             cornici.append(f"[L'utente ha appena aperto {_chi} ({_con_stato(STATO_RICETTA, lang)}).{_ing_txt}"
                        + (f" Punto critico: {_pc}." if _pc else "")
                        + (f" Numero bersaglio: {_num}." if _num else "")
+                       + _PROPRIETA_RICETTA[ric.get("salvata_dall_utente") is True].get(
+                           lang, _PROPRIETA_RICETTA[ric.get("salvata_dall_utente") is True]["it"])
                        + " Rispondi restando su QUESTA ricetta, senza chiedere di ripeterla: la conosci già.] ")
     # CONTESTO INGREDIENTE (dal Laboratorio/Grafo): se l'utente esplora un ingrediente e clicca
     # "chiedi su questo", la chat sa gia' proprieta', uso, fenomeni, con cosa dialoga.
@@ -1230,7 +1321,8 @@ def chiedi():
     import ai_gateway as _GWc
     _mod_chiedi = _GWc._MODEL_SONNET if (trial_info or {}).get("piano") == "pro" else _GWc._MODEL_HAIKU
     _esito_m = {}
-    risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m)
+    risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m,
+                              lingua=lang)
     # Collaudo C1 (correzione 2): risposta senza contenuto (rifiuto, vuota, solo marcatori) → UN altro
     # tentativo; se resta senza contenuto, errore onesto con codice e quota rimborsata. Un servizio giù
     # (nessuna risposta e nessun «senza_contenuto») resta com'era: errore ai_non_disponibile.
@@ -1250,7 +1342,7 @@ def chiedi():
     if _senza:
         _esito_m = {}
         risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m,
-                                  ripiego=False)
+                                  ripiego=False, lingua=lang)
         if _GWc.testo_senza_contenuto(risposta) and (risposta or _esito_m.get("senza_contenuto")):
             log_evento("risposta", domanda, fenomeni=[f["name"] for f in contesto["fenomeni"]],
                        esito="risposta_vuota")
@@ -1432,12 +1524,16 @@ def chiedi_stream():
     # rimborsata. PR chat-mai-vuote (collaudo C1 bis, Sonnet D5): conta solo il TESTO. Un widget (calcolatore,
     # file, anteprima del menu, food cost) resta visibile ma non è una risposta: prima il widget del
     # calcolatore bastava e una continuazione senza testo si chiudeva muta.
-    _risposta = {"vera": False}
+    _risposta = {"vera": False, "widget": None}
 
     def sse(d):
         import json as _j
         if d.get("tipo") == "token" and (d.get("delta") or "").strip():
             _risposta["vera"] = True
+        elif d.get("tipo") == "widget" and d.get("widget") in _STRUMENTO_CON_RISULTATO.values():
+            _risposta["widget"] = d.get("widget")     # revisione #877 (P2-2): risultato già sulla pagina
+        elif d.get("tipo") == "nota_risultato":
+            _risposta["risultato_valido"] = True      # file/carta/food cost = la risposta: niente rimborso
         return "data: " + _j.dumps(d, ensure_ascii=False) + "\n\n"
 
     def _fine_senza_risposta(e=None):
@@ -1579,12 +1675,17 @@ def chiedi_stream():
             # che chiede uno strumento non si ripete: il testo lo deve dare la continuazione.
             _giro = {}
             _stop_giri = {"primo": [], "continuazione": []}
+            _passi_cont = []       # revisione #877: passi della catena della continuazione usati
+
+            _testo_primo = []      # revisione #877: il testo del primo giro torna nel turno dell'assistente
 
             def _inoltra(eventi, quale):
                 """Eventi di giro_mai_vuoto → SSE della pagina (testo e stato degli strumenti)."""
                 nonlocal tool_da_eseguire
                 for ev in eventi:
                     if ev["tipo"] == "testo":
+                        if quale == "primo":
+                            _testo_primo.append(ev["delta"] or "")
                         yield sse({"tipo": "token", "delta": ev["delta"]})
                     elif ev["tipo"] == "tool_use" and quale == "primo":
                         tool_da_eseguire = ev
@@ -1592,51 +1693,54 @@ def chiedi_stream():
                             yield sse({"tipo": "collaudo_tool", "name": ev.get("name"), "input": ev.get("input")})
                     elif ev["tipo"] == "tool_inizio" and quale == "primo":
                         yield sse({"tipo": "status", "testo": _status_tool(ev.get("name"))})
+                    elif ev["tipo"] == "riprova":
+                        yield sse({"tipo": "status", "testo": _STATO_RIPROVA.get(lang, _STATO_RIPROVA["it"])})
 
             def _chiusura_senza_testo(stato, quale):
                 """Il giro è finito senza testo vero (anche dopo il secondo tentativo) o con un rifiuto dopo i
                 primi token: evento finale onesto, mai una chiusura muta. Ritorna gli SSE da mandare (vuoto
                 se il giro è a posto)."""
                 _stop_giri[quale] = list(stato.get("stop_reasons") or [])
-                if stato.get("vuoto"):
-                    _d = _errore_risposta_vuota(
-                        _tinfo, lang,
-                        f"/chiedi/stream: {quale} giro senza contenuto due volte, modello={_min}, "
-                        f"stop_reason={'/'.join(str(x) for x in _stop_giri[quale])}"
-                        + (f", strumento={tool_da_eseguire.get('name')}" if tool_da_eseguire else ""),
-                        dopo_strumento=bool(tool_da_eseguire))
-                    # se il primo giro aveva già fatto scorrere del testo prima dello strumento, la pagina
-                    # ha un testo a metà: evento «avviso» (come la risposta interrotta), non «error», così il
-                    # messaggio si vede e quel testo non va nella storia
-                    _tipo = "avviso" if (quale == "continuazione" and _giro.get("mostrato")) else "error"
-                    esito, evento = "risposta_vuota", {"tipo": _tipo, "codice": _d["codice"],
-                                                       "messaggio": _d["messaggio"], "rif": _d["rif"],
-                                                       "quota_rimborsata": _d["quota_rimborsata"]}
-                elif stato.get("interrotto"):
-                    # Revisione interna #875 (P2): il rifiuto è arrivato dopo che il testo era già scorso.
-                    # Niente riprova (il testo è già sulla pagina) e niente chiusura muta: avviso finale.
-                    _d = _avviso_risposta_interrotta(
-                        _tinfo, lang, f"/chiedi/stream: rifiuto dopo i primi token ({quale} giro), modello={_min}")
-                    esito, evento = "risposta_interrotta", {"tipo": "avviso", "codice": _d["codice"],
-                                                            "messaggio": _d["messaggio"], "rif": _d["rif"],
-                                                            "quota_rimborsata": _d["quota_rimborsata"]}
-                else:
+                _nome = tool_da_eseguire.get("name") if tool_da_eseguire else None
+                # una sola decisione per pagina e orchestratore (_fine_giro_chat): errore onesto, avviso se la
+                # pagina ha già un testo a metà (prima dello strumento), nota se il risultato dello strumento
+                # (file, anteprima, food cost) è già sulla pagina, avviso per un rifiuto dopo i primi token
+                _fine = _fine_giro_chat(
+                    stato, quale, _nome, _risposta.get("widget"),
+                    quale == "continuazione" and bool(_giro.get("mostrato")), _tinfo, lang,
+                    f"/chiedi/stream: {quale} giro senza contenuto o interrotto, modello={_min}, "
+                    f"stop_reason={'/'.join(str(x) for x in _stop_giri[quale])}"
+                    + (f", strumento={_nome}" if _nome else ""))
+                if not _fine:
                     return []
+                esito, evento = _fine
                 out = []
                 if _collaudo:
                     out.append(sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
                                     "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
-                                    "stop_reasons": _stop_giri, "esito_server": esito}))
+                                    "stop_reasons": _stop_giri,
+                                    "passi_continuazione": list(_passi_cont), "esito_server": esito}))
                 out.append(sse(evento))
                 return out
 
             def _continuazione(messages2, max_tokens):
-                """Continuazione dopo uno strumento, SENZA tools (niente ricorsione), con la stessa regola del
-                primo giro. Ritorna True se il giro è chiuso con un errore o un avviso già mandati."""
+                """Continuazione dopo uno strumento, SENZA tools (niente ricorsione), con la catena unica di
+                ai_gateway (continuazione, istruzione esplicita, altro modello Anthropic collaudato) e uno stato
+                alla pagina prima di ogni tentativo. Ritorna True se il giro è chiuso con un errore, un avviso
+                o la nota del risultato già mandati."""
                 _cont = {}
                 yield from _inoltra(GW.giro_mai_vuoto(
-                    lambda: _gs(_min, messages2, max_tokens=max_tokens, system=sistema_cache), _cont),
+                    None, _cont,
+                    aperture=GW.aperture_continuazione(
+                        lambda _m, _msgs: _gs(_m, _msgs, max_tokens=max_tokens, system=sistema_cache),
+                        _min, messages2, lang),
+                    riprova_su_eccezione=True, tempo_massimo=GW.TEMPO_MASSIMO_NUOVO_TENTATIVO),
                     "continuazione")
+                _passi_cont[:] = list(_cont.get("passi") or [])
+                if "altro_modello" in _passi_cont and _cont.get("mostrato"):
+                    # il passaggio all'altro modello Anthropic collaudato si dichiara nei metadati
+                    yield sse({"tipo": "meta", "passi_continuazione": list(_passi_cont),
+                               "modello_di_riserva": GW.altro_modello_collaudato(_min)})
                 _fine = _chiusura_senza_testo(_cont, "continuazione")
                 for _x in _fine:
                     yield _x
@@ -1671,13 +1775,8 @@ def chiedi_stream():
                         ris_tool = {"ok": True, "file": f"{titolo}.{ext}", "scaricabile": True}
                     except Exception as _e:
                         ris_tool = {"ok": False, "errore": _testo_errore(_e)}
-                    messages2 = messages + [
-                        {"role": "assistant", "content": [{"type": "tool_use",
-                            "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
-                        {"role": "user", "content": [{"type": "tool_result",
-                            "tool_use_id": tool_da_eseguire["id"],
-                            "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
-                    ]
+                    messages2 = GW.messaggi_dopo_strumento(messages, "".join(_testo_primo), tool_da_eseguire,
+                                                           ris_tool)
                     # continuazione SENZA tools: niente ricorsione, solo una riga di chiusura
                     if (yield from _continuazione(messages2, 500)):
                         return
@@ -1713,13 +1812,8 @@ def chiedi_stream():
                     ris_tool = {"ok": True, "voci_n": len(voci),
                                 "nota": ("anteprima mostrata all'utente; i prezzi sono suggeriti e da "
                                          "verificare; ora l'utente corregge a parole o approva per generare")}
-                    messages2 = messages + [
-                        {"role": "assistant", "content": [{"type": "tool_use",
-                            "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
-                        {"role": "user", "content": [{"type": "tool_result",
-                            "tool_use_id": tool_da_eseguire["id"],
-                            "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
-                    ]
+                    messages2 = GW.messaggi_dopo_strumento(messages, "".join(_testo_primo), tool_da_eseguire,
+                                                           ris_tool)
                     if (yield from _continuazione(messages2, 400)):
                         return
                 elif _tname == "costo_voce":
@@ -1792,13 +1886,8 @@ def chiedi_stream():
                                 "mancanti": n_manc,
                                 "nota": ("food cost reale su peso crudo (calo+scarto applicati); i prezzi "
                                          "mancanti sono dichiarati, mai inventati; fonte dichiarata")}
-                    messages2 = messages + [
-                        {"role": "assistant", "content": [{"type": "tool_use",
-                            "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
-                        {"role": "user", "content": [{"type": "tool_result",
-                            "tool_use_id": tool_da_eseguire["id"],
-                            "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
-                    ]
+                    messages2 = GW.messaggi_dopo_strumento(messages, "".join(_testo_primo), tool_da_eseguire,
+                                                           ris_tool)
                     if (yield from _continuazione(messages2, 500)):
                         return
                 else:
@@ -1806,13 +1895,8 @@ def chiedi_stream():
                     parm = _inp.get("parametri", {})
                     risultato = Motore.esegui(calc, parm)
                     yield sse({"tipo": "widget", "widget": "calcolatore", "calcolo": calc, "dati": risultato})
-                    messages2 = messages + [
-                        {"role": "assistant", "content": [{"type": "tool_use",
-                            "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
-                        {"role": "user", "content": [{"type": "tool_result",
-                            "tool_use_id": tool_da_eseguire["id"],
-                            "content": _j.dumps(risultato, ensure_ascii=False)}]},
-                    ]
+                    messages2 = GW.messaggi_dopo_strumento(messages, "".join(_testo_primo), tool_da_eseguire,
+                                                           risultato)
                     if (yield from _continuazione(messages2, 1400)):
                         return
             if not _risposta["vera"] and not _collaudo:
@@ -1824,7 +1908,8 @@ def chiedi_stream():
             if _collaudo:
                 yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
                            "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
-                           "stop_reasons": _stop_giri, "esito_server": "ok"})
+                           "stop_reasons": _stop_giri, "passi_continuazione": list(_passi_cont),
+                           "esito_server": "ok"})
             yield sse({"tipo": "done"})
         except Exception as e:
             if _collaudo:
@@ -1927,7 +2012,7 @@ def chiedi_stream():
         try:
             yield from _gen_scelto()
         finally:
-            if not _risposta["vera"] and not _collaudo:
+            if not _risposta["vera"] and not _risposta.get("risultato_valido") and not _collaudo:
                 _rimborsa_trial((_tinfo or {}).get("trial_row_id"))
     return Response(stream_with_context(_con_rimborso()), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -1978,6 +2063,7 @@ def nodo():
     cache_key = f"risposta_cache_{lang}"
     _ndata = n["data"] if isinstance(n["data"],dict) else (_cjson.loads(n["data"]) if n["data"] else {})
     risposta = _ndata.get(cache_key) if isinstance(_ndata,dict) else None
+    _nota_nodo = None
     if not risposta:
         # Limitatore AI delle pagine pubbliche (come abbina/quiz/supporto), budget "nodo:".
         # Solo qui, quando l'AI sta per partire: le schede già in cache non consumano nulla.
@@ -1985,7 +2071,10 @@ def nodo():
         _bloccata = limite_ai_rotta("nodo", risposta=None, nota=MSG_TROPPE_RICHIESTE_AI)
         if _bloccata is not None:
             return _bloccata
-        risposta = chiedi_mistral(prompt)
+        _esito_nodo = {}
+        risposta = chiedi_mistral(prompt, esito=_esito_nodo)
+        if risposta and GW.testo_senza_contenuto(risposta):
+            risposta, _esito_nodo["senza_contenuto"] = None, True
         if risposta:
             try:
                 if not isinstance(_ndata,dict): _ndata={}
@@ -1993,6 +2082,10 @@ def nodo():
                 db.execute("UPDATE nodes SET data=? WHERE id=?", (_cjson.dumps(_ndata,ensure_ascii=False), nid))
             except Exception:
                 pass
+        else:
+            # revisione #877 (P2-7): la scheda resta (dati del grafo), al posto del testo AI l'errore onesto
+            # con codice nella «nota» che il frontend già mostra (renderRisp → renderNota); niente in cache
+            _nota_nodo = messaggio_onesto_senza_risposta(_esito_nodo, lang, f"/nodo: nessuna risposta AI per {nid}")
     log_evento("nodo", n["name"],
                fenomeni=[f["name"] for f in contesto["fenomeni"]],
                esito="ok" if risposta else "errore_modello")
@@ -2126,6 +2219,7 @@ def nodo():
         "trovato": [f["name"] for f in contesto["fenomeni"]],
         # niente prompt interno nella risposta pubblica (A-3, collaudo 22/12)
         "risposta": risposta,
+        **({"nota": _nota_nodo["messaggio"], "codice": _nota_nodo["codice"]} if _nota_nodo else {}),
         "connessi": connessi,
         "errori": errori,
         "principi": principi,

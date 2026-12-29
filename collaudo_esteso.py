@@ -32,7 +32,8 @@ MODELLI = ("haiku", "sonnet")
 SEP_CONTESTO = "\n\nCONTESTO DAL GRAFO:\n"
 MAX_TOKENS = 8192            # come /chiedi/stream (prima chiamata)
 MAX_TOKENS_CALCOLA = 1400    # come /chiedi/stream (continuazione dopo «calcola»)
-TENTATIVI_PER_GIRO = 2       # come /chiedi/stream (ai_gateway.giro_mai_vuoto): un secondo tentativo
+TENTATIVI_PER_GIRO = 2       # primo giro come /chiedi/stream (ai_gateway.giro_mai_vuoto): un secondo tentativo;
+                             # la continuazione dopo «calcola» ha la catena di ai_gateway.aperture_continuazione
 
 # ── Intestazione dei valori del grounding ─────────────────────────────────────────────────────
 # Prima di #786 /chiedi/stream usava INTESTAZIONE_PRIMA_786. La PR #786 (correzione del revisore
@@ -483,6 +484,7 @@ def testo_del_giro(r):
 def esegui_domanda(db, voce, modello, variante, chiama=None):
     chiama = chiama or _chiama_modello
     from ai import _TOOLS
+    import ai_gateway as GW
     import motore as Motore
     t0 = time.time()
     rec = {"id": voce["id"], "gruppo": voce.get("gruppo"), "domanda": voce["q"], "variante": variante,
@@ -525,14 +527,27 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
                 ris = Motore.esegui(inp.get("calcolo", ""), inp.get("parametri", {}))
                 calcoli.append(ris)
                 strumenti.append({"nome": nome, "input": inp, "risultato": ris, "eseguito": True})
-                messages2 = messages + [
-                    {"role": "assistant", "content": [{"type": "tool_use", "id": tu.get("id"), "name": tu.get("name"), "input": inp}]},
-                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tu.get("id"),
-                                                  "content": json.dumps(ris, ensure_ascii=False)}]},
-                ]
+                # revisione #877 + titolare 29/12 13:03: come /chiedi/stream, il turno dell'assistente tiene il
+                # testo scritto prima dello strumento (GW.messaggi_dopo_strumento) e la continuazione usa la
+                # catena unica: continuazione, istruzione esplicita, altro modello Anthropic collaudato
+                # (mai GPT). Si registrano passo, stop_reason e modello effettivo di ogni tentativo; un
+                # tentativo che fallisce per rete o 5xx passa al successivo (stop_reason «errore:<tipo>»).
+                messages2 = GW.messaggi_dopo_strumento(messages, testo, tu, ris)
+                m_istr = GW.messaggi_con_istruzione(messages2, rec["lingua"])
+                passi = [("continuazione", rec["modello_richiesto"], messages2),
+                         ("istruzione", rec["modello_richiesto"], m_istr),
+                         ("altro_modello", GW.altro_modello_collaudato(rec["modello_richiesto"]), m_istr)]
                 seguito = ""
-                for _n in range(TENTATIVI_PER_GIRO):
-                    r2 = chiama(rec["modello_richiesto"], messages2, MAX_TOKENS_CALCOLA, system=sistema)
+                rec["passi_continuazione"] = []
+                for passo, mod, msgs in passi:
+                    rec["passi_continuazione"].append(passo)
+                    try:
+                        r2 = chiama(mod, msgs, MAX_TOKENS_CALCOLA, system=sistema)
+                    except Exception as e2:
+                        rec["modelli_effettivi"].append(f"errore:{mod}")
+                        stop_giri["continuazione"].append(f"errore:{type(e2).__name__}")
+                        seguito = ""
+                        continue
                     rec["modelli_effettivi"].append(r2.get("model", ""))
                     stop_giri["continuazione"].append(r2.get("stop_reason"))
                     seguito = testo_del_giro(r2)

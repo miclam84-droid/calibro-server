@@ -6569,10 +6569,18 @@ def chat_multimodale():
             if nome_sch: sys_ctx = f"L'utente sta guardando: {nome_sch}. "
         prompt = (f"Sei Matter, assistente scientifico del mestiere di cucina/bar. {sys_ctx}"
                   f"Rispondi in modo concreto e operativo, da collega esperto al banco, alla domanda: {domanda}")
+        # revisione #877 (P2-7): niente testo finto («(errore nel motore chat)») al posto della risposta e
+        # nessuna risposta vuota: l'errore onesto unico della chat, col codice di riferimento
+        _esito_mm = {}
         try:
-            risposta = GW.route_chat(prompt)
+            risposta = GW.route_chat(prompt, esito=_esito_mm)
         except Exception:
-            risposta = "(errore nel motore chat)"
+            risposta = None
+        if GW.testo_senza_contenuto(risposta):
+            from routes.chat import messaggio_onesto_senza_risposta
+            _d = messaggio_onesto_senza_risposta(_esito_mm, "it", "/v1/chat-multimodale: nessuna risposta AI")
+            return jsonify({"errore": _d["codice"], **_d, "domanda_ricostruita": domanda,
+                            "foto_lette": n_foto}), 503
         return jsonify({"risposta": risposta, "domanda_ricostruita": domanda, "foto_lette": n_foto})
     except Exception as e:
         return jsonify({"errore":_testo_errore(e)}), 500
