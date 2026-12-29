@@ -1,5 +1,6 @@
 """Strumento admin di COLLAUDO ESTESO della chat con l'AI vera (Q3+Q4, revisore 19/12/2026).
-Fa girare le domande di un insieme autorizzato (data/collaudo_esteso_domande.json) su Haiku o Sonnet,
+Fa girare le domande di un insieme autorizzato (data/collaudo_esteso_domande.json) su Haiku o Sonnet (i modelli
+della chat) o, per il collaudo COMPARATIVO (titolare 29/12 14:40, solo qui), su Opus 5.5 o Fable 5.2,
 con le istruzioni «attuale» o «candidata» (PR #786), e restituisce per ogni risposta prompt, grounding,
 risposta, modello e controllo dei numeri.
 - Protetto dalla chiave admin, accettata SOLO dall'header X-Admin-Secret.
@@ -19,7 +20,8 @@ import collaudo_esteso as C
 
 bp_collaudo_esteso = Blueprint("collaudo_esteso", __name__)
 DOMANDE_FILE = Path(__file__).resolve().parent.parent / "data" / "collaudo_esteso_domande.json"
-MAX_PER_CHIAMATA = 2      # ogni domanda può chiedere fino a due chiamate al modello (calcola)
+MAX_PER_CHIAMATA = 2      # domande per chiamata; ognuna fino a ai_gateway.CHIAMATE_MASSIME_PER_DOMANDA (5) chiamate al
+                          # modello: 2 nel primo giro + 3 nella continuazione dopo «calcola»
 
 
 def _domande():

@@ -72,9 +72,8 @@ def assembla_contesto_scienza(db, domanda, lingua="it", device_id=""):
         _gnd = grounding_per_richiesta(domanda, "")
         if _gnd:
             grounding_note = list(_gnd[:6])
-            # Stessa intestazione della chat (PR #786): una sola costante, in routes/chat.py.
-            prompt = prompt + ("\n\n" + RC.INTESTAZIONE_GROUNDING + "\n"
-                               + "\n".join(f"- {g}" for g in grounding_note) + "\n")
+            # Stesso blocco della chat (PR #786; PR chat-mai-vuote: voci di sicurezza a parte), in routes/chat.py.
+            prompt = prompt + RC.blocco_grounding(grounding_note)
     except Exception:
         pass
 
@@ -137,6 +136,8 @@ def flusso_scienza(ctx):
     device_id = (ctx.get("device_id") or "")[:80]
     storico = ctx.get("storico", [])
     pro = bool(ctx.get("pro"))  # fascia: Pro -> Sonnet, gratis -> Haiku
+    # revisione #877: cosa ha già visto la pagina (testo vero, widget di risultato), per la fine del giro
+    _vis = {"testo": False, "testo_primo": False, "widget": None}
     try:
         import ai_gateway as GW
         import motore as Motore
@@ -178,17 +179,78 @@ def flusso_scienza(ctx):
 
         yield {"tipo": "status", "testo": _st("Elaboro la risposta…", "Working on the answer…", "Elaboro la respuesta…")}
         tool_da_eseguire = None
+
+        # PR chat-mai-vuote: stessa funzione unica della pagina (ai_gateway.giro_mai_vuoto) per il primo
+        # giro e per ogni continuazione dopo uno strumento: testo trattenuto finché è vero, un secondo
+        # tentativo, poi l'errore onesto (codice di riferimento; il rimborso lo fa la rotta, che vede che
+        # non è arrivato testo). Un widget non è una risposta.
+        # Revisione interna #877 (P2-3): la fine del giro la decide la STESSA funzione della pagina
+        # (routes.chat._fine_giro_chat): con testo già mandato l'evento è «avviso» (la pagina non salva il
+        # testo a metà come risposta completa), non «error»; un rifiuto dopo i primi token dà l'avviso di
+        # risposta interrotta; dopo un file, un'anteprima o un food cost già mostrati, la nota del risultato.
+        _testo_primo = []      # revisione #877: il testo del primo giro torna nel turno dell'assistente
+
+        _stati = {}            # stato di giro_mai_vuoto per giro ("primo", "continuazione")
+
+        def _giro(apri, quale, aperture=None):
+            nonlocal tool_da_eseguire
+            from routes.chat import _STATO_RIPROVA, _STRUMENTO_CON_RISULTATO, _fine_giro_chat
+            stato = _stati.setdefault(quale, {})
+            _k = ({"aperture": aperture, "riprova_su_eccezione": True} if aperture else {})
+            if quale == "continuazione":
+                _k["tempo_massimo"] = GW.TEMPO_MASSIMO_NUOVO_TENTATIVO
+            try:
+                for ev in GW.giro_mai_vuoto(apri, stato, **_k):
+                    if ev["tipo"] == "testo":
+                        if quale == "primo":
+                            _testo_primo.append(ev.get("delta") or "")
+                        if (ev.get("delta") or "").strip():
+                            _vis["testo"] = True
+                            if quale == "primo":
+                                _vis["testo_primo"] = True
+                        yield {"tipo": "token", "delta": ev["delta"]}
+                    elif ev["tipo"] == "tool_inizio" and quale == "primo":
+                        yield {"tipo": "status", "testo": _status_tool(ev.get("name"))}
+                    elif ev["tipo"] == "tool_use" and quale == "primo":
+                        tool_da_eseguire = ev
+                    elif ev["tipo"] == "riprova":
+                        yield {"tipo": "status", "testo": _STATO_RIPROVA.get(lingua, _STATO_RIPROVA["it"])}
+            except Exception as _ec:
+                _w = _STRUMENTO_CON_RISULTATO.get((tool_da_eseguire or {}).get("name"))
+                if quale != "continuazione" or not _w or _w != _vis["widget"] or stato.get("mostrato"):
+                    raise
+                stato.update(vuoto=True, errore=_ec, stop_reasons=[f"errore:{type(_ec).__name__}"])
+            # revisione #877, secondo giro (P2 della verifica): il passaggio all'altro modello Anthropic collaudato
+            # si dichiara anche dall'orchestratore, come nella pagina (evento «meta»)
+            _passi = list(stato.get("passi") or [])
+            if "altro_modello" in _passi and not stato.get("vuoto"):
+                _base = _min if quale == "primo" else GW.modello_del_giro(_min, _stati.get("primo"))
+                yield {"tipo": "meta", ("passi_primo_giro" if quale == "primo" else "passi_continuazione"): _passi,
+                       "modello_di_riserva": GW.altro_modello_collaudato(_base)}
+            _nome = tool_da_eseguire.get("name") if tool_da_eseguire else None
+            _fine = _fine_giro_chat(
+                stato, quale, _nome, _vis["widget"], quale == "continuazione" and _vis["testo_primo"], None,
+                lingua, f"orchestratore: {quale} giro senza contenuto o interrotto, modello={_min}, "
+                        f"stop_reason={'/'.join(str(x) for x in stato.get('stop_reasons') or [])}"
+                        + (f", strumento={_nome}" if _nome else ""))
+            if _fine:
+                yield _fine[1]
+                return True
+            return False
+
+        def _continuazione(messages2, max_tokens):
+            # stessa catena della pagina: continuazione, istruzione esplicita, altro modello Anthropic collaudato
+            return (yield from _giro(None, "continuazione", aperture=GW.aperture_continuazione(
+                lambda _m, _msgs: stream_fn(_m, _msgs, max_tokens=max_tokens, system=sistema_cache),
+                GW.modello_del_giro(_min, _stati.get("primo")), messages2, lingua)))
+
         # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la
         # tabella come JSON del tool-call (altrimenti troncato, output vuoto).
-        for ev in stream_fn(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
-            if ev["tipo"] == "testo":
-                yield {"tipo": "token", "delta": ev["delta"]}
-            elif ev["tipo"] == "tool_inizio":
-                yield {"tipo": "status", "testo": _status_tool(ev.get("name"))}
-            elif ev["tipo"] == "tool_use":
-                tool_da_eseguire = ev
-            elif ev["tipo"] == "stop":
-                break
+        # Decisione del titolare (29/12 14:40): ordine unico anche nel primo giro (modello del piano, poi l'altro
+        # modello Anthropic collaudato, per una risposta senza contenuto o per un errore di rete), come la pagina.
+        if (yield from _giro(None, "primo", aperture=GW.aperture_primo_giro(
+                lambda _m: stream_fn(_m, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache), _min))):
+            return
 
         if tool_da_eseguire:
             _tname = tool_da_eseguire.get("name") or "calcola"
@@ -203,23 +265,16 @@ def flusso_scienza(ctx):
                 try:
                     buf, mime, ext = GF.genera(tipo, titolo, contenuto)
                     fid = salva_file_temporaneo(f"{_slug(titolo)}.{ext}", mime, buf.getvalue())
+                    _vis["widget"] = "download"
                     yield {"tipo": "widget", "widget": "download", "id": fid,
                            "nome": f"{_slug(titolo)}.{ext}", "etichetta": titolo, "formato": ext}
                     ris_tool = {"ok": True, "file": f"{titolo}.{ext}", "scaricabile": True}
                 except Exception as _e:
                     ris_tool = {"ok": False, "errore": _testo_errore(_e)}
-                messages2 = messages + [
-                    {"role": "assistant", "content": [{"type": "tool_use",
-                        "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
-                    {"role": "user", "content": [{"type": "tool_result",
-                        "tool_use_id": tool_da_eseguire["id"],
-                        "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
-                ]
-                for ev in stream_fn(_min, messages2, max_tokens=500, system=sistema_cache):
-                    if ev["tipo"] == "testo":
-                        yield {"tipo": "token", "delta": ev["delta"]}
-                    elif ev["tipo"] == "stop":
-                        break
+                messages2 = GW.messaggi_dopo_strumento(messages, "".join(_testo_primo), tool_da_eseguire,
+                                                       ris_tool)
+                if (yield from _continuazione(messages2, 500)):
+                    return
             elif _tname == "componi_menu":
                 # Carta come ANTEPRIMA editabile (non genera il file). Mirror della pagina.
                 _voci_in = _inp.get("voci") or []
@@ -241,22 +296,15 @@ def flusso_scienza(ctx):
                 dati_menu = {"titolo": (str(_inp.get("titolo") or "Menu")).strip()[:120],
                              "locale": (str(_inp.get("locale") or "")).strip()[:120],
                              "template": _tpl, "accent": _acc, "voci": voci, "prezzi": "stima"}
+                _vis["widget"] = "menu_anteprima"
                 yield {"tipo": "widget", "widget": "menu_anteprima", "dati": dati_menu}
                 ris_tool = {"ok": True, "voci_n": len(voci),
                             "nota": ("anteprima mostrata all'utente; i prezzi sono suggeriti e da "
                                      "verificare; ora l'utente corregge a parole o approva per generare")}
-                messages2 = messages + [
-                    {"role": "assistant", "content": [{"type": "tool_use",
-                        "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
-                    {"role": "user", "content": [{"type": "tool_result",
-                        "tool_use_id": tool_da_eseguire["id"],
-                        "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
-                ]
-                for ev in stream_fn(_min, messages2, max_tokens=400, system=sistema_cache):
-                    if ev["tipo"] == "testo":
-                        yield {"tipo": "token", "delta": ev["delta"]}
-                    elif ev["tipo"] == "stop":
-                        break
+                messages2 = GW.messaggi_dopo_strumento(messages, "".join(_testo_primo), tool_da_eseguire,
+                                                       ris_tool)
+                if (yield from _continuazione(messages2, 400)):
+                    return
             elif _tname == "costo_voce":
                 # FOOD COST REALE (peso crudo: calo+scarto -> prezzi tuo>grafo>ISMEA). Mirror pagina.
                 try:
@@ -316,6 +364,7 @@ def flusso_scienza(ctx):
                               "prezzo_vendita": _fc.get("prezzo_vendita"),
                               "n_tuo": n_tuo, "n_stima": n_stima, "n_mancanti": n_manc,
                               "fonte": fonte_txt}
+                _vis["widget"] = "costo_voce"
                 yield {"tipo": "widget", "widget": "costo_voce", "dati": dati_costo}
                 ris_tool = {"ok": True, "costo_totale": _fc.get("costo_totale"),
                             "food_cost_perc": _fc.get("food_cost_perc"),
@@ -323,35 +372,19 @@ def flusso_scienza(ctx):
                             "mancanti": n_manc,
                             "nota": ("food cost reale su peso crudo (calo+scarto applicati); i prezzi "
                                      "mancanti sono dichiarati, mai inventati; fonte dichiarata")}
-                messages2 = messages + [
-                    {"role": "assistant", "content": [{"type": "tool_use",
-                        "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
-                    {"role": "user", "content": [{"type": "tool_result",
-                        "tool_use_id": tool_da_eseguire["id"],
-                        "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
-                ]
-                for ev in stream_fn(_min, messages2, max_tokens=500, system=sistema_cache):
-                    if ev["tipo"] == "testo":
-                        yield {"tipo": "token", "delta": ev["delta"]}
-                    elif ev["tipo"] == "stop":
-                        break
+                messages2 = GW.messaggi_dopo_strumento(messages, "".join(_testo_primo), tool_da_eseguire,
+                                                       ris_tool)
+                if (yield from _continuazione(messages2, 500)):
+                    return
             else:
                 calc = _inp.get("calcolo", "")
                 parm = _inp.get("parametri", {})
                 risultato = Motore.esegui(calc, parm)
                 yield {"tipo": "widget", "widget": "calcolatore", "calcolo": calc, "dati": risultato}
-                messages2 = messages + [
-                    {"role": "assistant", "content": [{"type": "tool_use",
-                        "id": tool_da_eseguire["id"], "name": tool_da_eseguire["name"], "input": _inp}]},
-                    {"role": "user", "content": [{"type": "tool_result",
-                        "tool_use_id": tool_da_eseguire["id"],
-                        "content": _json.dumps(risultato, ensure_ascii=False)}]},
-                ]
-                for ev in stream_fn(_min, messages2, max_tokens=1400, system=sistema_cache):
-                    if ev["tipo"] == "testo":
-                        yield {"tipo": "token", "delta": ev["delta"]}
-                    elif ev["tipo"] == "stop":
-                        break
+                messages2 = GW.messaggi_dopo_strumento(messages, "".join(_testo_primo), tool_da_eseguire,
+                                                       risultato)
+                if (yield from _continuazione(messages2, 1400)):
+                    return
 
         if fen_ids:
             yield {"tipo": "widget", "widget": "fenomeno", "id": fen_ids[0]}
@@ -360,6 +393,14 @@ def flusso_scienza(ctx):
         # L'utente ha chiuso la connessione: chiusura pulita, nessun errore propagato.
         return
     except Exception as e:
+        if _vis["testo"]:
+            # revisione #877 (P2-3): il testo è già sulla pagina e si interrompe: «avviso» (la pagina lo
+            # mostra e non salva il testo a metà come risposta completa), non «error»
+            from routes.chat import _avviso_risposta_interrotta
+            _d = _avviso_risposta_interrotta(None, lingua, f"orchestratore: errore dopo i primi token: {e!r}")
+            yield {"tipo": "avviso", "codice": _d["codice"], "messaggio": _d["messaggio"], "rif": _d["rif"],
+                   "quota_rimborsata": _d["quota_rimborsata"]}
+            return
         yield {"tipo": "error", "messaggio": _testo_errore(e)}
 
 
@@ -406,7 +447,7 @@ def ad_navigazione(ctx, accumulato=None):
     return {"testo": "", "tokens": 0, "meta": {"nessuna_guida": True}}
 
 
-# ── GENERALE — avvolge route_chat (Sonnet→gpt-4o-mini, no web) ─────────────────
+# ── GENERALE — avvolge route_chat (modello del piano → altro modello Anthropic, mai GPT, no web) ──────
 # Revisione #786 (secondo giro, 28/12): prima la domanda arrivava al modello NUDA, senza istruzioni.
 # Ci finiscono le domande non di mestiere ma anche ogni domanda che il classificatore non riconosce
 # (ripiego «generale» e «_default»): ora porta le istruzioni minime ai.ISTRUZIONI_GENERALE nella
@@ -425,8 +466,12 @@ def ad_generale(ctx, accumulato=None):
                 history.append({"role": "user", "content": _h["q"]})
                 history.append({"role": "assistant", "content": _h["r"]})
     chat_fn = ctx.get("_chat_fn") or GW.route_chat
+    # Decisione del titolare (29/12 14:40): ordine unico della chat, solo Anthropic — modello del piano (Pro →
+    # Sonnet, altrimenti Haiku), poi l'altro modello collaudato (dentro route_chat), mai GPT.
+    _piano = (ctx.get("identita") or {}).get("piano")
+    _k = {"modello": GW._MODEL_SONNET if _piano == "pro" else GW._MODEL_HAIKU} if chat_fn is GW.route_chat else {}
     try:
-        out = chat_fn(domanda, history=history, sistema=sistema)
+        out = chat_fn(domanda, history=history, sistema=sistema, **_k)
         if not out:
             return {"testo": "", "tokens": 0, "errore": "risposta_vuota"}
         return {"testo": out, "tokens": 0}
@@ -434,12 +479,20 @@ def ad_generale(ctx, accumulato=None):
         return {"testo": "", "tokens": 0, "errore": _testo_errore(e)}
 
 
-# ── WEB — avvolge _ricerca_web_openai (OpenAI Responses + web_search_preview) ──
+# ── WEB — ricerca sul web: SPENTA per l'utente ──────────────────────────────────
+# Decisione del titolare (29/12 14:40): nessun testo per l'utente da GPT. La ricerca web passava da OpenAI
+# (Responses + web_search_preview, gpt-4o-mini): in produzione ora non parte; ad_web risponde vuoto con
+# l'errore «ricerca_web_spenta» e chi chiama ripiega sul banco (Claude), come già faceva per un web muto.
+# Il gancio _web_fn resta per i test e per l'autodiagnosi admin. Ricerca web con Claude: passo separato,
+# dopo un collaudo.
+RICERCA_WEB_SPENTA = "ricerca_web_spenta"
+
+
 def ad_web(ctx, accumulato=None):
     domanda = (ctx.get("domanda") or "").strip()
     web_fn = ctx.get("_web_fn")
     if web_fn is None:
-        from routes.admin import _ricerca_web_openai as web_fn
+        return {"testo": "", "tokens": 0, "errore": RICERCA_WEB_SPENTA}
     testo, err = web_fn(domanda, "gpt-4o-mini")
     if err:
         return {"testo": testo or "", "tokens": 0, "errore": _testo_errore(err, contesto="ad_web")}

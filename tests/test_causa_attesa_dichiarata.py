@@ -18,7 +18,9 @@ def _timeout_ai_diagnosi():
     inizio = api.index("def diagnosi_interattiva(")
     fine = api.index("\n@bp.route(", inizio)
     corpo = api[inizio:fine]
-    trovati = re.findall(r"urlopen\(\s*rq\s*,\s*timeout\s*=\s*(\d+)\s*\)", corpo)
+    # #877 secondo giro (titolare 29/12 14:40, niente GPT): la chiamata AI è ai_gateway.route_fast (Haiku → Sonnet)
+    # con tempo_totale = l'attesa dichiarata; prima era urlopen(rq, timeout=40) verso GPT-4o-mini
+    trovati = re.findall(r"route_fast\([^)]*tempo_totale\s*=\s*(\d+)\s*\)", corpo)
     assert len(trovati) == 1, "attesa una sola chiamata AI con timeout in /v1/diagnosi: " + str(trovati)
     return int(trovati[0])
 

@@ -8,12 +8,19 @@ Principio: ogni provider ha un adapter dedicato.
 Aggiungere Gemini/Grok/Llama = 1 adapter, zero modifiche applicative.
 
 Route disponibili:
-  route_chat()        → Claude Sonnet 4.6  (ragionamento, chat F&B con tool-calling)
-  route_fast()        → Haiku 4.5 → Mistral (quiz, traduzioni, task rapidi)
-  route_embeddings()  → OpenAI text-embedding-3-small (ricerca semantica)
-  route_stt()         → OpenAI Whisper gpt-4o-mini-transcribe (voce al banco)
-  route_vision()      → OpenAI Vision gpt-4o-mini (foto schede tecniche)
-  route_moderation()  → OpenAI Moderation (filtra contenuti)
+  route_chat()        → modello Anthropic del piano → l'altro modello Anthropic collaudato (chat F&B con tool-calling)
+  route_fast()        → Haiku → Sonnet (quiz, traduzioni, task rapidi)
+  route_quality()     → Sonnet → Haiku (generazioni con JSON affidabile)
+  route_embeddings()  → OpenAI text-embedding-3-small (ricerca semantica: non scrive testo per l'utente)
+  route_stt()         → OpenAI Whisper (trascrizione della voce: non scrive testo per l'utente)
+  route_vision()      → OpenAI Vision gpt-4o-mini (lettura foto delle schede: DA SPOSTARE su Claude dopo un
+                        collaudo con foto vere, passo separato), ripiego Claude Haiku
+  route_moderation()  → OpenAI Moderation (filtra contenuti: non scrive testo per l'utente)
+
+DECISIONE DEL TITOLARE (29/12 14:40): nessun testo mostrato all'utente viene da GPT o da altri fornitori non
+collaudati (Mistral, Gemini). Gli adattatori _gpt_chat, _mistral_call e _gemini_call restano SOLO per gli
+strumenti admin (routes/admin.py, routes/admin_migrazioni.py): tests/test_nessun_gpt_per_l_utente.py fallisce
+se una funzione che produce testo per l'utente può chiamarli.
 
 Logging centralizzato: ogni chiamata logga provider, modello, latenza, costo stimato.
 """
@@ -35,12 +42,13 @@ _GEMINI_URL     = "https://generativelanguage.googleapis.com/v1beta/models"
 _MODEL_SONNET   = "claude-sonnet-5-5"
 _MODEL_OPUS     = "claude-opus-5-5"     # premium, per ragionamento ambiguo ad alta posta (diagnosi)
 _MODEL_HAIKU    = "claude-haiku-5-5"    # 10x piu economico di 4.5 e migliore, per task rapidi
+_MODEL_FABLE    = "claude-fable-5-2"    # solo collaudo comparativo admin (collaudo_esteso), mai agli utenti
 _MODEL_MISTRAL  = "mistral-small-latest"
 _MODEL_GEMINI   = "gemini-2.5-flash"
 _MODEL_EMBED    = "text-embedding-3-small"
 _MODEL_WHISPER  = "whisper-1"
 _MODEL_VISION   = "gpt-4o-mini"
-_MODEL_GPT_CHAT = "gpt-4o-mini"   # chat economica per domande semplici (routing)
+_MODEL_GPT_CHAT = "gpt-4o-mini"   # solo strumenti admin (mai testo per l'utente: vedi l'intestazione)
 _MODEL_MODERAT  = "omni-moderation-latest"
 
 # Costi stimati per MTok (USD) — per logging
@@ -48,6 +56,7 @@ _COSTS = {
     _MODEL_SONNET:  {"in": 2.00,  "out": 10.00},   # Sonnet 5.5 (era loggato a 3/15 del vecchio 4.5)
     _MODEL_OPUS:    {"in": 4.00,  "out": 20.00},    # Opus 5.5
     _MODEL_HAIKU:   {"in": 0.10,  "out": 0.50},     # Haiku 5.5 (era 1/5 del vecchio 4.5)
+    _MODEL_FABLE:   {"in": 8.00,  "out": 40.00},    # Fable 5.2 (solo collaudo comparativo admin)
     _MODEL_MISTRAL: {"in": 0.10,  "out": 0.30},
     _MODEL_EMBED:   {"in": 0.02,  "out": 0.00},
     _MODEL_VISION:  {"in": 0.15,  "out": 0.60},
@@ -120,6 +129,37 @@ def _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd,
         pass
 
 
+# ── Avviso al titolare quando la chat resta senza risposta (decisione del titolare, 29/12 14:40) ─────────
+# Ordine unico della chat: modello del piano → l'altro modello Anthropic collaudato → errore onesto con
+# rimborso + AVVISO al titolare. L'avviso usa i registri che esistono già nel progetto, senza dati dell'utente
+# (né la domanda né il testo: solo codice, modelli e nomi delle eccezioni):
+# - riga di log «[AVVISO-TITOLARE] codice=… rif=…» ed errori_interni.registra (log protetto + Sentry, che
+#   avvisa il titolare quando è configurato);
+# - una riga in ai_usage_log con route «avviso:<codice>»: il contatore si legge da /admin/costi-ai
+#   (campo «avvisi_titolare»).
+AVVISO_MODELLI_NON_RAGGIUNGIBILI = "chat_modelli_non_raggiungibili"   # tutti i tentativi: rete, timeout, 5xx
+AVVISO_SENZA_RISPOSTA = "chat_senza_risposta"                         # almeno un modello ha risposto senza testo
+ROUTE_AVVISO = "avviso:"
+
+
+def avvisa_titolare(codice, dettaglio=""):
+    """Registra l'avviso al titolare (vedi sopra). Non solleva mai: ritorna il codice di riferimento o None."""
+    try:
+        from errori_interni import nuovo_rif, registra, ripulisci
+        rif = nuovo_rif()
+        dett = ripulisci(dettaglio, 300)
+        print(f"[AVVISO-TITOLARE] codice={codice} rif={rif} {dett}", flush=True)
+        registra(RuntimeError(f"[AVVISO-TITOLARE] {codice}: {dett}"), rif, "avviso al titolare: " + codice)
+        _log_db("matter", "-", ROUTE_AVVISO + codice, 0, 0, 0, 0, f"rif={rif} {dett}")
+        return rif
+    except Exception:
+        return None
+
+
+# Orologio della chat (monotono). Un solo punto, così i test del limite dei 100 s lo possono sostituire.
+_orologio = time.monotonic
+
+
 # ── Sanitize output ──────────────────────────────────────────────────────────
 # ── Risposte senza contenuto (collaudo C1 del 29/12, correzione 2) ──────────────────────────────
 # Su una domanda innocua il modello ha restituito solo «<reasoning>» con stop_reason «refusal», e la
@@ -135,10 +175,34 @@ _MARCATORE = re.compile(r"</?\s*(?:" + "|".join(MARCATORI_DEL_MODELLO) + r")\b[^
 _STOP_RIFIUTO = "refusal"
 
 
+# PR chat-mai-vuote (collaudo C1 bis del 29/12, Sonnet Q4: «continua ad======= arrivare»): una fila di
+# cinque o più «=» attaccata a una lettera, in mezzo al testo, è un residuo del modello e si toglie. Non
+# tocca le righe fatte solo di «=» (sotto un titolo o come separatore: non sono attaccate a una lettera),
+# né formule e confronti («a = b», «==»: meno di cinque), né le tabelle (che usano «|» e «-»).
+_UGUALI_SPURI = re.compile(r"(?<=[^\W\d_])={5,}")
+# Revisione interna #877 (P2-6): fra DUE lettere la fila diventa uno spazio («ad=======arrivare» → «ad
+# arrivare», non «adarrivare»); dentro un blocco di codice ``` non si tocca niente («TOTAL========»).
+# Revisione interna #877, secondo giro (P2 della verifica): anche fra una lettera e una CIFRA la fila diventa
+# uno spazio («ad=====5» → «ad 5», non «ad5»).
+_UGUALI_TRA_LETTERE = re.compile(r"(?<=[^\W\d_])={5,}(?=[^\W_])")
+_RECINTO_CODICE = "```"
+
+
+def _togli_uguali(testo, in_codice=False):
+    """(testo senza le file di «=» spurie fuori dai blocchi di codice ```, stato «dentro un blocco» alla fine).
+    `in_codice`: il testo comincia dentro un blocco (lo stream lo porta da un pezzo all'altro)."""
+    parti = testo.split(_RECINTO_CODICE)
+    out = []
+    for i, parte in enumerate(parti):
+        dentro = in_codice != (i % 2 == 1)
+        out.append(parte if dentro else _UGUALI_SPURI.sub("", _UGUALI_TRA_LETTERE.sub(" ", parte)))
+    return _RECINTO_CODICE.join(out), in_codice != ((len(parti) - 1) % 2 == 1)
+
+
 def togli_marcatori(testo):
-    """Il testo senza i marcatori del modello (elenco chiuso MARCATORI_DEL_MODELLO); il resto, compresi
-    «<pH>» o «<4,6», resta com'è."""
-    return _MARCATORE.sub("", testo) if isinstance(testo, str) else testo
+    """Il testo senza i marcatori del modello (elenco chiuso MARCATORI_DEL_MODELLO) e senza le file di
+    «=» spurie (_UGUALI_SPURI, fuori dai blocchi di codice); il resto, compresi «<pH>» o «<4,6», resta com'è."""
+    return _togli_uguali(_MARCATORE.sub("", testo))[0] if isinstance(testo, str) else testo
 
 
 def testo_senza_contenuto(testo):
@@ -146,6 +210,260 @@ def testo_senza_contenuto(testo):
     if not isinstance(testo, str):
         return True
     return not re.search(r"[^\W_]", togli_marcatori(testo))
+
+
+# ── Nessun giro della chat senza testo vero (PR chat-mai-vuote, collaudo C1 bis del 29/12) ─────────
+# Sonnet D5: il primo giro ha chiamato «calcola», la continuazione dopo il risultato è tornata senza testo e
+# l'utente avrebbe visto solo il widget del calcolatore. La #875 tratteneva il testo e riprovava solo nel
+# primo giro senza strumenti. Ora OGNI giro dello stream (primo giro e continuazione dopo qualunque
+# strumento) passa da giro_mai_vuoto: il testo si trattiene finché ha CARATTERI_PRIMA_DI_MOSTRARE lettere o
+# cifre vere (marcatori esclusi); un giro che finisce senza contenuto (vuoto, solo marcatori, rifiuto) non
+# mostra niente e si ripete UNA volta; se resta senza contenuto, lo stato lo dice e chi chiama manda
+# l'errore onesto (codice di riferimento, quota rimborsata). Un widget non è una risposta.
+CARATTERI_PRIMA_DI_MOSTRARE = 40
+_CONTENUTO = re.compile(r"[^\W_]")
+
+
+class _FiltroUguali:
+    """Toglie le file di «=» spurie anche quando arrivano spezzate fra due pezzi dello stream: una coda di
+    «=» in fondo a un pezzo si trattiene finché arriva il pezzo dopo (o la fine del giro)."""
+
+    def __init__(self):
+        self.coda = ""
+        self.prec = ""
+        self.in_codice = False
+
+    def passa(self, pezzo, fine=False):
+        testo = self.coda + (pezzo or "")
+        self.coda = ""
+        if not fine:
+            # si trattengono anche gli apici inversi in coda: un recinto ``` può arrivare spezzato
+            m = re.search(r"[=`]+$", testo)
+            if m:
+                self.coda, testo = testo[m.start():], testo[:m.start()]
+        out, self.in_codice = _togli_uguali(self.prec + testo, self.in_codice)
+        out = out[len(self.prec):]
+        if out:
+            self.prec = out[-1]
+        return out
+
+
+def giro_trattenuto(eventi, stato, soglia=CARATTERI_PRIMA_DI_MOSTRARE):
+    """Un giro del modello. `eventi`: gli eventi di _anthropic_stream (testo, tool_inizio, tool_use, stop).
+    Restituisce gli stessi eventi, ma il testo come {"tipo": "testo", "delta"} solo quando è vero: trattenuto
+    finché ha `soglia` lettere o cifre (marcatori esclusi), poi scorre; una risposta breve ma vera si mostra
+    intera alla fine; senza contenuto, o con un rifiuto prima della soglia, non si mostra niente. L'evento
+    «stop» non si restituisce: lo stop_reason va in stato["stop"]. stato["mostrato"]: è uscito testo vero;
+    stato["tool"]: il modello ha chiesto uno strumento. Se il giro si interrompe con un'eccezione, il testo
+    vero già arrivato si mostra e l'eccezione prosegue."""
+    stato["mostrato"] = False
+    stato["stop"] = None
+    stato.setdefault("tool", False)
+    filtro = _FiltroUguali()
+    trattenuto = []
+    try:
+        for ev in eventi:
+            tipo = ev.get("tipo")
+            if tipo == "testo":
+                if stato["mostrato"]:
+                    out = filtro.passa(ev.get("delta") or "")
+                    if out:
+                        yield {"tipo": "testo", "delta": out}
+                    continue
+                trattenuto.append(ev.get("delta") or "")
+                pulito = _MARCATORE.sub("", "".join(trattenuto)).lstrip()
+                if len(_CONTENUTO.findall(pulito)) >= soglia:
+                    stato["mostrato"] = True
+                    trattenuto.clear()
+                    out = filtro.passa(pulito)
+                    if out:
+                        yield {"tipo": "testo", "delta": out}
+            elif tipo == "stop":
+                stato["stop"] = ev.get("stop_reason")
+                break
+            else:
+                if tipo == "tool_use":
+                    stato["tool"] = True
+                yield ev
+    except Exception:
+        resto = "".join(trattenuto)
+        if not stato["mostrato"] and not testo_senza_contenuto(resto):
+            stato["mostrato"] = True
+            yield {"tipo": "testo", "delta": filtro.passa(_MARCATORE.sub("", resto).strip(), fine=True)}
+        elif stato["mostrato"]:
+            coda = filtro.passa("", fine=True)
+            if coda:
+                yield {"tipo": "testo", "delta": coda}
+        raise
+    resto = "".join(trattenuto)
+    if not stato["mostrato"] and stato["stop"] != _STOP_RIFIUTO and not testo_senza_contenuto(resto):
+        stato["mostrato"] = True                       # risposta breve ma vera: si mostra intera
+        yield {"tipo": "testo", "delta": filtro.passa(_MARCATORE.sub("", resto).strip(), fine=True)}
+    elif stato["mostrato"]:
+        coda = filtro.passa("", fine=True)
+        if coda:
+            yield {"tipo": "testo", "delta": coda}
+
+
+# ── Continuazione dopo uno strumento: la spiegazione deve arrivare (titolare, 29/12 13:03) ─────────────
+# Causa alla radice di D5 (Sonnet, «calcola» → continuazione senza testo), trovata nel codice:
+# 1) il secondo tentativo della PR rimandava al modello GLI STESSI messaggi. La guida Anthropic sulle risposte
+#    vuote con end_turn dopo un tool_result dice che così non serve (il modello ha già deciso che il turno è
+#    finito) e indica un messaggio utente nuovo che chieda di continuare;
+# 2) lo stream (e l'orchestratore) ricostruivano il messaggio dell'assistente col solo tool_use, perdendo il
+#    testo che il modello aveva scritto prima dello strumento (route_chat lo teneva): messaggi_dopo_strumento;
+# 3) nessuna regola diceva che dopo il risultato di uno strumento la risposta va scritta comunque, e il
+#    risultato di «calcola» contiene già «spiegazione» e «interpretazione» (ai.REGOLA_DOPO_STRUMENTO).
+# Lo stop_reason della continuazione di D5 non era registrato: la causa esatta di quella chiamata non è
+# provata; ora si registra (stato["stop_reasons"], collaudo «stop_reasons» e «modelli_effettivi»).
+# Catena UNICA per pagina, orchestratore, /chiedi e collaudo: (1) continuazione normale; (2) stessi messaggi
+# più ISTRUZIONE_CONTINUAZIONE come ultimo messaggio utente, senza strumenti; (3) la stessa richiesta all'ALTRO
+# modello Anthropic già collaudato (Haiku ↔ Sonnet). Mai GPT né altri fornitori. Un tentativo nuovo parte solo
+# entro TEMPO_MASSIMO_NUOVO_TENTATIVO secondi dall'inizio della continuazione (sotto il timeout di 120 s dei
+# worker per il silenzio: la pagina riceve uno stato prima di ogni tentativo). Solo se falliscono tutti, chi
+# chiama manda l'errore onesto (calcola) o la riga onesta sotto il risultato (file, carta, food cost).
+ISTRUZIONE_CONTINUAZIONE = {
+    "it": "Scrivi ora la risposta per l'utente usando il risultato qui sopra: cosa significa, cosa fare al banco.",
+    "en": "Now write the answer for the user using the result above: what it means, what to do at the bench.",
+    "es": "Escribe ahora la respuesta para el usuario usando el resultado de arriba: qué significa, qué hacer "
+          "en el banco.",
+}
+TEMPO_MASSIMO_NUOVO_TENTATIVO = 100
+PASSI_CONTINUAZIONE = ("continuazione", "istruzione", "altro_modello")
+
+
+def altro_modello_collaudato(modello):
+    """L'altro modello Anthropic già collaudato per la chat: Haiku se il giro era Sonnet, Sonnet altrimenti."""
+    return _MODEL_HAIKU if modello == _MODEL_SONNET else _MODEL_SONNET
+
+
+# Decisione del titolare (29/12 14:40): ordine UNICO della chat, anche nel primo giro. Prima il primo giro dello
+# stream ripeteva lo stesso modello dopo una risposta senza contenuto e, per un errore di rete, chiudeva subito
+# (lo stream) o passava a GPT-4o-mini (/chiedi, /nodo, foto, multimodale, assistente generale). Ora: modello del
+# piano, poi l'altro modello Anthropic collaudato (per una risposta senza contenuto O per un errore di rete,
+# timeout o 5xx), poi l'errore onesto. Mai GPT né altri fornitori.
+PASSI_PRIMO_GIRO = ("primo", "altro_modello")
+# Caso peggiore di chiamate al modello per UNA domanda della chat (stream, /chiedi, orchestratore, collaudo
+# esteso): 2 nel primo giro (modello del piano + altro modello) + 3 nella continuazione dopo uno strumento
+# (continuazione, istruzione esplicita, altro modello) = 5. Un tentativo nuovo della continuazione parte solo
+# entro TEMPO_MASSIMO_NUOVO_TENTATIVO secondi dal suo inizio.
+CHIAMATE_MASSIME_PER_DOMANDA = len(PASSI_PRIMO_GIRO) + len(PASSI_CONTINUAZIONE)
+
+
+def aperture_primo_giro(apri, modello):
+    """I due tentativi del primo giro come [(passo, apri_giro)]: il modello del piano, poi l'altro modello
+    Anthropic collaudato. `apri(modello)` apre la chiamata in streaming (con gli strumenti)."""
+    altro = altro_modello_collaudato(modello)
+    return [("primo", lambda: apri(modello)), ("altro_modello", lambda: apri(altro))]
+
+
+def modello_del_giro(modello, stato):
+    """Il modello che ha davvero risposto al giro (stato di giro_mai_vuoto): l'altro modello se l'ultimo passo
+    è stato «altro_modello», altrimenti `modello`. La continuazione parte da lì."""
+    passi = (stato or {}).get("passi") or []
+    return altro_modello_collaudato(modello) if passi and passi[-1] == "altro_modello" else modello
+
+
+def messaggi_dopo_strumento(messages, testo_prima, tool_use, risultato):
+    """I messaggi della continuazione: il turno dell'assistente com'era (il testo scritto prima dello strumento,
+    se c'è, e il tool_use), poi il SOLO tool_result (nessun testo dopo il risultato: la guida Anthropic dice
+    che insegna al modello a chiudere il turno). `risultato`: dizionario o testo."""
+    contenuto = []
+    if isinstance(testo_prima, str) and testo_prima.strip():
+        contenuto.append({"type": "text", "text": testo_prima.strip()})
+    contenuto.append({"type": "tool_use", "id": tool_use.get("id"), "name": tool_use.get("name"),
+                      "input": tool_use.get("input") or {}})
+    return list(messages) + [
+        {"role": "assistant", "content": contenuto},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_use.get("id"),
+                                      "content": risultato if isinstance(risultato, str)
+                                      else json.dumps(risultato, ensure_ascii=False)}]},
+    ]
+
+
+def messaggi_con_istruzione(messages2, lingua="it"):
+    """I messaggi della continuazione più l'istruzione esplicita come ultimo messaggio utente."""
+    return list(messages2) + [{"role": "user", "content": ISTRUZIONE_CONTINUAZIONE.get(
+        lingua, ISTRUZIONE_CONTINUAZIONE["it"])}]
+
+
+def aperture_continuazione(apri, modello, messages2, lingua="it"):
+    """I tre tentativi della continuazione come [(passo, apri_giro)]. `apri(modello, messaggi)` apre una
+    chiamata in streaming SENZA strumenti e ne restituisce gli eventi."""
+    m_istr = messaggi_con_istruzione(messages2, lingua)
+    altro = altro_modello_collaudato(modello)
+    return [("continuazione", lambda: apri(modello, messages2)),
+            ("istruzione", lambda: apri(modello, m_istr)),
+            ("altro_modello", lambda: apri(altro, m_istr))]
+
+
+def giro_mai_vuoto(apri_giro, stato, tentativi=2, soglia=CARATTERI_PRIMA_DI_MOSTRARE, aperture=None,
+                   riprova_su_eccezione=False, tempo_massimo=None, orologio=time.monotonic):
+    """Funzione UNICA per ogni giro della chat in streaming (primo giro e continuazione dopo uno
+    strumento). `apri_giro()` apre una nuova chiamata al modello e ne restituisce gli eventi. Si ripete
+    finché arriva testo vero o uno strumento, al massimo `tentativi` volte (2 = un secondo tentativo).
+    `aperture`: in alternativa, [(passo, apri_giro)] un'apertura diversa per tentativo (la continuazione:
+    aperture_continuazione). `riprova_su_eccezione`: un tentativo che solleva (rete, timeout, 5xx) senza
+    testo mostrato passa al successivo (tutti Anthropic). `tempo_massimo`: secondi dall'inizio oltre i quali
+    non parte un tentativo nuovo.
+    Fra un tentativo e l'altro restituisce {"tipo": "riprova", "tentativo": n} (chi chiama lo inoltra come
+    stato alla pagina). Dopo un giro senza contenuto, un tentativo che solleva un'eccezione non esce:
+    stato["errore"] (P1 della #877: mai un altro fornitore).
+    Alla fine: stato["mostrato"] (testo vero uscito), stato["tool"], stato["stop"] (ultimo stop_reason),
+    stato["stop_reasons"] (uno per tentativo), stato["passi"] (passo di ogni tentativo), stato["tentativi"],
+    stato["vuoto"] (nessun testo vero e nessuno strumento: chi chiama manda l'errore onesto) e
+    stato["interrotto"] (testo uscito e poi un rifiuto: chi chiama manda l'avviso di risposta interrotta)."""
+    if aperture is None:
+        aperture = [(f"tentativo_{i}", apri_giro) for i in range(1, max(1, tentativi) + 1)]
+    stato["stop_reasons"] = []
+    stato["passi"] = []
+    stato["tool"] = False
+    stato["errore"] = None
+    stato["mostrato"] = False
+    inizio = orologio()
+    n = 0
+    for n, (passo, apri) in enumerate(aperture, start=1):
+        stato["passi"].append(passo)
+        try:
+            yield from giro_trattenuto(apri(), stato, soglia)
+        except Exception as e:
+            # Revisione interna #877 (P1, regola di classe come la #875): dopo un giro senza contenuto
+            # (vuoto, solo marcatori, rifiuto) un tentativo che fallisce per rete, timeout o 5xx NON porta
+            # altrove: o il tentativo successivo della stessa catena Anthropic, o l'errore onesto. Al primo
+            # tentativo di un primo giro, o con testo già mostrato, l'eccezione prosegue come prima.
+            if stato["mostrato"] or stato["tool"] or (n == 1 and not riprova_su_eccezione):
+                raise
+            stato["errore"] = e
+            stato["stop"] = None
+            stato["stop_reasons"].append(f"errore:{type(e).__name__}")
+            print(f"[CHAT] tentativo {n} ({passo}) fallito ({type(e).__name__}): nessun altro fornitore",
+                  flush=True)
+            if not riprova_su_eccezione:
+                break
+        else:
+            stato["stop_reasons"].append(stato["stop"])
+            if stato["mostrato"] or stato["tool"]:
+                break
+        if n < len(aperture):
+            if tempo_massimo is not None and orologio() - inizio >= tempo_massimo:
+                print(f"[CHAT] tempo massimo della continuazione superato: niente tentativo {n + 1}", flush=True)
+                break
+            print(f"[CHAT] giro senza contenuto (stop_reason={stato['stop']}): tentativo {n + 1}", flush=True)
+            # Revisione interna #877 (P2-4): un evento per la pagina prima del nuovo tentativo, così il suo
+            # timer di silenzio (75 s) riparte e non fa scattare il ripiego su /chiedi, che rifarebbe tutto.
+            yield {"tipo": "riprova", "tentativo": n + 1}
+    stato["tentativi"] = n
+    stato["vuoto"] = not stato["mostrato"] and not stato["tool"]
+    stato["interrotto"] = stato["mostrato"] and stato["stop"] == _STOP_RIFIUTO
+    # decisione del titolare (29/12 14:40): tutti i tentativi falliti per rete/timeout/5xx = nessun modello
+    # raggiungibile (chi chiama dice «servizio non disponibile»); in ogni caso, catena esaurita senza testo =
+    # avviso al titolare (registro errori + contatore in /admin/costi-ai)
+    stato["tutti_errori"] = bool(stato["vuoto"] and stato["stop_reasons"]
+                                 and all(str(x).startswith("errore:") for x in stato["stop_reasons"]))
+    if stato["vuoto"]:
+        avvisa_titolare(AVVISO_MODELLI_NON_RAGGIUNGIBILI if stato["tutti_errori"] else AVVISO_SENZA_RISPOSTA,
+                        "giro della chat in streaming senza testo: passi=" + "/".join(stato["passi"])
+                        + " stop_reason=" + "/".join(str(x) for x in stato["stop_reasons"]))
 
 
 def _sanitize(text):
@@ -507,8 +825,8 @@ def _openai_call(endpoint, payload, timeout=30):
 # ── ROUTE PUBBLICHE ───────────────────────────────────────────────────────────
 
 def _gpt_chat(prompt, history=None, max_tokens=1500, sistema=None):
-    """Chat via GPT-4o mini (economico). Per domande semplici senza tool.
-    sistema: istruzioni di sistema (solo dal percorso «generale», vedi route_chat). Ritorna testo o None."""
+    """Chat via GPT-4o mini. SOLO strumenti admin (routes/admin.py, routes/admin_migrazioni.py): mai testo per
+    l'utente (decisione del titolare, 29/12 14:40; tests/test_nessun_gpt_per_l_utente.py). Ritorna testo o None."""
     messages = [{"role": "system", "content": sistema}] if sistema else []
     if history:
         for h in history[-6:]:
@@ -531,47 +849,35 @@ def _gpt_chat(prompt, history=None, max_tokens=1500, sistema=None):
         return None
 
 
-def _serve_tool(prompt):
-    """Decide se una domanda ha bisogno del tool-calling (grafo/calcolo) o è
-    informativa semplice. Semplice → modello economico. Complessa → Sonnet+tool.
-    Segnale: presenza di unità di misura, numeri, o verbi operativi di calcolo."""
-    p = (prompt or "").lower()
-    # unità di misura e simboli che indicano una domanda operativa/quantitativa
-    segnali = ["°c", "°", "ph", "brix", "abv", "%", "grammi", " g ", "ml", " kg",
-               "bar", "tds", "so2", "aw", "titolabil", "densità", "rapporto",
-               "quanto", "calcola", "dose", "dosaggio", "resa", "percentuale",
-               "temperatura", "quantità", "proporzion"]
-    return any(s in p for s in segnali)
-
-
-def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esito=None, ripiego=True):
+def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esito=None, ripiego=True,
+               lingua="it"):
     """
-    Route principale per la chat F&B.
-    Provider: Claude Sonnet 4.6 con tool-calling → fallback Mistral.
-    modello (PR chiedi-token): il modello Anthropic del PIANO di chi chiede (Pro → Sonnet,
-    gratuito → Haiku). None = come prima (Sonnet), per i chiamanti che non riguardano un piano.
-    Gestisce automaticamente il ciclo tool_use → tool_result → risposta finale.
+    Route principale per la chat F&B, SOLO Anthropic (decisione del titolare, 29/12 14:40).
+    Ordine unico: il modello del PIANO (`modello`: Pro → Sonnet, gratuito/prova → Haiku; None = Sonnet, per i
+    chiamanti che non riguardano un piano) → l'altro modello Anthropic collaudato (Haiku ↔ Sonnet) → None, e
+    chi chiama dà l'errore onesto. Mai GPT né altri fornitori, in nessun caso: prima una domanda «semplice»
+    (senza unità di misura) andava PRIMA a GPT-4o-mini, e un errore di rete di Claude ripiegava su GPT.
+    Il passaggio all'altro modello vale sia per un errore (rete, timeout, 5xx) sia per una risposta senza
+    contenuto (rifiuto, vuota, solo marcatori). Se il modello chiede uno strumento, lo strumento si esegue e la
+    continuazione ha la catena unica (continuazione, istruzione esplicita, altro modello), che parte dal modello
+    che ha chiesto lo strumento. Caso peggiore: CHIAMATE_MASSIME_PER_DOMANDA chiamate (2 + 3).
 
     Args:
         prompt: stringa del prompt completo (system + contesto + domanda)
         tools: lista tool definitions (per il motore deterministico)
         history: lista di dict {"role","content"} per mini-history
-        sistema: istruzioni di sistema esplicite (adattatori.ad_generale, revisione #786 del 28/12),
-            per un prompt che non contiene «CONTESTO DAL GRAFO:». None = come prima.
-        esito: dizionario facoltativo (collaudo C1, correzione 2). Se il modello ha risposto ma senza
-            contenuto (rifiuto, testo vuoto o solo marcatori) ci scrive esito["senza_contenuto"] = True,
-            così chi chiama distingue «il modello non ha dato una risposta» da «servizio giù».
-        ripiego: False = nessuna chiamata a GPT-4o-mini, nemmeno per un errore di rete (lo usa /chiedi
-            per la riprova dopo un rifiuto: la riprova è solo di Claude).
-
-    Ripiego su GPT (revisione interna #875, P1-1): SOLO quando la chiamata a Claude fallisce (rete,
-    servizio, chiave: eccezione). Dopo un RIFIUTO o una risposta senza contenuto Claude ha risposto:
-    niente GPT (un rifiuto non si aggira con un modello non collaudato), si restituisce None con
-    esito["senza_contenuto"] = True e chi chiama decide (in /chiedi: una riprova di Claude, poi l'errore
-    onesto, come lo stream). Su master GPT partiva anche dopo una risposta vuota di Claude.
+        sistema: istruzioni di sistema esplicite (adattatori.ad_generale), per un prompt che non contiene
+            «CONTESTO DAL GRAFO:». None = come prima.
+        esito: dizionario facoltativo che chi chiama legge: esito["senza_contenuto"] (un modello ha risposto ma
+            senza contenuto), esito["ai_non_disponibile"] (nessun modello raggiungibile), esito["continuazione"]
+            e esito["stop_continuazione"] (catena dopo lo strumento), esito["modelli_effettivi"] (OGNI modello
+            chiamato, in ordine: primo giro e continuazione).
+        ripiego: False = solo il modello indicato, senza l'altro modello Anthropic (nessuno lo usa più nella
+            chat: resta per chi vuole una sola chiamata).
 
     Returns:
-        str: testo della risposta, sanitizzato
+        str: testo della risposta, sanitizzato; None se nessun modello ha dato testo vero (con l'avviso al
+        titolare già registrato).
     """
     import motore as Motore
 
@@ -591,168 +897,163 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
         messages.extend(history[-6:])  # max 3 scambi precedenti
     messages.append({"role": "user", "content": _prompt_msg})
 
-    # ── ROUTING PER DIFFICOLTÀ ──────────────────────────────────────────────
-    # Domanda semplice/informativa (nessuna unità di misura, nessun calcolo):
-    # prova prima GPT-4o mini (30-50x più economico di Sonnet). Se fallisce o
-    # torna vuoto, cade su Sonnet. Le domande operative saltano questo e vanno
-    # direttamente a Sonnet con tool-calling (dove la qualità conta).
-    if ripiego and not _serve_tool(prompt):
-        out = _gpt_chat(prompt, history=history, max_tokens=1500, sistema=sistema)
-        if out:
-            return _sanitize(out)
-        print("[GW] GPT vuoto su domanda semplice → provo Sonnet", flush=True)
+    def _registra_modello(m):
+        if isinstance(esito, dict):
+            esito.setdefault("modelli_effettivi", []).append(m)
 
     _mod = modello or _MODEL_SONNET
-    # Tentativo 1: Sonnet (o il modello del piano) con tool-calling (domande operative o fallback)
-    try:
-        data, _ = _anthropic_call(
-            _mod, messages,
-            max_tokens=1500, temperature=0,
-            tools=tools, system=_system_cache
-        )
-
-        # Rifiuto del modello (collaudo C1, correzione 2): il testo che l'accompagna («<reasoning>»…)
-        # non è una risposta e non si restituisce; come una risposta vuota, e SENZA ripiego su GPT.
+    _modelli_primo = [_mod, altro_modello_collaudato(_mod)] if ripiego else [_mod]
+    _stop_primo = []
+    for _m in _modelli_primo:
+        _registra_modello(_m)
+        try:
+            data, _ = _anthropic_call(_m, messages, max_tokens=1500, temperature=0, tools=tools,
+                                      system=_system_cache)
+        except Exception as e:
+            print(f"[GW] {_m}: primo giro fallito ({type(e).__name__}): provo l'altro modello Anthropic, mai GPT",
+                  flush=True)
+            _stop_primo.append(f"errore:{type(e).__name__}")
+            continue
+        _stop_primo.append(data.get("stop_reason"))
+        # Rifiuto del modello (collaudo C1, correzione 2): il testo che l'accompagna («<reasoning>»…) non è una
+        # risposta e non si restituisce; come una risposta vuota.
         if data.get("stop_reason") == _STOP_RIFIUTO:
-            print(f"[GW] {_mod}: stop_reason={_STOP_RIFIUTO}, testo scartato", flush=True)
+            print(f"[GW] {_m}: stop_reason={_STOP_RIFIUTO}, testo scartato", flush=True)
             data = {"content": []}
-
-        # gestione tool_use
-        testo = []
-        tool_results = []
-        for block in data.get("content", []):
-            if block.get("type") == "text":
-                testo.append(block.get("text", ""))
-            elif block.get("type") == "tool_use":
-                tool_id = block.get("id", "")
-                tool_input = block.get("input", {})
-                risultato = Motore.esegui(
-                    tool_input.get("calcolo", ""),
-                    tool_input.get("parametri", {})
-                )
-                tool_results.append({
-                    "type": "tool_result",
-                    "tool_use_id": tool_id,
-                    "content": json.dumps(risultato, ensure_ascii=False)
-                })
-
-        # secondo giro se c'era un tool call
-        if tool_results:
-            messages2 = messages + [
-                {"role": "assistant", "content": data.get("content", [])},
-                {"role": "user", "content": tool_results}
-            ]
-            data2, _ = _anthropic_call(
-                _mod, messages2,
-                max_tokens=1500, temperature=0, system=_system_cache
-            )
-            out = "" if data2.get("stop_reason") == _STOP_RIFIUTO else "".join(
-                b.get("text", "") for b in data2.get("content", [])
-                if b.get("type") == "text"
-            )
-        else:
-            out = "".join(testo)
-
+        testo = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
+        usi = [b for b in data.get("content", []) if b.get("type") == "tool_use"]
+        if usi:
+            return _continuazione_route_chat(Motore, data, usi, messages, _m, _system_cache, lingua, esito,
+                                             _registra_modello)
+        out = "".join(testo)
         if out and not testo_senza_contenuto(out):
             return _sanitize(out)
-        # Claude ha risposto, ma senza contenuto o con un rifiuto: niente GPT (P1-1 della #875).
-        print(f"[GW] {_mod}: risposta senza contenuto, nessun ripiego su GPT", flush=True)
-        if isinstance(esito, dict):
-            esito["senza_contenuto"] = True
-        return None
+        print(f"[GW] {_m}: risposta senza contenuto (primo giro)", flush=True)
 
-    except Exception as e:
-        import traceback
-        print(f"[GW] Sonnet fallito: {e}", flush=True)
-        print(f"[GW] Sonnet traceback: {traceback.format_exc()[-500:]}", flush=True)
-
-    if not ripiego:
-        return None
-
-    # Fallback 1: GPT-4o mini (economico, quasi sempre disponibile)
-    try:
-        out = _gpt_chat(prompt, history=history, sistema=sistema)
-        if out:
-            print("[GW] fallback GPT ok", flush=True)
-            return _sanitize(out)
-    except Exception as e:
-        print(f"[GW] GPT fallback fallito: {e}", flush=True)
-
-    # Mistral e Gemini RIMOSSI dalla catena: chiavi revocate (richiedono fatturazione).
-    # Sonnet (primario) + GPT-4o-mini (sopra) coprono la chat. Gli adapter _mistral_call/
-    # _gemini_call restano nel file: se si attiva la fatturazione basta riagganciarli qui.
+    # Nessun testo vero dal primo giro: niente GPT. Chi chiama dà l'errore onesto (con rimborso).
+    tutti_errori = all(str(x).startswith("errore:") for x in _stop_primo)
+    if isinstance(esito, dict):
+        esito["ai_non_disponibile" if tutti_errori else "senza_contenuto"] = True
+    avvisa_titolare(AVVISO_MODELLI_NON_RAGGIUNGIBILI if tutti_errori else AVVISO_SENZA_RISPOSTA,
+                    "route_chat primo giro senza testo: modelli=" + "/".join(_modelli_primo)
+                    + " stop_reason=" + "/".join(str(x) for x in _stop_primo))
     return None
 
 
-def route_fast(prompt, max_tokens=600, temperature=0):
+def _continuazione_route_chat(Motore, data, usi, messages, modello, system, lingua, esito, registra_modello):
+    """Esegue gli strumenti chiesti nel primo giro di route_chat e fa la continuazione con la catena unica
+    (come lo stream, aperture_continuazione): continuazione normale, poi con l'istruzione esplicita, poi l'altro
+    modello Anthropic collaudato. Un tentativo nuovo parte solo entro TEMPO_MASSIMO_NUOVO_TENTATIVO secondi
+    dall'inizio della continuazione (_orologio). Un errore dello strumento o della rete non porta MAI a un altro
+    fornitore: None con esito["senza_contenuto"] (chi chiama dà l'errore onesto)."""
+    if isinstance(esito, dict):
+        esito["continuazione"] = True
+    try:
+        tool_results = []
+        for block in usi:
+            tool_input = block.get("input", {})
+            risultato = Motore.esegui(tool_input.get("calcolo", ""), tool_input.get("parametri", {}))
+            tool_results.append({"type": "tool_result", "tool_use_id": block.get("id", ""),
+                                 "content": json.dumps(risultato, ensure_ascii=False)})
+    except Exception as e:
+        print(f"[GW] {modello}: strumento fallito ({type(e).__name__}): nessun altro fornitore", flush=True)
+        if isinstance(esito, dict):
+            esito["senza_contenuto"] = True
+            esito.setdefault("stop_continuazione", []).append(f"errore_strumento:{type(e).__name__}")
+        avvisa_titolare(AVVISO_SENZA_RISPOSTA, f"route_chat: strumento fallito ({type(e).__name__}), "
+                                               f"modello={modello}")
+        return None
+    messages2 = messages + [
+        {"role": "assistant", "content": data.get("content", [])},
+        {"role": "user", "content": tool_results},
+    ]
+    # esito["stop_continuazione"]: gli stop_reason; esito["modelli_effettivi"]: i modelli chiamati.
+    out = ""
+    _stop = []
+    _inizio = _orologio()
+    _m_istr = messaggi_con_istruzione(messages2, lingua)
+    _passi = [(modello, messages2), (modello, _m_istr), (altro_modello_collaudato(modello), _m_istr)]
+    for _n, (_m, _msgs) in enumerate(_passi):
+        if _n and _orologio() - _inizio >= TEMPO_MASSIMO_NUOVO_TENTATIVO:
+            print(f"[GW] continuazione: tempo massimo superato, niente tentativo {_n + 1}", flush=True)
+            break
+        registra_modello(_m)
+        try:
+            data2, _ = _anthropic_call(_m, _msgs, max_tokens=1500, temperature=0, system=system)
+        except Exception as _ec:
+            print(f"[GW] {_m}: continuazione fallita (tentativo {_n + 1}): {type(_ec).__name__}", flush=True)
+            _stop.append(f"errore:{type(_ec).__name__}")
+            if isinstance(esito, dict):
+                esito.setdefault("stop_continuazione", []).append(f"errore:{type(_ec).__name__}")
+            out = ""
+            continue
+        out = "" if data2.get("stop_reason") == _STOP_RIFIUTO else "".join(
+            b.get("text", "") for b in data2.get("content", []) if b.get("type") == "text")
+        _stop.append(data2.get("stop_reason"))
+        if isinstance(esito, dict):
+            esito.setdefault("stop_continuazione", []).append(data2.get("stop_reason"))
+        if out and not testo_senza_contenuto(out):
+            return _sanitize(out)
+        print(f"[GW] {_m}: continuazione dopo lo strumento senza contenuto (tentativo {_n + 1})", flush=True)
+    print(f"[GW] {modello}: continuazione senza contenuto, nessun altro fornitore", flush=True)
+    if isinstance(esito, dict):
+        esito["senza_contenuto"] = True
+    avvisa_titolare(AVVISO_MODELLI_NON_RAGGIUNGIBILI if _stop and all(str(x).startswith("errore:") for x in _stop)
+                    else AVVISO_SENZA_RISPOSTA,
+                    f"route_chat: continuazione dopo lo strumento senza testo, modello={modello}, "
+                    f"stop_reason={'/'.join(str(x) for x in _stop)}")
+    return None
+
+
+def _testo_anthropic(modelli, prompt, max_tokens, temperature, nome, tempo_totale=None):
+    """Una chiamata per modello, nell'ordine, finché arriva testo; None se nessuno risponde. Solo Anthropic.
+    `tempo_totale`: secondi in tutto per l'insieme dei tentativi (una pagina che dichiara un'attesa massima, come
+    Causa con «fino a 40 secondi»): ogni chiamata ha come timeout il tempo che resta, e sotto i 5 s non parte un
+    tentativo nuovo. None = timeout normale di ogni chiamata."""
+    inizio = _orologio()
+    for m in modelli:
+        k = {}
+        if tempo_totale is not None:
+            resto = tempo_totale - (_orologio() - inizio)
+            if resto < 5:
+                print(f"[GW] {nome}: tempo totale ({tempo_totale} s) esaurito, niente {m}", flush=True)
+                break
+            k["timeout"] = resto
+        try:
+            data, _ = _anthropic_call(m, [{"role": "user", "content": prompt}],
+                                      max_tokens=max_tokens, temperature=temperature, **k)
+            out = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+            if out:
+                return _sanitize(out)
+        except Exception as e:
+            print(f"[GW] {nome} {m} fallito: {type(e).__name__}", flush=True)
+    return None
+
+
+def route_fast(prompt, max_tokens=600, temperature=0, tempo_totale=None):
     """
-    Route per task rapidi e a basso costo.
-    Provider: Haiku 4.5 con retry → fallback Mistral.
+    Route per task rapidi e a basso costo: Haiku → Sonnet, mai GPT (decisione del titolare, 29/12 14:40:
+    i testi che l'utente vede, come traduzioni e nomi, non vengono da fornitori non collaudati).
     Usa per: quiz, traduzioni, classificazioni, entity extraction.
     temperature: 0 per task deterministici, >0 per task creativi (naming).
 
     Returns:
-        str: testo della risposta
+        str: testo della risposta; None se nessun modello risponde (chi chiama gestisce, come prima)
+    tempo_totale: vedi _testo_anthropic (None = come prima).
     """
-    # Tentativo Haiku con retry
-    for attempt in range(2):
-        try:
-            messages = [{"role": "user", "content": prompt}]
-            data, _ = _anthropic_call(
-                _MODEL_HAIKU, messages,
-                max_tokens=max_tokens, temperature=temperature
-            )
-            out = "".join(
-                b.get("text", "") for b in data.get("content", [])
-                if b.get("type") == "text"
-            )
-            if out:
-                return _sanitize(out)
-        except Exception as e:
-            print(f"[GW] Haiku attempt {attempt+1} fallito: {e}", flush=True)
-            if attempt == 0:
-                time.sleep(2)
-
-    # Fallback GPT-4o-mini (OpenAI, live). Mistral rimosso: chiave revocata (serve fatturazione).
-    try:
-        out = _gpt_chat(prompt, max_tokens=max_tokens)
-        return _sanitize(out) if out else None
-    except Exception as e:
-        print(f"[GW] route_fast GPT fallito: {e}", flush=True)
-        return None
+    return _testo_anthropic((_MODEL_HAIKU, _MODEL_SONNET), prompt, max_tokens, temperature, "route_fast",
+                            tempo_totale)
 
 
 def route_quality(prompt, max_tokens=600, temperature=0):
     """Route per generazioni che richiedono qualità/JSON affidabile (es. quiz didattici).
-    Provider: Sonnet (JSON pulito, molto più affidabile di Haiku) → fallback Haiku.
-    Usa quando la struttura dell'output conta più del costo (generazione una-tantum)."""
-    for attempt in range(2):
-        try:
-            messages = [{"role": "user", "content": prompt}]
-            data, _ = _anthropic_call(
-                _MODEL_SONNET, messages,
-                max_tokens=max_tokens, temperature=temperature
-            )
-            out = "".join(
-                b.get("text", "") for b in data.get("content", [])
-                if b.get("type") == "text"
-            )
-            if out:
-                return _sanitize(out)
-        except Exception as e:
-            print(f"[GW] Sonnet quality attempt {attempt+1} fallito: {e}", flush=True)
-            if attempt == 0:
-                time.sleep(2)
-    # fallback Haiku
-    return route_fast(prompt, max_tokens=max_tokens, temperature=temperature)
+    Provider: Sonnet (JSON più affidabile) → Haiku, mai GPT. None se nessuno risponde."""
+    return _testo_anthropic((_MODEL_SONNET, _MODEL_HAIKU), prompt, max_tokens, temperature, "route_quality")
 
 
 def route_free(prompt, max_tokens=600):
-    """Compiti economici/non critici (es. completamento abbinamenti).
-    Storicamente Mistral free → Gemini free, entrambi ora spenti (chiavi revocate,
-    richiedono fatturazione). Ripuntato su route_fast (Haiku → GPT-4o-mini): il costo
-    è trascurabile e il servizio è sempre disponibile. Gli adapter Mistral/Gemini
-    restano nel file: se si attiva la fatturazione basta riagganciarli."""
+    """Compiti economici/non critici (es. completamento abbinamenti): come route_fast (Haiku → Sonnet), mai
+    GPT, Mistral o Gemini."""
     return route_fast(prompt, max_tokens=max_tokens)
 
 
@@ -967,9 +1268,6 @@ def compat_haiku_raw(prompt, max_tokens=600):
 
 
 def compat_mistral_raw(prompt, max_tokens=None):
-    """Alias diretto a Mistral — compatibilità con _mistral_raw()."""
-    try:
-        out, _ = _mistral_call(prompt, max_tokens=max_tokens)
-        return _sanitize(out) if out else None
-    except Exception:
-        return None
+    """Nome storico (_mistral_raw): ora route_fast (Haiku → Sonnet). Mistral non scrive testo per l'utente
+    (decisione del titolare, 29/12 14:40)."""
+    return route_fast(prompt, max_tokens=max_tokens or 600)

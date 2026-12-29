@@ -340,7 +340,15 @@ def pubbliche(monkeypatch):
         stato["ai"] += 1
         return _RispostaOpenAI({"choices": [{"message": {"content": "{}"}}], "usage": {}})
 
+    def anthropic(model, messages, **k):
+        stato["ai"] += 1
+        return {"content": [{"type": "text", "text": "{}"}], "stop_reason": "end_turn"}, 0
+
     monkeypatch.setenv("OPENAI_API_KEY", "chiave-finta")
+    # #877 secondo giro (titolare 29/12 14:40): diagnosi, composer e Galileo non usano più GPT-4o-mini via urlopen
+    # ma il gateway Anthropic (route_fast / route_chat): chiave Anthropic finta e chiamata finta contata lì
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "chiave-finta")
+    monkeypatch.setattr(ai_gateway, "_anthropic_call", anthropic)
     # dalla PR «chiusura bypass AI» (B1) Galileo è spento per default: qui si prova il limitatore
     # della rotta ACCESA (test dello spegnimento in test_chiusura_bypass_ai.py)
     monkeypatch.setenv("ASSISTENTE_GALILEO_ATTIVO", "1")

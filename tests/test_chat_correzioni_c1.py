@@ -158,9 +158,10 @@ def test_regole_nuove_nella_mappa_di_parita(lang):
 def test_lunghezza_delle_istruzioni_sotto_controllo():
     """Misurata il 29/12: IT 12.862 → 15.037 caratteri, EN 9.011 → 11.148, ES 9.157 → 11.366. Dopo la
     revisione interna #875 (regole 12 e 14 riscritte, precedenza della nota HACCP): IT 16.291, EN 12.416,
-    ES 12.673. Tetto largo, per accorgersi di una crescita non voluta."""
-    assert len(_istruzioni("it")) < 17000
-    assert len(_istruzioni("en")) < 13000 and len(_istruzioni("es")) < 13000
+    ES 12.673. PR chat-mai-vuote (regola 15 tempo × temperatura, riga «nei riferimenti di Matter»): IT 17.900,
+    EN 13.927, ES 14.302. Tetto largo, per accorgersi di una crescita non voluta."""
+    assert len(_istruzioni("it")) < 18600
+    assert len(_istruzioni("en")) < 14600 and len(_istruzioni("es")) < 14900
 
 
 # ═════════════════════════ 3. correzioni di miti nelle guide di dominio ═════════════════════════
@@ -414,4 +415,6 @@ def test_chiedi_servizio_giu_resta_ai_non_disponibile_senza_nuovo_tentativo(a, m
         raise ValueError("servizio finto giù")
     monkeypatch.setattr(GW, "_anthropic_call", rotta)
     st, d = _chiedi(a)
-    assert st == 503 and d["codice"] == "ai_non_disponibile" and len(chiamate) == 1
+    # #877 secondo giro (titolare 29/12 14:40): prima dell'errore, l'altro modello Anthropic collaudato (prima
+    # una sola chiamata, poi GPT nel gateway); nessun nuovo tentativo di /chiedi oltre a quello del gateway
+    assert st == 503 and d["codice"] == "ai_non_disponibile" and chiamate == [GW._MODEL_HAIKU, GW._MODEL_SONNET]

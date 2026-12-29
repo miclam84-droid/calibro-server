@@ -109,7 +109,12 @@ DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 # correzioni di miti delle guide nell'impronta (era 02ed6a94…).
 # 29/12, revisione interna #875: regole 12 e 14 riscritte, precedenza della nota HACCP, mito dello shake
 # «1–2 minuti» (era 39e737ae…).
-IMPRONTA_Q3Q4 = "532773d40db3365484355eea12eda843872369c0fa98721194294280dfb7f049"
+# 29/12, PR chat-mai-vuote: regola 15 (tempo × temperatura su alimento a rischio, colore della carne), riga
+# «nei riferimenti di Matter», intestazione dei riferimenti di sicurezza del grounding (era 532773d4…).
+# 29/12, revisione interna #877: regola 15 con latticini e riso cotto, riga «nei riferimenti di Matter» che
+# non zittisce la fonte, regola «dopo il risultato di uno strumento», cornice della ricetta salvata o no
+# (era d3aec169…).
+IMPRONTA_Q3Q4 = "6b10be246bf850e5b70e85a9b625f4d052c3e32273bdb3bf93280e76195243fe"
 
 
 def _senza_data(testo):

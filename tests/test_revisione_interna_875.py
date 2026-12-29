@@ -85,16 +85,31 @@ def test_gateway_dopo_rifiuto_o_risposta_vuota_niente_gpt(monkeypatch, gpt_attiv
     esito = {}
     assert GW.route_chat(PROMPT_OPERATIVO, modello=GW._MODEL_HAIKU, esito=esito) is None
     assert gpt_attivo == []                      # GPT pronto a rispondere, ma mai chiamato
-    assert esito == {"senza_contenuto": True}
-    assert len(claude) == len(risposte)
+    assert esito.get("senza_contenuto") is True
+    # PR chat-mai-vuote: la continuazione dopo lo strumento ha il suo secondo tentativo (come lo stream), e
+    # l'esito lo dice a /chiedi («continuazione», con gli stop_reason) perché non rifaccia tutto da capo
+    # Revisione #877 (titolare 29/12 13:03): la continuazione ha la catena unica (continuazione, istruzione
+    # esplicita, altro modello Anthropic collaudato): tre chiamate di Claude, i modelli nell'esito, mai GPT.
+    assert set(esito) <= {"senza_contenuto", "continuazione", "stop_continuazione", "modelli_effettivi"}
+    dopo_strumento = risposte[0] is TOOL_USE
+    if dopo_strumento:
+        assert esito["continuazione"] is True and esito["stop_continuazione"] == ["refusal"] * 3
+        assert claude == [GW._MODEL_HAIKU] * 3 + [GW._MODEL_SONNET]
+    else:
+        # #877 secondo giro (titolare 29/12 14:40, ordine unico della chat): dopo una risposta senza contenuto
+        # del modello del piano, l'altro modello Anthropic collaudato (prima: niente, la riprova la faceva /chiedi)
+        assert claude == [GW._MODEL_HAIKU, GW._MODEL_SONNET]
 
 
-def test_gateway_errore_di_rete_resta_il_ripiego_gpt_come_su_master(monkeypatch, gpt_attivo):
-    """Su master (420db75) GPT partiva dopo un'eccezione di Claude: resta così."""
-    _claude(monkeypatch, [ValueError("rete finta giù")])
+def test_gateway_errore_di_rete_mai_gpt_altro_modello_anthropic(monkeypatch, gpt_attivo):
+    """Su master (420db75) GPT partiva dopo un'eccezione di Claude e questo test lo voleva. #877, secondo giro:
+    decisione del titolare (29/12 14:40) «togli GPT da tutto ciò che parla all'utente» → dopo un errore di rete
+    del modello del piano, l'altro modello Anthropic collaudato; se fallisce anche lui, None (errore onesto)."""
+    claude = _claude(monkeypatch, [ValueError("rete finta giù")])
     esito = {}
-    assert GW.route_chat(PROMPT_OPERATIVO, esito=esito) == "RISPOSTA DI GPT-4O-MINI, MODELLO NON COLLAUDATO"
-    assert len(gpt_attivo) == 1 and esito == {}
+    assert GW.route_chat(PROMPT_OPERATIVO, esito=esito) is None
+    assert gpt_attivo == [] and claude == [GW._MODEL_SONNET, GW._MODEL_HAIKU]
+    assert esito["ai_non_disponibile"] is True
 
 
 def test_gateway_ripiego_spento_niente_gpt_nemmeno_per_la_rete(monkeypatch, gpt_attivo):
@@ -105,10 +120,16 @@ def test_gateway_ripiego_spento_niente_gpt_nemmeno_per_la_rete(monkeypatch, gpt_
 
 
 @pytest.mark.parametrize("lang", LINGUE)
-def test_il_prompt_vero_di_chiedi_non_prende_la_scorciatoia_gpt(lang):
-    """route_chat manda a GPT PRIMA di Claude i prompt senza segnali operativi (comportamento di master).
-    Il prompt vero di /chiedi ha sempre segnali (°C, % nelle regole): quella scorciatoia non scatta."""
-    assert GW._serve_tool(ai.costruisci_prompt("Perché il pane è gommoso?", {"fenomeni": []}, lang=lang))
+def test_nessuna_scorciatoia_gpt_nemmeno_senza_segnali_operativi(monkeypatch, gpt_attivo, lang):
+    """Su master route_chat mandava a GPT PRIMA di Claude i prompt senza segnali operativi (_serve_tool), e questo
+    test verificava solo che il prompt vero di /chiedi non la prendesse. #877, secondo giro (titolare 29/12
+    14:40): la scorciatoia non esiste più (_serve_tool tolto); anche una domanda «semplice» va a Claude."""
+    assert not hasattr(GW, "_serve_tool")
+    claude = _claude(monkeypatch, [_testo_call("Risposta vera di Claude.")])
+    assert GW.route_chat("chi ha inventato lo spritz?", modello=GW._MODEL_HAIKU) == "Risposta vera di Claude."
+    assert GW.route_chat(ai.costruisci_prompt("Perché il pane è gommoso?", {"fenomeni": []}, lang=lang),
+                         modello=GW._MODEL_HAIKU) == "Risposta vera di Claude."
+    assert gpt_attivo == [] and claude == [GW._MODEL_HAIKU, GW._MODEL_HAIKU]
 
 
 # ═════════════════════════ P1-1. /chiedi con GPT attivo (rotta Flask reale) ═════════════════════════
@@ -171,11 +192,14 @@ def test_chiedi_rifiuto_con_gpt_attivo_una_riprova_di_claude_poi_errore(a, monke
 
 
 def test_chiedi_rifiuto_poi_rete_giu_alla_riprova_niente_gpt(a, monkeypatch, gpt_attivo):
-    """La riprova dopo un rifiuto è solo di Claude: se fallisce per la rete, errore onesto, non GPT."""
+    """La riprova dopo un rifiuto è solo di Claude: se fallisce per la rete, errore onesto, non GPT.
+    #877 secondo giro: la riprova è dell'altro modello Anthropic, dentro il gateway; un modello ha risposto senza
+    contenuto, quindi il codice è «risposta_vuota» (prima «ai_non_disponibile»: la riprova di /chiedi non
+    sapeva del rifiuto precedente). Errore onesto, quota rimborsata, in tutti e due i casi."""
     claude = _claude(monkeypatch, [_testo_call("<reasoning>", "refusal"), ValueError("rete finta giù")])
     st, d = _chiedi(a)
-    assert gpt_attivo == [] and len(claude) == 2
-    assert st == 503 and d["codice"] == "ai_non_disponibile" and _righe(a) == 0
+    assert gpt_attivo == [] and claude == [GW._MODEL_HAIKU, GW._MODEL_SONNET]
+    assert st == 503 and d["codice"] == "risposta_vuota" and d["quota_rimborsata"] is True and _righe(a) == 0
 
 
 def test_chiedi_rifiuto_poi_risposta_vera_di_claude(a, monkeypatch, gpt_attivo):
@@ -185,11 +209,13 @@ def test_chiedi_rifiuto_poi_risposta_vera_di_claude(a, monkeypatch, gpt_attivo):
     assert gpt_attivo == [] and len(claude) == 2
 
 
-def test_chiedi_rete_giu_ripiego_gpt_come_su_master(a, monkeypatch, gpt_attivo):
+def test_chiedi_rete_giu_mai_gpt_errore_onesto(a, monkeypatch, gpt_attivo):
+    """Su master /chiedi con la rete giù rispondeva GPT-4o-mini e questo test lo voleva. #877, secondo giro
+    (titolare 29/12 14:40): modello del piano, altro modello Anthropic, poi errore onesto con rimborso."""
     claude = _claude(monkeypatch, [ValueError("rete finta giù")])
     st, d = _chiedi(a)
-    assert st == 200 and d["risposta"].startswith("RISPOSTA DI GPT-4O-MINI")
-    assert len(gpt_attivo) == 1 and len(claude) == 1
+    assert st == 503 and d["codice"] == "ai_non_disponibile" and "risposta" not in d
+    assert gpt_attivo == [] and claude == [GW._MODEL_HAIKU, GW._MODEL_SONNET] and _righe(a) == 0
 
 
 # ═════════════════════════ P2. stream: rifiuto dopo i primi token ═════════════════════════
