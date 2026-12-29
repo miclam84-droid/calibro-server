@@ -1,0 +1,1895 @@
+{
+ "titolo": "Matter — Libreria dei limiti HACCP v1 (tappa T0)",
+ "versione": "1",
+ "data": "2026-12-28",
+ "stato": "bozza per il revisore — nessun valore entra nell'app prima del verdetto e della firma dell'OSA",
+ "ambito": "Primo rilascio su Bucolico (bakery/focacceria, Campania). Voci per pesce, carni e friggitrice marcate «se…».",
+ "regole": [
+  "V1: senza fonte puntuale il valore non si scrive; campo «da stabilire dall'OSA, con convalida».",
+  "V2: etichette LEGGE / LINEA GUIDA UFFICIALE / BUONA PRATICA / SCELTA DELL'OSA, più vigenza verificata / da_confermare / non_applicabile.",
+  "D9 e V7: nessuna shelf life né durata di conservazione in giorni; le durate presenti sono tempi di trattamento (es. 24 h a −20 °C).",
+  "V3: nessuna voce usa le parole vietate da V3 (elenco nel contratto v0 §0.6).",
+  "V8: nessuna voce è stata scritta da un'AI dell'app; le voci vengono da testi ufficiali letti nelle date indicate.",
+  "Le differenze estere sono informazione: il primo rilascio usa solo le voci italiane/UE."
+ ],
+ "stati_di_verifica": {
+  "VERIFICATO 28.12.2026 sul testo ufficiale": "testo letto oggi su EUR-Lex, Normattiva, sito ISS/ASL o autorità estera",
+  "VERIFICATO 27.12 / 23.12": "letto nelle ricerche precedenti (NORMATIVA-*-27-12.md, REQUISITI 23.12), non riletto oggi",
+  "DA VERIFICARE": "fonte non letta o letta solo su copia non ufficiale"
+ },
+ "mappatura_etichette_contratto": "LEGGE+verificata → obbligo_legge/legge; LEGGE+da_confermare → scelta_operativa/legge/da_confermare (Q-B1); LINEA GUIDA → indicazione_scientifica/linea_guida_ufficiale; BUONA PRATICA → indicazione_scientifica/buona_pratica; SCELTA DELL'OSA → scelta_operativa/convalida_osa. natura_limite = null quando la voce non ha un numero.",
+ "siti_non_raggiungibili_28_12": [
+  "boe.es (connessione interrotta): valori spagnoli dal controllo del 27.12",
+  "food.gov.uk (bloccato)",
+  "salute.gov.it (anti-bot, già dal 23.12)"
+ ],
+ "voci": [
+  {
+   "id": "CF-01",
+   "categoria": "catena_del_freddo",
+   "titolo": "Catena del freddo: nessuna conservazione a temperature a rischio",
+   "valore": null,
+   "unita": null,
+   "operatore": null,
+   "si_applica_a": {
+    "prodotto": "materie prime, ingredienti, intermedi e finiti che consentono la crescita di patogeni o la formazione di tossine",
+    "temperatura_misurata_su": "prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "deroghe solo «per periodi limitati» (preparazione, trasporto, immagazzinamento, esposizione, fornitura) e senza rischio",
+   "significato": "Principio di legge senza numero: dice che la catena del freddo non si interrompe, non a quale temperatura. Il numero lo mette il piano dell'OSA (per categoria, voci CF-02…CF-11).",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 852/2004",
+     "punto": "All. II, cap. IX, punto 5",
+     "data": "29.4.2004 (consolidato 24.3.2021, ultima versione su EUR-Lex)",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0852-20210324",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Valore numerico assente nella norma: la soglia di ogni frigo/cella è una voce del piano («da stabilire dall'OSA, con convalida») che può adottare CF-03/CF-04 o l'etichetta del produttore (CF-02).",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-02",
+   "categoria": "catena_del_freddo",
+   "titolo": "Prodotti confezionati: conservazione come indicato in etichetta dal produttore",
+   "valore": "temperatura indicata in etichetta",
+   "unita": "°C",
+   "operatore": "come da etichetta",
+   "si_applica_a": {
+    "prodotto": "prodotti preimballati con condizioni particolari di conservazione",
+    "temperatura_misurata_su": "ambiente del frigo / prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "per tutto il periodo di conservazione nel locale",
+   "significato": "Il numero non lo sceglie Matter né l'OSA: è quello scritto dal produttore. Matter lo chiede alla foto dell'etichetta in fase di ricevimento (M2).",
+   "etichetta": "LINEA GUIDA UFFICIALE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "AUSL Bologna, scheda OSA 6.10 «Gestione della temperatura»",
+     "punto": "punto 2, lett. e)",
+     "data": "n.d.",
+     "url": "https://ausl.bologna.it/seztemi/alimentazione/formazione-osa/schede-osa/scheda-6-10-gestione-temperature-qr.pdf",
+     "letto_su": "sito AUSL Bologna (PDF)",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "linea_guida_ufficiale"
+    },
+    {
+     "atto": "Reg. (UE) 1169/2011",
+     "punto": "art. 9 c. 1 lett. g) e art. 25 (condizioni di conservazione in etichetta)",
+     "data": "25.10.2011",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32011R1169",
+     "letto_su": "EUR-Lex (23.12)",
+     "stato_verifica": "atto VERIFICATO 23.12; rinvio puntuale all'art. 25 non riletto il 28.12",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "indicazione_scientifica",
+    "fonte_tipo": "linea_guida_ufficiale",
+    "vigenza": "verificata"
+   },
+   "da_verificare": [
+    "Rileggere l'art. 25 del Reg. 1169/2011 sul testo consolidato prima di citarlo come obbligo (oggi è il riferimento dell'obbligo del produttore di indicare le condizioni, non dell'OSA di rispettarle)."
+   ]
+  },
+  {
+   "id": "CF-03",
+   "categoria": "catena_del_freddo",
+   "titolo": "Dolci con crema o panna, farciti, yogurt, bibite a base di latte non sterilizzato, gastronomia in gelatina",
+   "valore": 4,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "alimenti deperibili con copertura o farciti con panna e crema a base di uova e latte (crema pasticcera), yogurt, bibite a base di latte non sterilizzato, gastronomia con gelatina",
+    "temperatura_misurata_su": "prodotto (la norma dice «conservati a temperatura non superiore a»)",
+    "spessore_o_volume": null,
+    "attrezzatura": "frigo/vetrina refrigerata"
+   },
+   "tempo": "per tutta la conservazione (vendita e somministrazione)",
+   "significato": "Temperatura massima del prodotto. Sopra +4 °C la norma (se vigente) è violata; l'OSA decide nel piano l'azione correttiva.",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "art. 31, settimo comma",
+     "data": "26.3.1980 (GU n. 193 del 16.7.1980)",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    },
+    {
+     "atto": "D.Lgs 2.2.2021 n. 27",
+     "punto": "art. 18 c. 1 lett. d) (abrogazione «fatta salva…»)",
+     "data": "2.2.2021",
+     "url": "https://www.gazzettaufficiale.it/eli/id/2021/03/11/21G00034/sg",
+     "letto_su": "Normattiva/GU (27.12)",
+     "stato_verifica": "VERIFICATO 27.12",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "AUSL Bologna, scheda 6.10: «catena del freddo (+4 °C)» (LINEA GUIDA ASL, verificata 28.12). Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: dolci farciti non stabili ≤ 4 °C (RD 1021/2022 art. 4.1, LEGGE, verificato 27.12; boe.es non raggiungibile il 28.12)",
+    "ES: comidas preparadas refrigerate ≤ 4 °C, ≤ 8 °C se consumate entro 24 h (RD 1086/2020 art. 30.3, LEGGE, verificato 27.12)",
+    "Inghilterra/Galles/Irlanda del Nord: reato sopra 8 °C (SI 2013/2996 Sch. 4, LEGGE, verificato 27.12)",
+    "IE: cibo tra 0 e 5 °C (FSAI Temperature Control, LINEA GUIDA, verificato 28.12)",
+    "USA: ≤ 5 °C (41 °F) (Food Code 2026 § 3-501.16(A)(2), modello federale, verificato 28.12)"
+   ],
+   "note": "Normattiva riporta l'articolo come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge. Per Bucolico è la voce principale delle creme e dei farciti.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-04",
+   "categoria": "catena_del_freddo",
+   "titolo": "Cotti da consumare freddi (arrosti, roast-beef) e paste fresche ripiene",
+   "valore": 10,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "alimenti deperibili cotti da consumarsi freddi; paste alimentari fresche con ripieno",
+    "temperatura_misurata_su": "prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "per tutta la conservazione",
+   "significato": "Temperatura massima del prodotto. È un tetto, non una temperatura consigliata: l'OSA può scegliere un valore più basso.",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "art. 31, nono comma",
+     "data": "26.3.1980",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Regione Campania – SIAN, Guida ristorazione scolastica 2012, §3.10: piatti freddi «al di sotto dei +10 °C» (solo mense scolastiche, LINEA GUIDA regionale, verificata 28.12). Per i pubblici esercizi in Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "Vedi CF-03: ES 4/8 °C, UK 8 °C, IE 0–5 °C, USA 5 °C"
+   ],
+   "note": "Normattiva riporta l'articolo come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-05",
+   "categoria": "catena_del_freddo",
+   "titolo": "Alimenti surgelati",
+   "valore": -18,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "alimenti surgelati (D.Lgs 110/1992 art. 2); i gelati non sono «surgelati» (art. 1 c. 2)",
+    "temperatura_misurata_su": "prodotto, in tutti i punti",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "sempre; tollerate fluttuazioni verso l'alto ≤ 3 °C del prodotto: brevi durante il trasporto; durante la distribuzione locale e negli armadi e banchi frigoriferi di vendita",
+   "significato": "Temperatura massima del prodotto in ogni punto. La tolleranza di 3 °C non è una seconda soglia del congelatore del locale: riguarda trasporto e banchi di vendita.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "D.Lgs 27.1.1992 n. 110",
+     "punto": "art. 4 c. 1–2 (e art. 1–2 per l'ambito)",
+     "data": "27.1.1992 (GU n. 39 del 17.2.1992), testo dell'art. 4 in vigore dal 3.3.1992",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_LEGISLATIVO/1992/01/27/110/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: congelati ≤ −18 °C, etichetta con data di congelamento (RD 1021/2022 art. 4–5, verificato 27.12)",
+    "IE: congelatori a −18 °C o meno (FSAI, verificato 28.12)"
+   ],
+   "note": "Atto aggiornato da Normattiva all'11.3.2021 per altri articoli; l'art. 4 risulta nel testo originale.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-06",
+   "categoria": "catena_del_freddo",
+   "titolo": "Prodotti della pesca congelati",
+   "valore": -18,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "prodotti della pesca congelati",
+    "temperatura_misurata_su": "prodotto, in ogni parte della massa",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "sempre",
+   "significato": "Temperatura massima del pesce congelato.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004",
+     "punto": "All. III, sez. VIII, cap. VII, punto 2",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Il Reg. 853 «salvo espressa indicazione contraria non si applica al commercio al dettaglio» (art. 1 c. 5 lett. a): obbligo certo per il fornitore; nel locale vale come riferimento del piano. Fuori dal perimetro Bucolico salvo menu con pesce.",
+   "primo_rilascio_bucolico": "solo se il locale usa pesce",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-07",
+   "categoria": "catena_del_freddo",
+   "titolo": "Prodotti della pesca freschi, decongelati non trasformati, crostacei e molluschi cotti refrigerati",
+   "valore": "temperatura vicina a quella del ghiaccio in fusione",
+   "unita": "°C",
+   "operatore": "≈",
+   "si_applica_a": {
+    "prodotto": "pesce fresco, decongelato non trasformato, crostacei e molluschi cotti e refrigerati",
+    "temperatura_misurata_su": "prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "conservazione e trasporto",
+   "significato": "La norma non dà un numero ma un riferimento fisico (ghiaccio fondente). Matter non lo traduce in un numero: il valore numerico, se serve, lo sceglie l'OSA.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004",
+     "punto": "All. III, sez. VIII, cap. VII, punto 1; cap. VIII, punto 1 lett. a)",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Stessa nota di applicabilità al dettaglio di CF-06. Per il trasporto il DPR 327 All. C indica 0/+4 °C sotto ghiaccio (RM-04).",
+   "primo_rilascio_bucolico": "solo se il locale usa pesce",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-08",
+   "categoria": "catena_del_freddo",
+   "titolo": "Carni fresche, frattaglie, pollame, carni macinate e preparazioni di carne (obblighi dello stabilimento fornitore)",
+   "valore": "carni ≤ 7; frattaglie ≤ 3; pollame ≤ 4; carni macinate ≤ 2; preparazioni di carni ≤ 4 (oppure congelate ≤ −18)",
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "carni di ungulati, frattaglie, pollame, carni macinate, preparazioni di carni",
+    "temperatura_misurata_su": "prodotto (temperatura interna / in tutta la carne)",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "durante magazzinaggio e trasporto presso lo stabilimento",
+   "significato": "Temperature massime che il fornitore deve rispettare: servono a Bucolico come criterio di accettazione al ricevimento, non come soglia del suo frigo.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004",
+     "punto": "All. III: sez. I cap. VII punti 1–2 (7 °C / 3 °C); sez. II cap. IV punto 8 (pollame 4 °C); sez. V cap. III punto 2 lett. c (macinate 2 °C, preparazioni 4 °C, congelate −18 °C)",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: ungulati ≤ 7, frattaglie ≤ 3, pollame e preparati ≤ 4, macinato ≤ 2 °C come obbligo del dettaglio (RD 1021/2022 art. 4.1, verificato 27.12)"
+   ],
+   "note": "Art. 1 c. 5 lett. b) i): al dettaglio che si limita a magazzinaggio o trasporto per fornire altri stabilimenti «si applicano comunque i requisiti specifici di temperatura stabiliti nell'allegato III».",
+   "primo_rilascio_bucolico": "come criterio di ricevimento, se il locale usa carni",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-09",
+   "categoria": "catena_del_freddo",
+   "titolo": "Ovoprodotti (uova liquide pastorizzate) non stabilizzati",
+   "valore": 4,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "ovoprodotti non stabilizzati per la conservazione a temperatura ambiente",
+    "temperatura_misurata_su": "prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "dopo la trasformazione, presso il produttore; poi alla temperatura scritta in etichetta",
+   "significato": "Obbligo del produttore: raffreddare a ≤ 4 °C e indicare in etichetta la temperatura di conservazione. Nel locale si rispetta l'etichetta (CF-02).",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004",
+     "punto": "All. III, sez. X, cap. II, parte III punto 8 e parte V punto 1",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Rilevante per Bucolico: il lotto 15 (approvato) usa ovoprodotti pastorizzati in brick nelle preparazioni a crudo.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-10",
+   "categoria": "catena_del_freddo",
+   "titolo": "Uova in guscio",
+   "valore": "temperatura preferibilmente costante, la più adatta alla conservazione",
+   "unita": null,
+   "operatore": null,
+   "si_applica_a": {
+    "prodotto": "uova in guscio fino alla vendita al consumatore finale",
+    "temperatura_misurata_su": "ambiente",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "fino alla vendita",
+   "significato": "La norma UE non fissa un numero e chiede una temperatura costante (evitare condensa da sbalzi). Nessun numero da proporre.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004",
+     "punto": "All. III, sez. X, cap. I, punto 2",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "USA: uova non trattate in apparecchi con aria ≤ 7 °C (45 °F) (Food Code 2026 § 3-501.16(B), verificato 28.12)"
+   ],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CF-11",
+   "categoria": "catena_del_freddo",
+   "titolo": "Congelamento di preparazioni nel locale (abbattitore/congelatore)",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "preparazioni del locale congelate per uso successivo",
+    "temperatura_misurata_su": "prodotto, al cuore",
+    "spessore_o_volume": null,
+    "attrezzatura": "abbattitore in modalità congelamento, congelatore"
+   },
+   "tempo": "da stabilire nel piano",
+   "significato": "Nessun valore di legge italiano per il congelamento fatto nel locale: il D.Lgs 110/1992 riguarda i «surgelati» commercializzati. Soglia e tempo li fissa l'OSA.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: congelatore capace di −18 °C al cuore, etichetta con data di congelamento, scongelamento in frigo (RD 1021/2022 art. 4–5, LEGGE, verificato 27.12)"
+   ],
+   "note": "Riferimento utile ma non di legge per l'Italia: −18 °C (CF-05). Matter lo può proporre solo come valore che l'OSA adotta e convalida.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "RM-01",
+   "categoria": "ricevimento_merci",
+   "titolo": "Latte pastorizzato in confezione",
+   "valore": "da 0 a +4",
+   "unita": "°C",
+   "operatore": "intervallo",
+   "si_applica_a": {
+    "prodotto": "latte pastorizzato in confezione",
+    "temperatura_misurata_su": "prodotto durante il trasporto",
+    "spessore_o_volume": null,
+    "attrezzatura": "mezzo di trasporto del fornitore"
+   },
+   "tempo": "durante il trasporto; nella distribuzione frazionata con molte aperture delle porte è tollerato fino a +9 °C",
+   "significato": "Intervallo di temperatura che il trasportatore deve mantenere; +9 °C è la tolleranza massima della distribuzione frazionata, non la temperatura normale.",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "art. 51 e Allegato C",
+     "data": "26.3.1980",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Normattiva riporta art. 51 e Allegato C come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge. L'Allegato C riguarda il TRASPORTO: al ricevimento è il criterio con cui l'OSA accetta o respinge (RM-07).",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "RM-02",
+   "categoria": "ricevimento_merci",
+   "titolo": "Prodotti lattiero-caseari freschi (latti fermentati, panna, formaggi freschi, ricotta)",
+   "valore": "da 0 a +4",
+   "unita": "°C",
+   "operatore": "intervallo",
+   "si_applica_a": {
+    "prodotto": "latti fermentati, panna o crema di latte, formaggi freschi, ricotta",
+    "temperatura_misurata_su": "prodotto durante il trasporto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "durante il trasporto; tolleranze della distribuzione frazionata: panna e ricotta +9 °C; yogurt e latti fermentati +14 °C; formaggi freschi da latte pastorizzato (mascarpone, mozzarelle, crescenza, robiole…) +14 °C",
+   "significato": "Intervallo di trasporto e tolleranze massime della distribuzione frazionata.",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "art. 51 e Allegato C",
+     "data": "26.3.1980",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Normattiva riporta art. 51 e Allegato C come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge. L'Allegato C riguarda il TRASPORTO: al ricevimento è il criterio con cui l'OSA accetta o respinge (RM-07). Voce centrale per Bucolico (panna, mascarpone, ricotta, mozzarella).",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "RM-03",
+   "categoria": "ricevimento_merci",
+   "titolo": "Burro",
+   "valore": "da +1 a +6",
+   "unita": "°C",
+   "operatore": "intervallo",
+   "si_applica_a": {
+    "prodotto": "burro; burro concentrato (anidro)",
+    "temperatura_misurata_su": "prodotto durante il trasporto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "durante il trasporto; tolleranza nella distribuzione frazionata +14 °C (burro da crema pastorizzata); burro anidro ammesso anche da +6 a +18 °C; burro anidro liquido oltre +32 °C",
+   "significato": "Intervallo di trasporto e tolleranze.",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "art. 51 e Allegato C",
+     "data": "26.3.1980",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Normattiva riporta art. 51 e Allegato C come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge. L'Allegato C riguarda il TRASPORTO: al ricevimento è il criterio con cui l'OSA accetta o respinge (RM-07).",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "RM-04",
+   "categoria": "ricevimento_merci",
+   "titolo": "Prodotti della pesca freschi",
+   "valore": "da 0 a +4, sempre sotto ghiaccio",
+   "unita": "°C",
+   "operatore": "intervallo",
+   "si_applica_a": {
+    "prodotto": "prodotti della pesca freschi",
+    "temperatura_misurata_su": "prodotto durante il trasporto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "durante il trasporto",
+   "significato": "Intervallo di trasporto.",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "art. 51 e Allegato C",
+     "data": "26.3.1980",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    },
+    {
+     "atto": "Reg. (CE) 853/2004",
+     "punto": "All. III, sez. VIII, cap. VIII, punto 1 lett. a) (ghiaccio in fusione)",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Normattiva riporta art. 51 e Allegato C come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge. L'Allegato C riguarda il TRASPORTO: al ricevimento è il criterio con cui l'OSA accetta o respinge (RM-07).",
+   "primo_rilascio_bucolico": "solo se il locale usa pesce",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "RM-05",
+   "categoria": "ricevimento_merci",
+   "titolo": "Carni, pollame e conigli, selvaggina, frattaglie (trasporto)",
+   "valore": "carni da −1 a +7; pollame e conigli da −1 a +4; selvaggina da −1 a +3; frattaglie da −1 a +3",
+   "unita": "°C",
+   "operatore": "intervallo",
+   "si_applica_a": {
+    "prodotto": "carni refrigerate",
+    "temperatura_misurata_su": "prodotto durante il trasporto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "durante il trasporto; tolleranze della distribuzione frazionata: carni +10 °C, pollame e conigli +8 °C, selvaggina +8 °C, frattaglie +8 °C",
+   "significato": "Intervalli di trasporto e tolleranze.",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "art. 51 e Allegato C",
+     "data": "26.3.1980",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Normattiva riporta art. 51 e Allegato C come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge. L'Allegato C riguarda il TRASPORTO: al ricevimento è il criterio con cui l'OSA accetta o respinge (RM-07). Vedi anche CF-08 (Reg. 853, vigenza verificata).",
+   "primo_rilascio_bucolico": "se il locale usa carni",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "RM-06",
+   "categoria": "ricevimento_merci",
+   "titolo": "Congelati e surgelati (trasporto)",
+   "valore": "gelati alla frutta e succhi congelati −10; altri gelati −15; prodotti della pesca congelati o surgelati −18; altri surgelati −18; burro e grassi congelati −10; frattaglie, uova sgusciate, pollame e selvaggina congelati −10; carni congelate −10; altri congelati −10",
+   "unita": "°C",
+   "operatore": "≤ (temperatura massima al carico e durante il trasporto)",
+   "si_applica_a": {
+    "prodotto": "sostanze alimentari congelate e surgelate",
+    "temperatura_misurata_su": "prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "al momento del carico e durante il trasporto; rialzo termico tollerabile per brevi periodi: +3 °C",
+   "significato": "Temperature massime di trasporto. Per i surgelati vale comunque il D.Lgs 110/1992 (CF-05, vigenza verificata).",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "Allegato C, parte I",
+     "data": "26.3.1980",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Normattiva riporta art. 51 e Allegato C come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge. L'Allegato C riguarda il TRASPORTO: al ricevimento è il criterio con cui l'OSA accetta o respinge (RM-07).",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "RM-07",
+   "categoria": "ricevimento_merci",
+   "titolo": "Criterio di accettazione al ricevimento (temperatura misurata all'arrivo)",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "°C",
+   "operatore": "secondo categoria",
+   "si_applica_a": {
+    "prodotto": "ogni merce a temperatura controllata",
+    "temperatura_misurata_su": "prodotto (sonda tra le confezioni o al cuore, secondo il metodo del piano)",
+    "spessore_o_volume": null,
+    "attrezzatura": "termometro tarato (TR-01)"
+   },
+   "tempo": "a ogni ricevimento",
+   "significato": "La legge dice di non accettare materie prime che si possono ragionevolmente presumere contaminate o inadatte; non dice a quale temperatura respingere. La soglia di respingimento per categoria la scrive l'OSA, di solito adottando RM-01…RM-06, CF-05, CF-08, CF-09 o l'etichetta.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 852/2004",
+     "punto": "All. II, cap. IX, punto 1 (base dell'obbligo, senza numero)",
+     "data": "consolidato 24.3.2021",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0852-20210324",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Registro merci in Matter per M2: esito accettato/respinto obbligatorio; un respinto apre la non conformità.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AB-01",
+   "categoria": "abbattimento_raffreddamento",
+   "titolo": "Raffreddamento dopo la cottura: il più rapidamente possibile",
+   "valore": null,
+   "unita": null,
+   "operatore": null,
+   "si_applica_a": {
+    "prodotto": "prodotti da conservare o servire a bassa temperatura",
+    "temperatura_misurata_su": "prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "al termine del trattamento termico (o dell'ultima fase di preparazione)",
+   "significato": "Principio di legge senza numeri: chiede un raffreddamento rapido fino a una temperatura «che non provochi rischi per la salute». Tempo e temperatura finale li fissa il piano.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 852/2004",
+     "punto": "All. II, cap. IX, punto 6",
+     "data": "consolidato 24.3.2021",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0852-20210324",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AB-02",
+   "categoria": "abbattimento_raffreddamento",
+   "titolo": "Abbattimento: sosta tra +65 °C e +10 °C contenuta in 30, 60 o 90 minuti",
+   "valore": 90,
+   "unita": "min",
+   "operatore": "≤ (massimo dei tre valori della guida)",
+   "si_applica_a": {
+    "prodotto": "cibo cotto in legame refrigerato (mense scolastiche)",
+    "temperatura_misurata_su": "prodotto (la guida non dice se al cuore)",
+    "spessore_o_volume": "«a seconda dello spessore del prodotto e della sua temperatura iniziale»: la guida NON dice quale spessore corrisponde a 30, 60 o 90 min",
+    "attrezzatura": "abbattitore rapido di temperatura"
+   },
+   "tempo": "da +65 °C a +10 °C; poi conservazione refrigerata sotto +10 °C",
+   "significato": "Tempo massimo nella fascia di rischio +65/+10 °C. Senza la corrispondenza spessore→tempo il valore non basta da solo: per Bucolico diventa limite solo dopo la convalida (AB-03).",
+   "etichetta": "LINEA GUIDA UFFICIALE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "Regione Campania – SIAN ASL Caserta e Napoli, «Guida per il miglioramento della qualità nutrizionale nella ristorazione scolastica»",
+     "punto": "§3.10 (e §3.9)",
+     "data": "2012",
+     "url": "https://www.epicentro.iss.it/obesita/pdf/LINEE%20GUIDA%20ristorazione.pdf",
+     "letto_su": "copia sul sito ISS EpiCentro",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "linea_guida_ufficiale"
+    }
+   ],
+   "differenze_regionali": "Atto della Campania valido per la ristorazione scolastica: non è una regola per i pubblici esercizi. Stato attuale della guida non verificato.",
+   "differenze_estere": [
+    "ES: da 60 a 10 °C in meno di 2 h al cuore (RD 1086/2020 art. 30.6, LEGGE, verificato 27.12)",
+    "USA: da 57 a 21 °C in 2 h e a 5 °C o meno entro 6 h totali; 4 h a 5 °C se da ingredienti a temperatura ambiente (Food Code 2026 § 3-501.14, verificato 28.12)",
+    "IE: in frigo entro 2 h dalla cottura (FSAI Temperature Control, LINEA GUIDA, verificato 28.12)"
+   ],
+   "note": "Vigenza «da confermare» = stato attuale della guida regionale 2012 non controllato. Il revisore (27.12, zabaione) ha giudicato coerente il criterio 21 °C in 2 h e 4 °C in 6 h complessive (fonte FDA).",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "indicazione_scientifica",
+    "fonte_tipo": "linea_guida_ufficiale",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AB-03",
+   "categoria": "abbattimento_raffreddamento",
+   "titolo": "Limite critico del raffreddamento di grandi volumi a Bucolico (CCP candidato)",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "min",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "preparazione cotta in volume (pilota: 1 preparazione)",
+    "temperatura_misurata_su": "prodotto al cuore",
+    "spessore_o_volume": "da dichiarare: contenitore, altezza dello strato, kg",
+    "attrezzatura": "abbattitore del locale (modello)"
+   },
+   "tempo": "da temperatura iniziale a temperatura finale dichiarate nel piano",
+   "significato": "Il numero nasce dalla convalida dell'OSA (prove sul proprio abbattitore e contenitore), con riferimenti AB-02 e le differenze estere. Matter non lo propone.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Esempio di forma nel contratto v0 (B, punto 31): 120 min, valore scelto dall'OSA nell'esempio, non raccomandato.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "CO-01",
+   "categoria": "cottura",
+   "titolo": "Cottura al cuore",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "°C + tempo",
+   "operatore": "≥",
+   "si_applica_a": {
+    "prodotto": "preparazioni cotte del locale",
+    "temperatura_misurata_su": "prodotto al cuore",
+    "spessore_o_volume": "da dichiarare",
+    "attrezzatura": "forno/piastra, sonda"
+   },
+   "tempo": "combinazione tempo-temperatura da dichiarare",
+   "significato": "Nessuna fonte ufficiale italiana o UE letta dà un valore per la ristorazione. Il Codex (CXC 1-1969, sez. 19.8) chiede limiti di tempo E temperatura convalidati. Il valore lo fissa l'OSA con convalida.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [
+    {
+     "atto": "Codex CXC 1-1969 (rev. 2020/2022)",
+     "punto": "sez. 19.8 (principio, senza numero)",
+     "data": "2020",
+     "url": "https://www.gov.pl/attachment/25f1cef6-a7db-4a94-9fca-5f803daaf99c",
+     "letto_su": "traduzione ufficiale GIJHAR (23.12)",
+     "stato_verifica": "VERIFICATO 23.12 (REQUISITI §1)",
+     "tipo": "linea_guida_ufficiale"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "IE: 75 °C al cuore istantaneo o equivalente, es. 70 °C per 2 min (FSAI Temperature Control, LINEA GUIDA, verificato 28.12)",
+    "USA: 63 °C per 15 s (uova rotte su ordinazione e servite subito, pesce, carni intere); 68 °C per 17 s o 63 °C/3 min, 66 °C/1 min, 70 °C/<1 s (macinati, uova non per servizio immediato); 74 °C <1 s (pollame, ripieni) (Food Code 2026 § 3-401.11(A), verificato 28.12)",
+    "ES: piatti con uovo crudo 70 °C per 2 s al cuore, o 63 °C per 20 s se serviti subito (RD 1021/2022 art. 9.1, LEGGE, verificato 27.12)"
+   ],
+   "note": "Esempio di limite convalidato nella Comunicazione 2022/C 355/01 All. II §10: pastorizzazione del latte 72 °C/15 s (solo esempio, non per la cucina). Per la focaccia/pizza in teglia la direzione v2 prevede solo PRP, con il perché non è CCP.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "MC-01",
+   "categoria": "mantenimento_caldo",
+   "titolo": "Cotti da consumare caldi (piatti pronti, snacks, polli)",
+   "valore": "da +60 a +65",
+   "unita": "°C",
+   "operatore": "intervallo (testo letterale)",
+   "si_applica_a": {
+    "prodotto": "alimenti deperibili cotti da consumarsi caldi",
+    "temperatura_misurata_su": "prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": "bagnomaria, vetrina calda"
+   },
+   "tempo": "durante la conservazione fino al consumo",
+   "significato": "Il testo dice «conservati da + 60° C a + 65° C». Se sia un intervallo o un minimo non lo chiarisce la fonte: Matter lo mostra com'è scritto e l'OSA fissa il suo minimo.",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "DPR 26.3.1980 n. 327",
+     "punto": "art. 31, ottavo comma",
+     "data": "26.3.1980",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_DEL_PRESIDENTE_DELLA_REPUBBLICA/1980/03/26/327/CONSOLIDATED",
+     "letto_su": "Normattiva",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale (testo con nota di abrogazione)",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "AUSL Bologna, scheda 6.10: «catena… del caldo (+60/65 °C)» (LINEA GUIDA ASL, verificata 28.12). Campania 2012: oltre +65 °C (vedi MC-02, solo mense). Pubblici esercizi in Campania: nessuna disposizione specifica individuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: ≥ 63 °C (RD 1086/2020 art. 30.2, LEGGE, verificato 27.12)",
+    "Inghilterra/Galles/Irlanda del Nord: reato sotto 63 °C, difesa se esposto meno di 2 h una volta (LEGGE, verificato 27.12); Scozia: sopra 63 °C",
+    "IE: sopra 63 °C (FSAI, LINEA GUIDA, verificato 28.12)",
+    "USA: ≥ 57 °C (135 °F) (Food Code 2026 § 3-501.16(A)(1), verificato 28.12)"
+   ],
+   "note": "Normattiva riporta l'articolo come «testo in vigore dal 26-3-2021» con la nota: il D.Lgs 27/2021 art. 18 c. 1 lett. d), come modificato dal DL 42/2021, abroga il DPR «fatta salva l'applicazione delle disposizioni di esecuzione degli articoli 5, 6, 7, 8, 9, 10, 11, 12, 12-bis, 13, 17, 18, 19 e 22 della L. 283/1962». Se questa disposizione sopravviva come «disposizione di esecuzione» non lo dice la fonte: va chiarito da un legale o dall'ASL (M7, D2). Etichetta LEGGE con vigenza da confermare; nel contratto con Cifra: natura_limite = scelta_operativa, fonte.tipo = legge, vigenza = da_confermare (Q-B1, in attesa di risposta). Matter non la chiama obbligo di legge.",
+   "primo_rilascio_bucolico": "se Bucolico mantiene in caldo (da confermare)",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "MC-02",
+   "categoria": "mantenimento_caldo",
+   "titolo": "Pasto caldo in legame fresco-caldo (mense)",
+   "valore": 65,
+   "unita": "°C",
+   "operatore": "> (oltre)",
+   "si_applica_a": {
+    "prodotto": "cibi caldi dal momento della cottura al consumo, pasto trasportato",
+    "temperatura_misurata_su": "prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "dalla cottura al consumo",
+   "significato": "Temperatura minima nelle mense scolastiche campane.",
+   "etichetta": "LINEA GUIDA UFFICIALE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "Regione Campania – SIAN, Guida ristorazione scolastica",
+     "punto": "§3.9 e §3.10",
+     "data": "2012",
+     "url": "https://www.epicentro.iss.it/obesita/pdf/LINEE%20GUIDA%20ristorazione.pdf",
+     "letto_su": "copia sul sito ISS EpiCentro",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "linea_guida_ufficiale"
+    }
+   ],
+   "differenze_regionali": "Ambito: ristorazione scolastica in Campania.",
+   "differenze_estere": [],
+   "note": null,
+   "primo_rilascio_bucolico": "no (riferimento)",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "indicazione_scientifica",
+    "fonte_tipo": "linea_guida_ufficiale",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "RG-01",
+   "categoria": "rigenerazione",
+   "titolo": "Rigenerazione (riscaldamento di preparazioni raffreddate)",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "°C + tempo",
+   "operatore": "≥",
+   "si_applica_a": {
+    "prodotto": "preparazioni cotte, raffreddate e riscaldate",
+    "temperatura_misurata_su": "prodotto al cuore",
+    "spessore_o_volume": null,
+    "attrezzatura": "forno, microonde, bagnomaria"
+   },
+   "tempo": "da dichiarare (tempo per arrivare alla temperatura e tempo di mantenimento)",
+   "significato": "Nessun valore italiano o UE trovato. Il valore lo fissa l'OSA con convalida.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: ≥ 74 °C per ≥ 15 s al cuore entro 1 h dall'uscita dal frigo; non consumato = buttato, una sola rigenerazione (RD 1086/2020 art. 30.7, LEGGE, verificato 27.12)",
+    "USA: ≥ 74 °C per 15 s, con non più di 2 h tra 5 °C e 74 °C; 57 °C per pronti industriali (Food Code 2026 § 3-403.11, verificato 28.12)",
+    "Scozia: ≥ 82 °C per il consumo immediato (SSI 2006/3 Sch. 4, LEGGE, verificato 27.12)",
+    "IE: ≥ 70 °C al cuore, una sola volta (FSAI, LINEA GUIDA, verificato 28.12)"
+   ],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AN-01",
+   "categoria": "anisakis",
+   "titolo": "Bonifica antiparassitaria: congelamento a −20 °C",
+   "valore": -20,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "pesci pinnati e cefalopodi consumati crudi o praticamente crudi, marinati, salati o trattati in modo insufficiente; parassiti diversi dai trematodi",
+    "temperatura_misurata_su": "prodotto, in ogni parte della massa",
+    "spessore_o_volume": null,
+    "attrezzatura": "abbattitore/congelatore"
+   },
+   "tempo": {
+    "valore": 24,
+    "unita": "h",
+    "condizione": "almeno 24 h a ≤ −20 °C in ogni parte del prodotto (prudenza: dal raggiungimento al cuore)"
+   },
+   "significato": "Combinazione minima temperatura-tempo che uccide le larve vive di anisakis.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004, All. III, sez. VIII, cap. III, parte D (testo del Reg. (UE) 1276/2011)",
+     "punto": "punto 1 e punto 2 lett. a)",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale; nel consolidato la parte D ha ancora il testo M11 (Reg. 1276/2011): il Reg. delegato 2024/1141 non l'ha cambiata",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania, Comuni: ordinanze 2026 sui frutti di mare crudi per epatite A (Piano di Sorrento ord. 33/2026 verificata; Napoli solo fonte secondaria): è un altro pericolo, non una bonifica. Revoca non verificata.",
+   "differenze_estere": [
+    "ES: stessa regola come LEGGE per la ristorazione, più obbligo di informare il cliente (RD 1021/2022 art. 8, verificato 27.12)",
+    "USA: −20 °C per 7 giorni (168 h), oppure −35 °C fino a solido più 15 h, oppure −35 °C fino a solido e 24 h a −20 °C; registri obbligatori (Food Code 2026 § 3-402.11–12, verificato 27.12)",
+    "IE: 24 h contate da quando il pesce è a −20 °C; 48 h se si congela nel locale senza dati di convalida (FSAI Safe Production of Sushi, verificato 27.12)"
+   ],
+   "note": "Applicabilità diretta alla ristorazione dubbia (Reg. 853 art. 1 c. 5 lett. a; Guida CE al 853 §3.7). Matter la tratta come regola bloccante per chi serve pesce crudo (D1). Formulazioni diverse sul conteggio: il Reg. dice «in ogni parte della massa… per almeno 24 ore»; l'O.M. 12.5.1992 dice −20 °C «al cuore» e poi 24 h (AN-05). Lettura più prudente: il tempo parte quando il cuore è a −20 °C.",
+   "primo_rilascio_bucolico": "solo se il locale serve pesce crudo",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AN-02",
+   "categoria": "anisakis",
+   "titolo": "Bonifica antiparassitaria: congelamento a −35 °C",
+   "valore": -35,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "come AN-01",
+    "temperatura_misurata_su": "prodotto, in ogni parte della massa",
+    "spessore_o_volume": null,
+    "attrezzatura": "abbattitore capace di −35 °C"
+   },
+   "tempo": {
+    "valore": 15,
+    "unita": "h",
+    "condizione": "almeno 15 h a ≤ −35 °C in ogni parte del prodotto"
+   },
+   "significato": "Alternativa ad AN-01.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004, All. III, sez. VIII, cap. III, parte D (testo del Reg. (UE) 1276/2011)",
+     "punto": "punto 2 lett. b)",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale; nel consolidato la parte D ha ancora il testo M11 (Reg. 1276/2011): il Reg. delegato 2024/1141 non l'ha cambiata",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: stessa regola come LEGGE per la ristorazione, più obbligo di informare il cliente (RD 1021/2022 art. 8, verificato 27.12)",
+    "USA: −20 °C per 7 giorni (168 h), oppure −35 °C fino a solido più 15 h, oppure −35 °C fino a solido e 24 h a −20 °C; registri obbligatori (Food Code 2026 § 3-402.11–12, verificato 27.12)",
+    "IE: 24 h contate da quando il pesce è a −20 °C; 48 h se si congela nel locale senza dati di convalida (FSAI Safe Production of Sushi, verificato 27.12)"
+   ],
+   "note": "Applicabilità diretta alla ristorazione dubbia (Reg. 853 art. 1 c. 5 lett. a; Guida CE al 853 §3.7). Matter la tratta come regola bloccante per chi serve pesce crudo (D1). Formulazioni diverse sul conteggio: il Reg. dice «in ogni parte della massa… per almeno 24 ore»; l'O.M. 12.5.1992 dice −20 °C «al cuore» e poi 24 h (AN-05). Lettura più prudente: il tempo parte quando il cuore è a −20 °C.",
+   "primo_rilascio_bucolico": "solo se il locale serve pesce crudo",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AN-03",
+   "categoria": "anisakis",
+   "titolo": "Alternativa termica alla bonifica",
+   "valore": 60,
+   "unita": "°C",
+   "operatore": "≥",
+   "si_applica_a": {
+    "prodotto": "prodotti della pesca sottoposti o destinati a trattamento termico prima del consumo (parassiti diversi dai trematodi)",
+    "temperatura_misurata_su": "prodotto al centro",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": {
+    "valore": 1,
+    "unita": "min",
+    "condizione": "almeno 1 minuto a ≥ 60 °C al centro"
+   },
+   "significato": "Se il pesce raggiunge questa combinazione il congelamento non serve.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004, All. III, sez. VIII, cap. III, parte D (testo del Reg. (UE) 1276/2011)",
+     "punto": "punto 3 lett. a)",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale; nel consolidato la parte D ha ancora il testo M11 (Reg. 1276/2011): il Reg. delegato 2024/1141 non l'ha cambiata",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: ≥ 60 °C al cuore per ≥ 1 min (RD 1021/2022 art. 8.3)",
+    "UK: cottura a 60 °C per 1 min (FSA, LINEA GUIDA, verificato 27.12)"
+   ],
+   "note": "Applicabilità diretta alla ristorazione dubbia (Reg. 853 art. 1 c. 5 lett. a; Guida CE al 853 §3.7). Matter la tratta come regola bloccante per chi serve pesce crudo (D1). Formulazioni diverse sul conteggio: il Reg. dice «in ogni parte della massa… per almeno 24 ore»; l'O.M. 12.5.1992 dice −20 °C «al cuore» e poi 24 h (AN-05). Lettura più prudente: il tempo parte quando il cuore è a −20 °C.",
+   "primo_rilascio_bucolico": "solo se il locale serve pesce",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AN-04",
+   "categoria": "anisakis",
+   "titolo": "Pesce già bonificato dal fornitore",
+   "valore": "documento",
+   "unita": null,
+   "operatore": null,
+   "si_applica_a": {
+    "prodotto": "prodotti della pesca della parte D forniti da un altro operatore",
+    "temperatura_misurata_su": "—",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "a ogni ricevimento",
+   "significato": "Non serve ripetere il congelamento se il prodotto è stato conservato congelato per un periodo sufficiente; il fornitore (non al consumatore finale) deve accompagnarlo con un'attestazione del tipo di congelamento.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 853/2004, All. III, sez. VIII, cap. III, parte D (testo del Reg. (UE) 1276/2011)",
+     "punto": "punto 3 lett. b) e punto 4 lett. a)",
+     "data": "consolidato 7.5.2026",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0853-20260507",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale; nel consolidato la parte D ha ancora il testo M11 (Reg. 1276/2011): il Reg. delegato 2024/1141 non l'ha cambiata",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "In Matter: allegato obbligatorio nel registro merci (foto dell'attestazione). Applicabilità diretta alla ristorazione dubbia (Reg. 853 art. 1 c. 5 lett. a; Guida CE al 853 §3.7). Matter la tratta come regola bloccante per chi serve pesce crudo (D1). Formulazioni diverse sul conteggio: il Reg. dice «in ogni parte della massa… per almeno 24 ore»; l'O.M. 12.5.1992 dice −20 °C «al cuore» e poi 24 h (AN-05). Lettura più prudente: il tempo parte quando il cuore è a −20 °C.",
+   "primo_rilascio_bucolico": "solo se il locale serve pesce crudo",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AN-05",
+   "categoria": "anisakis",
+   "titolo": "Norma nazionale storica: −20 °C al cuore per 24 h e divieto di servire crudo il pesce non trattato",
+   "valore": -20,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "pesce da consumare crudo o quasi crudo",
+    "temperatura_misurata_su": "prodotto al cuore",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": {
+    "valore": 24,
+    "unita": "h",
+    "condizione": "−20 °C al cuore, poi 24 h"
+   },
+   "significato": "Formulazione più prudente sul conteggio del tempo. Alternativa termica indicata in REQUISITI §2-bis: ≥ 60 °C per 10 min (da ricontrollare sul testo).",
+   "etichetta": "LEGGE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "O.M. 12.5.1992 (e Circolare Min. Sanità 11.3.1992 n. 10)",
+     "punto": "artt. 3 e 7",
+     "data": "12.5.1992",
+     "url": "https://faolex.fao.org/docs/pdf/ita7426.pdf",
+     "letto_su": "FAOLEX (copia non ufficiale, 23.12)",
+     "stato_verifica": "DA VERIFICARE: letta solo su copia non ufficiale; non è su Normattiva",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Vigenza attuale non verificata (atto precedente al diritto UE). Usata solo come argomento per la lettura prudente di AN-01.",
+   "primo_rilascio_bucolico": "no (riferimento)",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "scelta_operativa",
+    "fonte_tipo": "legge",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": [
+    "Vigenza dell'O.M. 12.5.1992 e valore 60 °C/10 min dell'art. 3 sul testo GU."
+   ]
+  },
+  {
+   "id": "AN-06",
+   "categoria": "anisakis",
+   "titolo": "Trematodi d'acqua dolce (Opisthorchis felineus: tinca, carpa)",
+   "valore": -20,
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "tinca, carpa e altri ospiti di Opisthorchis consumati crudi",
+    "temperatura_misurata_su": "prodotto al cuore",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": {
+    "valore": 1,
+    "unita": "settimana",
+    "condizione": "almeno 1 settimana a −20 °C al cuore (durata di trattamento, non di conservazione)"
+   },
+   "significato": "Il Reg. 853 copre i «parassiti diversi dai trematodi»; per i trematodi due Regioni danno un tempo più lungo.",
+   "etichetta": "LINEA GUIDA UFFICIALE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "Regione Lombardia, Indicazioni operative filiera ittica, All. C",
+     "punto": "§1.4.1",
+     "data": "n.d. (atto di approvazione non individuato)",
+     "url": "https://www.ats-brescia.it/documents/3432658/71026989/ALL_C_%7E1.PDF/a7639902-742c-0e47-df68-dca995443d9f",
+     "letto_su": "sito ATS Brescia",
+     "stato_verifica": "VERIFICATO 27.12",
+     "tipo": "linea_guida_ufficiale"
+    },
+    {
+     "atto": "Regione Piemonte, D.D. 583/2018",
+     "punto": "All. 1 §6.1",
+     "data": "2018",
+     "url": "https://trasparenza.regione.piemonte.it/media/652/download",
+     "letto_su": "sito Regione Piemonte",
+     "stato_verifica": "VERIFICATO 23.12",
+     "tipo": "linea_guida_ufficiale"
+    }
+   ],
+   "differenze_regionali": "Solo Lombardia e Piemonte (Lombardia: Diphyllobothrium −20 °C per 24 h). Altre Regioni non trovate.",
+   "differenze_estere": [],
+   "note": null,
+   "primo_rilascio_bucolico": "no",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "indicazione_scientifica",
+    "fonte_tipo": "linea_guida_ufficiale",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "UO-01",
+   "categoria": "uova",
+   "titolo": "Prodotti pronti con uova crude: criterio Salmonella",
+   "valore": "assente in 25 g",
+   "unita": null,
+   "operatore": "=",
+   "si_applica_a": {
+    "prodotto": "alimenti pronti contenenti uova crude, esclusi quelli in cui il processo o la composizione eliminano il rischio",
+    "temperatura_misurata_su": "campione analizzato in laboratorio",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "per tutta la durata del prodotto in commercio",
+   "significato": "Criterio microbiologico di sicurezza: serve per convalida e verifica, NON è un limite critico misurabile al banco (Comunicazione 2022/C 355/01 All. II §12).",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 2073/2005",
+     "punto": "All. I, cap. 1, riga 1.15",
+     "data": "15.11.2005",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32005R2073",
+     "letto_su": "EUR-Lex (testo originale, 23.12)",
+     "stato_verifica": "VERIFICATO 23.12 sul testo originale; consolidato non riletto",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Non va mai in un punto di controllo con confronto numerico.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "UO-02",
+   "categoria": "uova",
+   "titolo": "Ovoprodotti pastorizzati nelle preparazioni in cui l'uovo resta crudo",
+   "valore": "ovoprodotto pastorizzato al posto dell'uovo crudo",
+   "unita": null,
+   "operatore": null,
+   "si_applica_a": {
+    "prodotto": "tiramisù, maionese, creme a crudo e simili",
+    "temperatura_misurata_su": "—",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "—",
+   "significato": "Default prudenziale di Matter (D6) e scelta già approvata dal revisore per il lotto 15. In Italia non è un obbligo nazionale né campano trovato.",
+   "etichetta": "BUONA PRATICA",
+   "vigenza": "non_applicabile",
+   "fonti": [
+    {
+     "atto": "Decisione D6 (REQUISITI §4) e verdetto del revisore 27.12, Parte D (lotto 15)",
+     "punto": "—",
+     "data": "23.12 / 27.12.2026",
+     "url": null,
+     "letto_su": "documenti interni",
+     "stato_verifica": "scelta documentata, non fonte normativa",
+     "tipo": "buona_pratica"
+    }
+   ],
+   "differenze_regionali": "Emilia-Romagna: Ord. del Presidente 29.5.2026 n. 71, obbligo nelle strutture con bambini sotto 3 anni, gravidanza, anziani, immunodepressi, fino al 31.5.2027 (VERIFICATO 27.12). Ordinanze comunali estive (Ostellato 2025, scaduta; Rimini 2023, scaduta). Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare (richiesta al SIAN pronta, NORMATIVA §8).",
+   "differenze_estere": [
+    "ES: uovo crudo ammesso solo con 70 °C/2 s o 63 °C/20 s; altrimenti ovoprodotti obbligatori; conservazione ≤ 8 °C, consumo entro 24 h con data e ora registrate (RD 1021/2022 art. 9, LEGGE, verificato 27.12; le 24 h sono un termine di legge spagnolo, Matter non lo applica né lo calcola, D9)",
+    "UK: uova British Lion/Laid in Britain anche crude per i vulnerabili; altrimenti cottura o pastorizzate (FSA 2026, LINEA GUIDA, verificato 27.12)",
+    "IE: pastorizzate raccomandate (FSAI, LINEA GUIDA)",
+    "USA: pastorizzate obbligatorie solo per popolazioni molto vulnerabili (Food Code § 3-801.11)"
+   ],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "buona_pratica",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "UO-03",
+   "categoria": "uova",
+   "titolo": "Preparazioni a base di uovo cotte (es. zabaione cotto, crema)",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "°C + tempo",
+   "operatore": "≥",
+   "si_applica_a": {
+    "prodotto": "preparazione con uova cotta nel locale",
+    "temperatura_misurata_su": "prodotto (non il bagnomaria)",
+    "spessore_o_volume": null,
+    "attrezzatura": "sonda"
+   },
+   "tempo": "da dichiarare",
+   "significato": "Il valore lo fissa l'OSA con convalida, misurato nel prodotto (verdetto 27.12: la lettura del termometro non è da sola garanzia generale).",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "USA: uova rotte su ordinazione e servite subito 63 °C/15 s; uova non per servizio immediato 68 °C/17 s o 63 °C/3 min, 66 °C/1 min, 70 °C/<1 s (Food Code 2026 § 3-401.11(A)(1)(a) e (A)(2), verificato 28.12)",
+    "ES: 70 °C/2 s o 63 °C/20 s se servito subito (RD 1021/2022 art. 9.1)"
+   ],
+   "note": "ATTENZIONE per il revisore: il lotto 15 usa 71 °C come arrotondamento di «160 °F, fonte FDA». Nel Food Code 2026 letto il 28.12 (§ 3-401.11) per le uova ci sono 63 °C/15 s e 68 °C/17 s (con la tabella 63/66/70 °C), non 160 °F. Il 160 °F va attribuito alla fonte giusta (DA VERIFICARE) prima di citarlo come FDA Food Code.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": [
+    "Fonte puntuale del valore 160 °F (71 °C) usato per lo zabaione nel lotto 15: non è nel § 3-401.11 del Food Code 2026."
+   ]
+  },
+  {
+   "id": "OF-01",
+   "categoria": "olio_frittura",
+   "titolo": "Sostituzione dell'olio di frittura (composti polari) e temperatura massima della friggitrice",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "% composti polari / °C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "olio o grasso della friggitrice",
+    "temperatura_misurata_su": "olio (bagno)",
+    "spessore_o_volume": null,
+    "attrezzatura": "friggitrice; tester dei composti polari se c'è"
+   },
+   "tempo": "a ogni controllo previsto dal piano",
+   "significato": "Nessun limite numerico verificato su fonte ufficiale. Friggere «potrebbe non essere un CCP» (Comunicazione 2022/C 355/01 All. II §6): di norma è un PRP con criterio di sostituzione scelto dall'OSA.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [
+    {
+     "atto": "Comunicazione della Commissione 2022/C 355/01",
+     "punto": "All. II §6",
+     "data": "16.9.2022",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:52022XC0916(01)",
+     "letto_su": "EUR-Lex (23.12)",
+     "stato_verifica": "VERIFICATO 23.12",
+     "tipo": "linea_guida_ufficiale"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: limite del 25% di composti polari attribuito all'Orden 26.1.1989 — DA VERIFICARE (non letto; boe.es non raggiungibile il 28.12)"
+   ],
+   "note": "Il valore «25% di composti polari» (e talvolta «180 °C») è attribuito alla Circolare del Ministero della Sanità 11.1.1991 n. 1: testo ufficiale NON trovato né letto (solo fonti secondarie, tra cui una sentenza di Cassazione riportata da un sito giuridico). Finché non è letto, il valore NON entra nella libreria.",
+   "primo_rilascio_bucolico": "se Bucolico ha la friggitrice (da confermare)",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": [
+    "Circ. Min. Sanità 11.1.1991 n. 1 (oli di frittura): testo ufficiale, valore 25% composti polari, eventuale temperatura massima, vigenza.",
+    "Orden spagnola 26.1.1989 sui composti polari: vigenza e valore."
+   ]
+  },
+  {
+   "id": "OF-02",
+   "categoria": "olio_frittura",
+   "titolo": "Temperatura di frittura delle patate (acrilammide)",
+   "valore": 175,
+   "unita": "°C",
+   "operatore": "< (e la più bassa possibile compatibilmente con la sicurezza)",
+   "si_applica_a": {
+    "prodotto": "patate fritte a bastoncino e altri prodotti fritti ottenuti da patate tagliate",
+    "temperatura_misurata_su": "olio (bagno)",
+    "spessore_o_volume": null,
+    "attrezzatura": "friggitrice"
+   },
+   "tempo": "durante la frittura",
+   "significato": "Misura di attenuazione dell'acrilammide, obbligatoria per gli OSA al dettaglio che producono questi prodotti. Il Reg. chiede anche schiumatura frequente e guida cromatica esposta. Per i prodotti a base di patate congelati si seguono le istruzioni di cottura.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (UE) 2017/2158",
+     "punto": "art. 2 c. 2 e All. II, parte A, punto 1",
+     "data": "20.11.2017 (nessuna versione consolidata su EUR-Lex: testo non modificato)",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32017R2158",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": null,
+   "primo_rilascio_bucolico": "solo se Bucolico frigge patate",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "OF-03",
+   "categoria": "olio_frittura",
+   "titolo": "Pane e prodotti da forno fini: attenuazione dell'acrilammide in cottura",
+   "valore": "nessun valore numerico",
+   "unita": null,
+   "operatore": null,
+   "si_applica_a": {
+    "prodotto": "pane e prodotti da forno fini prodotti dal dettagliante; panini tostati",
+    "temperatura_misurata_su": "colore del prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "durante la cottura",
+   "significato": "Misure senza numero: lievitazione più lunga, umidità ottimizzata, forno più basso e cottura più lunga, colorazione finale più chiara, evitare doratura eccessiva; per i tostati, guide cromatiche esposte.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (UE) 2017/2158",
+     "punto": "art. 2 c. 2 e All. II, parte A, punti 2 e 3",
+     "data": "20.11.2017",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32017R2158",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Rilevante per Bucolico (focaccia, pane). È un PRP con controllo visivo del colore, non un limite numerico. I livelli di riferimento dell'All. IV non sono stati letti e non si scrivono.",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "SV-01",
+   "categoria": "sottovuoto_bassa_temperatura",
+   "titolo": "Cottura sottovuoto / a bassa temperatura (CCP candidato, D4)",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "°C + tempo",
+   "operatore": "≥",
+   "si_applica_a": {
+    "prodotto": "preparazione cotta in sacchetto sottovuoto o a bassa temperatura",
+    "temperatura_misurata_su": "prodotto al cuore (non il bagno)",
+    "spessore_o_volume": "spessore del pezzo da dichiarare",
+    "attrezzatura": "roner/forno a vapore, sonda ad ago"
+   },
+   "tempo": "da dichiarare, compreso il raffreddamento successivo (AB-03)",
+   "significato": "Nessun valore italiano o UE per la ristorazione. Combinazione tempo-temperatura al cuore e raffreddamento li fissa l'OSA con convalida.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "USA: il confezionamento a ossigeno ridotto e il sous vide richiedono un piano HACCP o una deroga (Food Code § 3-502.11–12): testo non letto il 28.12, DA VERIFICARE; le regole che contengono durate in giorni non si riportano (D9)"
+   ],
+   "note": null,
+   "primo_rilascio_bucolico": "no (Bucolico: da confermare)",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "SV-02",
+   "categoria": "sottovuoto_bassa_temperatura",
+   "titolo": "Trattamento termico di alimenti immessi sul mercato in contenitori ermeticamente chiusi",
+   "valore": "nessun valore nella norma",
+   "unita": null,
+   "operatore": null,
+   "si_applica_a": {
+    "prodotto": "alimenti venduti in contenitori ermeticamente chiusi (es. vasetti, sacchetti sigillati venduti)",
+    "temperatura_misurata_su": "ogni parte del prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "una «determinata temperatura per un determinato periodo di tempo»",
+   "significato": "Obbligo di legge senza numero: ogni parte del prodotto deve raggiungere temperatura e tempo stabiliti; si controllano temperatura, pressione, sigillatura e caratteristiche microbiologiche; procedimenti conformi a norme riconosciute a livello internazionale (pastorizzazione, UHT, sterilizzazione).",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 852/2004",
+     "punto": "All. II, cap. XI, punti 1–3",
+     "data": "consolidato 24.3.2021",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0852-20210324",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Si applica solo se Bucolico vende alimenti in contenitori ermeticamente chiusi. I valori li fissa l'OSA sulla base di un procedimento riconosciuto.",
+   "primo_rilascio_bucolico": "no",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "SV-03",
+   "categoria": "sottovuoto_bassa_temperatura",
+   "titolo": "Sacchetti e contenitori (MOCA): temperatura massima d'uso",
+   "valore": "come da istruzioni del fabbricante",
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "sacchetti sottovuoto, film, contenitori a contatto con alimenti",
+    "temperatura_misurata_su": "MOCA",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "durante l'uso",
+   "significato": "Il numero è quello delle istruzioni d'uso del materiale (etichetta «per alimenti» o simbolo, istruzioni per un impiego sicuro).",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 1935/2004",
+     "punto": "art. 3 e art. 15",
+     "data": "27.10.2004",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32004R1935",
+     "letto_su": "EUR-Lex (23.12)",
+     "stato_verifica": "VERIFICATO 23.12",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "SV-04",
+   "categoria": "sottovuoto_bassa_temperatura",
+   "titolo": "Soglia di attenzione botulino (bassa acidità, alta aw)",
+   "valore": "pH > 4,6 e aw > 0,95",
+   "unita": null,
+   "operatore": ">",
+   "si_applica_a": {
+    "prodotto": "conserve, sott'olio, preparazioni confezionate senza ossigeno",
+    "temperatura_misurata_su": "prodotto (valori misurati)",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "—",
+   "significato": "Sopra queste soglie le spore di C. botulinum possono germinare: serve un trattamento convalidato. Riferimento domestico, non un limite per i locali; aw 0,95 (ISS) da non confondere con 0,94 del Reg. 2073 (Listeria).",
+   "etichetta": "LINEA GUIDA UFFICIALE",
+   "vigenza": "da_confermare",
+   "fonti": [
+    {
+     "atto": "Ministero della Salute – ISS (CNRB), «Linee guida per la corretta preparazione delle conserve alimentari in ambito domestico»",
+     "punto": "parti su pH e aw",
+     "data": "2016",
+     "url": "https://www.alimenti-salute.it/sites/default/files/LineeGuidaConserve_light_0.pdf",
+     "letto_su": "alimenti-salute.it (27.12, lettura parziale)",
+     "stato_verifica": "VERIFICATO 27.12 (lettura parziale)",
+     "tipo": "linea_guida_ufficiale"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Solo con pH e aw misurati (V7). Ambito domestico: vigenza «da confermare» = stato del documento non ricontrollato.",
+   "primo_rilascio_bucolico": "no",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "indicazione_scientifica",
+    "fonte_tipo": "linea_guida_ufficiale",
+    "vigenza": "da_confermare"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AQ-01",
+   "categoria": "acqua_ghiaccio",
+   "titolo": "Acqua destinata al consumo umano: parametri microbiologici",
+   "valore": "E. coli 0; enterococchi intestinali 0",
+   "unita": "numero/100 ml",
+   "operatore": "=",
+   "si_applica_a": {
+    "prodotto": "acqua usata nell'impresa e incorporata negli alimenti, nel punto d'uso (rubinetto, macchina del ghiaccio, macchina del caffè)",
+    "temperatura_misurata_su": "campione d'acqua",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "a ogni analisi (frequenza: gestore della rete o piano dell'OSA per le fonti proprie)",
+   "significato": "Valori di parametro di legge: zero colonie per 100 ml. Servono per analisi e verifica, non per un controllo al banco.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Direttiva (UE) 2020/2184",
+     "punto": "All. I, parte A",
+     "data": "16.12.2020",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:32020L2184",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    },
+    {
+     "atto": "D.Lgs 23.2.2023 n. 18 (recepimento)",
+     "punto": "art. 2, art. 5 c. 1 lett. d) (punto d'uso), All. I parte A",
+     "data": "23.2.2023 (aggiornato al 30.12.2025)",
+     "url": "https://www.normattiva.it/eli/stato/DECRETO_LEGISLATIVO/2023/02/23/18/CONSOLIDATED",
+     "letto_su": "copia non ufficiale (23.12)",
+     "stato_verifica": "atto VERIFICATO su copia non ufficiale; allegato del D.Lgs non riletto su Normattiva",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": "Con acqua di acquedotto la conformità della rete è del gestore; nel locale restano la manutenzione di filtri, addolcitori e rubinetti delle macchine (R33).",
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": "obbligo_legge",
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "AQ-02",
+   "categoria": "acqua_ghiaccio",
+   "titolo": "Ghiaccio a contatto con gli alimenti",
+   "valore": "da acqua potabile (parametri di AQ-01)",
+   "unita": null,
+   "operatore": null,
+   "si_applica_a": {
+    "prodotto": "ghiaccio per bevande e per alimenti",
+    "temperatura_misurata_su": "ghiaccio/acqua di origine",
+    "spessore_o_volume": null,
+    "attrezzatura": "fabbricatore di ghiaccio"
+   },
+   "tempo": "fabbricazione, manipolazione e conservazione",
+   "significato": "Il ghiaccio è un alimento: deve venire da acqua potabile ed essere fabbricato, manipolato e conservato senza contaminazioni. Nessun criterio specifico per il ghiaccio trovato oltre ai parametri dell'acqua.",
+   "etichetta": "LEGGE",
+   "vigenza": "verificata",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 852/2004",
+     "punto": "All. II, cap. VII, punti 1 e 4",
+     "data": "consolidato 24.3.2021",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0852-20210324",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "legge",
+    "vigenza": "verificata"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "TR-01",
+   "categoria": "trasversale",
+   "titolo": "Taratura dei termometri: scostamento massimo accettato",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "°C",
+   "operatore": "≤ |scostamento|",
+   "si_applica_a": {
+    "prodotto": "termometri e sonde usati per le registrazioni",
+    "temperatura_misurata_su": "strumento vs riferimento",
+    "spessore_o_volume": null,
+    "attrezzatura": null
+   },
+   "tempo": "frequenza di taratura da dichiarare nel piano",
+   "significato": "Il Codex chiede termometri controllati e tarati (13.2.1); nessuna fonte letta fissa una tolleranza. Scostamento e frequenza li sceglie l'OSA.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [
+    {
+     "atto": "Codex CXC 1-1969",
+     "punto": "sez. 13.2.1 (principio)",
+     "data": "2020",
+     "url": "https://www.gov.pl/attachment/25f1cef6-a7db-4a94-9fca-5f803daaf99c",
+     "letto_su": "traduzione ufficiale GIJHAR (23.12)",
+     "stato_verifica": "VERIFICATO 23.12",
+     "tipo": "linea_guida_ufficiale"
+    }
+   ],
+   "differenze_regionali": "AUSL Bologna 6.10: l'OSA definisce «la verifica periodica della corretta funzionalità degli strumenti» (verificata 28.12). Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  },
+  {
+   "id": "TR-02",
+   "categoria": "trasversale",
+   "titolo": "Scongelamento",
+   "valore": "da stabilire dall'OSA, con convalida",
+   "unita": "°C",
+   "operatore": "≤",
+   "si_applica_a": {
+    "prodotto": "alimenti congelati da scongelare",
+    "temperatura_misurata_su": "ambiente/prodotto",
+    "spessore_o_volume": null,
+    "attrezzatura": "frigo, microonde, acqua corrente"
+   },
+   "tempo": "durante lo scongelamento",
+   "significato": "La legge chiede temperature che non comportino rischi e di allontanare il liquido se rischioso, senza numero. Metodo e temperatura li fissa l'OSA.",
+   "etichetta": "SCELTA DELL'OSA",
+   "vigenza": "non_applicabile",
+   "fonti": [
+    {
+     "atto": "Reg. (CE) 852/2004",
+     "punto": "All. II, cap. IX, punto 7 (obbligo senza numero)",
+     "data": "consolidato 24.3.2021",
+     "url": "https://eur-lex.europa.eu/legal-content/IT/TXT/HTML/?uri=CELEX:02004R0852-20210324",
+     "letto_su": "EUR-Lex",
+     "stato_verifica": "VERIFICATO 28.12.2026 sul testo ufficiale",
+     "tipo": "legge"
+    }
+   ],
+   "differenze_regionali": "Campania: nessuna disposizione specifica individuata nella ricerca effettuata, verifica da completare.",
+   "differenze_estere": [
+    "ES: in frigo; microonde o acqua fredda solo se si cuoce subito (RD 1021/2022 art. 5, LEGGE, verificato 27.12)"
+   ],
+   "note": null,
+   "primo_rilascio_bucolico": "sì",
+   "mappatura_contratto_cifra": {
+    "natura_limite": null,
+    "fonte_tipo": "convalida_osa",
+    "vigenza": "non_applicabile"
+   },
+   "da_verificare": []
+  }
+ ],
+ "statistiche": {
+  "voci": 45,
+  "per_etichetta": {
+   "LEGGE": 29,
+   "LINEA GUIDA UFFICIALE": 5,
+   "SCELTA DELL'OSA": 10,
+   "BUONA PRATICA": 1
+  },
+  "per_vigenza": {
+   "verificata": 20,
+   "da_confermare": 14,
+   "non_applicabile": 11
+  },
+  "con_fonte_verificata_sul_testo": 38,
+  "con_fonte_riletta_il_28_12": 31,
+  "senza_fonte_numerica_da_OSA": 10,
+  "con_punti_DA_VERIFICARE": [
+   "CF-02",
+   "AN-05",
+   "UO-03",
+   "OF-01"
+  ],
+  "voci_con_valore": 33,
+  "voci_da_fonte_non_OSA": 35,
+  "voci_da_fonte_con_testo_ufficiale_verificato": 33,
+  "LEGGE_con_vigenza_verificata": 19,
+  "LEGGE_con_vigenza_da_confermare": 10
+ }
+}

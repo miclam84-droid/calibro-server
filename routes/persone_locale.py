@@ -96,6 +96,12 @@ LIMITI = {
     "crea": (10, 86400),      # locali creati, per account
     "invita": (30, 86400),    # inviti, per locale (consumato solo dopo il controllo di ruolo)
     "accetta": (10, 900),     # tentativi di accettare un invito, per account (anche quelli falliti)
+    # HACCP T2, PDF/CSV del registro (revisione interna #876, P2-6 e secondo giro): ogni persona ha il
+    # suo tetto (10/ora, per account); il tetto del locale (30/ora) conta solo i ruoli SENZA quota
+    # riservata, così operatori, verificatori e consulenti insieme non bloccano mai titolare e
+    # responsabile HACCP (routes/registri_haccp.QUOTA_RISERVATA_EXPORT)
+    "espersona": (10, 3600),  # per account
+    "esporta": (30, 3600),    # per locale, solo ruoli senza quota riservata
 }
 
 ATTIVA_EMAIL_INVITI = "HACCP_INVITI_EMAIL"   # interruttore: invio vero solo con valore "1" (spento di default)
@@ -165,6 +171,16 @@ class _ChiaveMancante(Exception):
 def _no_store(r):
     r.headers["Cache-Control"] = "no-store"
     return r
+
+
+def registra_codici(stati, testi):
+    """HACCP T2 (routes/registri_haccp.py): codici di rifiuto di un altro modulo che usa la stessa
+    cornice (_scrittura/_lettura). Un codice già presente con uno stato diverso è un errore."""
+    for k, v in stati.items():
+        if _STATI.get(k, v) != v or k not in testi or not all(testi[k].get(l) for l in ("it", "en", "es")):
+            raise ValueError("codice di rifiuto non valido: %s" % k)
+    _STATI.update(stati)
+    _TESTI.update({k: testi[k] for k in stati})
 
 
 def _errore(codice, attesa=None):
@@ -491,7 +507,8 @@ def _scrittura(corpo_fn, *args, limiti_prima=()):
                              codice, tentativo)
                 return _errore("conflitto")
             if _tabelle_mancanti(e):
-                _log.error("persone_locale: tabelle HACCP T1 mancanti (sql/haccp_t1_locale.sql non eseguito)")
+                _log.error("persone_locale: tabelle HACCP mancanti (sql/haccp_t1_locale.sql o "
+                           "sql/haccp_t2_registri.sql non eseguito)")
                 return _errore("servizio_non_disponibile")
             if e_vincolo_titolare(e):
                 # seconda difesa: il trigger in DB ha rifiutato il COMMIT (una via che ha saltato il
@@ -576,9 +593,12 @@ def _lettura(corpo_fn, *args):
         return _errore("servizio_non_disponibile")
     except Exception as e:
         if _tabelle_mancanti(e):
-            _log.error("persone_locale: tabelle HACCP T1 mancanti (sql/haccp_t1_locale.sql non eseguito)")
+            _log.error("persone_locale: tabelle HACCP mancanti (sql/haccp_t1_locale.sql o sql/haccp_t2_registri.sql "
+                       "non eseguito)")
             return _errore("servizio_non_disponibile")
         return _interno(e)
+    if hasattr(esito, "status_code"):        # HACCP T2: file già pronto (PDF/CSV del registro)
+        return _no_store(esito)
     return _ok(esito)
 
 

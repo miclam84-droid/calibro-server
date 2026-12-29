@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Oggi — Matter Bench</title>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/matter3.css?v=5">
+<style>
+  /* HACCP T2 — «Oggi»: i controlli del giorno nel locale. Dati solo da /v1/locali/<id>/haccp/* con la
+     sessione; testo dell'utente e del server sempre con textContent, mai HTML. Tocchi ≥ 44 px. */
+  .ho-titolo{font-family:var(--display);font-weight:800;font-size:22px;margin:8px 0 0;color:var(--ink)}
+  .ho-intro{font-size:14px;color:var(--ink-soft);line-height:1.5;margin:6px 0 0;overflow-wrap:anywhere}
+  .ho-card{margin-top:12px;background:var(--panel);border:1px solid var(--riga);border-radius:var(--r);padding:12px 13px}
+  .ho-card h2{font-family:var(--sans);font-weight:700;font-size:16px;margin:0;color:var(--ink);overflow-wrap:anywhere}
+  .ho-card h3{font-family:var(--sans);font-weight:700;font-size:14px;margin:14px 0 0;color:var(--ink)}
+  .ho-riga{font-size:13px;color:var(--ink-soft);line-height:1.45;margin:6px 0 0;overflow-wrap:anywhere}
+  .ho-fonte{font-size:12px;color:var(--ink-soft);line-height:1.4;margin:4px 0 0;overflow-wrap:anywhere}
+  .ho-chip{display:inline-block;font-size:12px;font-weight:600;border-radius:var(--r-pill);padding:3px 10px;background:var(--tint);color:var(--ink-soft);margin:6px 6px 0 0}
+  .ho-chip.entro_limite{background:rgba(47,138,95,.14);color:#1f5e40}
+  .ho-chip.fuori_limite, .ho-chip.da_fare{background:rgba(168,80,74,.14);color:var(--oxblood)}
+  .ho-chip.non_valutabile{background:rgba(169,128,47,.16);color:var(--ocra-testo)}
+  .ho-avviso{font-size:13px;line-height:1.45;margin:8px 0 0;padding:8px 10px;border-radius:var(--r-sm);background:rgba(169,128,47,.14);color:var(--ocra-testo);overflow-wrap:anywhere}
+  .ho-reg{border-top:1px solid var(--riga);padding-top:8px;margin-top:8px}
+  .ho-reg.corretta .ho-riga{text-decoration:line-through}
+  .ho-in{display:flex;gap:8px;align-items:stretch;margin-top:10px;flex-wrap:wrap}
+  .ho-in .ho-campo{flex:1 1 120px;min-width:0}
+  .ho-az{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .ho-az .btn{flex:1 1 130px;justify-content:center}
+  .btn, .ho-campo, .ho-sel{min-height:44px;min-width:44px;box-sizing:border-box}
+  .ho-campo, .ho-sel{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--riga);border-radius:var(--r-sm);background:#fff;color:var(--ink)}
+  textarea.ho-campo{min-height:72px;resize:vertical}
+  .ho-form label{display:block;font-size:13px;font-weight:600;color:var(--ink);margin:10px 0 4px}
+  .ho-form .ho-scelta{display:flex;gap:10px;align-items:flex-start;font-weight:400;min-height:44px;padding:6px 0;border-top:1px solid var(--riga)}
+  .ho-form .ho-scelta input{min-width:22px;min-height:22px;margin-top:3px}
+  .ho-rosso{background:var(--oxblood);border-color:var(--oxblood);color:#fff}
+  .ho-nc{margin-top:10px;padding:10px;border:1px solid var(--oxblood);border-radius:var(--r-sm);background:#fff}
+  .ho-msg{margin-top:12px;font-size:14px;line-height:1.5;color:var(--ink)}
+  .ho-msg.err{color:var(--oxblood)}
+  .ho-indietro{display:inline-flex;align-items:center;min-height:44px;font-weight:600;font-size:14px;color:var(--verde-testo);background:none;border:0;padding:0;cursor:pointer}
+  #lang-switch{min-height:44px;min-width:44px}
+  .topbar .wm{display:inline-flex;align-items:center;min-height:44px}
+  [hidden]{display:none !important}
+</style>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0E5A4F">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="wm" href="/nuovo" aria-label="Matter Bench — home">Matter<span class="bench">Bench</span></a>
+    <span class="eyebrow" data-i18n="tagline">la scienza del mestiere</span>
+  </div>
+</header>
+<main class="wrap">
+  <section class="section" aria-labelledby="ho-t">
+    <span class="eyebrow" data-i18n="ho_registri">Registri HACCP</span>
+    <h1 class="ho-titolo" id="ho-t" data-i18n="ho_titolo">Oggi</h1>
+    <p class="ho-intro" id="ho-sotto"></p>
+    <div class="ho-msg" id="ho-msg" hidden role="status" aria-live="polite"></div>
+    <div id="ho-vista" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+window.I18N_TITLE = {it:"Oggi — Matter Bench", en:"Today — Matter Bench", es:"Hoy — Matter Bench"};
+window.I18N_DICT = {
+  tagline: {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
+  ho_registri: {it:"Registri HACCP", en:"HACCP records", es:"Registros APPCC (HACCP)"},
+  ho_titolo: {it:"Oggi", en:"Today", es:"Hoy"}
+};
+</script>
+<script src="/static/i18n-nuovo.js?v=2"></script>
+<script>
+(function(){
+  "use strict";
+  function $(id){ return document.getElementById(id); }
+  function LL(o){ return (typeof window._L === "function") ? window._L(o) : o.it; }
+  function tok(){ try{ return localStorage.getItem("matter_token") || ""; }catch(e){ return ""; } }
+  function el(tag, cls, txt){ var e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+  function bottone(txt, cls, fn, id){ var b=el("button", "btn" + (cls ? " " + cls : ""), txt); b.type="button"; if(id) b.id=id; b.addEventListener("click", fn); return b; }
+  function msg(t, err){ var m=$("ho-msg"); m.hidden=!t; m.textContent=t||""; m.className="ho-msg"+(err?" err":""); }
+  function chiave(){ var a=new Uint8Array(16); crypto.getRandomValues(a); return Array.prototype.map.call(a, function(x){ return ("0"+x.toString(16)).slice(-2); }).join(""); }
+  function num(v){ return (v == null) ? "" : Number(v).toLocaleString(window._lang || "it", {minimumFractionDigits:1, maximumFractionDigits:1}); }
+  function dataLeggibile(iso){ try{ var p=iso.split("-"); return new Date(+p[0], +p[1]-1, +p[2]).toLocaleDateString(window._lang||"it", {weekday:"long", day:"numeric", month:"long"}); }catch(e){ return iso; } }
+
+  var TIPI = {
+    frigo: {it:"Frigo", en:"Fridge", es:"Frigorífico"}, freezer: {it:"Freezer", en:"Freezer", es:"Congelador"},
+    abbattitore: {it:"Abbattitore", en:"Blast chiller", es:"Abatidor"}, banco_caldo: {it:"Banco caldo", en:"Hot holding", es:"Mantenimiento en caliente"},
+    friggitrice: {it:"Friggitrice (olio)", en:"Fryer (oil)", es:"Freidora (aceite)"}, sanificazione: {it:"Sanificazione", en:"Cleaning and sanitising", es:"Limpieza y desinfección"},
+    ricevimento_merci: {it:"Merci in entrata", en:"Goods in", es:"Recepción de mercancías"}
+  };
+  var RUOLI = {titolare_osa:{it:"Titolare (OSA)", en:"Owner (FBO)", es:"Titular (operador)"}, responsabile_haccp:{it:"Responsabile HACCP", en:"HACCP manager", es:"Responsable APPCC"},
+    operatore:{it:"Operatore", en:"Operator", es:"Operario"}, verificatore:{it:"Verificatore", en:"Verifier", es:"Verificador"}, consulente_lettura:{it:"Consulente", en:"Consultant", es:"Consultor"}};
+  var ESITI = {entro_limite:{it:"entro il limite del piano", en:"within the plan limit", es:"dentro del límite del plan"},
+    fuori_limite:{it:"fuori limite", en:"out of limit", es:"fuera de límite"}, non_valutabile:{it:"non valutabile", en:"cannot be assessed", es:"no evaluable"}};
+  var DECISIONI = {nessun_prodotto:{it:"Nessun prodotto coinvolto", en:"No product involved", es:"Ningún producto afectado"},
+    bloccato:{it:"Prodotto bloccato", en:"Product held", es:"Producto bloqueado"}, smaltito:{it:"Prodotto smaltito", en:"Product discarded", es:"Producto desechado"},
+    rilavorato:{it:"Prodotto rilavorato", en:"Product reworked", es:"Producto reprocesado"}, reso_al_fornitore:{it:"Reso al fornitore", en:"Returned to supplier", es:"Devuelto al proveedor"},
+    rilasciato_dopo_valutazione:{it:"Rilasciato dopo valutazione dell'OSA", en:"Released after the FBO's assessment", es:"Liberado tras la evaluación del operador"}};
+  var T = {
+    accedi:{it:"Accedi da Account per vedere i controlli del tuo locale.", en:"Sign in from Account to see your business's checks.", es:"Inicia sesión desde Cuenta para ver los controles de tu local."},
+    err:{it:"Non è stato possibile completare l'operazione. Riprova tra poco.", en:"The operation could not be completed. Try again shortly.", es:"No se ha podido completar la operación. Inténtalo en breve."},
+    nessun_locale:{it:"Non fai ancora parte di nessun locale: crealo o fatti invitare (Account → Persone).", en:"You are not a member of any business yet: create one or get invited (Account → People).", es:"Todavía no formas parte de ningún local: créalo o pide una invitación (Cuenta → Personas)."},
+    scegli:{it:"Scegli il locale", en:"Choose the business", es:"Elige el local"}, apri:{it:"Apri", en:"Open", es:"Abrir"},
+    altri:{it:"← Altri locali", en:"← Other businesses", es:"← Otros locales"},
+    da_fare:{it:"Da fare oggi", en:"To do today", es:"Por hacer hoy"}, fatto:{it:"Fatto oggi", en:"Done today", es:"Hecho hoy"}, al_bisogno:{it:"Quando serve", en:"When needed", es:"Cuando haga falta"},
+    da_fare_n:{it:"Controlli da fare oggi: ", en:"Checks to do today: ", es:"Controles por hacer hoy: "},
+    nessun_punto:{it:"Nessun punto di controllo configurato.", en:"No control points set up.", es:"Ningún punto de control configurado."},
+    limite:{it:"Limite del piano: ", en:"Plan limit: ", es:"Límite del plan: "},
+    min:{it:"min ", en:"min ", es:"mín "}, max:{it:"max ", en:"max ", es:"máx "}, entro_min:{it:"entro ", en:"within ", es:"en "},
+    da_stabilire:{it:"Soglia da stabilire dall'OSA, con convalida: finché manca, le registrazioni risultano «non valutabile».", en:"Threshold to be set by the food business operator, with validation: until then records are «cannot be assessed».", es:"Umbral a fijar por el operador, con validación: mientras falte, los registros salen «no evaluable»."},
+    scelta_osa:{it:"Scelta dell'OSA (da convalidare): ", en:"Food business operator's choice (to be validated): ", es:"Elección del operador (por validar): "},
+    non_appl:{it:"Fatto / non fatto (nessuna soglia numerica).", en:"Done / not done (no numeric threshold).", es:"Hecho / no hecho (sin umbral numérico)."},
+    registra:{it:"Registra", en:"Record", es:"Registrar"}, segno:{it:"±", en:"±", es:"±"},
+    valore_ph:{it:"Temperatura °C", en:"Temperature °C", es:"Temperatura °C"},
+    // che cosa si misura (P1 #876): la schermata chiede la misura giusta, quella della soglia
+    ph_prodotto:{it:"°C del PRODOTTO (sonda)", en:"PRODUCT °C (probe)", es:"°C del PRODUCTO (sonda)"},
+    ph_cuore:{it:"°C al CUORE (sonda)", en:"CORE °C (probe)", es:"°C en el CENTRO (sonda)"},
+    ph_aria:{it:"°C dell'aria (display)", en:"Air °C (display)", es:"°C del aire (pantalla)"},
+    mis_prodotto:{it:"Misura la temperatura del PRODOTTO, con la sonda nel prodotto: non il display del frigo.", en:"Measure the temperature of the PRODUCT, with the probe in the product: not the fridge display.", es:"Mide la temperatura del PRODUCTO, con la sonda en el producto: no la pantalla del frigorífico."},
+    mis_cuore:{it:"Misura la temperatura al CUORE del prodotto, con la sonda.", en:"Measure the temperature at the CORE of the product, with the probe.", es:"Mide la temperatura en el CENTRO del producto, con la sonda."},
+    mis_aria:{it:"Misura la temperatura dell'aria dell'apparecchio (termometro o display), come ha scelto l'OSA.", en:"Measure the air temperature of the appliance (thermometer or display), as the operator chose.", es:"Mide la temperatura del aire del aparato (termómetro o pantalla), como eligió el operador."},
+    mis_bagno:{it:"Composti polari del bagno d'olio.", en:"Polar compounds of the oil bath.", es:"Compuestos polares del baño de aceite."},
+    mis_ignota:{it:"Che cosa misurare: da stabilire dall'OSA con la soglia.", en:"What to measure: to be set by the operator with the threshold.", es:"Qué medir: a fijar por el operador con el umbral."},
+    rif_osa:{it:"Riferimento adottato come scelta dell'OSA (da convalidare): ", en:"Reference adopted as the operator's choice (to be validated): ", es:"Referencia adoptada como elección del operador (por validar): "},
+    non_applicabile:{it:"Riferimento che non si applica da solo al tuo tipo di attività: non è una soglia del tuo locale finché l'OSA non lo adotta, con la motivazione.", en:"Reference that does not apply on its own to your type of business: it is not a threshold of your business until the operator adopts it, with the reason.", es:"Referencia que no se aplica sola a tu tipo de actividad: no es un umbral de tu local hasta que el operador la adopte, con el motivo."},
+    nc_corretta:{it:"La non conformità della registrazione corretta resta aperta: chiudila scrivendo che cosa è successo (es. errore di battitura).", en:"The non-conformity of the corrected record stays open: close it saying what happened (e.g. typing error).", es:"La no conformidad del registro corregido sigue abierta: ciérrala indicando qué pasó (p. ej. error al escribir)."},
+    numero_err:{it:"Scrivi un numero con al massimo un decimale (es. 3,5).", en:"Type a number with at most one decimal (e.g. 3.5).", es:"Escribe un número con como máximo un decimal (p. ej. 3,5)."},
+    fatto_b:{it:"Fatto", en:"Done", es:"Hecho"}, non_fatto_b:{it:"Non fatto", en:"Not done", es:"No hecho"},
+    fatta:{it:"fatta", en:"done", es:"hecha"}, non_fatta:{it:"NON fatta", en:"NOT done", es:"NO hecha"},
+    olio_azione:{it:"Che cosa hai fatto", en:"What you did", es:"Qué has hecho"}, controllo:{it:"Controllo dell'olio", en:"Oil check", es:"Control del aceite"}, sostituzione:{it:"Olio cambiato", en:"Oil changed", es:"Aceite cambiado"},
+    polari:{it:"Composti polari % (se misurati)", en:"Polar compounds % (if measured)", es:"Compuestos polares % (si se miden)"},
+    preparazione:{it:"Preparazione", en:"Preparation", es:"Preparación"}, temp_fine:{it:"Temperatura finale °C", en:"Final temperature °C", es:"Temperatura final °C"}, minuti:{it:"Minuti", en:"Minutes", es:"Minutos"},
+    fornitore:{it:"Fornitore", en:"Supplier", es:"Proveedor"}, prodotto:{it:"Prodotto", en:"Product", es:"Producto"}, lotto:{it:"Lotto (facoltativo)", en:"Batch (optional)", es:"Lote (opcional)"},
+    temp_arrivo:{it:"Temperatura all'arrivo °C (facoltativa)", en:"Temperature on arrival °C (optional)", es:"Temperatura a la llegada °C (opcional)"},
+    accettata:{it:"Accettata", en:"Accepted", es:"Aceptada"}, respinta:{it:"Respinta", en:"Rejected", es:"Rechazada"},
+    registrato:{it:"Registrato alle ", en:"Recorded at ", es:"Registrado a las "},
+    correggi:{it:"Correggi", en:"Correct", es:"Corregir"}, motivo:{it:"Motivo della correzione", en:"Reason for the correction", es:"Motivo de la corrección"},
+    corretta:{it:"corretta da una registrazione successiva", en:"corrected by a later record", es:"corregido por un registro posterior"},
+    corregge:{it:"corregge una registrazione: ", en:"corrects a record: ", es:"corrige un registro: "},
+    nc_aperta:{it:"Fuori limite: si è aperta la non conformità n. ", en:"Out of limit: non-conformity no. ", es:"Fuera de límite: se ha abierto la no conformidad n.º "},
+    nc_aperta2:{it:". Che cosa hai fatto?", en:" was opened. What did you do?", es:". ¿Qué has hecho?"},
+    azione:{it:"Azione correttiva", en:"Corrective action", es:"Acción correctiva"}, decisione:{it:"Decisione sul prodotto", en:"Decision on the product", es:"Decisión sobre el producto"},
+    quantita:{it:"Quantità (es. 2 kg, 3 vaschette)", en:"Quantity (e.g. 2 kg, 3 trays)", es:"Cantidad (p. ej. 2 kg, 3 bandejas)"},
+    chiudi_nc:{it:"Chiudi la non conformità", en:"Close the non-conformity", es:"Cerrar la no conformidad"}, dopo:{it:"Più tardi", en:"Later", es:"Más tarde"},
+    nc_titolo:{it:"Non conformità aperte", en:"Open non-conformities", es:"No conformidades abiertas"},
+    nc_chiusa:{it:"Non conformità chiusa.", en:"Non-conformity closed.", es:"No conformidad cerrada."},
+    tutte_san:{it:"Tutte le sanificazioni di oggi fatte", en:"All of today's cleaning done", es:"Toda la limpieza de hoy hecha"},
+    conferma_san:{it:"Confermi che tutte le sanificazioni ancora da fare oggi sono state fatte?", en:"Do you confirm that all cleaning still to do today has been done?", es:"¿Confirmas que se ha hecho toda la limpieza pendiente de hoy?"},
+    si:{it:"Sì, conferma", en:"Yes, confirm", es:"Sí, confirmar"}, annulla:{it:"Annulla", en:"Cancel", es:"Cancelar"},
+    controfirma:{it:"Controfirma il registro di oggi", en:"Countersign today's record", es:"Refrendar el registro de hoy"},
+    controfirmato:{it:"Controfirmato da ", en:"Countersigned by ", es:"Refrendado por "},
+    vecchia_firma:{it:" — riferita a una versione precedente del registro", en:" — refers to an earlier version of the record", es:" — se refiere a una versión anterior del registro"},
+    avviso_tue:{it:"Attenzione: hai registrato anche tu alcune voci di questo giorno.", en:"Note: you also recorded some entries of this day.", es:"Atención: también registraste algunas entradas de este día."},
+    esporta:{it:"Registro per periodo (PDF o CSV)", en:"Record by period (PDF or CSV)", es:"Registro por periodo (PDF o CSV)"},
+    dal:{it:"Dal", en:"From", es:"Desde"}, al:{it:"Al", en:"To", es:"Hasta"}, pdf:{it:"Scarica PDF", en:"Download PDF", es:"Descargar PDF"}, csv:{it:"Scarica CSV", en:"Download CSV", es:"Descargar CSV"},
+    pdf_it:{it:"Il PDF e il CSV sono in italiano.", en:"The PDF and CSV are in Italian.", es:"El PDF y el CSV están en italiano."},
+    config:{it:"Punti di controllo", en:"Control points", es:"Puntos de control"}, nuovo_punto:{it:"Aggiungi un punto", en:"Add a point", es:"Añadir un punto"},
+    tipo:{it:"Tipo", en:"Type", es:"Tipo"}, nome:{it:"Nome (es. Frigo vetrina)", en:"Name (e.g. Display fridge)", es:"Nombre (p. ej. Frigorífico vitrina)"},
+    frequenza:{it:"Frequenza", en:"Frequency", es:"Frecuencia"}, ogni_giorno:{it:"Ogni giorno", en:"Every day", es:"Cada día"},
+    soglia:{it:"Soglia", en:"Threshold", es:"Umbral"}, cambia_soglia:{it:"Soglia", en:"Threshold", es:"Umbral"}, disattiva:{it:"Disattiva", en:"Deactivate", es:"Desactivar"},
+    conferma_disattiva:{it:"Disattivare questo punto? Le sue registrazioni restano.", en:"Deactivate this point? Its records stay.", es:"¿Desactivar este punto? Sus registros se quedan."},
+    da_libreria:{it:"Voce della libreria: ", en:"Library entry: ", es:"Entrada de la biblioteca: "},
+    scelta_mia:{it:"Scelta dell'OSA, dichiarata qui (da convalidare)", en:"Food business operator's choice, declared here (to be validated)", es:"Elección del operador, declarada aquí (por validar)"},
+    lascia:{it:"Da stabilire dall'OSA, con convalida (nessun numero per ora)", en:"To be set by the operator, with validation (no number for now)", es:"A fijar por el operador, con validación (sin número por ahora)"},
+    smin:{it:"Minimo", en:"Minimum", es:"Mínimo"}, smax:{it:"Massimo", en:"Maximum", es:"Máximo"}, tmax:{it:"Tempo massimo (minuti)", en:"Maximum time (minutes)", es:"Tiempo máximo (minutos)"},
+    tfinale:{it:"Temperatura finale massima °C", en:"Maximum final temperature °C", es:"Temperatura final máxima °C"},
+    motivazione:{it:"Motivazione della scelta (obbligatoria)", en:"Reason for the choice (required)", es:"Motivo de la elección (obligatorio)"},
+    riferimenti:{it:"Riferimenti (non applicati da soli): ", en:"References (never applied on their own): ", es:"Referencias (nunca se aplican solas): "},
+    salva:{it:"Salva", en:"Save", es:"Guardar"}, crea:{it:"Aggiungi il punto", en:"Add the point", es:"Añadir el punto"},
+    fatto_ok:{it:"Fatto.", en:"Done.", es:"Hecho."}, gia:{it:"Già registrato (stesso invio).", en:"Already recorded (same submission).", es:"Ya registrado (mismo envío)."},
+    sola_lettura:{it:"Il tuo ruolo è in sola lettura: vedi i controlli ma non li registri.", en:"Your role is read only: you see the checks but do not record them.", es:"Tu rol es de solo lectura: ves los controles pero no los registras."},
+    da_libreria_no:{it:"Riferimento da adottare come scelta dell'OSA: ", en:"Reference to adopt as the operator's choice: ", es:"Referencia a adoptar como elección del operador: "},
+    misura_cosa:{it:"Che cosa si misura", en:"What is measured", es:"Qué se mide"},
+    m_prodotto:{it:"Il prodotto, con la sonda", en:"The product, with the probe", es:"El producto, con la sonda"},
+    m_cuore:{it:"Il cuore del prodotto, con la sonda", en:"The core of the product, with the probe", es:"El centro del producto, con la sonda"},
+    m_aria:{it:"L'aria dell'apparecchio (termometro o display)", en:"The appliance's air (thermometer or display)", es:"El aire del aparato (termómetro o pantalla)"},
+    m_bagno:{it:"Il bagno d'olio", en:"The oil bath", es:"El baño de aceite"},
+    ver_titolo:{it:"Chiusure da verificare", en:"Closures to verify", es:"Cierres por verificar"},
+    ver_b:{it:"Verifica la chiusura", en:"Verify the closure", es:"Verificar el cierre"},
+    ver_nota:{it:"Nota della verifica (facoltativa)", en:"Verification note (optional)", es:"Nota de la verificación (opcional)"},
+    ver_tua:{it:"Hai chiuso tu questa non conformità: la verifica la fa un'altra persona.", en:"You closed this non-conformity: someone else verifies it.", es:"Cerraste tú esta no conformidad: la verifica otra persona."},
+    ver_ok:{it:"Chiusura verificata.", en:"Closure verified.", es:"Cierre verificado."},
+    chiusa_da:{it:"chiusa da ", en:"closed by ", es:"cerrada por "},
+    chiusi_titolo:{it:"Registri dei locali chiusi (sola lettura)", en:"Records of closed businesses (read only)", es:"Registros de locales cerrados (solo lectura)"},
+    chiusi_fino:{it:"Puoi esportarli fino al ", en:"You can export them until ", es:"Puedes exportarlos hasta el "},
+    chiusi_spiega:{it:"Eri titolare o responsabile HACCP quando il locale è stato chiuso: puoi esportarne i registri (PDF o CSV) per 5 anni, senza modificarli.", en:"You were owner or HACCP manager when the business was closed: you can export its records (PDF or CSV) for 5 years, without changing them.", es:"Eras titular o responsable APPCC cuando se cerró el local: puedes exportar sus registros (PDF o CSV) durante 5 años, sin modificarlos."}
+  };
+  var MIS_PH = {prodotto: T.ph_prodotto, cuore: T.ph_cuore, aria: T.ph_aria};
+  var MIS_TESTO = {prodotto: T.mis_prodotto, cuore: T.mis_cuore, aria: T.mis_aria, bagno: T.mis_bagno};
+  var MIS_SCELTA = {"": {it:"— scegli —", en:"— choose —", es:"— elige —"}, prodotto: T.m_prodotto, cuore: T.m_cuore, aria: T.m_aria, bagno: T.m_bagno};
+
+  var stato = {csrf:"", locali:null, chiusi:[], lid:null, d:null, lib:null, chiavi:{}, aperti:{}, ncGuidata:null, correggi:null, config:null};
+  try{ stato.lid = +(localStorage.getItem("matter_haccp_locale") || 0) || null; }catch(e){}
+
+  // UNICA uscita in pagina di una voce della libreria T0 (P1 #876, secondo giro): il testo lo compone il
+  // server (funzione riferimento() di haccp_libreria) con valore, natura, vigenza, alimento, misura, obbligato, ambito e
+  // fonte, nella lingua della pagina. Nessun pezzo della voce si stampa da solo (test che scorre i template).
+  function rif(o){ return (o && o.riferimento && o.riferimento.testo) || ""; }
+
+  function chiama(metodo, url, corpo){
+    var h = {"Authorization": "Bearer " + tok()};
+    if(metodo === "GET") url += (url.indexOf("?") >= 0 ? "&" : "?") + "lang=" + encodeURIComponent(window._lang || "it");
+    var o = {method: metodo, headers: h};
+    if(metodo === "POST"){ h["Content-Type"] = "application/json"; h["X-CSRF-Token"] = stato.csrf;
+      o.body = JSON.stringify(Object.assign({lang: window._lang || "it"}, corpo || {})); }
+    return fetch(url, o).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){ return {s:r.status, j:j}; });
+    });
+  }
+  function errore(res){ msg(res && res.j && res.j.errore ? res.j.errore : LL(T.err), true); }
+  function base(){ return "/v1/locali/" + stato.lid + "/haccp"; }
+  // un numero scritto dall'utente: virgola o punto, al massimo un decimale; mai corretto in silenzio
+  function leggiNumero(s, facoltativo){
+    s = String(s || "").trim().replace(/\u2212/g, "-").replace(",", ".");
+    if(!s) return facoltativo ? null : undefined;
+    return /^-?\d{1,4}(\.\d)?$/.test(s) ? Number(s) : undefined;
+  }
+  function campo(id, etichetta, nodo){ var w = el("div"); var l = el("label", null, etichetta); l.htmlFor = id; nodo.id = id; w.appendChild(l); w.appendChild(nodo); return w; }
+  function input(cls, ph, modo){ var i = el("input", "ho-campo " + (cls||"")); if(ph) i.placeholder = ph; if(modo) i.inputMode = modo; i.autocomplete = "off"; return i; }
+  function selezione(valori, etichette, scelto){ var s = el("select", "ho-sel"); valori.forEach(function(v){ var o = el("option", null, etichette[v] ? LL(etichette[v]) : v); o.value = v; if(v === scelto) o.selected = true; s.appendChild(o); }); return s; }
+
+  function testoSoglia(s, unita){
+    if(!s) return "";
+    if(s.origine === "non_applicabile") return LL(T.non_appl);
+    if(s.origine === "da_stabilire") return null;
+    var p = [];
+    if(s.min != null) p.push(LL(T.min) + num(s.min) + " " + (unita || ""));
+    if(s.max != null) p.push(LL(T.max) + num(s.max) + " " + (unita || ""));
+    if(s.tempo_max_min != null) p.push(LL(T.entro_min) + s.tempo_max_min + " min");
+    return p.join(", ");
+  }
+  function testoValore(r){
+    if(r.tipo === "sanificazione") return r.eseguito ? LL(T.fatta) : LL(T.non_fatta);
+    var p = [];
+    if(r.tipo === "merce") p.push(r.prodotto + " · " + r.fornitore + " · " + (r.merce_esito === "accettato" ? LL(T.accettata) : LL(T.respinta)));
+    if(r.tipo === "olio") p.push(r.olio_azione === "sostituzione" ? LL(T.sostituzione) : LL(T.controllo));
+    if(r.tipo === "abbattimento") p.push(r.prodotto);
+    if(r.valore != null) p.push(num(r.valore) + " " + (r.unita || ""));
+    if(r.tipo === "abbattimento") p.push(r.durata_min + " min");
+    return p.join(" · ");
+  }
+  function chi(c){ return c ? (RUOLI[c.ruolo] ? LL(RUOLI[c.ruolo]) : c.ruolo) + " · " + (c.email_mascherata || "—") : ""; }
+
+  // ── caricamento ────────────────────────────────────────────────────────
+  function carica(){
+    if(!tok()){ msg(LL(T.accedi)); return; }
+    chiama("GET", "/v1/locali").then(function(res){
+      if(res.s !== 200){ msg(res.s === 401 ? LL(T.accedi) : (res.j.errore || LL(T.err)), res.s !== 401); return; }
+      stato.csrf = res.j.csrf || ""; stato.locali = res.j.locali || [];
+      // M8 (decisione del titolare, 29/12): locali chiusi i cui registri si possono ancora esportare
+      chiama("GET", "/v1/haccp/locali-chiusi").then(function(rc){ if(rc.s === 200){ stato.chiusi = rc.j.locali_chiusi || []; if(!stato.d) render(); } }).catch(function(){});
+      if(!stato.locali.length){ msg(LL(T.nessun_locale)); render(); return; }
+      var trovato = stato.locali.filter(function(l){ return l.id === stato.lid; })[0];
+      if(trovato) apri(trovato.id); else if(stato.locali.length === 1) apri(stato.locali[0].id); else { stato.lid = null; render(); }
+    }).catch(function(){ msg(LL(T.err), true); });
+  }
+  function apri(id){
+    stato.lid = id; try{ localStorage.setItem("matter_haccp_locale", String(id)); }catch(e){}
+    return chiama("GET", "/v1/locali/" + id + "/haccp/oggi").then(function(res){
+      if(res.s === 200){ stato.d = res.j; stato.csrf = res.j.csrf || stato.csrf; render(); return; }
+      stato.d = null; stato.lid = null; errore(res); render();
+    }).catch(function(){ msg(LL(T.err), true); });
+  }
+  function ricarica(){ return apri(stato.lid); }
+
+  // ── rendering ──────────────────────────────────────────────────────────
+  function render(){
+    var v = $("ho-vista"); v.textContent = "";
+    var sotto = $("ho-sotto"); sotto.textContent = "";
+    if(stato.locali === null) return;
+    if(!stato.d){
+      if(stato.locali.length){
+        v.appendChild(el("p", "ho-intro", LL(T.scegli)));
+        stato.locali.forEach(function(l){
+          var c = el("div", "ho-card"); c.appendChild(el("h2", null, l.nome));
+          var az = el("div", "ho-az"); az.appendChild(bottone(LL(T.apri), "", function(){ apri(l.id); }, "ho-apri-" + l.id)); c.appendChild(az); v.appendChild(c);
+        });
+      }
+      if(stato.chiusi.length) v.appendChild(cardLocaliChiusi());
+      return;
+    }
+    var d = stato.d, p = d.permessi;
+    sotto.textContent = d.locale.nome + " · " + dataLeggibile(d.giorno);
+    if(stato.locali.length > 1){ var ind = bottone(LL(T.altri), "", function(){ stato.d = null; stato.lid = null; try{ localStorage.removeItem("matter_haccp_locale"); }catch(e){} render(); }); ind.className = "ho-indietro"; v.appendChild(ind); }
+    v.appendChild(el("p", "ho-intro", LL(T.da_fare_n) + d.da_fare));
+    if(!p.registra && !p.configura) v.appendChild(el("p", "ho-avviso", LL(T.sola_lettura)));
+    if(!d.punti.length) v.appendChild(el("p", "ho-intro", LL(T.nessun_punto)));
+    var ordine = {da_fare:0, al_bisogno:1, fatto:2};
+    d.punti.slice().sort(function(a, b){ return ordine[a.stato] - ordine[b.stato] || a.id - b.id; }).forEach(function(pt){ v.appendChild(cardPunto(pt, p)); });
+    if(p.registra){
+      var sanDaFare = d.punti.filter(function(x){ return x.tipo === "sanificazione" && x.stato === "da_fare"; }).length;
+      if(sanDaFare > 1) v.appendChild(cardTutteSanificazioni());
+    }
+    var altreNc = d.nc_aperte.filter(function(n){ return !(stato.ncGuidata && stato.ncGuidata.nc.id === n.id); });
+    if(altreNc.length) v.appendChild(cardNcAperte(altreNc));
+    if(p.verifica_nc && d.nc_da_verificare && d.nc_da_verificare.length) v.appendChild(cardNcDaVerificare(d.nc_da_verificare));
+    if(p.controfirma || d.controfirme.length) v.appendChild(cardControfirma(p));
+    v.appendChild(cardEsporta());
+    if(p.configura) v.appendChild(cardConfigura());
+  }
+
+  function cardPunto(pt, p){
+    var c = el("div", "ho-card"); c.id = "ho-p-" + pt.id;
+    c.appendChild(el("h2", null, pt.nome));
+    c.appendChild(el("span", "ho-chip", TIPI[pt.tipo] ? LL(TIPI[pt.tipo]) : pt.tipo));
+    c.appendChild(el("span", "ho-chip " + pt.stato, LL(T[pt.stato])));
+    var ts = testoSoglia(pt.soglia, pt.soglia.unita);
+    if(ts === null){ var av = el("p", "ho-avviso", LL(T.da_stabilire)); av.id = "ho-senza-fonte-" + pt.id; c.appendChild(av); }
+    else {
+      c.appendChild(el("p", "ho-riga", (pt.soglia.origine === "non_applicabile" ? "" : LL(T.limite)) + ts));
+      var so = pt.soglia, fonte = el("div"); fonte.id = "ho-fonte-" + pt.id;
+      if(so.origine === "libreria" && so.applicabile === false) fonte.appendChild(el("p", "ho-avviso", LL(T.non_applicabile)));
+      if(so.origine === "libreria") fonte.appendChild(el("p", "ho-fonte", LL(T.da_libreria) + rif(so)));
+      if(so.origine === "riferimento_osa") fonte.appendChild(el("p", "ho-fonte", LL(T.rif_osa) + so.motivazione + " — " + rif(so)));
+      if(so.origine === "scelta_osa") fonte.appendChild(el("p", "ho-fonte", LL(T.scelta_osa) + so.motivazione));
+      c.appendChild(fonte);
+    }
+    pt.registrazioni.forEach(function(r){ c.appendChild(rigaRegistrazione(r, pt, p)); });
+    if(p.registra && pt.registrazione !== "sanificazione"){
+      var mt = pt.soglia.misura ? MIS_TESTO[pt.soglia.misura] : T.mis_ignota;
+      var mis = el("p", "ho-fonte", LL(mt)); mis.id = "ho-misura-" + pt.id; mis.style.fontWeight = "600"; c.appendChild(mis);
+    }
+    if(p.registra) c.appendChild(formRegistra(pt, null));
+    if(stato.ncGuidata && stato.ncGuidata.punto_id === pt.id){ c.appendChild(formNc(stato.ncGuidata.nc, true)); }
+    if(p.configura){
+      var az = el("div", "ho-az");
+      az.appendChild(bottone(LL(T.cambia_soglia), "btn--ghost", function(){ stato.config = {punto: pt}; render(); var f = $("ho-config"); if(f) f.scrollIntoView(); }, "ho-soglia-" + pt.id));
+      az.appendChild(bottone(LL(T.disattiva), "btn--ghost", function(){ conferma(az, LL(T.conferma_disattiva), base() + "/punti/" + pt.id + "/disattiva", {}); }));
+      c.appendChild(az);
+    }
+    return c;
+  }
+
+  function rigaRegistrazione(r, pt, p){
+    var w = el("div", "ho-reg" + (r.corretta_da ? " corretta" : ""));
+    w.appendChild(el("p", "ho-riga", r.ora_locale.slice(11) + " · " + testoValore(r) + " · " + chi(r.chi)));
+    w.appendChild(el("span", "ho-chip " + r.esito, LL(ESITI[r.esito])));
+    if(r.corretta_da) w.appendChild(el("p", "ho-fonte", LL(T.corretta)));
+    if(r.corregge_id) w.appendChild(el("p", "ho-fonte", LL(T.corregge) + r.motivo_correzione));
+    if(p.registra && !r.corretta_da){
+      if(stato.correggi === r.id) w.appendChild(formRegistra(pt, r));
+      else { var az = el("div", "ho-az"); az.appendChild(bottone(LL(T.correggi), "btn--ghost", function(){ stato.correggi = r.id; render(); }, "ho-correggi-" + r.id)); w.appendChild(az); }
+    }
+    return w;
+  }
+
+  // il modulo di registrazione di un punto (o la correzione di una sua registrazione)
+  function formRegistra(pt, corretta){
+    var f = el("div", "ho-in"), suff = pt.id + (corretta ? "-c" : "");
+    var ck = "p" + suff; if(!stato.chiavi[ck]) stato.chiavi[ck] = chiave();
+    var motivo = null;
+    if(corretta){
+      motivo = input("", LL(T.motivo)); motivo.id = "ho-motivo-" + pt.id; motivo.maxLength = 300; motivo.style.flex = "1 1 100%"; f.appendChild(motivo);
+      if(corretta.nc_id){ var nn = el("p", "ho-fonte", LL(T.nc_corretta)); nn.style.flex = "1 1 100%"; f.appendChild(nn); }
+    }
+    function invia(corpo, bottoni){
+      corpo.punto_id = pt.id; corpo.chiave = stato.chiavi[ck];
+      if(corretta){ corpo.corregge_id = corretta.id; corpo.motivo_correzione = motivo.value; }
+      bottoni.forEach(function(b){ b.disabled = true; });
+      chiama("POST", base() + "/registrazioni", corpo).then(function(res){
+        bottoni.forEach(function(b){ b.disabled = false; });
+        if(res.s === 201 || res.s === 200){
+          delete stato.chiavi[ck]; stato.correggi = null;
+          var r = res.j.registrazione;
+          msg((res.j.duplicato ? LL(T.gia) + " " : "") + LL(T.registrato) + r.ora_locale.slice(11) + ": " + pt.nome + " · " + testoValore(r) + " — " + LL(ESITI[r.esito]), r.esito === "fuori_limite");
+          stato.ncGuidata = (res.j.nc && res.j.nc.stato === "aperta") ? {punto_id: pt.id, nc: res.j.nc} : null;
+          ricarica();
+        } else errore(res);
+      }).catch(function(){ bottoni.forEach(function(b){ b.disabled = false; }); msg(LL(T.err), true); });
+    }
+    function numeroDa(campoNum, facoltativo){ var n = leggiNumero(campoNum.value, facoltativo); if(n === undefined){ msg(LL(T.numero_err), true); campoNum.focus(); } return n; }
+    var t = pt.registrazione;
+    if(t === "temperatura"){
+      var ph = pt.soglia.misura && MIS_PH[pt.soglia.misura] ? LL(MIS_PH[pt.soglia.misura]) : LL(T.valore_ph);
+      var val = input("", ph, "decimal"); val.id = "ho-v-" + suff; val.setAttribute("aria-label", ph + " — " + pt.nome);
+      if(pt.tipo === "freezer") val.value = "-";
+      var segno = bottone(LL(T.segno), "btn--ghost", function(){ var s = val.value.trim(); val.value = s.charAt(0) === "-" ? s.slice(1) : "-" + s; val.focus(); }, "ho-segno-" + suff);
+      segno.setAttribute("aria-label", "+/-");
+      var go = bottone(LL(T.registra), "", function(){ var n = numeroDa(val); if(n !== undefined) invia({valore: n}, [go]); }, "ho-reg-" + suff);
+      val.addEventListener("keydown", function(ev){ if(ev.key === "Enter"){ ev.preventDefault(); go.click(); } });
+      f.appendChild(val); f.appendChild(segno); f.appendChild(go);
+    } else if(t === "sanificazione"){
+      var si = bottone(LL(T.fatto_b), "", function(){ invia({eseguito: true}, [si, no]); }, "ho-fatto-" + suff);
+      var no = bottone(LL(T.non_fatto_b), "ho-rosso", function(){ invia({eseguito: false}, [si, no]); }, "ho-nonfatto-" + suff);
+      f.appendChild(si); f.appendChild(no);
+    } else if(t === "olio"){
+      var az = selezione(["controllo", "sostituzione"], {controllo: T.controllo, sostituzione: T.sostituzione}, "controllo"); az.setAttribute("aria-label", LL(T.olio_azione)); az.id = "ho-olio-" + suff;
+      var pol = input("", LL(T.polari), "decimal"); pol.id = "ho-v-" + suff;
+      var go2 = bottone(LL(T.registra), "", function(){ var n = numeroDa(pol, true); if(n !== undefined) invia({olio_azione: az.value, valore: n}, [go2]); }, "ho-reg-" + suff);
+      f.appendChild(az); f.appendChild(pol); f.appendChild(go2);
+    } else if(t === "abbattimento"){
+      var prep = input("", LL(T.preparazione)); prep.maxLength = 120; prep.id = "ho-prep-" + suff;
+      var tf = input("", LL(T.temp_fine), "decimal"); tf.id = "ho-v-" + suff;
+      var mi = input("", LL(T.minuti), "numeric"); mi.id = "ho-min-" + suff;
+      var go3 = bottone(LL(T.registra), "", function(){
+        var n = numeroDa(tf); if(n === undefined) return;
+        var m = /^\d{1,4}$/.test(mi.value.trim()) ? +mi.value.trim() : NaN; if(isNaN(m)){ msg(LL(T.numero_err), true); mi.focus(); return; }
+        invia({prodotto: prep.value, valore: n, durata_min: m}, [go3]);
+      }, "ho-reg-" + suff);
+      [prep, tf, mi].forEach(function(x){ x.style.flex = "1 1 100%"; f.appendChild(x); }); f.appendChild(go3);
+    } else if(t === "merce"){
+      var fo = input("", LL(T.fornitore)); fo.maxLength = 120; fo.id = "ho-forn-" + suff;
+      var pr = input("", LL(T.prodotto)); pr.maxLength = 120; pr.id = "ho-prod-" + suff;
+      var lo = input("", LL(T.lotto)); lo.maxLength = 60; lo.id = "ho-lotto-" + suff;
+      var te = input("", LL(T.temp_arrivo), "decimal"); te.id = "ho-v-" + suff;
+      function merce(esito, bb){ var n = numeroDa(te, true); if(n === undefined) return; invia({fornitore: fo.value, prodotto: pr.value, lotto: lo.value || null, valore: n, merce_esito: esito}, bb); }
+      var ac = bottone(LL(T.accettata), "", function(){ merce("accettato", [ac, re]); }, "ho-acc-" + suff);
+      var re = bottone(LL(T.respinta), "ho-rosso", function(){ merce("respinto", [ac, re]); }, "ho-resp-" + suff);
+      [fo, pr, lo, te].forEach(function(x){ x.style.flex = "1 1 100%"; f.appendChild(x); }); f.appendChild(ac); f.appendChild(re);
+    }
+    if(corretta) f.appendChild(bottone(LL(T.annulla), "btn--ghost", function(){ stato.correggi = null; render(); }));
+    return f;
+  }
+
+  // chiusura di una non conformità (guidata subito dopo un fuori limite, o dall'elenco)
+  function formNc(nc, guidata){
+    var w = el("div", "ho-nc ho-form"); w.id = "ho-nc-" + nc.id;
+    if(guidata) w.appendChild(el("p", "ho-riga", LL(T.nc_aperta) + nc.id + LL(T.nc_aperta2)));
+    var p = stato.d.permessi;
+    if(!p.chiude_nc) return w;
+    var az = el("textarea", "ho-campo"); az.maxLength = 500;
+    var decisioni = Object.keys(DECISIONI).filter(function(k){ return k !== "rilasciato_dopo_valutazione" || p.rilascia; });
+    var de = selezione(decisioni, DECISIONI, "nessun_prodotto");
+    var qu = input("", ""); qu.maxLength = 60;
+    w.appendChild(campo("ho-nc-azione-" + nc.id, LL(T.azione), az));
+    w.appendChild(campo("ho-nc-decisione-" + nc.id, LL(T.decisione), de));
+    var cq = campo("ho-nc-quantita-" + nc.id, LL(T.quantita), qu); cq.hidden = true; w.appendChild(cq);
+    de.addEventListener("change", function(){ cq.hidden = de.value === "nessun_prodotto"; });
+    var bar = el("div", "ho-az");
+    var go = bottone(LL(T.chiudi_nc), "", function(){
+      go.disabled = true;
+      chiama("POST", base() + "/nc/" + nc.id + "/chiudi", {azione_correttiva: az.value, decisione_prodotto: de.value, quantita: de.value === "nessun_prodotto" ? null : qu.value}).then(function(res){
+        go.disabled = false;
+        if(res.s === 200){ stato.ncGuidata = null; msg(LL(T.nc_chiusa)); ricarica(); } else errore(res);
+      }).catch(function(){ go.disabled = false; msg(LL(T.err), true); });
+    }, "ho-nc-chiudi-" + nc.id);
+    bar.appendChild(go);
+    if(guidata) bar.appendChild(bottone(LL(T.dopo), "btn--ghost", function(){ stato.ncGuidata = null; render(); }, "ho-nc-dopo-" + nc.id));
+    w.appendChild(bar);
+    return w;
+  }
+
+  function cardNcAperte(elenco){
+    var c = el("div", "ho-card"); c.id = "ho-nc-elenco";
+    c.appendChild(el("h2", null, LL(T.nc_titolo) + " (" + elenco.length + ")"));
+    elenco.forEach(function(n){
+      var r = el("div", "ho-reg");
+      var cosa = n.tipo === "sanificazione" ? LL(T.non_fatta) : (n.merce_esito === "respinto" ? n.prodotto + " · " + LL(T.respinta) : (n.valore != null ? num(n.valore) + " " + (n.unita || "") : ""));
+      r.appendChild(el("p", "ho-riga", "n. " + n.id + " · " + n.aperta_ora_locale + " · " + n.punto + (cosa ? " · " + cosa : "")));
+      r.appendChild(el("span", "ho-chip fuori_limite", LL(ESITI[n.esito])));
+      r.appendChild(formNc(n, false));
+      c.appendChild(r);
+    });
+    return c;
+  }
+
+  // verifica della chiusura (HACCP-7): verificatore o titolare, mai chi l'ha chiusa
+  function cardNcDaVerificare(elenco){
+    var c = el("div", "ho-card ho-form"); c.id = "ho-nc-verifica";
+    c.appendChild(el("h2", null, LL(T.ver_titolo) + " (" + elenco.length + ")"));
+    elenco.forEach(function(n){
+      var r = el("div", "ho-reg");
+      r.appendChild(el("p", "ho-riga", "n. " + n.id + " · " + n.punto + " · " + (n.azione_correttiva || "") + " · " + (DECISIONI[n.decisione_prodotto] ? LL(DECISIONI[n.decisione_prodotto]) : "") + (n.quantita ? " · " + n.quantita : "")));
+      r.appendChild(el("p", "ho-fonte", LL(T.chiusa_da) + chi(n.chiusa_da) + " · " + (n.chiusa_ora_locale || "")));
+      if(n.chiusa_da_te){ r.appendChild(el("p", "ho-avviso", LL(T.ver_tua))); c.appendChild(r); return; }   // la PERSONA, non la riga di appartenenza
+      var nota = input("", ""); nota.maxLength = 300;
+      r.appendChild(campo("ho-ver-nota-" + n.id, LL(T.ver_nota), nota));
+      var az = el("div", "ho-az");
+      var b = bottone(LL(T.ver_b), "", function(){
+        b.disabled = true;
+        chiama("POST", base() + "/nc/" + n.id + "/verifica", {nota: nota.value || null}).then(function(res){
+          b.disabled = false;
+          if(res.s === 201){ msg(LL(T.ver_ok)); ricarica(); } else errore(res);
+        }).catch(function(){ b.disabled = false; msg(LL(T.err), true); });
+      }, "ho-ver-" + n.id);
+      az.appendChild(b); r.appendChild(az); c.appendChild(r);
+    });
+    return c;
+  }
+
+  // M8 — decisione del titolare, 29/12: export dei registri di un locale chiuso (sola lettura)
+  function cardLocaliChiusi(){
+    var c = el("div", "ho-card ho-form"); c.id = "ho-chiusi";
+    c.appendChild(el("h2", null, LL(T.chiusi_titolo)));
+    c.appendChild(el("p", "ho-fonte", LL(T.chiusi_spiega)));
+    stato.chiusi.forEach(function(l){
+      var w = el("div", "ho-reg"); w.appendChild(el("p", "ho-riga", l.nome + " · " + LL(T.chiusi_fino) + l.esportabile_fino_al));
+      w.appendChild(formEsporta(l.id, "-c" + l.id, null)); c.appendChild(w);
+    });
+    return c;
+  }
+
+  function cardTutteSanificazioni(){
+    var c = el("div", "ho-card"); var az = el("div", "ho-az");
+    var b = bottone(LL(T.tutte_san), "", function(){
+      az.textContent = ""; az.appendChild(el("p", "ho-riga", LL(T.conferma_san)));
+      az.appendChild(bottone(LL(T.annulla), "btn--ghost", render));
+      var si = bottone(LL(T.si), "", function(){
+        si.disabled = true;
+        chiama("POST", base() + "/sanificazioni-fatte", {chiave: chiave()}).then(function(res){
+          if(res.s === 200){ msg(LL(T.fatto_ok)); ricarica(); } else { si.disabled = false; errore(res); }
+        }).catch(function(){ si.disabled = false; msg(LL(T.err), true); });
+      }, "ho-san-si"); az.appendChild(si);
+    }, "ho-san-tutte");
+    az.appendChild(b); c.appendChild(az); return c;
+  }
+
+  function cardControfirma(p){
+    var d = stato.d, c = el("div", "ho-card"); c.id = "ho-controfirma";
+    d.controfirme.forEach(function(f){ c.appendChild(el("p", "ho-riga", LL(T.controfirmato) + chi(f.chi) + " · " + f.ora_locale.slice(11) + (f.copre_il_registro_attuale ? "" : LL(T.vecchia_firma)))); });
+    var giaMia = d.controfirme.some(function(f){ return f.mia && f.copre_il_registro_attuale; });
+    if(p.controfirma && d.registrazioni_del_giorno > 0 && !giaMia){
+      var az = el("div", "ho-az");
+      var b = bottone(LL(T.controfirma) + " (" + d.registrazioni_del_giorno + ")", "", function(){
+        b.disabled = true;
+        chiama("POST", base() + "/controfirma", {giorno: d.giorno, impronta: d.impronta_giorno}).then(function(res){
+          b.disabled = false;
+          if(res.s === 201 || res.s === 200){ msg(LL(T.fatto_ok) + (res.j.avviso_registrate_da_te ? " " + LL(T.avviso_tue) : "")); ricarica(); } else { errore(res); ricarica(); }
+        }).catch(function(){ b.disabled = false; msg(LL(T.err), true); });
+      }, "ho-controfirma-si");
+      az.appendChild(b); c.appendChild(az);
+    }
+    return c;
+  }
+
+  function cardEsporta(){
+    var c = el("div", "ho-card ho-form"); c.id = "ho-esporta";
+    c.appendChild(el("h2", null, LL(T.esporta)));
+    c.appendChild(formEsporta(stato.lid, "", stato.d.giorno));
+    return c;
+  }
+  function isoGiorno(d){ return d.getFullYear() + "-" + ("0" + (d.getMonth()+1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function formEsporta(lid, suff, oggi){
+    var c = el("div");
+    var oggiD = oggi ? (function(p){ return new Date(+p[0], +p[1]-1, +p[2]); })(oggi.split("-")) : new Date();
+    var da = new Date(oggiD.getFullYear(), oggiD.getMonth(), oggiD.getDate() - 29);
+    var dal = el("input", "ho-campo"); dal.type = "date"; dal.value = isoGiorno(da);
+    var al = el("input", "ho-campo"); al.type = "date"; al.value = isoGiorno(oggiD);
+    c.appendChild(campo("ho-dal" + suff, LL(T.dal), dal)); c.appendChild(campo("ho-al" + suff, LL(T.al), al));
+    c.appendChild(el("p", "ho-fonte", LL(T.pdf_it)));
+    var az = el("div", "ho-az");
+    function scarica(formato, b){
+      b.disabled = true;
+      fetch("/v1/locali/" + lid + "/haccp/export." + formato + "?dal=" + encodeURIComponent(dal.value) + "&al=" + encodeURIComponent(al.value) + "&lang=" + (window._lang || "it"), {headers: {"Authorization": "Bearer " + tok()}})
+        .then(function(r){ if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(j){ throw {j: j}; }); return r.blob(); })
+        .then(function(blob){ b.disabled = false; var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "registro-haccp-" + dal.value + "-" + al.value + "." + formato; a.hidden = true; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 2000); })
+        .catch(function(e){ b.disabled = false; errore(e && e.j ? {j: e.j} : null); });
+    }
+    var bp = bottone(LL(T.pdf), "", function(){ scarica("pdf", bp); }, "ho-pdf" + suff);
+    var bc = bottone(LL(T.csv), "btn--ghost", function(){ scarica("csv", bc); }, "ho-csv" + suff);
+    az.appendChild(bp); az.appendChild(bc); c.appendChild(az);
+    return c;
+  }
+
+  // ── configurazione (titolare / responsabile): punto nuovo o soglia di un punto ──
+  function cardConfigura(){
+    var c = el("div", "ho-card ho-form"); c.id = "ho-config";
+    var punto = stato.config && stato.config.punto;
+    c.appendChild(el("h2", null, punto ? LL(T.soglia) + " — " + punto.nome : LL(T.nuovo_punto)));
+    if(!stato.lib){
+      chiama("GET", base() + "/libreria").then(function(res){ if(res.s === 200){ stato.lib = res.j; render(); } else errore(res); });
+      return c;
+    }
+    var tipo, nome, freq;
+    if(!punto){
+      tipo = selezione(Object.keys(TIPI), TIPI, (stato.config && stato.config.tipo) || "frigo");
+      tipo.addEventListener("change", function(){ stato.config = {tipo: tipo.value}; render(); var f = $("ho-config"); if(f) f.scrollIntoView(); });
+      nome = input("", ""); nome.maxLength = 80;
+      freq = selezione(["ogni_giorno", "al_bisogno"], {ogni_giorno: T.ogni_giorno, al_bisogno: T.al_bisogno},
+                       ["abbattitore", "ricevimento_merci"].indexOf(tipo.value) >= 0 ? "al_bisogno" : "ogni_giorno");
+      c.appendChild(campo("ho-cfg-tipo", LL(T.tipo), tipo)); c.appendChild(campo("ho-cfg-nome", LL(T.nome), nome)); c.appendChild(campo("ho-cfg-freq", LL(T.frequenza), freq));
+    }
+    var t = punto ? punto.tipo : tipo.value, info = stato.lib.tipi[t];
+    var scelte = [];
+    function scelta(valore, testo, sotto){
+      var l = el("label", "ho-scelta"); var r = el("input"); r.type = "radio"; r.name = "ho-cfg-soglia"; r.value = valore; r.id = "ho-cfg-s-" + valore;
+      var tx = el("span"); tx.appendChild(el("span", null, testo)); if(sotto) tx.appendChild(el("span", "ho-fonte", " " + sotto));
+      l.appendChild(r); l.appendChild(tx); scelte.push(r); return l;
+    }
+    var osa = el("div"), motBox = el("div");
+    if(t !== "sanificazione"){
+      c.appendChild(el("h3", null, LL(T.soglia)));
+      // P1 #876: una voce si applica da sola solo se il suo ambito comprende l'attività del locale;
+      // le altre sono riferimenti, adottabili solo come scelta dell'OSA con la motivazione
+      info.adottabili.forEach(function(v){
+        if(v.applicabile) c.appendChild(scelta(v.id, LL(T.da_libreria) + rif(v)));
+        else c.appendChild(scelta("rif-" + v.id, LL(T.da_libreria_no) + rif(v)));
+      });
+      c.appendChild(scelta("osa", LL(T.scelta_mia)));
+      var smin = input("", "", "decimal"), smax = input("", "", "decimal"), tmax = input("", "", "numeric"), mot = input("", ""); mot.maxLength = 300;
+      var misura = info.misure.length > 1 ? selezione([""].concat(info.misure), MIS_SCELTA, "") : null;
+      if(misura) osa.appendChild(campo("ho-cfg-misura", LL(T.misura_cosa), misura));
+      if(t === "abbattitore"){ osa.appendChild(campo("ho-cfg-max", LL(T.tfinale), smax)); osa.appendChild(campo("ho-cfg-tmax", LL(T.tmax), tmax)); }
+      else { osa.appendChild(campo("ho-cfg-min", LL(T.smin) + (info.unita ? " " + info.unita : ""), smin)); osa.appendChild(campo("ho-cfg-max", LL(T.smax) + (info.unita ? " " + info.unita : ""), smax)); }
+      c.appendChild(osa);
+      motBox.appendChild(campo("ho-cfg-mot", LL(T.motivazione), mot));
+      c.appendChild(motBox);
+      c.appendChild(scelta("da_stabilire", LL(T.lascia)));
+      if(info.riferimenti.length){
+        var rb = el("div"); rb.id = "ho-cfg-riferimenti";
+        rb.appendChild(el("p", "ho-fonte", LL(T.riferimenti)));
+        info.riferimenti.forEach(function(v){ rb.appendChild(el("p", "ho-fonte", "• " + rif(v))); });
+        c.appendChild(rb);
+      }
+      var so0 = punto && punto.soglia;
+      var iniziale = so0 ? ({libreria: so0.voce, riferimento_osa: "rif-" + so0.voce, scelta_osa: "osa"}[so0.origine] || "da_stabilire")
+                         : ((info.adottabili.filter(function(v){ return v.applicabile; })[0] || {id: "osa"}).id);
+      function mostra(v){ osa.hidden = v !== "osa"; motBox.hidden = !(v === "osa" || String(v).indexOf("rif-") === 0); }
+      scelte.forEach(function(r){ r.checked = r.value === iniziale; r.addEventListener("change", function(){ var s = scelte.filter(function(x){ return x.checked; })[0]; mostra(s ? s.value : ""); }); });
+      mostra(iniziale);
+    }
+    var az = el("div", "ho-az");
+    var go = bottone(punto ? LL(T.salva) : LL(T.crea), "", function(){
+      var soglia = null;
+      if(t !== "sanificazione"){
+        var sel = scelte.filter(function(r){ return r.checked; })[0];
+        if(!sel) return;
+        if(sel.value === "da_stabilire") soglia = {origine: "da_stabilire"};
+        else if(sel.value === "osa"){
+          var a = leggiNumero(smin.value, true), b = leggiNumero(smax.value, true);
+          var m = tmax.value.trim() ? (/^\d{1,4}$/.test(tmax.value.trim()) ? +tmax.value.trim() : undefined) : null;
+          if(a === undefined || b === undefined || m === undefined){ msg(LL(T.numero_err), true); return; }
+          soglia = {origine: "scelta_osa", min: a, max: b, tempo_max_min: m, motivazione: mot.value};
+          if(misura) soglia.misura = misura.value || null;
+        } else if(sel.value.indexOf("rif-") === 0) soglia = {origine: "riferimento_osa", voce: sel.value.slice(4), motivazione: mot.value};
+        else soglia = {origine: "libreria", voce: sel.value};
+      }
+      go.disabled = true;
+      var url = punto ? base() + "/punti/" + punto.id + "/soglia" : base() + "/punti";
+      var corpo = punto ? {soglia: soglia} : {tipo: t, nome: nome.value, frequenza: freq.value, soglia: soglia};
+      chiama("POST", url, corpo).then(function(res){
+        go.disabled = false;
+        if(res.s === 200 || res.s === 201){ stato.config = null; msg(LL(T.fatto_ok)); ricarica(); } else errore(res);
+      }).catch(function(){ go.disabled = false; msg(LL(T.err), true); });
+    }, "ho-cfg-salva");
+    az.appendChild(go);
+    if(punto) az.appendChild(bottone(LL(T.annulla), "btn--ghost", function(){ stato.config = null; render(); }));
+    c.appendChild(az);
+    return c;
+  }
+
+  // due passi dentro la pagina, nessuna finestra del browser
+  function conferma(box, domanda, url, corpo){
+    box.textContent = "";
+    box.appendChild(el("p", "ho-riga", domanda));
+    box.appendChild(bottone(LL(T.annulla), "btn--ghost", render));
+    var si = bottone(LL(T.si), "ho-rosso", function(){
+      si.disabled = true;
+      chiama("POST", url, corpo).then(function(res){
+        if(res.s === 200){ msg(LL(T.fatto_ok)); ricarica(); } else { si.disabled = false; errore(res); }
+      }).catch(function(){ si.disabled = false; msg(LL(T.err), true); });
+    });
+    box.appendChild(si);
+  }
+
+  // i riferimenti della libreria arrivano già tradotti dal server: cambiando lingua si ricaricano
+  var linguaDati = window._lang || "it";
+  window.onI18nApply = function(){
+    if((window._lang || "it") !== linguaDati && stato.lid){ linguaDati = window._lang || "it"; stato.lib = null; ricarica(); return; }
+    render();
+  };
+  carica();
+})();
+</script>
+</body>
+</html>
