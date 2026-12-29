@@ -15,9 +15,15 @@ Fallisce se una funzione contaminata sta fuori da:
   del grafo su comando del titolare, non parlano all'utente in tempo reale (dichiarati nella PR);
 - gli script offline build_*.py (non girano nel server).
 In più, dentro ai_gateway, l'elenco di chi usa OpenAI è CHIUSO: solo trascrizione della voce, embeddings,
-moderazione, sintesi vocale e la lettura delle foto (route_vision, dichiarata «da spostare su Claude dopo un
-collaudo con foto vere», passo separato). Nessuno di questi scrive testo per l'utente con GPT, tranne
-route_vision, che resta dichiarata come eccezione temporanea."""
+moderazione, sintesi vocale e la lettura delle foto delle schede (route_vision: dati estratti, mai mostrati come
+testo libero; dichiarata, si sposta su Claude con LETTURA_FOTO_SCHEDE=claude dopo il collaudo con foto vere).
+
+PR chat-seguito-877 (verifica finale #877, P2-1): l'«Analisi foto» di /v1/vision mostrava all'utente il testo di
+gpt-4o-mini, e questa guardia non lo vedeva (route_vision chiama OpenAI con «chat/completions» via _openai_call,
+non con l'indirizzo intero né con _gpt_chat). Ora c'è una seconda guardia: le funzioni che producono TESTO LIBERO
+per l'utente (TESTO_LIBERO_PER_L_UTENTE, /v1/vision compresa) non possono arrivare a NESSUNA funzione che tocca
+OpenAI (_openai_call, l'indirizzo api.openai.com, l'SDK openai). Statica (TEST-5): regressione, non prova
+esaustiva."""
 import ast
 from pathlib import Path
 
@@ -35,7 +41,8 @@ OPENAI_AMMESSO = {
     "route_stt": "trascrizione della voce: non scrive testo",
     "route_moderation": "moderazione: non scrive testo",
     "tts_openai": "sintesi vocale di un testo già scritto da Claude: non scrive testo",
-    "route_vision": "lettura foto delle schede: DA SPOSTARE su Claude dopo collaudo con foto vere (passo separato)",
+    "route_vision": "lettura foto delle schede (dati estratti, mai testo libero per l'utente): su OpenAI per ora, "
+                    "dichiarata; LETTURA_FOTO_SCHEDE=claude la sposta su Claude dopo il collaudo con foto vere",
 }
 
 
@@ -105,15 +112,21 @@ def _riferimenti(nodo, modulo, al_modulo, nomi_modulo):
     return rif, stringhe
 
 
-def _contaminate(moduli):
-    grafo, base = {}, set(ADATTATORI_NON_COLLAUDATI)
+def _contaminate(moduli, base_iniziale=None, indirizzi=INDIRIZZI_VIETATI, nomi_vietati=()):
+    """(contaminate, grafo). `base_iniziale`: le funzioni di partenza (default gli adattatori non collaudati);
+    `indirizzi`: stringhe che contaminano chi le scrive; `nomi_vietati`: nomi (variabili, moduli importati) che
+    contaminano chi li usa."""
+    grafo = {}
+    base = set(ADATTATORI_NON_COLLAUDATI if base_iniziale is None else base_iniziale)
     for mod, alb in moduli.items():
         funz = _funzioni(alb)
         al = _alias(alb)
         for nome, nodo in funz.items():
             rif, stringhe = _riferimenti(nodo, mod, al, set(funz))
             grafo[(mod, nome)] = rif
-            if any(v in s for s in stringhe for v in INDIRIZZI_VIETATI):
+            if any(v in s for s in stringhe for v in indirizzi):
+                base.add((mod, nome))
+            if nomi_vietati and _usa_nomi(nodo, nomi_vietati):
                 base.add((mod, nome))
     cont = set(base)
     cambiato = True
@@ -124,6 +137,60 @@ def _contaminate(moduli):
                 cont.add(f)
                 cambiato = True
     return cont, grafo
+
+
+def _usa_nomi(nodo, nomi):
+    """True se il nodo usa uno dei nomi (Name, attributo di primo livello o modulo importato)."""
+    for n in ast.walk(nodo):
+        if isinstance(n, ast.Name) and n.id in nomi:
+            return True
+        if isinstance(n, ast.Import) and any(a.name.split(".")[0] in nomi for a in n.names):
+            return True
+        if isinstance(n, ast.ImportFrom) and n.module and n.module.split(".")[0] in nomi:
+            return True
+    return False
+
+
+# Funzioni che producono TESTO LIBERO mostrato all'utente: non devono arrivare a OpenAI per nessuna strada.
+TESTO_LIBERO_PER_L_UTENTE = [
+    ("routes.api", "vision"), ("ai_gateway", "route_analisi_foto"), ("ai", "istruzioni_analisi_foto"),
+    ("ai_gateway", "route_chat"), ("ai_gateway", "_continuazione_route_chat"), ("ai_gateway", "giro_mai_vuoto"),
+    ("ai_gateway", "route_fast"), ("ai_gateway", "route_quality"), ("ai_gateway", "route_free"),
+    ("ai", "chiedi_mistral"), ("adattatori", "ad_generale"), ("adattatori", "flusso_scienza"),
+    ("routes.api", "assistente_galileo"), ("routes.api", "diagnosi_interattiva"), ("routes.api", "composer_simula"),
+]
+
+
+def _raggiungono_openai(moduli):
+    """Le funzioni che possono arrivare a OpenAI: _openai_call, chi usa _OPENAI_URL, l'SDK openai o scrive
+    l'indirizzo api.openai.com, e chi le chiama (anche fra moduli)."""
+    return _contaminate(moduli, base_iniziale={("ai_gateway", "_openai_call")}, indirizzi=("api.openai.com",),
+                        nomi_vietati=("_OPENAI_URL", "openai"))
+
+
+def test_testo_libero_per_l_utente_non_arriva_a_openai():
+    """/v1/vision («Analisi foto», chat e Causa) e le altre funzioni che scrivono testo per l'utente: nessuna
+    strada verso OpenAI (prima /v1/vision → route_vision → _openai_call, gpt-4o-mini mostrato così com'era)."""
+    cont, grafo = _raggiungono_openai(_moduli())
+    for f in TESTO_LIBERO_PER_L_UTENTE:
+        assert f in grafo, f"funzione sparita o rinominata: {f}"
+        assert f not in cont, f"testo per l'utente che può arrivare a OpenAI: {f[0]}.{f[1]}"
+
+
+def test_la_guardia_openai_vede_davvero_le_chiamate():
+    """La seconda guardia prova qualcosa solo se vede le strade vere verso OpenAI: la lettura delle schede
+    (dichiarata) e le funzioni finte che usano _openai_call, l'SDK o l'indirizzo risultano raggiunte."""
+    moduli = _moduli()
+    moduli["modulo_finto"] = ast.parse(
+        "import ai_gateway as GW\n"
+        "def via_gateway(p):\n    return GW._openai_call('chat/completions', {})\n"
+        "def via_sdk(p):\n    import openai\n    return openai\n"
+        "def via_url(p):\n    return 'https://api.openai.com/v1/chat/completions'\n"
+        "def di_seguito(p):\n    return via_gateway(p)\n")
+    cont, _ = _raggiungono_openai(moduli)
+    assert {("ai_gateway", "route_vision"), ("foto", "analizza_foto"), ("routes.api", "riconosci_ingredienti"),
+            ("routes.api", "chat_multimodale")} <= cont                  # lettura delle schede: dichiarata
+    assert {("modulo_finto", n) for n in ("via_gateway", "via_sdk", "via_url", "di_seguito")} <= cont
 
 
 def _ammessa(f):

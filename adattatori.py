@@ -191,14 +191,16 @@ def flusso_scienza(ctx):
         _testo_primo = []      # revisione #877: il testo del primo giro torna nel turno dell'assistente
 
         _stati = {}            # stato di giro_mai_vuoto per giro ("primo", "continuazione")
+        _inizio_giri = {}      # PR chat-seguito-877: inizio del primo giro (un solo orologio per domanda)
 
         def _giro(apri, quale, aperture=None):
             nonlocal tool_da_eseguire
             from routes.chat import _STATO_RIPROVA, _STRUMENTO_CON_RISULTATO, _fine_giro_chat
             stato = _stati.setdefault(quale, {})
             _k = ({"aperture": aperture, "riprova_su_eccezione": True} if aperture else {})
-            if quale == "continuazione":
-                _k["tempo_massimo"] = GW.TEMPO_MASSIMO_NUOVO_TENTATIVO
+            # PR chat-seguito-877: un solo orologio per domanda (dall'inizio del primo giro), come la pagina
+            _k["tempo_massimo"] = GW.TEMPO_MASSIMO_NUOVO_TENTATIVO
+            _k["inizio"] = _inizio_giri.setdefault("t", GW._orologio())
             try:
                 for ev in GW.giro_mai_vuoto(apri, stato, **_k):
                     if ev["tipo"] == "testo":

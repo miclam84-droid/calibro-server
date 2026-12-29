@@ -1207,9 +1207,11 @@ def stt():
 
 @bp.route("/v1/vision", methods=["POST"])
 def vision():
-    """Analisi immagine via OpenAI Vision gpt-4o-mini.
-    Accetta foto di schede tecniche, etichette, piatti.
-    Pro-only."""
+    """«Analisi foto» di chat e Causa: foto di schede tecniche, etichette, piatti. Pro-only.
+    PR chat-seguito-877 (decisione del titolare: GPT fuori da tutto ciò che parla all'utente; P2-1 della verifica
+    finale #877): il testo che l'utente legge lo scrive SOLO Claude (ai_gateway.route_analisi_foto: Sonnet per il
+    Pro → Haiku), con le regole di sicurezza della chat (ai.istruzioni_analisi_foto). Se nessuno dei due risponde:
+    errore onesto col codice di riferimento (503) e avviso al titolare. Prima: testo libero di gpt-4o-mini."""
     token = request.headers.get("X-Token","") or (request.json or {}).get("token","")
     user_id = _utente_da_token(token)
     if not user_id:
@@ -1236,24 +1238,23 @@ def vision():
     img_file = request.files["immagine"]
     img_bytes = img_file.read()
     media_type = img_file.content_type or "image/jpeg"
-    lang = request.args.get("lang","it")
-    # lingua della risposta per l'istruzione al modello: lo spagnolo deve arrivare
-    # al prompt, altrimenti es ricadeva nell'inglese.
-    _LINGUA_VISION = {"it": "italiano", "en": "English", "es": "español"}
-    prompt = (
-        "Sei un esperto di chimica degli alimenti. "
-        "Analizza questa immagine e identifica: "
-        "1) Se è una scheda tecnica: estrai tutti i parametri fisici (pH, Aw, Brix, ABV, temperatura, ecc.) "
-        "2) Se è un piatto/drink: identifica gli ingredienti principali e suggerisci i fenomeni fisici rilevanti "
-        "3) Se è un'etichetta: estrai ingredienti, valori nutrizionali, parametri rilevanti. "
-        f"Rispondi in {_LINGUA_VISION.get(lang, 'English')}, in modo sintetico e professionale."
-    )
+    lang = request.args.get("lang", "it")
+    lang = lang if lang in ("it", "en", "es") else "it"
+    # lingua della risposta: anche lo spagnolo arriva alle istruzioni (prima ricadeva nell'inglese)
+    import ai as _AI
+    _esito_v = {}
     try:
-        import ai_gateway as GW
-        risposta = GW.route_vision(img_bytes, prompt, media_type=media_type)
-        return jsonify({"analisi":risposta,"lang":lang})
-    except Exception as e:
-        return jsonify({"errore":_testo_errore(e)}), 500
+        risposta = GW.route_analisi_foto(img_bytes, _AI.istruzioni_analisi_foto(lang),
+                                         _AI.RICHIESTA_ANALISI_FOTO[lang], media_type=media_type,
+                                         modello=GW._MODEL_SONNET, esito=_esito_v)
+    except Exception:
+        risposta = None
+    if GW.testo_senza_contenuto(risposta):
+        # errore onesto della chat (codice di riferimento; il dettaglio solo nel log protetto, senza la foto)
+        from routes.chat import messaggio_onesto_senza_risposta
+        _d = messaggio_onesto_senza_risposta(_esito_v, lang, "/v1/vision: nessuna analisi della foto")
+        return jsonify({"errore": _d["messaggio"], "codice": _d["codice"], "rif": _d["rif"], "lang": lang}), 503
+    return jsonify({"analisi": risposta, "lang": lang})
 
 @bp.route("/v1/composti/<ingrediente>")
 def composti_ingrediente(ingrediente):

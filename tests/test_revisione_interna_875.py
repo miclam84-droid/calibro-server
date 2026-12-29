@@ -90,7 +90,8 @@ def test_gateway_dopo_rifiuto_o_risposta_vuota_niente_gpt(monkeypatch, gpt_attiv
     # l'esito lo dice a /chiedi («continuazione», con gli stop_reason) perché non rifaccia tutto da capo
     # Revisione #877 (titolare 29/12 13:03): la continuazione ha la catena unica (continuazione, istruzione
     # esplicita, altro modello Anthropic collaudato): tre chiamate di Claude, i modelli nell'esito, mai GPT.
-    assert set(esito) <= {"senza_contenuto", "continuazione", "stop_continuazione", "modelli_effettivi"}
+    # PR chat-seguito-877: «rif_avviso» = il codice dell'avviso al titolare, mostrato all'utente (un codice per episodio)
+    assert set(esito) <= {"senza_contenuto", "continuazione", "stop_continuazione", "modelli_effettivi", "rif_avviso"}
     dopo_strumento = risposte[0] is TOOL_USE
     if dopo_strumento:
         assert esito["continuazione"] is True and esito["stop_continuazione"] == ["refusal"] * 3

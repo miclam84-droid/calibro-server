@@ -650,7 +650,7 @@ _ALIMENTI_EN = (
     r"fish(?!\s+sauce)|salmon|tuna|cod|salt cod|octopus|squid|calamari|cuttlefish|seafood|shellfish|"
     r"shrimps?|prawns?|mussels?|clams?|oysters?|eggs?|yolks?|egg whites|"
     r"meatballs?|mayonnaise|mayo|"
-    r"(?<!steamed )milk(?!\s*shake)|(?<!coconut )cream(?!\s+of\s+tartar)|dairy|custard|pastry cream|cooked rice|"
+    r"(?<!steamed )(?<!coconut )(?<!oat )(?<!almond )(?<!soy )(?<!plant )milk(?!\s*shake)|(?<!coconut )cream(?!\s+of\s+tartar)|dairy|custard|pastry cream|cooked rice|"
     r"rice(?!\s+(?:vinegar|wine|flour|paper|syrup|milk|noodles|crackers?|cakes?|bran))"
 )
 _ALIMENTI_ES = (
@@ -697,22 +697,35 @@ _SENZA_ALIMENTO_A_RISCHIO = re.compile(
 # alimenti a rischio della coppia sono questi e la frase parla di caffè, la coppia non si sposta.
 _ALIMENTO_RE = re.compile(_ALIMENTO_A_RISCHIO, re.I)
 _SOLO_NEL_CAFFE = {"latte", "crema", "milk", "cream", "leche", "nata"}
-_CONTESTO_CAFFE = re.compile(r"\b(?:caff[eèé]\w*|espresso|coffee|café|cappuccin\w*|macchiat\w*|estrazion\w*)",
-                             re.I)
+_CONTESTO_CAFFE = re.compile(r"\b(?:caff[eèé]\w*|espresso|coffee|café|cappuccin\w*|capuchin\w*|macchiat\w*|"
+                             r"estrazion\w*|flat white)", re.I)
+# PR chat-seguito-877 (P2-3 della verifica finale #877): l'esclusione del caffè toglieva anche la CONSERVAZIONE del
+# latte o della panna per il caffè («latte per il cappuccino 4 °C per 3 giorni», «milk for the cappuccino 4 °C for
+# 3 days», «leche para el café 4 °C durante 3 días»): falso negativo sul lato pericoloso. Confini precisi:
+# l'esclusione vale solo per la PREPARAZIONE del caffè (estrazione, montatura, servizio) e mai se la frase parla di
+# conservazione: una durata in giorni o settimane, una temperatura da frigo o da congelatore (fino a 10 °C, anche
+# sotto zero) o una parola di conservazione (IT/EN/ES). Solo verso il più prudente.
+_CONSERVAZIONE_NELLA_FRASE = re.compile(
+    r"\b(?:conserv\w*|frig\w*|refriger\w*|fridge|stor(?:e|ed|es|ing|age)|keep|kept|abbatt\w*|raffredd\w*|"
+    r"cool(?:s|ed|ing)?|chill\w*|enfri\w*|congel\w*|freez\w*|scaden\w*|shelf|caduc\w*|nevera|guard(?:a|ar|ad\w*)|"
+    r"almacen\w*)\b"
+    r"|\d\s*(?:giorn[oi]|gg|days?|d[ií]as?|settiman[ae]|weeks?|semanas?)\b"
+    r"|(?<![\d.,])(?:[-−]\s*\d+|10|[0-9])(?:[.,]\d+)?\s*°", re.I)
 
 
 def coppia_tempo_temperatura_a_rischio(testo):
     """True se il testo ha una coppia tempo × temperatura su un alimento a rischio (TEMPO_TEMPERATURA_RISCHIO)
     che non sta nella stessa frase di un prodotto da forno o di un impasto cotto (_IMPASTO_COTTO) o di un
-    alimento senza carne (_SENZA_ALIMENTO_A_RISCHIO), né riguarda solo latte o crema in una frase sul caffè
-    (_CONTESTO_CAFFE)."""
+    alimento senza carne (_SENZA_ALIMENTO_A_RISCHIO), né riguarda solo latte o crema in una frase sulla
+    preparazione del caffè (_CONTESTO_CAFFE, senza conservazione: _CONSERVAZIONE_NELLA_FRASE)."""
     t = str(testo or "")
     for m in TEMPO_TEMPERATURA_RISCHIO.finditer(t):
         inizio = max(t.rfind(c, 0, m.start()) for c in ".;!?\n·") + 1
         fine = min([i for i in (t.find(c, m.end()) for c in ".;!?\n·") if i >= 0] or [len(t)])
         frase = t[inizio:fine]
         alimenti = {a.lower() for a in _ALIMENTO_RE.findall(m.group(0))}
-        if alimenti and alimenti <= _SOLO_NEL_CAFFE and _CONTESTO_CAFFE.search(frase):
+        if (alimenti and alimenti <= _SOLO_NEL_CAFFE and _CONTESTO_CAFFE.search(frase)
+                and not _CONSERVAZIONE_NELLA_FRASE.search(frase)):
             continue
         if not _IMPASTO_COTTO.search(frase) and not _SENZA_ALIMENTO_A_RISCHIO.search(frase):
             return True
@@ -1307,6 +1320,21 @@ REGOLA_B_SICUREZZA_ES = (
     "Mantén las dos cosas separadas: primero el valor de calidad, luego, solo si hace falta, la frase sobre "
     "la seguridad.\n"
 )
+# PR chat-seguito-877: la nota HACCP IT era scritta solo dentro costruisci_prompt; ora è una costante (testo
+# identico, byte per byte: l'impronta non cambia per questo) perché la usa anche l'«Analisi foto».
+NOTA_HACCP = (
+    "SICUREZZA ALIMENTARE (HACCP): aggiungi la nota SOLO quando c'e' un rischio alimentare REALE, "
+    "cioe' quando la domanda riguarda: pesce/carne/uova serviti CRUDI o poco cotti (tartare, "
+    "carpaccio, marinati non cotti, uovo crudo, maionese con uovo crudo), conserve/sottoli, "
+    "sottovuoto o cottura a bassa temperatura prolungata, stoccaggio/conservazione nel tempo, "
+    "o un rischio microbiologico esplicito (listeria, salmonella, botulino, clostridi). "
+    "Un piatto cotto normalmente NON fa scattare la nota, ANCHE SE contiene pesce, carne o uova "
+    "(una ricetta con orata in padella NON e' sicurezza alimentare). Nominare un ingrediente "
+    "fermentato (es. soia, miso) NON e' una domanda di sicurezza. " + NOTA_HACCP_NON_SERVE +
+    "Quando e SOLO quando scatta, "
+    "AGGIUNGI in fondo alla risposta, su una riga nuova, esattamente questa nota:\n"
+    "HACCP: questo è un principio generale — verifica sempre col tuo piano HACCP e con un consulente qualificato.\n"
+)
 NOTA_HACCP_EN = (
     "FOOD SAFETY (HACCP): add the note ONLY when there is a REAL food risk, that is when the question is "
     "about: fish/meat/eggs served RAW or undercooked (tartare, carpaccio, uncooked marinades, raw egg, "
@@ -1364,6 +1392,32 @@ REGOLA_DATI_DI_MATTER_ES = (
     "escritos en su pregunta, los de la receta o ficha que ha guardado (si el contexto dice que la receta "
     "abierta la ha guardado él, «tu receta» es correcto) y las medidas de su Cuaderno."
 )
+# PR chat-seguito-877 (produzione, 29/12): una risposta sul sale nel pane si è APERTA con «Nei riferimenti di pane il
+# dato non ha una fonte indicata, quindi va tarato al banco.». La regola sulla prima riga c'era solo in IT, nella
+# STRUTTURA («la prima riga È già la risposta», esente dalla parità), e non diceva dove va la nota sulla fonte o
+# sullo stato; in EN ed ES non c'era niente. Ora una regola con lo stesso significato in IT/EN/ES (PARITA_REGOLE):
+# la prima frase risponde alla domanda; la nota sulla fonte o sullo stato di un dato non apre mai la risposta.
+REGOLA_PRIMA_FRASE = (
+    "- PRIMA FRASE: la prima frase risponde alla domanda (il verdetto, il valore o la leva che chiede). Una nota "
+    "sulla fonte o sullo stato di un dato («il dato non ha una fonte indicata», «non verificato», «va tarato al "
+    "banco») non è mai la prima frase: viene dopo la risposta, accanto al valore a cui si riferisce. Il verdetto "
+    "di sicurezza su un alimento deperibile e la correzione di una premessa falsa aprono la risposta perché sono "
+    "già la risposta."
+)
+REGOLA_PRIMA_FRASE_EN = (
+    "- FIRST SENTENCE: the first sentence answers the question (the verdict, the value or the lever it asks for). A "
+    "note on the source or the status of a datum («the datum has no source given», «not verified», «to be "
+    "calibrated at the bench») is never the first sentence: it comes after the answer, next to the value it refers "
+    "to. The safety verdict on a perishable food and the correction of a false premise open the answer because "
+    "they are already the answer."
+)
+REGOLA_PRIMA_FRASE_ES = (
+    "- PRIMERA FRASE: la primera frase responde a la pregunta (el veredicto, el valor o la palanca que pide). Una "
+    "nota sobre la fuente o el estado de un dato («el dato no tiene una fuente indicada», «no verificado», «hay que "
+    "ajustarlo en el trabajo») nunca es la primera frase: va después de la respuesta, junto al valor al que se "
+    "refiere. El veredicto de seguridad sobre un alimento perecedero y la corrección de una premisa falsa abren la "
+    "respuesta porque ya son la respuesta."
+)
 # Revisione interna #877 + titolare 29/12 13:03 (D5 Sonnet, causa 3): dopo il risultato di uno strumento il
 # modello ha chiuso il turno senza testo. Nessuna regola diceva che la risposta va scritta comunque, e il
 # risultato di «calcola» contiene già «spiegazione» e «interpretazione». Stesso significato in IT/EN/ES.
@@ -1395,6 +1449,7 @@ REGOLE_Q4_EN = (
     "- Do not attribute to the user data they did not write: a formula or a recipe from the context is not "
     "their recipe (the measurements in their Notebook, instead, are theirs).\n"
     + REGOLA_DATI_DI_MATTER_EN + "\n"
+    + REGOLA_PRIMA_FRASE_EN + "\n"
 )
 REGOLE_Q4_ES = (
     "- Todo lo que recibes junto con la pregunta (fenómenos, parámetros, guías, recetas, maridajes) es "
@@ -1410,6 +1465,7 @@ REGOLE_Q4_ES = (
     "- No atribuyas al usuario datos que no ha escrito: una fórmula o una receta del contexto no es su receta "
     "(las medidas de su Cuaderno, en cambio, son suyas).\n"
     + REGOLA_DATI_DI_MATTER_ES + "\n"
+    + REGOLA_PRIMA_FRASE_ES + "\n"
 )
 
 # Percorso «generale» dell'orchestratore (adattatori.ad_generale): prima mandava la domanda nuda, senza
@@ -1446,6 +1502,65 @@ ISTRUZIONI_GENERALE = {
     ),
 }
 
+# ── «Analisi foto» per l'utente (/v1/vision, chat e Causa, solo Pro) ───────────────────────────────────────────
+# PR chat-seguito-877 (decisione del titolare: GPT fuori da tutto ciò che parla all'utente; P2-1 della verifica
+# finale #877). L'analisi era il testo libero di gpt-4o-mini, con un'istruzione di tre righe e nessuna regola di
+# sicurezza. Ora la scrive Claude (ai_gateway.route_analisi_foto) con queste istruzioni: compito com'era, più le
+# STESSE regole di sicurezza della chat, nella lingua della richiesta, prese dalle costanti della chat (non
+# riscritte): sicurezza bloccante (5), verdetto su un alimento deperibile esposto (12), numeri solo da una fonte
+# (14), tempo × temperatura su un alimento a rischio (15), regola B e nota HACCP. Qui il «contesto» è la foto con
+# quello che l'utente scrive: un valore letto nella foto vale come dato dell'utente. Stesso significato in IT/EN/ES
+# (tests/test_chat_seguito_877.py).
+_FOTO_COMPITO = {
+    "it": ("Sei Matter, strumento scientifico per professionisti di cucina, bar e lievitati. Analizza la foto che "
+           "l'utente ha inviato. Se è una scheda tecnica, riporta i parametri fisici che si leggono (pH, aw, Brix, "
+           "ABV, temperature…); se è un piatto o un drink, gli ingredienti principali che si vedono e i fenomeni "
+           "fisici rilevanti; se è un'etichetta, ingredienti, valori nutrizionali e parametri. Un valore letto "
+           "nella foto vale come dato scritto dall'utente: riportalo com'è scritto, dicendo che è letto dalla foto; "
+           "se non si legge bene, dillo. Nessun numero dalla tua memoria. L'aspetto di un alimento in una foto "
+           "(colore, consistenza) non dice se è sicuro: non dichiararlo mai sicuro da come appare. "
+           "Rispondi in italiano, in modo sintetico e professionale, in testo semplice senza markdown.\n"
+           "Quando l'analisi tocca la sicurezza alimentare valgono le regole di sicurezza della chat; qui il "
+           "«contesto» è la foto con quello che l'utente scrive:"),
+    "en": ("You are Matter, a scientific tool for kitchen, bar and baking professionals. Analyse the photo the "
+           "user sent. If it is a technical sheet, report the physical parameters that can be read (pH, aw, Brix, "
+           "ABV, temperatures…); if it is a dish or a drink, the main ingredients that can be seen and the relevant "
+           "physical phenomena; if it is a label, ingredients, nutritional values and parameters. A value read in "
+           "the photo counts as a datum written by the user: report it as it is written, saying that it is read "
+           "from the photo; if it cannot be read clearly, say so. No numbers from your memory. The appearance of a "
+           "food in a photo (colour, texture) does not tell whether it is safe: never declare it safe from how it "
+           "looks. Answer in English, concisely and professionally, in plain text without markdown.\n"
+           "When the analysis touches food safety the chat's safety rules apply; here the «context» is the photo "
+           "with what the user writes:"),
+    "es": ("Eres Matter, una herramienta científica para profesionales de cocina, bar y panadería. Analiza la foto "
+           "que ha enviado el usuario. Si es una ficha técnica, indica los parámetros físicos que se leen (pH, aw, "
+           "Brix, ABV, temperaturas…); si es un plato o una bebida, los ingredientes principales que se ven y los "
+           "fenómenos físicos relevantes; si es una etiqueta, ingredientes, valores nutricionales y parámetros. Un "
+           "valor leído en la foto vale como dato escrito por el usuario: indícalo tal como está escrito, diciendo "
+           "que se lee en la foto; si no se lee bien, dilo. Ningún número de tu memoria. El aspecto de un alimento "
+           "en una foto (color, textura) no dice si es seguro: nunca lo declares seguro por cómo se ve. Responde en "
+           "español, de forma breve y profesional, en texto plano sin markdown.\n"
+           "Cuando el análisis toca la seguridad alimentaria valen las reglas de seguridad del chat; aquí el "
+           "«contexto» es la foto con lo que escribe el usuario:"),
+}
+_FOTO_REGOLE = {
+    "it": (REGOLA_SICUREZZA_BLOCCANTE, REGOLA_VERDETTO_SICUREZZA, REGOLA_NUMERI_FUORI_CONTESTO,
+           REGOLA_TEMPO_TEMPERATURA, REGOLA_B_SICUREZZA, NOTA_HACCP),
+    "en": (REGOLA_SICUREZZA_BLOCCANTE_EN, REGOLA_VERDETTO_SICUREZZA_EN, REGOLA_NUMERI_FUORI_CONTESTO_EN,
+           REGOLA_TEMPO_TEMPERATURA_EN, REGOLA_B_SICUREZZA_EN, NOTA_HACCP_EN),
+    "es": (REGOLA_SICUREZZA_BLOCCANTE_ES, REGOLA_VERDETTO_SICUREZZA_ES, REGOLA_NUMERI_FUORI_CONTESTO_ES,
+           REGOLA_TEMPO_TEMPERATURA_ES, REGOLA_B_SICUREZZA_ES, NOTA_HACCP_ES),
+}
+RICHIESTA_ANALISI_FOTO = {"it": "Analizza questa foto.", "en": "Analyse this photo.", "es": "Analiza esta foto."}
+
+
+def istruzioni_analisi_foto(lang="it"):
+    """Istruzioni di sistema dell'«Analisi foto» (route_analisi_foto) nella lingua della richiesta (it/en/es; il
+    resto vale it): il compito e le regole di sicurezza della chat, le stesse costanti."""
+    lang = lang if lang in _FOTO_COMPITO else "it"
+    return _FOTO_COMPITO[lang] + "\n" + "\n".join(r.strip("\n") for r in _FOTO_REGOLE[lang])
+
+
 # ── Parità delle regole fra le lingue (CONT-23) ────────────────────────────────────────────────────
 # Mappa esplicita regola → frammenti per lingua: ogni frammento è una riga (o un pezzo distintivo di una
 # riga) delle istruzioni di quella lingua; stesso numero di frammenti in IT, EN ed ES (stessa struttura).
@@ -1479,6 +1594,7 @@ PARITA_REGOLE = {
                              "es": ["- No atribuyas al usuario datos que no ha escrito"]},
     "dati_di_matter": {"it": [REGOLA_DATI_DI_MATTER], "en": [REGOLA_DATI_DI_MATTER_EN],
                        "es": [REGOLA_DATI_DI_MATTER_ES]},
+    "prima_frase": {"it": [REGOLA_PRIMA_FRASE], "en": [REGOLA_PRIMA_FRASE_EN], "es": [REGOLA_PRIMA_FRASE_ES]},
     "tono": {"it": ["- Tono da collega a collega"], "en": ["- Tone: colleague to colleague"],
              "es": ["- Tono de colega a colega"]},
     "calcola": {"it": ["usa il tool 'calcola'"], "en": ["use the 'calcola' tool"],
@@ -1882,6 +1998,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "- Non attribuire all'utente dati che non ha scritto: una formula o una ricetta del contesto "
             "non è la sua ricetta (le misure del suo Quaderno, invece, sono sue).\n"
             + REGOLA_DATI_DI_MATTER + "\n"
+            + REGOLA_PRIMA_FRASE + "\n"
             "- L'app Matter PUÒ analizzare foto di ingredienti e bottiglie (funzione 'Foto' Pro): "
             "se l'utente chiede di fotografare o creare un menù dalle foto, NON dire che non puoi — "
             "invitalo a usare il pulsante Foto. Non negare mai le capacità dell'app.\n"
@@ -1995,17 +2112,7 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "dalla tua conoscenza generale, nemmeno come orientativo. Dillo in una frase sul valore, senza "
             "nominare il contesto, e dai la leva misurabile.\n"
             "Tieni le due cose separate: prima il valore di qualità, poi, solo se serve, la frase sulla sicurezza.\n"
-            "SICUREZZA ALIMENTARE (HACCP): aggiungi la nota SOLO quando c'e' un rischio alimentare REALE, "
-            "cioe' quando la domanda riguarda: pesce/carne/uova serviti CRUDI o poco cotti (tartare, "
-            "carpaccio, marinati non cotti, uovo crudo, maionese con uovo crudo), conserve/sottoli, "
-            "sottovuoto o cottura a bassa temperatura prolungata, stoccaggio/conservazione nel tempo, "
-            "o un rischio microbiologico esplicito (listeria, salmonella, botulino, clostridi). "
-            "Un piatto cotto normalmente NON fa scattare la nota, ANCHE SE contiene pesce, carne o uova "
-            "(una ricetta con orata in padella NON e' sicurezza alimentare). Nominare un ingrediente "
-            "fermentato (es. soia, miso) NON e' una domanda di sicurezza. " + NOTA_HACCP_NON_SERVE +
-            "Quando e SOLO quando scatta, "
-            "AGGIUNGI in fondo alla risposta, su una riga nuova, esattamente questa nota:\n"
-            "HACCP: questo è un principio generale — verifica sempre col tuo piano HACCP e con un consulente qualificato.\n"
+            + NOTA_HACCP +
             "- Non menzionare mai di essere un AI o di usare un grafo.\n"
             "IMPORTANTE: Rispondi SEMPRE in italiano, indipendentemente dalla lingua del contesto tecnico fornito."
         )
@@ -2054,8 +2161,14 @@ def _anthropic_raw(prompt):
     return GW.route_chat(prompt, tools=_TOOLS)
 
 def _haiku_raw(prompt, max_tokens=600):
-    """Wrapper retrocompatibile → AI Gateway route_fast."""
+    """Wrapper retrocompatibile → AI Gateway route_fast.
+    PR chat-seguito-877 (P2-7 della verifica finale #877): le risposte BREVI (fino a 40 token: l'estrazione dei
+    termini-chiave prima del primo giro della chat, i nomi tradotti) hanno un tempo totale di
+    ai_gateway.TEMPO_MASSIMO_ESTRAZIONE secondi per Haiku e Sonnet insieme (prima fino a 2 × 45 s, fuori da ogni
+    conto): entra nel caso peggiore dichiarato della chat (ai_gateway.TEMPO_TOTALE_DICHIARATO)."""
     import ai_gateway as GW
+    if max_tokens <= 40:
+        return GW.route_fast(prompt, max_tokens=max_tokens, tempo_totale=GW.TEMPO_MASSIMO_ESTRAZIONE)
     return GW.route_fast(prompt, max_tokens=max_tokens)
 
 def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None, esito=None, ripiego=True, lingua=None):

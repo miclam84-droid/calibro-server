@@ -471,7 +471,9 @@ def test_nessun_blocco_si_dichiara_verificato_e_il_motivo_e_scritto():
 # 29/12, revisione interna #877: regola 15 con latticini e riso cotto, riga «nei riferimenti di Matter» che
 # non zittisce la fonte, regola «dopo il risultato di uno strumento», cornice della ricetta salvata o no
 # (era d3aec169…).
-IMPRONTA = "6b10be246bf850e5b70e85a9b625f4d052c3e32273bdb3bf93280e76195243fe"
+# 29/12, PR chat-seguito-877: regola «prima frase» in IT/EN/ES (la nota sulla fonte o sullo stato non apre mai
+# la risposta) (era 6b10be24…).
+IMPRONTA = "54cfe534064cd7b6e487dae5351fa343c30708d8b12241e8490901bfbd72a90e"
 
 
 def test_impronta_fissata():

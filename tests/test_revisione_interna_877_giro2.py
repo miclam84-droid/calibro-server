@@ -441,8 +441,13 @@ def test_collaudo_limite_dei_100_secondi(monkeypatch):
 
 
 def test_collaudo_primo_giro_errore_risponde_l_altro_modello(monkeypatch):
+    # PR chat-seguito-877 (P2-2 della verifica finale #877): la catena del prodotto gira ancora (l'altro modello
+    # risponde, registrato in «ripiego_prodotto»), ma l'esito è quello del modello in prova: «errore» col suo codice.
+    # Prima: esito «ok» con la risposta dell'altro modello, e il confronto fra modelli si contaminava.
     rec, chiama = _collaudo(monkeypatch, [ERRORE_5XX, _call(VERA)])
-    assert rec["esito"] == "ok" and rec["risposta"] == VERA and chiama.modelli == [H, S]
+    assert rec["esito"] == "errore" and rec["codice"] == "HTTP 529" and rec["risposta"] == ""
+    assert rec["ripiego_prodotto"]["modello"] == S and rec["ripiego_prodotto"]["risposta"] == VERA
+    assert chiama.modelli == [H, S]
     assert rec["passi_primo_giro"] == ["primo", "altro_modello"]
     assert rec["modelli_effettivi"] == [f"errore:{H}", S]
 
@@ -473,7 +478,10 @@ def test_collaudo_comparativo_opus_e_fable_stessa_catena_e_prezzi():
 @pytest.mark.parametrize("modello, mid", [("opus", "claude-opus-5-5"), ("fable", "claude-fable-5-2")])
 def test_collaudo_comparativo_stessa_catena_e_stesse_istruzioni(monkeypatch, modello, mid):
     rec, chiama = _collaudo(monkeypatch, [TOOL_USE_CALL, _call(""), _call(""), _call(VERA)], modello=modello)
-    assert rec["modello_richiesto"] == mid and rec["esito"] == "ok"
+    # PR chat-seguito-877: il testo finale è di Sonnet (ripiego del prodotto), non del modello in prova: esito
+    # «senza_contenuto» col suo stop_reason (prima «ok», la verifica finale #877 P2-2)
+    assert rec["modello_richiesto"] == mid and rec["esito"] == "senza_contenuto"
+    assert rec["codice"] == "stop_reason=end_turn" and rec["ripiego_prodotto"]["modello"] == S
     assert chiama.modelli == [mid, mid, mid, S]                # stessa catena: l'altro modello collaudato è Sonnet
     assert rec["passi_continuazione"] == list(GW.PASSI_CONTINUAZIONE) and rec["sistema_testo"] == "ISTRUZIONI"
 

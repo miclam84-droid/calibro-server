@@ -258,7 +258,9 @@ def test_prompt_di_traduzione_invariati(monkeypatch):
 AI_GATEWAY = {"route_chat", "route_fast", "route_quality", "route_free", "route_embeddings", "route_stt",
               "route_vision", "route_moderation", "tts_openai", "_anthropic_call", "_anthropic_stream",
               "_openai_call", "_gpt_chat", "_mistral_call", "_gemini_call", "_route_vision_anthropic",
-              "batch_crea", "compat_anthropic_raw", "compat_haiku_raw", "compat_mistral_raw"}
+              "batch_crea", "compat_anthropic_raw", "compat_haiku_raw", "compat_mistral_raw",
+              # PR chat-seguito-877: le due strade nuove verso un modello (Analisi foto, lettura schede su Claude)
+              "route_analisi_foto", "_route_vision_claude"}
 AI_HOST = re.compile(r"api\.openai\.com|api\.anthropic\.com|api\.mistral\.ai|generativelanguage\.googleapis")
 # Chiamate SICURE per parametro esplicito: la funzione ha un ramo che chiama l'AI, ma con questo
 # argomento quel ramo è spento (verificato dai test di comportamento qui sopra e altrove).

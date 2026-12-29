@@ -89,5 +89,8 @@ def esegui():
                                "impronta_testo_sha256": C.impronta_testo_sha256(variante),
                                "modello": modello, "variante": variante, "ripetizioni": ripetizioni,
                                "orchestratore_pagina": os.environ.get("MATTER_ORCHESTRATORE_PAGINA", "off"),
-                               "database": "sola lettura", "registro_costi": "non scritto"},
+                               "database": "sola lettura", "registro_costi": "non scritto",
+                               # PR chat-seguito-877: costo stimato in memoria (ogni giro ha il suo «costo»)
+                               "costo_usd_stimato": round(sum((g.get("costo") or {}).get("costo_usd_stimato") or 0
+                                                              for r in risultati for g in r["giri"]), 6)},
                     "risultati": risultati})

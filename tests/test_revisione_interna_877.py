@@ -271,7 +271,9 @@ def test_d5_chiedi_altro_modello_nei_metadati(a, monkeypatch):
 
 def test_d5_collaudo_esteso_catena_e_testo_prima(monkeypatch):
     rec, chiama = _esegui(monkeypatch, [TOOL_USE_CALL, _call(""), _call(""), _call(VERA)])
-    assert rec["esito"] == "ok" and rec["risposta"] == VERA and chiama.n == 4
+    # PR chat-seguito-877 (P2-2 della verifica finale #877): il testo è dell'altro modello (ripiego del prodotto),
+    # registrato a parte; l'esito è del modello in prova (prima «ok» con la risposta dell'altro modello)
+    assert rec["esito"] == "senza_contenuto" and rec["ripiego_prodotto"]["risposta"] == VERA and chiama.n == 4
     assert rec["passi_continuazione"] == list(GW.PASSI_CONTINUAZIONE)
     assert rec["stop_reasons"]["continuazione"] == ["end_turn"] * 3
 
