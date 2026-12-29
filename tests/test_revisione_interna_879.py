@@ -319,7 +319,9 @@ def test_limite_foto_superato_429_onesto_senza_chiamate(manda_con_db, monkeypatc
     ch = _claude_pieno(monkeypatch, [_call(VERA)])
     st, d = manda_con_db(_img("PNG"), lang=lang)
     assert st == 429 and d["codice"] == "limite_foto_giornaliero" and d["limite"] == 30 and ch == [] and avvisi == []
-    assert d["errore"] == API._LIMITE_FOTO_SUPERATO[lang].format(n=30, ore=3)
+    # secondo giro (P2, «1 ore»): il messaggio passa da messaggio_limite_foto (singolare/plurale) — cambiato di proposito
+    assert d["errore"] == API.messaggio_limite_foto(lang, 7300)
+    assert {"it": "fra circa 3 ore.", "en": "in about 3 hours.", "es": "en unas 3 horas."}[lang] in d["errore"]
 
 
 def test_limite_foto_consumato_solo_per_foto_valide_e_prima_della_chiamata(manda_con_db, monkeypatch):
@@ -364,7 +366,7 @@ def test_limite_foto_atomico_su_postgres_vero(pg_haccp):
     assert all(0 < att <= 86400 for ok, att in esiti if not ok)
     assert sql(nuova, "SELECT chiave, conteggio FROM locale_limiti") == [("foto:7", 30)]
     c = nuova()
-    assert API.consuma_foto_del_giorno(c.cursor(), 8) == (True, None)
+    assert API.consuma_foto_del_giorno(c.cursor(), 8)[0] is True     # secondo giro: (True, finestra) per il rimborso
     c.commit()
     c.close()
 

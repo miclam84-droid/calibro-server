@@ -331,6 +331,29 @@ a.btn{display:inline-block;background:var(--verde);color:#fff;text-decoration:no
 </div></body></html>"""
 
 
+_CORPO_TROPPO_GRANDE = {
+    "it": "Il file inviato è troppo grande: usane uno più piccolo.",
+    "en": "The file you sent is too large: use a smaller one.",
+    "es": "El archivo enviado es demasiado grande: usa uno más pequeño.",
+}
+
+
+@app.errorhandler(413)
+def _handle_413(e):
+    """Revisione interna #879, secondo giro (P1): un corpo senza Content-Length (chunked) che supera il tetto della
+    rotta (request.max_content_length, preparazione_foto.corpo_troppo_grande) si ferma durante la lettura con 413.
+    Per le API: messaggio onesto in JSON nella lingua della richiesta, niente avviso né Sentry (errore dell'utente)."""
+    try:
+        p = request.path or ""
+        lang = request.args.get("lang", "it")
+    except Exception:
+        p, lang = "", "it"
+    lang = lang if lang in _CORPO_TROPPO_GRANDE else "it"
+    if p.startswith("/v1/") or p.startswith("/api/"):
+        return jsonify({"errore": _CORPO_TROPPO_GRANDE[lang], "codice": "richiesta_troppo_grande", "lang": lang}), 413
+    return e
+
+
 @app.errorhandler(404)
 def _handle_404(e):
     """404 pulita e in tema, invece della pagina grezza di Flask. JSON per le API."""

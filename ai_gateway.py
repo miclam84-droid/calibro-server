@@ -399,7 +399,7 @@ CHIAMATE_MASSIME_PER_DOMANDA = len(PASSI_PRIMO_GIRO) + len(PASSI_CONTINUAZIONE)
 TEMPO_MASSIMO_ESTRAZIONE = 20
 TIMEOUT_CHIAMATA = 45
 TIMEOUT_STREAM_SILENZIO = 90
-# Revisione interna #879 (P2-5, SCELTA DELLO SVILUPPO IN ATTESA DEL SÌ DEL TITOLARE): con l'orologio unico un primo
+# Revisione interna #879 (P2-5, DECISIONE DEL TITOLARE 29/12): con l'orologio unico un primo
 # giro oltre i 100 s (Sonnet in timeout e poi Haiku, o un giro lento) lasciava la continuazione dopo uno strumento
 # SENZA nessun nuovo tentativo: una continuazione vuota chiudeva subito con l'errore onesto, anche col risultato
 # dello strumento già pronto. Ora la continuazione ha SEMPRE almeno un nuovo tentativo (il secondo della sua catena)

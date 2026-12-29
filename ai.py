@@ -719,11 +719,32 @@ _CONSERVAZIONE_NELLA_FRASE = re.compile(
     r"|\d\s*(?:h|ore|ora|hours?|hrs?|horas?|giorn[oi]|gg|days?|d[ií]as?|settiman[ae]|weeks?|semanas?)\b", re.I)
 
 
+# Revisione interna #879, secondo giro (P2): «latte per il caffè a 35-37 °C per 90-120 minuti» usciva come
+# preparazione (minuti = preparazione). Una durata di DECINE di minuti non è più estrazione, montatura o servizio: è
+# conservazione o mantenimento. Si guarda la DURATA, mai la temperatura: da MINUTI_DI_MANTENIMENTO minuti in su
+# (anche in un intervallo «90-120 min»: conta il valore più alto) conta come mantenimento. Le
+# preparazioni del caffè durano secondi o pochi minuti (estrazione 25 s, montatura 40 s, «crema del caffè 70 °C per
+# 2 min»): restano fuori. 10 minuti = scelta dello sviluppo SENZA FONTE, dichiarata; solo verso il più prudente.
+MINUTI_DI_MANTENIMENTO = 10
+_MINUTI_NELLA_FRASE = re.compile(
+    r"(?<![\d.,])(\d+(?:[.,]\d+)?)(?:\s*[-–]\s*(\d+(?:[.,]\d+)?))?\s*(?:min\b|minut[oi]\b|minutes?\b|minutos?\b|')",
+    re.I)
+
+
+def _durata_di_mantenimento(frase):
+    """True se la frase ha una durata da mantenimento: almeno MINUTI_DI_MANTENIMENTO minuti."""
+    for m in _MINUTI_NELLA_FRASE.finditer(frase):
+        if max(float(x.replace(",", ".")) for x in m.groups() if x) >= MINUTI_DI_MANTENIMENTO:
+            return True
+    return False
+
+
 def coppia_tempo_temperatura_a_rischio(testo):
     """True se il testo ha una coppia tempo × temperatura su un alimento a rischio (TEMPO_TEMPERATURA_RISCHIO)
     che non sta nella stessa frase di un prodotto da forno o di un impasto cotto (_IMPASTO_COTTO) o di un
     alimento senza carne (_SENZA_ALIMENTO_A_RISCHIO), né riguarda solo latte o crema in una frase sulla
-    preparazione del caffè (_CONTESTO_CAFFE, senza conservazione: _CONSERVAZIONE_NELLA_FRASE)."""
+    preparazione del caffè (_CONTESTO_CAFFE, senza conservazione: _CONSERVAZIONE_NELLA_FRASE, e senza una durata da
+    mantenimento: _durata_di_mantenimento)."""
     t = str(testo or "")
     for m in TEMPO_TEMPERATURA_RISCHIO.finditer(t):
         inizio = max(t.rfind(c, 0, m.start()) for c in ".;!?\n·") + 1
@@ -731,7 +752,7 @@ def coppia_tempo_temperatura_a_rischio(testo):
         frase = t[inizio:fine]
         alimenti = {a.lower() for a in _ALIMENTO_RE.findall(m.group(0))}
         if (alimenti and alimenti <= _SOLO_NEL_CAFFE and _CONTESTO_CAFFE.search(frase)
-                and not _CONSERVAZIONE_NELLA_FRASE.search(frase)):
+                and not _CONSERVAZIONE_NELLA_FRASE.search(frase) and not _durata_di_mantenimento(frase)):
             continue
         if not _IMPASTO_COTTO.search(frase) and not _SENZA_ALIMENTO_A_RISCHIO.search(frase):
             return True
