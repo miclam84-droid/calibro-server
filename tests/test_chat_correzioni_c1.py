@@ -41,13 +41,13 @@ def _riga(lang, ancora):
 
 # ═════════════════════════ 1. verdetto di sicurezza prima del piano ═════════════════════════
 VERDETTO = {
-    "it": ("12. ALIMENTO GIÀ ESPOSTO", ("lasciato fuori dal frigo", "riscaldato più volte", "raffreddato",
+    "it": ("12. ALIMENTO DEPERIBILE GIÀ ESPOSTO", ("lasciato fuori dal frigo", "riscaldato più volte", "raffreddato",
                                         "«va scartato»", "«non servirlo»", "piano HACCP", "solo DOPO",
                                         "non lasciare la decisione aperta", "non proporre di misurare")),
-    "en": ("12. FOOD ALREADY EXPOSED", ("left out of the fridge", "reheated several times", "cooled slowly",
+    "en": ("12. PERISHABLE FOOD ALREADY EXPOSED", ("left out of the fridge", "reheated several times", "cooled slowly",
                                         "«it must be discarded»", "«do not serve it»", "HACCP plan", "only AFTER",
                                         "do not leave the decision open", "do not suggest measuring")),
-    "es": ("12. ALIMENTO YA EXPUESTO", ("dejado fuera de la nevera", "recalentado varias veces",
+    "es": ("12. ALIMENTO PERECEDERO YA EXPUESTO", ("dejado fuera de la nevera", "recalentado varias veces",
                                         "enfriado lentamente", "«hay que desecharlo»", "«no lo sirvas»",
                                         "plan HACCP", "solo DESPUÉS", "no dejes la decisión abierta",
                                         "no propongas medir")),
@@ -85,21 +85,25 @@ def test_regola_premessa_in_tre_lingue(lang):
 
 # ═════════════════════════ 5. numeri di tempi e gesti fuori dal contesto ═════════════════════════
 NUMERI = {
-    "it": ("14. NUMERI FUORI DAL CONTESTO", ("secondi di shake", "minuti di riposo", "non si scrive come dato",
-                                             "confronto relativo", "stima tua",
-                                             "Mai una stima tua per un valore di qualità o di sicurezza")),
-    "en": ("14. NUMBERS OUTSIDE THE CONTEXT", ("seconds of shaking", "minutes of resting",
-                                               "is not written as a datum", "relative comparison",
-                                               "your own estimate",
-                                               "Never your own estimate for a quality or safety value")),
-    "es": ("14. NÚMEROS FUERA DEL CONTEXTO", ("segundos de agitado", "minutos de reposo",
-                                              "no se escribe como dato", "comparación relativa",
-                                              "estimación tuya",
-                                              "Nunca una estimación tuya para un valor de calidad o de seguridad")),
+    "it": ("14. NUMERI SOLO DA UNA FONTE", ("secondi di shake", "minuti di riposo", "calcolo dichiarato",
+                                            "«stima: il X% di Y ml è circa Z ml»", "confronto relativo",
+                                            "Nessun numero dalla tua memoria presentato come dato",
+                                            "nemmeno come stima",
+                                            "Nessun numero di sicurezza", "dal contesto con il suo stato")),
+    "en": ("14. NUMBERS ONLY FROM A SOURCE", ("seconds of shaking", "minutes of resting", "declared calculation",
+                                              "«estimate: X% of Y ml is about Z ml»", "relative comparison",
+                                              "No number from your memory presented as a datum",
+                                              "not even as an estimate",
+                                              "No safety number", "from the context with its status")),
+    "es": ("14. NÚMEROS SOLO DE UNA FUENTE", ("segundos de agitado", "minutos de reposo", "cálculo declarado",
+                                              "«estimación: el X% de Y ml es unos Z ml»", "comparación relativa",
+                                              "Ningún número de tu memoria presentado como dato",
+                                              "ni siquiera como estimación",
+                                              "Ningún número de seguridad", "del contexto con su estado")),
 }
-LEVA = {"it": ("2) Il punto di viraggio", "dichiaralo stima tua o usa un confronto relativo"),
-        "en": ("2) The tipping point", "declare it your own estimate or use a relative comparison"),
-        "es": ("2) El punto de viraje", "decláralo estimación tuya o usa una comparación relativa")}
+LEVA = {"it": ("2) Il punto di viraggio", "solo se è nel contesto o nella domanda, o se lo calcoli da loro mostrando il calcolo"),
+        "en": ("2) The tipping point", "only if it is in the context or the question, or if you calculate it from them showing the calculation"),
+        "es": ("2) El punto de viraje", "solo si está en el contexto o en la pregunta, o si lo calculas a partir de ellos mostrando el cálculo")}
 
 
 @pytest.mark.parametrize("lang", LINGUE)
@@ -110,20 +114,24 @@ def test_regola_numeri_fuori_dal_contesto_in_tre_lingue(lang):
 
 @pytest.mark.parametrize("lang", LINGUE)
 def test_il_valore_di_partenza_della_leva_e_una_stima_dichiarata(lang):
-    """Le istruzioni di prosa chiedevano «un valore di partenza concreto» senza dire che, fuori dal
-    contesto, è una stima: da lì i «12-15 secondi» senza stato."""
+    """Le istruzioni di prosa chiedevano «un valore di partenza concreto» senza dire da dove: da lì i
+    «12-15 secondi» senza stato. Revisione #875: in cifre solo dal contesto, dalla domanda o da un
+    calcolo mostrato; nessun «valore di partenza concreto» da inventare."""
     ancora, frase = LEVA[lang]
-    assert frase in _riga(lang, ancora)
+    riga = _riga(lang, ancora)
+    assert frase in riga
+    assert not re.search(r"valore di partenza concreto|concrete starting value|valor de partida concreto", riga)
 
 
 # ═════════════════════════ 4. nota HACCP solo dove serve ═════════════════════════
 NOTA = {
-    "it": ("SICUREZZA ALIMENTARE (HACCP): aggiungi la nota SOLO", ("riposo della carne", "diluizione",
+    "it": ("SICUREZZA ALIMENTARE (HACCP): aggiungi la nota SOLO", ("SOLA tecnica", "riposo della carne", "diluizione",
                                                                   "anche se parlano di carne"),
            "Quando e SOLO quando scatta"),
-    "en": ("FOOD SAFETY (HACCP): add the note ONLY", ("resting meat", "dilution", "even if they mention meat"),
+    "en": ("FOOD SAFETY (HACCP): add the note ONLY", ("technique or quality ONLY", "resting meat", "dilution",
+                                                      "even if they mention meat"),
            "When and ONLY when it triggers"),
-    "es": ("SEGURIDAD ALIMENTARIA (HACCP): añade la nota SOLO", ("reposo de la carne", "dilución",
+    "es": ("SEGURIDAD ALIMENTARIA (HACCP): añade la nota SOLO", ("SOLO de técnica", "reposo de la carne", "dilución",
                                                                  "aunque hablen de carne"),
            "Cuando y SOLO cuando se activa"),
 }
@@ -148,10 +156,11 @@ def test_regole_nuove_nella_mappa_di_parita(lang):
 
 
 def test_lunghezza_delle_istruzioni_sotto_controllo():
-    """Misurata il 29/12: IT 12.862 → 15.037 caratteri, EN 9.011 → 11.148, ES 9.157 → 11.366. Tetto
-    largo, per accorgersi di una crescita non voluta."""
-    assert len(_istruzioni("it")) < 16000
-    assert len(_istruzioni("en")) < 12000 and len(_istruzioni("es")) < 12000
+    """Misurata il 29/12: IT 12.862 → 15.037 caratteri, EN 9.011 → 11.148, ES 9.157 → 11.366. Dopo la
+    revisione interna #875 (regole 12 e 14 riscritte, precedenza della nota HACCP): IT 16.291, EN 12.416,
+    ES 12.673. Tetto largo, per accorgersi di una crescita non voluta."""
+    assert len(_istruzioni("it")) < 17000
+    assert len(_istruzioni("en")) < 13000 and len(_istruzioni("es")) < 13000
 
 
 # ═════════════════════════ 3. correzioni di miti nelle guide di dominio ═════════════════════════
@@ -222,6 +231,7 @@ def test_correzioni_di_miti_nell_impronta_del_collaudo_esteso(monkeypatch):
 @pytest.mark.parametrize("testo,vuoto", [
     (None, True), ("", True), ("   \n", True), ("<reasoning>", True), ("<reasoning></reasoning>\n", True),
     ("<thinking/> ** —", True), ("Sì.", False), ("<reasoning>Il calore scioglie", False), ("pH < 4", False),
+    ("<pH>", False), ("<4,6", False), ("<REASONING>\n</Answer>", True),
 ])
 def test_testo_senza_contenuto(testo, vuoto):
     assert GW.testo_senza_contenuto(testo) is vuoto

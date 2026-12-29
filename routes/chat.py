@@ -411,7 +411,7 @@ _MITI_CORRETTI = {
     "cucina": [{
         "id": "riposo_carne_succhi",
         "parole": (_re_miti.compile(r"\b(?:carn[ei]|bistecc\w*|arrost\w*|manzo|maiale|agnello|pollo|anatra|"
-                                    r"costat\w*|tagliat\w*|filett\w*|meat|steak|roast|chicken|pork|beef)\b"),
+                                    r"costat\w*|tagliat[ae]|filett\w*|meat|steak|roast|chicken|pork|beef)\b"),
                    _re_miti.compile(r"ripos\w*|resting|\brest\b|repos\w*|succh\w*|juic\w*|jugos?\b")),
         "testo": ("MITO: «nel riposo i succhi spinti al centro dalla cottura tornano verso l'esterno» non è il "
                   "meccanismo descritto dai testi di riferimento. Il riposo lascia finire la cottura al "
@@ -432,7 +432,7 @@ _MITI_CORRETTI = {
         "testo": ("PREMESSA DA VERIFICARE: «lo shake diluisce sempre più del mescolato» non è una regola. "
                   "Nelle prove di Dave Arnold lo shake porta il drink all'equilibrio di freddo e diluizione "
                   "in circa 15 secondi, mentre il mescolato di solito si ferma prima dell'equilibrio e resta "
-                  "più caldo e meno diluito; ma un mescolato lungo (oltre 2 minuti nelle sue prove) si "
+                  "più caldo e meno diluito; ma un mescolato lungo (1–2 minuti nelle sue prove) si "
                   "avvicina allo stesso punto, e l'acqua sulla superficie del ghiaccio aggiunge diluizione. "
                   "Non c'è freddo senza diluizione. Quanta acqua entra si misura col peso."),
         "fonte": ("D. Arnold, «Cocktail Science in General: Part 1 of 2», Cooking Issues, 2 settembre 2010 "
@@ -770,6 +770,30 @@ def _errore_risposta_vuota(trial_info, lang, dettaglio):
         msg += " " + _QUOTA_NON_SCALATA[lang]
     return {"errore": "risposta_vuota", "codice": "risposta_vuota", "messaggio": msg, "rif": rif,
             "quota_rimborsata": bool(rimborsata)}
+
+
+# Revisione interna #875 (P2): rifiuto arrivato DOPO che il testo aveva già cominciato a scorrere (oltre
+# la soglia qui sotto). Il testo mostrato resta a metà: lo stream lo dice con un evento finale «avviso»
+# (codice risposta_interrotta, codice di riferimento, quota rimborsata) invece di chiudersi muto.
+_RISPOSTA_INTERROTTA = {
+    "it": "Risposta interrotta: il testo qui sopra è incompleto, non usarlo. Riprova.",
+    "en": "Answer interrupted: the text above is incomplete, do not rely on it. Try again.",
+    "es": "Respuesta interrumpida: el texto de arriba está incompleto, no lo uses. Inténtalo de nuevo.",
+}
+
+
+def _avviso_risposta_interrotta(trial_info, lang, dettaglio):
+    """Corpo dell'avviso finale per una risposta troncata da un rifiuto dopo i primi token."""
+    from errori_interni import nuovo_rif, registra
+    lang = lang if lang in _RISPOSTA_INTERROTTA else "it"
+    row_id = (trial_info or {}).get("trial_row_id")
+    rimborsata = _rimborsa_trial(row_id) if row_id else False
+    rif = nuovo_rif()
+    registra(dettaglio, rif, "chat: risposta interrotta da un rifiuto dopo i primi token")
+    msg = _RISPOSTA_INTERROTTA[lang] + " " + _CODICE_DI_RIFERIMENTO[lang] + rif
+    if rimborsata:
+        msg += " " + _QUOTA_NON_SCALATA[lang]
+    return {"codice": "risposta_interrotta", "messaggio": msg, "rif": rif, "quota_rimborsata": bool(rimborsata)}
 
 
 def _contesto_vuoto():
@@ -1169,11 +1193,14 @@ def chiedi():
     # Collaudo C1 (correzione 2): risposta senza contenuto (rifiuto, vuota, solo marcatori) → UN altro
     # tentativo; se resta senza contenuto, errore onesto con codice e quota rimborsata. Un servizio giù
     # (nessuna risposta e nessun «senza_contenuto») resta com'era: errore ai_non_disponibile.
+    # Revisione interna #875 (P1-1): dopo un rifiuto o una risposta vuota il gateway NON passa a GPT, e
+    # la riprova è solo di Claude (ripiego=False: nemmeno un errore di rete la porta su GPT), come lo stream.
     _senza = bool(risposta) and _GWc.testo_senza_contenuto(risposta) or (
         not risposta and _esito_m.get("senza_contenuto"))
     if _senza:
         _esito_m = {}
-        risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m)
+        risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m,
+                                  ripiego=False)
         if _GWc.testo_senza_contenuto(risposta) and (risposta or _esito_m.get("senza_contenuto")):
             log_evento("risposta", domanda, fenomeni=[f["name"] for f in contesto["fenomeni"]],
                        esito="risposta_vuota")
@@ -1564,6 +1591,18 @@ def chiedi_stream():
                     yield sse({"tipo": "error", "codice": _d["codice"], "messaggio": _d["messaggio"],
                                "rif": _d["rif"], "quota_rimborsata": _d["quota_rimborsata"]})
                     return
+            if _giro["mostrato"] and _giro["stop"] == GW._STOP_RIFIUTO:
+                # Revisione interna #875 (P2): il rifiuto è arrivato dopo che il testo era già scorso.
+                # Niente riprova (il testo è già sulla pagina) e niente chiusura muta: avviso finale.
+                _d = _avviso_risposta_interrotta(
+                    _tinfo, lang, f"/chiedi/stream: rifiuto dopo i primi token, modello={_min}")
+                if _collaudo:
+                    yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
+                               "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
+                               "esito_server": "risposta_interrotta"})
+                yield sse({"tipo": "avviso", "codice": _d["codice"], "messaggio": _d["messaggio"],
+                           "rif": _d["rif"], "quota_rimborsata": _d["quota_rimborsata"]})
+                return
             if tool_da_eseguire:
                 _tname = tool_da_eseguire.get("name") or "calcola"
                 _inp = tool_da_eseguire.get("input") or {}

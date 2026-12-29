@@ -107,7 +107,9 @@ DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 # etichetta del blocco senza fonte, schede con identificatori interi.
 # 29/12 (correzioni del collaudo C1): regole 12-14, nota HACCP solo dove serve, leva con stima dichiarata,
 # correzioni di miti delle guide nell'impronta (era 02ed6a94…).
-IMPRONTA_Q3Q4 = "39e737aea0a63043b270c61bfaa9576ee94f27e40a7ecc1f67e3fa5b2e9df909"
+# 29/12, revisione interna #875: regole 12 e 14 riscritte, precedenza della nota HACCP, mito dello shake
+# «1–2 minuti» (era 39e737ae…).
+IMPRONTA_Q3Q4 = "532773d40db3365484355eea12eda843872369c0fa98721194294280dfb7f049"
 
 
 def _senza_data(testo):

@@ -126,12 +126,18 @@ def _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd,
 # chat lo mostrava come risposta. Una risposta è «senza contenuto» se, tolti i marcatori fra parentesi
 # angolari («<reasoning>», «</thinking>», «<answer/>»…), i segni di formattazione e gli spazi, non resta
 # nessuna lettera o cifra. Il rifiuto (stop_reason «refusal») si tratta come risposta senza contenuto.
-_MARCATORE = re.compile(r"</?\s*[A-Za-z_][\w:.-]*\s*/?>")
+# Revisione interna #875 (P2): elenco CHIUSO dei marcatori del modello. Prima bastava una parola fra
+# parentesi angolari e la regola toglieva anche «<pH>» o un tag qualunque: ora si tolgono solo questi
+# nomi (con o senza «/», attributi o chiusura «/>»), senza distinguere maiuscole e minuscole.
+MARCATORI_DEL_MODELLO = ("reasoning", "thinking", "think", "answer", "response", "output", "scratchpad",
+                         "reflection")
+_MARCATORE = re.compile(r"</?\s*(?:" + "|".join(MARCATORI_DEL_MODELLO) + r")\b[^<>]*>", re.IGNORECASE)
 _STOP_RIFIUTO = "refusal"
 
 
 def togli_marcatori(testo):
-    """Il testo senza i marcatori fra parentesi angolari (non tocca il resto)."""
+    """Il testo senza i marcatori del modello (elenco chiuso MARCATORI_DEL_MODELLO); il resto, compresi
+    «<pH>» o «<4,6», resta com'è."""
     return _MARCATORE.sub("", testo) if isinstance(testo, str) else testo
 
 
@@ -538,7 +544,7 @@ def _serve_tool(prompt):
     return any(s in p for s in segnali)
 
 
-def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esito=None):
+def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esito=None, ripiego=True):
     """
     Route principale per la chat F&B.
     Provider: Claude Sonnet 4.6 con tool-calling → fallback Mistral.
@@ -555,6 +561,14 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
         esito: dizionario facoltativo (collaudo C1, correzione 2). Se il modello ha risposto ma senza
             contenuto (rifiuto, testo vuoto o solo marcatori) ci scrive esito["senza_contenuto"] = True,
             così chi chiama distingue «il modello non ha dato una risposta» da «servizio giù».
+        ripiego: False = nessuna chiamata a GPT-4o-mini, nemmeno per un errore di rete (lo usa /chiedi
+            per la riprova dopo un rifiuto: la riprova è solo di Claude).
+
+    Ripiego su GPT (revisione interna #875, P1-1): SOLO quando la chiamata a Claude fallisce (rete,
+    servizio, chiave: eccezione). Dopo un RIFIUTO o una risposta senza contenuto Claude ha risposto:
+    niente GPT (un rifiuto non si aggira con un modello non collaudato), si restituisce None con
+    esito["senza_contenuto"] = True e chi chiama decide (in /chiedi: una riprova di Claude, poi l'errore
+    onesto, come lo stream). Su master GPT partiva anche dopo una risposta vuota di Claude.
 
     Returns:
         str: testo della risposta, sanitizzato
@@ -582,7 +596,7 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
     # prova prima GPT-4o mini (30-50x più economico di Sonnet). Se fallisce o
     # torna vuoto, cade su Sonnet. Le domande operative saltano questo e vanno
     # direttamente a Sonnet con tool-calling (dove la qualità conta).
-    if not _serve_tool(prompt):
+    if ripiego and not _serve_tool(prompt):
         out = _gpt_chat(prompt, history=history, max_tokens=1500, sistema=sistema)
         if out:
             return _sanitize(out)
@@ -598,7 +612,7 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
         )
 
         # Rifiuto del modello (collaudo C1, correzione 2): il testo che l'accompagna («<reasoning>»…)
-        # non è una risposta e non si restituisce; si passa al ripiego come per una risposta vuota.
+        # non è una risposta e non si restituisce; come una risposta vuota, e SENZA ripiego su GPT.
         if data.get("stop_reason") == _STOP_RIFIUTO:
             print(f"[GW] {_mod}: stop_reason={_STOP_RIFIUTO}, testo scartato", flush=True)
             data = {"content": []}
@@ -641,13 +655,19 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
 
         if out and not testo_senza_contenuto(out):
             return _sanitize(out)
+        # Claude ha risposto, ma senza contenuto o con un rifiuto: niente GPT (P1-1 della #875).
+        print(f"[GW] {_mod}: risposta senza contenuto, nessun ripiego su GPT", flush=True)
         if isinstance(esito, dict):
             esito["senza_contenuto"] = True
+        return None
 
     except Exception as e:
         import traceback
         print(f"[GW] Sonnet fallito: {e}", flush=True)
         print(f"[GW] Sonnet traceback: {traceback.format_exc()[-500:]}", flush=True)
+
+    if not ripiego:
+        return None
 
     # Fallback 1: GPT-4o mini (economico, quasi sempre disponibile)
     try:

@@ -772,6 +772,7 @@ window.I18N_DICT = {
   function provaStreaming(domanda, payload, pensa){
     var acc = "", bolla = null, errore = false, chiuso = false, fallbackFatto = false, fileFatto = false;
     var erroreMsg = "";   // messaggio dell'evento error del server (con codice di riferimento)
+    var avvisoMsg = "";   // revisione #875: risposta interrotta dopo i primi token (evento «avviso»)
     var ctrl = (window.AbortController ? new AbortController() : null), idle = null;
     // ── MOTORE DI COMPOSE ──────────────────────────────────────────────────────
     // acc = testo autoritativo dal server. mostrati = quanti caratteri ho già rivelato.
@@ -872,6 +873,8 @@ window.I18N_DICT = {
         // Marco la bolla col linguaggio dei 5 stati di provenienza.
         fonteCorrente = ev.fonte || null;
         if(bolla && fonteCorrente === "web") marcaFonte(bolla, "web");
+      } else if(ev.tipo === "avviso"){
+        if(typeof ev.messaggio === "string" && ev.messaggio.trim()) avvisoMsg = ev.messaggio.trim();
       } else if(ev.tipo === "error"){
         errore = true;
         if(typeof ev.messaggio === "string" && ev.messaggio.trim()) erroreMsg = ev.messaggio.trim();
@@ -919,6 +922,14 @@ window.I18N_DICT = {
       chiuso = true;
       streamFinito = true; tickCompose();             // lascio finire la rivelazione, poi render pulito
       if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
+      if(avvisoMsg){
+        // revisione #875: il testo si è interrotto a metà. Si dice, con «Riprova», e il testo
+        // troncato non va nella storia della conversazione né nello storico salvato.
+        aggiungiErrore(avvisoMsg, function(){ inviaDomanda(domanda, false); });
+        bloccaInvio(false);
+        try{ input.focus(); }catch(_e){}
+        return;
+      }
       history.push({ q: domanda, r: acc });
       convSalva(domanda, acc, fonteCorrente);          // storico (solo se loggato)
       bloccaInvio(false);
@@ -971,7 +982,10 @@ window.I18N_DICT = {
         if(d && d.errore === "domanda_vuota"){ bloccaInvio(false); input.focus(); return; }
         // PR onesta-utente: servizio AI giù → il server dice cosa è successo e se la domanda
         // è stata rimborsata dalla quota (testo già nella lingua della pagina)
-        aggiungiErrore((d && d.codice === "ai_non_disponibile" && d.messaggio) ? String(d.messaggio)
+        // revisione #875: anche la risposta rimasta senza contenuto (risposta_vuota) mostra il messaggio
+        // del server, col codice di riferimento e la quota rimborsata, non quello generico
+        aggiungiErrore((d && (d.codice === "ai_non_disponibile" || d.codice === "risposta_vuota") && d.messaggio)
+          ? String(d.messaggio)
           : _L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}), function(){ inviaDomanda(domanda, false); });
         bloccaInvio(false); input.focus(); return;
       }
