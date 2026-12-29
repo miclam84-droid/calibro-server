@@ -315,7 +315,8 @@ class Sessione:
             voce.update(modello_effettivo=data.get("model", ""), stop_reason=data.get("stop_reason"),
                         token_in=int(u.get("input_tokens") or 0) + cache_w + cache_r,
                         token_out=int(u.get("output_tokens") or 0),
-                        token_cache_scritti=cache_w, token_cache_letti=cache_r, esito="ok")
+                        token_cache_scritti=cache_w, token_cache_letti=cache_r,
+                        esito="ok" if _con_contenuto(data) else "senza_contenuto")
             if registra_testi:
                 voce["risposta"] = _testi(data)
             return data
@@ -401,6 +402,16 @@ def _testo_messaggi(messages):
     return "\n".join(parti)
 
 
+def _con_contenuto(data):
+    """True se la risposta ha testo con lettere o cifre, o una richiesta di strumento, e non è un rifiuto."""
+    import ai_gateway as GW
+    if (data or {}).get("stop_reason") == GW._STOP_RIFIUTO:
+        return False
+    if any(b.get("type") == "tool_use" for b in (data or {}).get("content", [])):
+        return True
+    return not GW.testo_senza_contenuto(_testi(data))
+
+
 def errore_scadenza(tempo):
     """Scadenza del tempo per caso: un esito atteso, non un guasto. Nessun evento Sentry, nessun
     codice di riferimento (P2-1)."""
@@ -422,11 +433,17 @@ def descrivi_errore(e):
     return d
 
 
-def esito_dal_registro(registro, esito_compito):
+def esito_dal_registro(registro, esito_compito, gateway=False):
     """L'esito del caso: «errore» se una qualsiasi chiamata del registro è fallita o è stata bloccata
-    come ripiego; altrimenti l'esito del compito. Mai «ok» con un errore nel registro."""
+    come ripiego; altrimenti l'esito del compito. Mai «ok» con un errore nel registro.
+    Percorso del gateway: se una chiamata del compito ha risposto senza contenuto, il prodotto può
+    restituire lo stesso un valore di ripiego (traduci_campi_ricetta torna l'italiano): esito
+    «senza_contenuto», non «ok». Nella chat l'esito «senza_contenuto» lo decide già il testo finale."""
     if any(v.get("esito") == "errore" for v in registro):
         return "errore"
+    if gateway and esito_compito == "ok" and any(
+            v.get("esito") == "senza_contenuto" and str(v.get("ruolo", "")).startswith("compito") for v in registro):
+        return "senza_contenuto"
     return esito_compito or "errore"
 
 
@@ -570,7 +587,10 @@ def esegui_caso(db, caso, nome_modello, tempo=None):
     except Exception as e:
         rec.update(esito="errore", errore=descrivi_errore(e))
     # l'esito si decide dal REGISTRO, non dal valore restituito dal prodotto (P1-2)
-    rec["esito"] = esito_dal_registro(s.registro, rec.get("esito"))
+    rec["esito"] = esito_dal_registro(s.registro, rec.get("esito"), gateway=caso["compito"] not in COMPITI_CHAT)
+    if rec["esito"] == "senza_contenuto" and caso["compito"] not in COMPITI_CHAT:
+        rec["nota_contenuto"] = ("almeno una chiamata del compito ha risposto senza contenuto: l'uscita può "
+                                 "essere il ripiego del prodotto (per la traduzione: il testo italiano)")
     if rec["esito"] == "errore" and "errore" not in rec:
         rec["errore"] = s.interruzione or next(v["errore"] for v in s.registro if v.get("errore"))
     rec["chiamate"] = s.chiamate

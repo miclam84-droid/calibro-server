@@ -427,6 +427,23 @@ def test_p1_2_ripiego_gpt_dopo_risposte_vuote_e_errore(banco):
     assert [(v["funzione"], v["chiamante"]) for v in res["ripieghi_bloccati"]] == [("_gpt_chat", "route_fast")]
 
 
+def test_p1_2_risposta_vuota_nel_gateway_mai_ok(banco):
+    """La prima risposta del compito è vuota, route_fast riprova e il prodotto restituisce la traduzione:
+    il registro lo vede, l'esito è «senza_contenuto», non «ok» (stessa classe del P1-2: il valore
+    restituito dal prodotto non decide l'esito)."""
+    c, _, api = banco
+    stato = {"n": 0}
+
+    def prima_vuota():
+        stato["n"] += 1
+        api.vuoto = stato["n"] == 1
+    api.dopo_compito = prima_vuota
+    res = _esegui(c, [CASI["traduzione"]]).get_json()["risultati"][0]
+    assert stato["n"] >= 2
+    assert res["esito"] == "senza_contenuto" and "nota_contenuto" in res
+    assert [v["esito"] for v in res["registro"] if v["funzione"] == "_anthropic_call"][:2] == ["senza_contenuto", "ok"]
+
+
 def test_p1_2_errore_ingoiato_da_route_chat_interrompe_il_caso(monkeypatch):
     """route_chat cattura ogni eccezione (qui dello strumento di calcolo) e passa a GPT: nel banco quel
     ripiego interrompe il caso, non restituisce None come se il modello non avesse risposto."""
