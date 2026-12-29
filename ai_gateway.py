@@ -66,15 +66,37 @@ _COSTS = {
 }
 
 
+# Revisione interna #879 (P2-2): prezzo dei token della cache dei prompt (documentazione Anthropic «Prompt caching»
+# e listino: la SCRITTURA in cache con durata di 5 minuti, quella del cache_control «ephemeral» che usiamo, costa
+# 1,25 volte il prezzo d'ingresso; la LETTURA dalla cache 0,1 volte). Prima i token di cache si contavano a prezzo
+# pieno nel collaudo («stima per eccesso»: falsa per la scrittura, che costa di più) e non si contavano affatto in
+# ai_usage_log.
+MOLTIPLICATORE_CACHE_SCRITTURA = 1.25
+MOLTIPLICATORE_CACHE_LETTURA = 0.10
+METODO_COSTO = ("token in ingresso non in cache × prezzo d'ingresso + token scritti in cache × 1,25 × prezzo "
+                "d'ingresso + token letti dalla cache × 0,1 × prezzo d'ingresso + token in uscita × prezzo d'uscita "
+                "(campi usage dell'API: input_tokens, cache_creation_input_tokens, cache_read_input_tokens, "
+                "output_tokens; moltiplicatori della cache dalla documentazione Anthropic, scrittura a 5 minuti)")
+
+
+def costo_usd(prezzi, tokens_in=0, tokens_out=0, cache_scritti=0, cache_letti=0):
+    """Costo stimato in dollari col METODO_COSTO. `prezzi` = {"in", "out"} in $ per milione; `tokens_in` sono i
+    token d'ingresso NON in cache (input_tokens dell'API)."""
+    p_in, p_out = float(prezzi.get("in", 0)), float(prezzi.get("out", 0))
+    return (int(tokens_in or 0) * p_in + int(cache_scritti or 0) * p_in * MOLTIPLICATORE_CACHE_SCRITTURA
+            + int(cache_letti or 0) * p_in * MOLTIPLICATORE_CACHE_LETTURA + int(tokens_out or 0) * p_out) / 1_000_000
+
+
 # ── Log centralizzato ────────────────────────────────────────────────────────
-def _log(provider, model, route, latency_ms, tokens_in=0, tokens_out=0, error=None):
+def _log(provider, model, route, latency_ms, tokens_in=0, tokens_out=0, error=None, cache_scritti=0, cache_letti=0):
     cost = _COSTS.get(model, {"in":0,"out":0})
-    cost_usd = (tokens_in * cost["in"] + tokens_out * cost["out"]) / 1_000_000
+    cost_usd = costo_usd(cost, tokens_in, tokens_out, cache_scritti, cache_letti)
     status = "ERROR" if error else "OK"
     print(
         f"[GW] {status} provider={provider} model={model} route={route} "
         f"lat={latency_ms:.0f}ms tok_in={tokens_in} tok_out={tokens_out} "
-        f"cost=${cost_usd:.6f}" + (f" err={error}" if error else ""),
+        + (f"cache_w={cache_scritti} cache_r={cache_letti} " if (cache_scritti or cache_letti) else "")
+        + f"cost=${cost_usd:.6f}" + (f" err={error}" if error else ""),
         flush=True
     )
     # Scrittura in tabella ai_usage_log per il pannello costi.
@@ -145,6 +167,12 @@ AVVISO_SENZA_RISPOSTA = "chat_senza_risposta"                         # almeno u
 # PR chat-seguito-877: l'«Analisi foto» (/v1/vision) passa su Claude con lo stesso ordine e lo stesso avviso
 AVVISO_FOTO_NON_RAGGIUNGIBILE = "foto_modelli_non_raggiungibili"
 AVVISO_FOTO_SENZA_RISPOSTA = "foto_senza_risposta"
+# Revisione interna #879 (P1): una foto già controllata e preparata (preparazione_foto) che l'API rifiuta con 400 su
+# tutti e due i modelli non è un errore dell'utente riconosciuto né un servizio giù: avviso col suo codice (la
+# preparazione ha lasciato passare qualcosa) e all'utente «non sono riuscito a leggere questa foto», mai «servizio
+# non disponibile». Errore inatteso nel percorso della foto (un difetto del codice): avviso col suo codice.
+AVVISO_FOTO_RIFIUTATA = "foto_rifiutata_dal_fornitore"
+AVVISO_FOTO_ERRORE_INTERNO = "foto_errore_interno"
 ROUTE_AVVISO = "avviso:"
 
 
@@ -371,10 +399,34 @@ CHIAMATE_MASSIME_PER_DOMANDA = len(PASSI_PRIMO_GIRO) + len(PASSI_CONTINUAZIONE)
 TEMPO_MASSIMO_ESTRAZIONE = 20
 TIMEOUT_CHIAMATA = 45
 TIMEOUT_STREAM_SILENZIO = 90
+# Revisione interna #879 (P2-5, SCELTA DELLO SVILUPPO IN ATTESA DEL SÌ DEL TITOLARE): con l'orologio unico un primo
+# giro oltre i 100 s (Sonnet in timeout e poi Haiku, o un giro lento) lasciava la continuazione dopo uno strumento
+# SENZA nessun nuovo tentativo: una continuazione vuota chiudeva subito con l'errore onesto, anche col risultato
+# dello strumento già pronto. Ora la continuazione ha SEMPRE almeno un nuovo tentativo (il secondo della sua catena)
+# se parte entro TETTO_RIPROVA_CONTINUAZIONE secondi dall'inizio del primo giro; gli altri tentativi nuovi restano
+# entro i TEMPO_MASSIMO_NUOVO_TENTATIVO secondi. Il tetto massimo totale DICHIARATO cresce di conseguenza:
+# estrazione + tetto della riprova + durata dell'ultimo tentativo (/chiedi 20 + 150 + 45 = 215 s; stream 20 + 150 +
+# 90 = 260 s, dove 90 s è il silenzio della connessione; nello stream la pagina riceve un evento almeno ogni
+# KEEPALIVE_STREAM secondi, quindi il suo timer di silenzio non scatta mentre lo stream è vivo).
+TETTO_RIPROVA_CONTINUAZIONE = 150
 TEMPO_TOTALE_DICHIARATO = {
-    "chiedi": TEMPO_MASSIMO_ESTRAZIONE + TEMPO_MASSIMO_NUOVO_TENTATIVO + TIMEOUT_CHIAMATA,           # 165 s
-    "stream": TEMPO_MASSIMO_ESTRAZIONE + TEMPO_MASSIMO_NUOVO_TENTATIVO + TIMEOUT_STREAM_SILENZIO,    # 210 s
+    "chiedi": TEMPO_MASSIMO_ESTRAZIONE + TETTO_RIPROVA_CONTINUAZIONE + TIMEOUT_CHIAMATA,           # 215 s
+    "stream": TEMPO_MASSIMO_ESTRAZIONE + TETTO_RIPROVA_CONTINUAZIONE + TIMEOUT_STREAM_SILENZIO,    # 260 s
 }
+# Revisione interna #879 (P2-5): mentre aspetta il modello, lo stream manda un evento {"tipo": "attesa"} almeno ogni
+# KEEPALIVE_STREAM secondi (routes.chat): la pagina, che ripiega dopo 75 s di silenzio, non scatta mai a stream vivo.
+KEEPALIVE_STREAM = 15
+
+
+def nuovo_tentativo_consentito(trascorso, fatti, continuazione=False, tempo_massimo=None):
+    """True se può partire un tentativo NUOVO dopo `fatti` tentativi, a `trascorso` secondi dall'inizio del primo
+    giro (orologio unico). Primo giro e tentativi successivi: entro `tempo_massimo` (TEMPO_MASSIMO_NUOVO_TENTATIVO).
+    Continuazione dopo uno strumento: il PRIMO nuovo tentativo (fatti == 1) ha il tetto TETTO_RIPROVA_CONTINUAZIONE
+    (revisione interna #879, P2-5)."""
+    limite = TEMPO_MASSIMO_NUOVO_TENTATIVO if tempo_massimo is None else tempo_massimo
+    if trascorso < limite:
+        return True
+    return bool(continuazione and fatti == 1 and trascorso < max(limite, TETTO_RIPROVA_CONTINUAZIONE))
 
 
 def aperture_primo_giro(apri, modello):
@@ -425,7 +477,7 @@ def aperture_continuazione(apri, modello, messages2, lingua="it"):
 
 
 def giro_mai_vuoto(apri_giro, stato, tentativi=2, soglia=CARATTERI_PRIMA_DI_MOSTRARE, aperture=None,
-                   riprova_su_eccezione=False, tempo_massimo=None, orologio=None, inizio=None):
+                   riprova_su_eccezione=False, tempo_massimo=None, orologio=None, inizio=None, continuazione=False):
     """Funzione UNICA per ogni giro della chat in streaming (primo giro e continuazione dopo uno
     strumento). `apri_giro()` apre una nuova chiamata al modello e ne restituisce gli eventi. Si ripete
     finché arriva testo vero o uno strumento, al massimo `tentativi` volte (2 = un secondo tentativo).
@@ -476,7 +528,8 @@ def giro_mai_vuoto(apri_giro, stato, tentativi=2, soglia=CARATTERI_PRIMA_DI_MOST
             if stato["mostrato"] or stato["tool"]:
                 break
         if n < len(aperture):
-            if tempo_massimo is not None and orologio() - inizio >= tempo_massimo:
+            if tempo_massimo is not None and not nuovo_tentativo_consentito(
+                    orologio() - inizio, n, continuazione=continuazione, tempo_massimo=tempo_massimo):
                 print(f"[CHAT] tempo massimo della continuazione superato: niente tentativo {n + 1}", flush=True)
                 break
             print(f"[CHAT] giro senza contenuto (stop_reason={stato['stop']}): tentativo {n + 1}", flush=True)
@@ -555,12 +608,14 @@ def _anthropic_call(model, messages, max_tokens=800, temperature=0, tools=None, 
         data = json.loads(r.read().decode("utf-8"))
     latency = (time.time() - t0) * 1000
 
-    usage = data.get("usage", {})
+    usage = data.get("usage", {}) or {}
     _log(
         "anthropic", model, "call",
         latency,
         tokens_in=usage.get("input_tokens", 0),
-        tokens_out=usage.get("output_tokens", 0)
+        tokens_out=usage.get("output_tokens", 0),
+        cache_scritti=usage.get("cache_creation_input_tokens") or 0,
+        cache_letti=usage.get("cache_read_input_tokens") or 0,
     )
     return data, latency
 
@@ -605,6 +660,7 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
     # accumulatori per i blocchi tool_use (input arriva a pezzi JSON)
     _tool_acc = {}
     _tin = 0; _tout = 0; _t0 = time.time()   # per il log spesa (lo stream prima non loggava)
+    _cw = 0; _cr = 0                          # token di cache (revisione interna #879, P2-2)
     try:
         _stream_ctx = urllib.request.urlopen(req, timeout=90)
     except urllib.error.HTTPError as _he:
@@ -637,6 +693,8 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
                         _u = ev.get("message", {}).get("usage", {}) or {}
                         _tin = int(_u.get("input_tokens", 0) or 0)
                         _tout = int(_u.get("output_tokens", 0) or 0)
+                        _cw = int(_u.get("cache_creation_input_tokens", 0) or 0)
+                        _cr = int(_u.get("cache_read_input_tokens", 0) or 0)
                     except Exception:
                         pass
                 elif etype == "content_block_start":
@@ -682,7 +740,7 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
         # era invisibile al pannello/costi. Logghiamo sempre, anche su stop anticipato del consumer.
         try:
             _log("anthropic", model, "chiedi_stream", (time.time() - _t0) * 1000.0,
-                 tokens_in=_tin, tokens_out=_tout)
+                 tokens_in=_tin, tokens_out=_tout, cache_scritti=_cw, cache_letti=_cr)
         except Exception:
             pass
 
@@ -1018,7 +1076,7 @@ def _continuazione_route_chat(Motore, data, usi, messages, modello, system, ling
     _m_istr = messaggi_con_istruzione(messages2, lingua)
     _passi = [(modello, messages2), (modello, _m_istr), (altro_modello_collaudato(modello), _m_istr)]
     for _n, (_m, _msgs) in enumerate(_passi):
-        if _n and _orologio() - _inizio >= TEMPO_MASSIMO_NUOVO_TENTATIVO:
+        if _n and not nuovo_tentativo_consentito(_orologio() - _inizio, _n, continuazione=True):
             print(f"[GW] continuazione: tempo massimo superato, niente tentativo {_n + 1}", flush=True)
             break
         registra_modello(_m)
@@ -1225,7 +1283,13 @@ def route_analisi_foto(image_bytes, istruzioni, richiesta, media_type="image/jpe
     `istruzioni`: testo di sistema (ai.istruzioni_analisi_foto, con le regole di sicurezza della chat).
     `richiesta`: il testo che accompagna l'immagine nel messaggio dell'utente.
     `esito`: dizionario facoltativo: «modelli_effettivi», «senza_contenuto» o «ai_non_disponibile», «rif_avviso».
-    Ritorna il testo (sanitizzato, senza marcatori) o None."""
+    Ritorna il testo (sanitizzato, senza marcatori) o None.
+    Revisione interna #879 (P1): la foto passa prima da preparazione_foto.prepara_foto (tipo dai byte, orientamento,
+    lato lungo, peso): una foto non valida solleva FotoNonValida PRIMA di ogni chiamata (errore dell'utente: niente
+    avviso). Se l'API rifiuta la foto con 400 su tutti e due i modelli: esito["foto_rifiutata"] e avviso
+    AVVISO_FOTO_RIFIUTATA (all'utente «non sono riuscito a leggere questa foto», non «servizio non disponibile»)."""
+    from preparazione_foto import prepara_foto
+    image_bytes, media_type = prepara_foto(image_bytes)
     contenuto = [_blocco_immagine(image_bytes, media_type), {"type": "text", "text": richiesta}]
     primo = modello or _MODEL_SONNET
     stop = []
@@ -1238,7 +1302,7 @@ def route_analisi_foto(image_bytes, istruzioni, richiesta, media_type="image/jpe
         except Exception as e:
             print(f"[GW] analisi foto {m} fallita ({type(e).__name__}): provo l'altro modello Anthropic, mai GPT",
                   flush=True)
-            stop.append(f"errore:{type(e).__name__}")
+            stop.append("errore:HTTP400" if _e_rifiuto_400(e) else f"errore:{type(e).__name__}")
             continue
         stop.append(data.get("stop_reason"))
         if data.get("stop_reason") == _STOP_RIFIUTO:
@@ -1247,19 +1311,30 @@ def route_analisi_foto(image_bytes, istruzioni, richiesta, media_type="image/jpe
         if not testo_senza_contenuto(out):
             return _sanitize(togli_marcatori(out))
     tutti_errori = all(str(x).startswith("errore:") for x in stop)
-    rif = avvisa_titolare(AVVISO_FOTO_NON_RAGGIUNGIBILE if tutti_errori else AVVISO_FOTO_SENZA_RISPOSTA,
-                          "analisi foto senza testo: modelli=" + primo + "/" + altro_modello_collaudato(primo)
+    rifiutata = bool(stop) and all(x == "errore:HTTP400" for x in stop)
+    codice = (AVVISO_FOTO_RIFIUTATA if rifiutata else
+              AVVISO_FOTO_NON_RAGGIUNGIBILE if tutti_errori else AVVISO_FOTO_SENZA_RISPOSTA)
+    rif = avvisa_titolare(codice, "analisi foto senza testo: modelli=" + primo + "/" + altro_modello_collaudato(primo)
                           + " stop_reason=" + "/".join(str(x) for x in stop))
     if isinstance(esito, dict):
-        esito["ai_non_disponibile" if tutti_errori else "senza_contenuto"] = True
+        esito["foto_rifiutata" if rifiutata else "ai_non_disponibile" if tutti_errori else "senza_contenuto"] = True
         esito["rif_avviso"] = rif
     return None
 
 
+def _e_rifiuto_400(e):
+    """True se l'API ha rifiutato la richiesta con 400 (HTTPError di urllib o «Anthropic API 400» nel testo)."""
+    return getattr(e, "code", None) == 400 or bool(re.search(r"\bAPI 400\b", str(e)))
+
+
 def _route_vision_claude(image_bytes, prompt, media_type, prima_del_ripiego=None):
     """Lettura delle schede su Claude (LETTURA_FOTO_SCHEDE=claude): Haiku, poi Sonnet. `prima_del_ripiego` come in
-    route_vision (consultato prima della seconda chiamata). Solleva l'errore del primo modello se nessuno risponde."""
+    route_vision (consultato prima della seconda chiamata). Solleva l'errore del primo modello se nessuno risponde.
+    Revisione interna #879 (P1): stessa preparazione della foto dell'Analisi foto (preparazione_foto): una foto
+    vuota, non immagine, HEIC o enorme solleva FotoNonValida prima di ogni chiamata (errore dell'utente)."""
     import base64
+    from preparazione_foto import prepara_foto
+    image_bytes, media_type = prepara_foto(image_bytes)
     b64 = base64.b64encode(image_bytes).decode("utf-8")
     try:
         out = _route_vision_anthropic(b64, prompt, media_type)
@@ -1350,18 +1425,15 @@ def _route_vision_anthropic(b64, prompt, media_type="image/jpeg", modello=None):
     Anthropic accetta image/jpeg|png|gif|webp; normalizzo tutto il resto a jpeg."""
     modello = modello or _MODEL_HAIKU
     mt = media_type if media_type in _MEDIA_IMMAGINE_ANTHROPIC else "image/jpeg"
-    data, latency = _anthropic_call(modello, [{
+    data, _ = _anthropic_call(modello, [{
         "role": "user",
         "content": [
             {"type": "image", "source": {"type": "base64", "media_type": mt, "data": b64}},
             {"type": "text", "text": prompt},
         ],
     }], max_tokens=800, timeout=30)
-    _log(
-        "anthropic", modello, "vision", latency,
-        tokens_in=data.get("usage", {}).get("input_tokens", 0),
-        tokens_out=data.get("usage", {}).get("output_tokens", 0),
-    )
+    # Revisione interna #879 (P2-7): il costo lo registra già _anthropic_call (riga «call» in ai_usage_log); prima
+    # qui si scriveva una seconda riga «vision» con gli stessi token e la spesa contava due volte.
     blocchi = data.get("content", [])
     txt = "".join(b.get("text", "") for b in blocchi if isinstance(b, dict) and b.get("type") == "text")
     return _sanitize(txt)

@@ -926,6 +926,55 @@ def _fine_giro_chat(stato, quale, strumento, widget_mostrato, testo_gia_mostrato
     return None
 
 
+def con_battito(gen, battito, intervallo=None):
+    """Revisione interna #879 (P2-5): inoltra gli elementi di `gen` (lo stream della chat) e, se per `intervallo`
+    secondi (GW.KEEPALIVE_STREAM) non ne arriva nessuno, manda `battito()` (un evento «attesa»). Prima, mentre il
+    modello pensava o una chiamata aspettava la rete, la connessione restava muta fino a 90 s e la pagina, dopo
+    75 s di silenzio, ripiegava su /chiedi: seconda domanda, doppio costo e forse doppia quota.
+    Il generatore gira in un thread con una copia del contesto della richiesta; un'eccezione del generatore
+    risale qui com'era; se il client chiude, il generatore si chiude alla prima occasione (niente lavoro nuovo)."""
+    import queue
+    import threading
+    from flask import copy_current_request_context, has_request_context
+    intervallo = GW.KEEPALIVE_STREAM if intervallo is None else intervallo
+    coda = queue.Queue()
+    fermo = threading.Event()
+    _FINE = object()
+
+    def _pompa():
+        try:
+            for x in gen:
+                coda.put((None, x))
+                if fermo.is_set():
+                    break
+        except BaseException as e:      # noqa: BLE001 - l'eccezione risale nel thread della richiesta
+            coda.put((e, None))
+        finally:
+            try:
+                gen.close()
+            except Exception:
+                pass
+            coda.put((None, _FINE))
+
+    t = threading.Thread(target=copy_current_request_context(_pompa) if has_request_context() else _pompa,
+                         daemon=True, name="stream-chat")
+    t.start()
+    try:
+        while True:
+            try:
+                err, x = coda.get(timeout=intervallo)
+            except queue.Empty:
+                yield battito()
+                continue
+            if err is not None:
+                raise err
+            if x is _FINE:
+                return
+            yield x
+    finally:
+        fermo.set()
+
+
 def messaggio_onesto_senza_risposta(esito, lang, dettaglio):
     """Revisione interna #877 (P2-7): errore onesto UNICO per i percorsi dell'AI fuori dalla chat (/nodo,
     /v1/chat-multimodale, analisi della foto) quando il modello non dà una risposta: «risposta_vuota» se il
@@ -1774,7 +1823,7 @@ def chiedi_stream():
                         lambda _m, _msgs: _gs(_m, _msgs, max_tokens=max_tokens, system=sistema_cache),
                         GW.modello_del_giro(_min, _giro), messages2, lang),
                     riprova_su_eccezione=True, tempo_massimo=GW.TEMPO_MASSIMO_NUOVO_TENTATIVO,
-                    inizio=_inizio_giri), "continuazione")
+                    inizio=_inizio_giri, continuazione=True), "continuazione")
                 _passi_cont[:] = list(_cont.get("passi") or [])
                 if "altro_modello" in _passi_cont and _cont.get("mostrato"):
                     # il passaggio all'altro modello Anthropic collaudato si dichiara nei metadati
@@ -2065,7 +2114,9 @@ def chiedi_stream():
         # rete di sicurezza (orchestratore, client che chiude prima): se alla fine non è
         # arrivata nessuna risposta vera, la quota di questa richiesta si rimborsa
         try:
-            yield from _gen_scelto()
+            # revisione interna #879 (P2-5): un evento «attesa» almeno ogni GW.KEEPALIVE_STREAM secondi mentre
+            # si aspetta il modello, così il timer di silenzio della pagina (75 s) non scatta a stream vivo
+            yield from con_battito(_gen_scelto(), lambda: sse({"tipo": "attesa"}))
         finally:
             if not _risposta["vera"] and not _risposta.get("risultato_valido") and not _collaudo:
                 _rimborsa_trial((_tinfo or {}).get("trial_row_id"))

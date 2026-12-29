@@ -703,14 +703,20 @@ _CONTESTO_CAFFE = re.compile(r"\b(?:caff[eèé]\w*|espresso|coffee|café|cappucc
 # latte o della panna per il caffè («latte per il cappuccino 4 °C per 3 giorni», «milk for the cappuccino 4 °C for
 # 3 days», «leche para el café 4 °C durante 3 días»): falso negativo sul lato pericoloso. Confini precisi:
 # l'esclusione vale solo per la PREPARAZIONE del caffè (estrazione, montatura, servizio) e mai se la frase parla di
-# conservazione: una durata in giorni o settimane, una temperatura da frigo o da congelatore (fino a 10 °C, anche
-# sotto zero) o una parola di conservazione (IT/EN/ES). Solo verso il più prudente.
+# conservazione o di mantenimento: una parola di conservazione o di mantenimento (IT/EN/ES) o una durata in ORE,
+# giorni o settimane. Revisione interna #879 (P2-4): prima le durate in ore non contavano («latte per il cappuccino
+# lasciato a 25 °C per 6 ore», «leche … 30 °C durante 5 horas», «milk … held at 20 °C for 8 hours», mantenimento a
+# 60 °C per 3 ore: falsi negativi) e c'era una soglia di temperatura (fino a 10 °C) SENZA FONTE: tolta. Nessuna
+# soglia di temperatura: la regola guarda la PRESENZA di tempo e temperatura su un alimento a rischio, e qui solo il
+# tipo di durata (secondi e minuti = preparazione; ore, giorni, settimane = conservazione o mantenimento), non un
+# valore. Solo verso il più prudente.
 _CONSERVAZIONE_NELLA_FRASE = re.compile(
     r"\b(?:conserv\w*|frig\w*|refriger\w*|fridge|stor(?:e|ed|es|ing|age)|keep|kept|abbatt\w*|raffredd\w*|"
     r"cool(?:s|ed|ing)?|chill\w*|enfri\w*|congel\w*|freez\w*|scaden\w*|shelf|caduc\w*|nevera|guard(?:a|ar|ad\w*)|"
-    r"almacen\w*)\b"
-    r"|\d\s*(?:giorn[oi]|gg|days?|d[ií]as?|settiman[ae]|weeks?|semanas?)\b"
-    r"|(?<![\d.,])(?:[-−]\s*\d+|10|[0-9])(?:[.,]\d+)?\s*°", re.I)
+    r"almacen\w*|"
+    # mantenimento e attesa a temperatura (IT/EN/ES)
+    r"manten\w*|tenut[oaie]|lasciat[oaie]|held|hold(?:s|ing)?|left|dejad[oa]s?)\b"
+    r"|\d\s*(?:h|ore|ora|hours?|hrs?|horas?|giorn[oi]|gg|days?|d[ií]as?|settiman[ae]|weeks?|semanas?)\b", re.I)
 
 
 def coppia_tempo_temperatura_a_rischio(testo):
@@ -1507,8 +1513,9 @@ ISTRUZIONI_GENERALE = {
 # finale #877). L'analisi era il testo libero di gpt-4o-mini, con un'istruzione di tre righe e nessuna regola di
 # sicurezza. Ora la scrive Claude (ai_gateway.route_analisi_foto) con queste istruzioni: compito com'era, più le
 # STESSE regole di sicurezza della chat, nella lingua della richiesta, prese dalle costanti della chat (non
-# riscritte): sicurezza bloccante (5), verdetto su un alimento deperibile esposto (12), numeri solo da una fonte
-# (14), tempo × temperatura su un alimento a rischio (15), regola B e nota HACCP. Qui il «contesto» è la foto con
+# riscritte): sicurezza bloccante (5), verdetto su un alimento deperibile esposto (12), premessa della domanda (13,
+# revisione interna #879), numeri solo da una fonte (14), tempo × temperatura su un alimento a rischio (15), regola B
+# e nota HACCP. Qui il «contesto» è la foto con
 # quello che l'utente scrive: un valore letto nella foto vale come dato dell'utente. Stesso significato in IT/EN/ES
 # (tests/test_chat_seguito_877.py).
 _FOTO_COMPITO = {
@@ -1521,7 +1528,7 @@ _FOTO_COMPITO = {
            "(colore, consistenza) non dice se è sicuro: non dichiararlo mai sicuro da come appare. "
            "Rispondi in italiano, in modo sintetico e professionale, in testo semplice senza markdown.\n"
            "Quando l'analisi tocca la sicurezza alimentare valgono le regole di sicurezza della chat; qui il "
-           "«contesto» è la foto con quello che l'utente scrive:"),
+           "«contesto» è la foto con quello che l'utente scrive (le regole hanno il numero che portano nella chat):"),
     "en": ("You are Matter, a scientific tool for kitchen, bar and baking professionals. Analyse the photo the "
            "user sent. If it is a technical sheet, report the physical parameters that can be read (pH, aw, Brix, "
            "ABV, temperatures…); if it is a dish or a drink, the main ingredients that can be seen and the relevant "
@@ -1531,7 +1538,7 @@ _FOTO_COMPITO = {
            "food in a photo (colour, texture) does not tell whether it is safe: never declare it safe from how it "
            "looks. Answer in English, concisely and professionally, in plain text without markdown.\n"
            "When the analysis touches food safety the chat's safety rules apply; here the «context» is the photo "
-           "with what the user writes:"),
+           "with what the user writes (the rules keep the number they have in the chat):"),
     "es": ("Eres Matter, una herramienta científica para profesionales de cocina, bar y panadería. Analiza la foto "
            "que ha enviado el usuario. Si es una ficha técnica, indica los parámetros físicos que se leen (pH, aw, "
            "Brix, ABV, temperaturas…); si es un plato o una bebida, los ingredientes principales que se ven y los "
@@ -1541,15 +1548,20 @@ _FOTO_COMPITO = {
            "en una foto (color, textura) no dice si es seguro: nunca lo declares seguro por cómo se ve. Responde en "
            "español, de forma breve y profesional, en texto plano sin markdown.\n"
            "Cuando el análisis toca la seguridad alimentaria valen las reglas de seguridad del chat; aquí el "
-           "«contexto» es la foto con lo que escribe el usuario:"),
+           "«contexto» es la foto con lo que escribe el usuario (las reglas llevan el número que tienen en el chat):"),
 }
+# Revisione interna #879 (P2-8): la regola 12 rimanda alla «regola sulla premessa» (la 13 della chat), che qui
+# mancava: rimando a una regola assente. Ora c'è anche la 13 (stessa costante della chat, IT/EN/ES), e la riga
+# d'apertura dice che le regole portano il numero che hanno nella chat (i numeri saltati non sono rimandi). Gli
+# altri rimandi per nome trovano la loro regola qui (numeri-bersaglio e valori di qualità: regola B). Impronta
+# delle istruzioni della foto fissata nei test (tests/test_chat_seguito_877.py, IMPRONTA_FOTO).
 _FOTO_REGOLE = {
-    "it": (REGOLA_SICUREZZA_BLOCCANTE, REGOLA_VERDETTO_SICUREZZA, REGOLA_NUMERI_FUORI_CONTESTO,
+    "it": (REGOLA_SICUREZZA_BLOCCANTE, REGOLA_VERDETTO_SICUREZZA, REGOLA_PREMESSA, REGOLA_NUMERI_FUORI_CONTESTO,
            REGOLA_TEMPO_TEMPERATURA, REGOLA_B_SICUREZZA, NOTA_HACCP),
-    "en": (REGOLA_SICUREZZA_BLOCCANTE_EN, REGOLA_VERDETTO_SICUREZZA_EN, REGOLA_NUMERI_FUORI_CONTESTO_EN,
-           REGOLA_TEMPO_TEMPERATURA_EN, REGOLA_B_SICUREZZA_EN, NOTA_HACCP_EN),
-    "es": (REGOLA_SICUREZZA_BLOCCANTE_ES, REGOLA_VERDETTO_SICUREZZA_ES, REGOLA_NUMERI_FUORI_CONTESTO_ES,
-           REGOLA_TEMPO_TEMPERATURA_ES, REGOLA_B_SICUREZZA_ES, NOTA_HACCP_ES),
+    "en": (REGOLA_SICUREZZA_BLOCCANTE_EN, REGOLA_VERDETTO_SICUREZZA_EN, REGOLA_PREMESSA_EN,
+           REGOLA_NUMERI_FUORI_CONTESTO_EN, REGOLA_TEMPO_TEMPERATURA_EN, REGOLA_B_SICUREZZA_EN, NOTA_HACCP_EN),
+    "es": (REGOLA_SICUREZZA_BLOCCANTE_ES, REGOLA_VERDETTO_SICUREZZA_ES, REGOLA_PREMESSA_ES,
+           REGOLA_NUMERI_FUORI_CONTESTO_ES, REGOLA_TEMPO_TEMPERATURA_ES, REGOLA_B_SICUREZZA_ES, NOTA_HACCP_ES),
 }
 RICHIESTA_ANALISI_FOTO = {"it": "Analizza questa foto.", "en": "Analyse this photo.", "es": "Analiza esta foto."}
 

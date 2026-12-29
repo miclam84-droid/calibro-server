@@ -201,6 +201,7 @@ def flusso_scienza(ctx):
             # PR chat-seguito-877: un solo orologio per domanda (dall'inizio del primo giro), come la pagina
             _k["tempo_massimo"] = GW.TEMPO_MASSIMO_NUOVO_TENTATIVO
             _k["inizio"] = _inizio_giri.setdefault("t", GW._orologio())
+            _k["continuazione"] = quale != "primo"      # revisione interna #879 (P2-5): una riprova garantita
             try:
                 for ev in GW.giro_mai_vuoto(apri, stato, **_k):
                     if ev["tipo"] == "testo":

@@ -105,7 +105,7 @@ ELENCO_DECISIONI = {
     "locale_invito": "CANCELLA gli inviti aperti all'email dell'account (HMAC con HACCP_LOCALE_CHIAVE e, in "
                      "rotazione, con la precedente) e gli inviti scaduti di tutti; REVOCA gli inviti aperti "
                      "creati dall'account; creato_da e usato_da = NULL negli altri",
-    "locale_limiti": "CANCELLA i contatori dell'account (azione, crea, accetta)",
+    "locale_limiti": "CANCELLA i contatori dell'account (azione, crea, accetta, foto)",
     "sessioni": "CANCELLA",
     "utenti": "CANCELLA la riga (per ultima, dopo sessioni)",
 }
@@ -476,7 +476,9 @@ def cancella_dati_account(cur, user_id):
         conti["locale_invito (scaduti, cancellati)"] = max(pulisci_inviti_scaduti(cur) or 0, 0)
     if ha("locale_limiti", "chiave"):
         esegui("locale_limiti", "DELETE FROM locale_limiti WHERE chiave = ANY(%s)",
-               (["azione:" + uid, "crea:" + uid, "accetta:" + uid],))
+               (["azione:" + uid, "crea:" + uid, "accetta:" + uid,
+                 # revisione interna #879 (P2-6): contatore giornaliero dell'Analisi foto (routes/api.py)
+                 "foto:" + uid],))
 
     # 8) Sessioni (dopo aver usato i token) e infine l'account.
     if ha("sessioni", "user_id"):

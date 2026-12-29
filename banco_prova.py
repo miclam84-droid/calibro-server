@@ -70,13 +70,17 @@ def prezzo(model):
     return None, "prezzo non noto"
 
 
-def costo_stimato(model, token_in, token_out):
-    """Stima PER ECCESSO: i token di cache (scritti e letti) sono contati al prezzo pieno d'ingresso.
+def costo_stimato(model, token_in, token_out, cache_scritti=0, cache_letti=0):
+    """Costo stimato col metodo di ai_gateway.costo_usd (revisione interna #879, P2-2): `token_in` comprende i token
+    di cache, che si contano al loro prezzo (scrittura 1,25×, lettura 0,1× il prezzo d'ingresso). Prima tutta la
+    cache valeva il prezzo pieno e la nota diceva «stima per eccesso»: falso per la scrittura in cache.
     None se il prezzo del modello non è noto (lo si dice, non si inventa)."""
+    import ai_gateway as GW
     p, _ = prezzo(model)
     if p is None:
         return None
-    return round((token_in * p["in"] + token_out * p["out"]) / 1_000_000, 6)
+    base = max(0, int(token_in or 0) - int(cache_scritti or 0) - int(cache_letti or 0))
+    return round(GW.costo_usd(p, base, token_out, cache_scritti, cache_letti), 6)
 
 
 # ── Validazione dei casi ───────────────────────────────────────────────────────────────────────
@@ -713,7 +717,8 @@ def esegui_caso(db, caso, nome_modello, tempo=None):
     rec["modelli_effettivi"] = [c.get("modello_effettivo", "") for c in s.chiamate if c.get("modello_effettivo")]
     tin = sum(c.get("token_in", 0) for c in s.chiamate)
     tout = sum(c.get("token_out", 0) for c in s.chiamate)
-    costi = [costo_stimato(c["modello_richiesto"], c.get("token_in", 0), c.get("token_out", 0))
+    costi = [costo_stimato(c["modello_richiesto"], c.get("token_in", 0), c.get("token_out", 0),
+                           c.get("token_cache_scritti", 0), c.get("token_cache_letti", 0))
              for c in s.chiamate if c.get("token_in") or c.get("token_out")]
     rec.update(token_in=tin, token_out=tout,
                costo_stimato_usd=None if any(x is None for x in costi) else round(sum(costi), 6),

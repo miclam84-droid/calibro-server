@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 import psycopg2
 from flask import Blueprint, Response, jsonify, render_template, request
 
+import ai_gateway as GW
 import banco_prova as B
 
 bp_banco_prova = Blueprint("banco_prova", __name__)
@@ -79,7 +80,7 @@ def esegui():
                                "modello": modello, "modello_id": B.modello_id(modello),
                                "prezzo_usd_per_milione": B.prezzo(B.modello_id(modello))[0],
                                "fonte_prezzo": B.prezzo(B.modello_id(modello))[1],
-                               "costo": "stima per eccesso: token di cache al prezzo pieno d'ingresso",
+                               "costo": "stima: " + GW.METODO_COSTO,
                                "tempo_per_caso_s": B.TEMPO_PER_CASO,
                                "database": "sola lettura", "registro_costi": "non scritto"},
                     "risultati": risultati})

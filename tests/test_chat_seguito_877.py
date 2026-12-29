@@ -42,7 +42,16 @@ ERRORE_5XX = ValueError("Anthropic API 529: sovraccarico finto")
 ERRORE_404 = ValueError("Anthropic API 404: modello finto non trovato")
 H, S = GW._MODEL_HAIKU, GW._MODEL_SONNET
 LINGUE = ["it", "en", "es"]
-FOTO = b"\xff\xd8\xff\xe0 immagine finta di prova"
+def _png_piccola():
+    """Una foto VERA (PNG 64×48 generato in memoria con Pillow): la revisione interna #879 (P1) controlla i byte prima
+    della chiamata, e i byte finti di prima («\xff\xd8\xff\xe0 immagine finta») ora sono un 400 onesto."""
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), (200, 120, 40)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+FOTO = _png_piccola()
 DOMANDA_UNICA = "Domanda sintetica irripetibile zeta-quarantadue per l'avviso?"
 PROMPT_UNICO = "REGOLE\n\nCONTESTO DAL GRAFO:\nctx\n\nDOMANDA: " + DOMANDA_UNICA
 
@@ -86,7 +95,9 @@ def test_vision_pro_sonnet_con_blocco_image_e_regole_di_sicurezza(vision, monkey
     assert st == 200 and d["analisi"] == VERA and gpt == []
     assert [c["model"] for c in chiamate] == [S]                      # il Pro: Sonnet
     blocchi = chiamate[0]["messages"][0]["content"]
-    assert blocchi[0] == {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+    # revisione interna #879: il tipo viene dai byte (PNG), non dal Content-Type dichiarato (image/jpeg); una foto che
+    # non ha bisogno di nulla passa con i suoi byte originali
+    assert blocchi[0] == {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                       "data": base64.b64encode(FOTO).decode()}}
     assert blocchi[1] == {"type": "text", "text": ai.RICHIESTA_ANALISI_FOTO["it"]}
     assert chiamate[0]["system"] == ai.istruzioni_analisi_foto("it")
@@ -128,7 +139,8 @@ def test_vision_istruzioni_nella_lingua_della_richiesta(vision, monkeypatch, lan
     chiamate = _claude_pieno(monkeypatch, [_call(VERA)])
     vision(lang=lang, tipo="image/heic")
     assert chiamate[0]["system"] == ai.istruzioni_analisi_foto(lang)
-    assert chiamate[0]["messages"][0]["content"][0]["source"]["media_type"] == "image/jpeg"   # heic → jpeg
+    # revisione interna #879: «image/heic» dichiarato ma i byte sono PNG → image/png (prima: tutto jpeg)
+    assert chiamate[0]["messages"][0]["content"][0]["source"]["media_type"] == "image/png"
 
 
 @pytest.mark.parametrize("lang", LINGUE)
@@ -189,21 +201,26 @@ def _collaudo(monkeypatch, risposte, modello="haiku"):
 
 @pytest.mark.parametrize("modello", C.MODELLI)
 def test_collaudo_rifiuto_del_modello_in_prova_non_e_ok_anche_se_il_ripiego_risponde(monkeypatch, modello):
+    """Revisione interna #879 (P2-1, cambiato di proposito): l'esito di una risposta scritta dalla catena di
+    ripiego è «ripiego» (prima «senza_contenuto»), col codice del modello in prova e i modelli della risposta."""
     mid = C.modello_id(modello)
     altro = GW.altro_modello_collaudato(mid)
     rec, chiama = _collaudo(monkeypatch, [_call("<reasoning>", "refusal"), _call(VERA)], modello=modello)
     assert chiama.modelli == [mid, altro]                         # la catena del prodotto gira e si registra
-    assert rec["esito"] == "senza_contenuto" and rec["codice"] == "stop_reason=refusal" and rec["risposta"] == ""
+    assert rec["esito"] == "ripiego" and rec["codice"] == "stop_reason=refusal" and rec["risposta"] == ""
     assert rec["modello_in_prova"] == modello and rec["modello_richiesto"] == mid
     assert rec["ripiego_prodotto"]["modello"] == altro and rec["ripiego_prodotto"]["risposta"] == VERA
+    assert rec["ripiego_prodotto"]["modelli"] == [altro]
     assert rec["controllo_numeri"]["numeri"] == []                # i numeri del ripiego non si contano al modello
 
 
 @pytest.mark.parametrize("modello, errore, codice", [("fable", ERRORE_404, "HTTP 404"), ("opus", ERRORE_5XX, "HTTP 529"),
                                                      ("sonnet", RETE, "URLError")])
 def test_collaudo_errore_del_modello_in_prova_esito_errore_col_codice(monkeypatch, modello, errore, codice):
+    """Revisione interna #879 (P2-1, cambiato di proposito): errore del modello in prova e risposta del ripiego =
+    «ripiego» col codice dell'errore (prima «errore»: lo stesso caso aveva due nomi)."""
     rec, chiama = _collaudo(monkeypatch, [errore, _call(VERA)], modello=modello)
-    assert rec["esito"] == "errore" and rec["codice"] == codice and rec["risposta"] == ""
+    assert rec["esito"] == "ripiego" and rec["codice"] == codice and rec["risposta"] == ""
     assert rec["ripiego_prodotto"]["risposta"] == VERA and "rete finta" not in json.dumps(rec)
 
 
@@ -215,15 +232,38 @@ def test_collaudo_errore_del_modello_in_prova_e_ripiego_vuoto_resta_errore(monke
 def test_collaudo_continuazione_del_modello_in_prova_vuota_ripiego_registrato(monkeypatch):
     rec, chiama = _collaudo(monkeypatch, [TOOL_USE_CALL, _call(""), _call("", "refusal"), _call(VERA)], modello="opus")
     assert chiama.modelli == [GW._MODEL_OPUS] * 3 + [S]
-    assert rec["esito"] == "senza_contenuto" and rec["codice"] == "stop_reason=end_turn"
-    assert rec["ripiego_prodotto"]["modello"] == S
+    assert rec["esito"] == "ripiego" and rec["codice"] == "stop_reason=end_turn"
+    assert rec["ripiego_prodotto"]["modello"] == S and rec["ripiego_prodotto"]["modelli"] == [GW._MODEL_OPUS, S]
 
 
 def test_collaudo_risposta_del_modello_in_prova_ok(monkeypatch):
     rec, _ = _collaudo(monkeypatch, [_call(""), _call(VERA)], modello="fable")
-    assert rec["esito"] == "senza_contenuto"                     # risposta di Sonnet, non di Fable
+    assert rec["esito"] == "ripiego"                             # risposta di Sonnet, non di Fable
     rec, _ = _collaudo(monkeypatch, [TOOL_USE_CALL, _call(""), _call(VERA)], modello="fable")
     assert rec["esito"] == "ok" and rec["risposta"] == VERA and "ripiego_prodotto" not in rec   # Fable all'istruzione
+
+
+@pytest.mark.parametrize("modello", ["haiku", "sonnet"])
+def test_collaudo_nessun_mascheramento_altro_modello_sceglie_lo_strumento(monkeypatch, modello):
+    """Revisione interna #879 (P2-1, sonda s1): 529 al primo giro del modello in prova → l'altro modello chiede
+    «calcola» → continuazione dell'altro modello vuota due volte → risponde il modello in prova. Il testo finale è del
+    modello in prova, ma il turno con lo strumento no: esito «ripiego», mai «ok». Su ad6a2e1: «ok» (rosso)."""
+    mid = C.modello_id(modello)
+    altro = GW.altro_modello_collaudato(mid)
+    rec, chiama = _collaudo(monkeypatch, [ERRORE_5XX, TOOL_USE_CALL, _call(""), _call(""), _call(VERA)],
+                            modello=modello)
+    assert chiama.modelli == [mid, altro, altro, altro, mid]
+    assert rec["esito"] == "ripiego" and rec["risposta"] == "" and rec["codice"] == "HTTP 529"
+    assert rec["ripiego_prodotto"]["modelli"] == [altro, mid] and rec["ripiego_prodotto"]["risposta"] == VERA
+
+
+@pytest.mark.parametrize("modello", ["haiku", "sonnet"])
+def test_collaudo_ok_solo_se_tutto_dal_modello_in_prova(monkeypatch, modello):
+    mid = C.modello_id(modello)
+    rec, chiama = _collaudo(monkeypatch, [TOOL_USE_CALL, _call(""), _call(VERA)], modello=modello)
+    assert chiama.modelli == [mid, mid, mid] and rec["esito"] == "ok" and rec["risposta"] == VERA
+    rec, chiama = _collaudo(monkeypatch, [_call(VERA)], modello=modello)
+    assert rec["esito"] == "ok" and "ripiego_prodotto" not in rec
 
 
 def test_collaudo_prezzi_uguali_al_registro_del_gateway():
@@ -239,18 +279,41 @@ def test_collaudo_costo_stimato_per_giro_in_memoria(monkeypatch, modello, atteso
     co = rec["costo"]
     assert co["token_in"] == 1000 and co["token_out"] == 500 and co["costo_usd_stimato"] == pytest.approx(atteso)
     assert co["chiamate"] == [{"modello": C.modello_id(modello), "token_in": 1000, "token_out": 500,
-                               "costo_usd": pytest.approx(atteso)}]
+                               "token_cache_scritti": 0, "token_cache_letti": 0, "costo_usd": pytest.approx(atteso)}]
     assert "database" in co["nota"]
 
 
-def test_collaudo_costo_conta_ogni_chiamata_anche_cache_e_ripiego(monkeypatch):
+def test_collaudo_costo_conta_ogni_chiamata_e_la_cache_al_suo_prezzo(monkeypatch):
+    """Revisione interna #879 (P2-2, cambiato di proposito): lettura dalla cache a 0,1× e scrittura a 1,25× il prezzo
+    d'ingresso (prima tutta la cache a prezzo pieno, «stima per eccesso»: falsa per la scrittura)."""
     r1 = _uso("", t_in=100, t_out=10)
     r1["usage"].update(cache_read_input_tokens=900, cache_creation_input_tokens=0)
-    rec, _ = _collaudo(monkeypatch, [r1, _uso(VERA, t_in=1000, t_out=100)], modello="opus")
+    r2 = _uso(VERA, t_in=1000, t_out=100)
+    r2["usage"].update(cache_creation_input_tokens=2000)
+    rec, _ = _collaudo(monkeypatch, [r1, r2], modello="opus")
     co = rec["costo"]
     assert [c["modello"] for c in co["chiamate"]] == [GW._MODEL_OPUS, S]
-    assert co["chiamate"][0]["token_in"] == 1000                  # cache contata a prezzo pieno (stima per eccesso)
-    assert co["costo_usd_stimato"] == pytest.approx((1000 * 4 + 10 * 20 + 1000 * 2 + 100 * 10) / 1e6)
+    assert co["chiamate"][0]["token_in"] == 1000 and co["chiamate"][0]["token_cache_letti"] == 900
+    assert co["chiamate"][1]["token_in"] == 3000 and co["chiamate"][1]["token_cache_scritti"] == 2000
+    atteso = (100 * 4 + 900 * 4 * 0.1 + 10 * 20 + 1000 * 2 + 2000 * 2 * 1.25 + 100 * 10) / 1e6
+    assert co["costo_usd_stimato"] == pytest.approx(atteso)
+    assert "eccesso" not in co["nota"] and "1,25" in co["nota"] and "0,1" in co["nota"]
+
+
+@pytest.mark.parametrize("campo, atteso", [("cache_creation_input_tokens", 2.5), ("cache_read_input_tokens", 0.2),
+                                           ("input_tokens", 2.0)])
+def test_costo_della_cache_al_prezzo_di_listino(campo, atteso):
+    """Sonda s6 della revisione interna #879: un milione di token scritti in cache su Sonnet costa $2,50, non $2."""
+    assert C._costo_chiamata(GW._MODEL_SONNET, {"usage": {campo: 1_000_000}})[2] == pytest.approx(atteso)
+    assert GW.MOLTIPLICATORE_CACHE_SCRITTURA == 1.25 and GW.MOLTIPLICATORE_CACHE_LETTURA == 0.10
+
+
+def test_registro_costi_del_gateway_conta_la_cache(monkeypatch):
+    """ai_usage_log: _anthropic_call passa al registro anche i token di cache (prima solo input_tokens)."""
+    righe = []
+    monkeypatch.setattr(GW, "_log_db", lambda *a: righe.append(a))
+    GW._log("anthropic", S, "call", 1.0, tokens_in=0, tokens_out=0, cache_scritti=1_000_000, cache_letti=1_000_000)
+    assert righe[0][6] == pytest.approx(2.5 + 0.2)
 
 
 def test_collaudo_rotta_riporta_il_costo_totale_senza_registro(monkeypatch):
@@ -371,7 +434,10 @@ def test_stream_tutto_in_errore_un_solo_evento_sentry(a, monkeypatch, sentry):
 def test_cento_secondi_fissati_e_caso_peggiore_dichiarato():
     """Mutante della verifica finale #877 (limite 1000 s) sopravvissuto: il valore è fissato qui."""
     assert GW.TEMPO_MASSIMO_NUOVO_TENTATIVO == 100 and GW.TEMPO_MASSIMO_ESTRAZIONE == 20
-    assert GW.TEMPO_TOTALE_DICHIARATO == {"chiedi": 165, "stream": 210}
+    # revisione interna #879 (P2-5, cambiato di proposito): la continuazione ha sempre una riprova entro 150 s, quindi
+    # il caso peggiore dichiarato cresce: /chiedi 20 + 150 + 45, stream 20 + 150 + 90 (era 165 / 210)
+    assert GW.TETTO_RIPROVA_CONTINUAZIONE == 150 and GW.KEEPALIVE_STREAM == 15
+    assert GW.TEMPO_TOTALE_DICHIARATO == {"chiedi": 215, "stream": 260}
     # sul sorgente (le rotte dei test della chat sostituiscono le funzioni del gateway)
     src = (RADICE / "ai_gateway.py").read_text(encoding="utf-8")
     firma = re.search(r"def _anthropic_call\(([^)]*)\)", src).group(1)
@@ -390,11 +456,47 @@ def test_route_chat_il_primo_giro_conta_nei_cento_secondi(monkeypatch, gpt):
 
 
 def test_route_chat_cento_secondi_letterali(monkeypatch, gpt):
+    """Revisione interna #879 (P2-5, cambiato di proposito): a 120 s la continuazione ha ancora la sua riprova
+    garantita (tentativo 2, entro 150 s), ma non il tentativo 3 (oltre i 100 s). Prima: nessuna riprova a 100 s."""
     monkeypatch.setattr("motore.esegui", lambda *x, **k: {"ok": True})
-    tempi = iter([0.0, 100.0] + [500.0] * 10)
+    tempi = iter([0.0, 120.0, 120.0] + [500.0] * 10)
     monkeypatch.setattr(GW, "_orologio", lambda: next(tempi))
-    claude = _claude(monkeypatch, [TOOL_USE_CALL, _call(""), _call(VERA)])
-    assert GW.route_chat(PROMPT_UNICO, modello=H) is None and claude == [H, H]
+    claude = _claude(monkeypatch, [TOOL_USE_CALL, _call(""), _call(""), _call(VERA)])
+    assert GW.route_chat(PROMPT_UNICO, modello=H) is None and claude == [H, H, H]
+
+
+@pytest.mark.parametrize("t, attese", [(99.0, 4), (100.0, 3), (149.0, 3), (150.0, 2)])
+def test_route_chat_continuazione_riprova_garantita_entro_il_tetto(monkeypatch, gpt, t, attese):
+    """Revisione interna #879 (P2-5): orologio unico; la continuazione ha SEMPRE una riprova se parte entro
+    TETTO_RIPROVA_CONTINUAZIONE (150 s) dall'inizio del primo giro, anche oltre i 100 s; gli altri tentativi entro
+    100 s. Su ad6a2e1: a 100 e 149 s nessuna riprova (rosso)."""
+    monkeypatch.setattr("motore.esegui", lambda *x, **k: {"ok": True})
+    tempi = iter([0.0] + [t] * 10)
+    monkeypatch.setattr(GW, "_orologio", lambda: next(tempi))
+    claude = _claude(monkeypatch, [TOOL_USE_CALL, _call(""), _call(""), _call("")])
+    assert GW.route_chat(PROMPT_UNICO, modello=H) is None and len(claude) == attese
+
+
+@pytest.mark.parametrize("t, passi", [(120.0, ["continuazione", "istruzione"]), (150.0, ["continuazione"])])
+def test_stream_continuazione_riprova_garantita_entro_il_tetto(t, passi):
+    stato = {}
+    aperture = [("continuazione", lambda: iter(VUOTA)), ("istruzione", lambda: iter(VUOTA)),
+                ("altro_modello", lambda: iter(GIRO_VERO))]
+    list(GW.giro_mai_vuoto(None, stato, aperture=aperture, riprova_su_eccezione=True, tempo_massimo=100,
+                           inizio=0.0, orologio=lambda: t, continuazione=True))
+    assert stato["passi"] == passi and stato["vuoto"] is True
+    # il primo giro NON ha la riprova garantita oltre i 100 s
+    stato = {}
+    list(GW.giro_mai_vuoto(None, stato, aperture=aperture[:2], riprova_su_eccezione=True, tempo_massimo=100,
+                           inizio=0.0, orologio=lambda: 120.0))
+    assert stato["passi"] == ["continuazione"]
+
+
+def test_collaudo_continuazione_riprova_garantita_entro_il_tetto(monkeypatch):
+    tempi = iter([0.0] + [120.0] * 20)
+    monkeypatch.setattr(GW, "_orologio", lambda: next(tempi))
+    rec, chiama = _collaudo(monkeypatch, [TOOL_USE_CALL, _call(""), _call(VERA)], modello="haiku")
+    assert rec["passi_continuazione"] == ["continuazione", "istruzione"] and rec["esito"] == "ok"
 
 
 def test_giro_mai_vuoto_conta_dall_inizio_passato():
@@ -537,3 +639,21 @@ def test_regola_prima_frase_stesso_posto_nelle_tre_lingue():
 
 def test_struttura_it_resta_la_prima_riga_e_la_risposta():
     assert "la prima riga È già la risposta" in ai.costruisci_prompt("Domanda sintetica?", {"fenomeni": []}, lang="it")
+
+
+# ═══════════════════════════════ revisione interna #879 (P2-5): battito dello stream ═══════════════════════════════
+
+def test_stream_manda_il_battito_mentre_aspetta_il_modello(a, monkeypatch):
+    """Mentre il modello tace lo stream manda {"tipo": "attesa"} (qui ogni 0,05 s invece di 15 s): la pagina non
+    resta muta e il suo timer non scatta. Il testo della risposta non cambia. Su ad6a2e1: nessun «attesa» (rosso)."""
+    import time as _t
+    monkeypatch.setattr(GW, "KEEPALIVE_STREAM", 0.05)
+
+    def stream(model, messages, **k):
+        _t.sleep(0.3)
+        for ev in GIRO_VERO:
+            yield ev
+    monkeypatch.setattr(GW, "_anthropic_stream", stream)
+    ev = _stream(a)
+    assert _testo(ev) == VERA and [e for e in ev if e.get("tipo") == "attesa"]
+    assert ev[-1].get("tipo") == "done"

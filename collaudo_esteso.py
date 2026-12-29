@@ -12,10 +12,11 @@ SOLO STRUMENTO DI COLLAUDO ADMIN: nessun modulo della chat pubblica lo importa (
 - Chiama il modello direttamente (come lo strumento Q1): nessun registro costi su database. Dalla PR
   chat-seguito-877 il costo stimato di ogni giro (token e dollari, prezzi di PREZZI_USD_PER_MILIONE) è
   nella risposta, in sola memoria («costo»).
-- Dalla PR chat-seguito-877 l'esito è quello del MODELLO IN PROVA: se rifiuta, risponde senza contenuto o
-  fallisce, l'esito è «senza_contenuto» o «errore» col suo codice, anche quando la catena di ripiego del
-  prodotto (l'altro modello collaudato) ha poi risposto; quella risposta si registra a parte
-  («ripiego_prodotto») e non maschera il risultato del modello in prova.
+- Dalla PR chat-seguito-877 l'esito è quello del MODELLO IN PROVA: «ok» SOLO se tutto il testo finale (turno del
+  primo giro e seguito dopo «calcola») viene dal modello in prova; se un altro modello della catena di ripiego
+  del prodotto ha scritto anche solo una parte della risposta, l'esito è «ripiego» (col codice del problema del
+  modello in prova) e quella risposta si registra a parte («ripiego_prodotto», coi modelli che l'hanno scritta);
+  se nessuno ha scritto nulla, «errore» (col codice) o «risposta_vuota».
   Anche l'estrazione dei termini-chiave (ai.estrai_entita, che nella chat passa dal gateway)
   si fa con una chiamata diretta: stesso prompt, stesso modello, nessun altro fornitore.
 - Il database si legge con una connessione in sola lettura aperta dal chiamante.
@@ -47,9 +48,15 @@ MAX_TOKENS_CALCOLA = 1400    # come /chiedi/stream (continuazione dopo «calcola
 # stimato si calcola in memoria per ogni giro: nessuna scrittura su database.
 PREZZI_USD_PER_MILIONE = {"haiku": {"in": 0.10, "out": 0.50}, "sonnet": {"in": 2.00, "out": 10.00},
                           "opus": {"in": 4.00, "out": 20.00}, "fable": {"in": 8.00, "out": 40.00}}
-NOTA_COSTO = ("stima in memoria: token in ingresso (compresi quelli letti o scritti nella cache, contati a prezzo "
-              "pieno: stima per eccesso) × prezzo in ingresso + token in uscita × prezzo in uscita; nessun registro "
-              "su database")
+# Revisione interna #879 (P2-2): la cache si conta al suo prezzo (ai_gateway.costo_usd: scrittura 1,25×, lettura
+# 0,1× il prezzo d'ingresso). Prima tutti i token di cache valevano il prezzo pieno e la nota diceva «stima per
+# eccesso»: falso per la scrittura in cache, che costa di più del prezzo pieno.
+def _nota_costo():
+    import ai_gateway as GW
+    return "stima in memoria, nessun registro su database. Metodo: " + GW.METODO_COSTO
+
+
+NOTA_COSTO = _nota_costo()
 TENTATIVI_PER_GIRO = 2       # primo giro come /chiedi/stream (ai_gateway.aperture_primo_giro): il modello in prova,
                              # poi l'altro modello Anthropic collaudato; la continuazione dopo «calcola» ha la
                              # catena di ai_gateway.aperture_continuazione
@@ -508,21 +515,33 @@ def _nome_modello(mid):
     return None
 
 
-def _costo_chiamata(mid, risposta):
-    """Token e costo stimato (USD) di una risposta dell'API, coi PREZZI_USD_PER_MILIONE del modello chiamato."""
+def _token_cache(risposta):
+    """(token scritti in cache, token letti dalla cache) dai campi usage dell'API (0 se assenti)."""
     u = (risposta or {}).get("usage") or {}
-    t_in = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    return int(u.get("cache_creation_input_tokens") or 0), int(u.get("cache_read_input_tokens") or 0)
+
+
+def _costo_chiamata(mid, risposta):
+    """Token e costo stimato (USD) di una risposta dell'API, coi PREZZI_USD_PER_MILIONE del modello chiamato e il
+    metodo di ai_gateway.costo_usd (cache al suo prezzo). token_in = tutti i token d'ingresso (cache compresa)."""
+    import ai_gateway as GW
+    u = (risposta or {}).get("usage") or {}
+    base = int(u.get("input_tokens") or 0)
+    cw, cr = _token_cache(risposta)
     t_out = int(u.get("output_tokens") or 0)
     pr = PREZZI_USD_PER_MILIONE.get(_nome_modello(mid) or "", {"in": 0.0, "out": 0.0})
-    return t_in, t_out, (t_in * pr["in"] + t_out * pr["out"]) / 1_000_000
+    return base + cw + cr, t_out, GW.costo_usd(pr, base, t_out, cw, cr)
 
 
 def _chiamata_con_costo(chiama, registro):
-    """Avvolge chiama(): ogni chiamata riuscita aggiunge al registro modello, token e costo stimato."""
+    """Avvolge chiama(): ogni chiamata riuscita aggiunge al registro modello, token (anche quelli di cache, a parte)
+    e costo stimato."""
     def f(mid, messages, max_tokens, **k):
         r = chiama(mid, messages, max_tokens, **k)
         t_in, t_out, usd = _costo_chiamata(mid, r)
-        registro.append({"modello": mid, "token_in": t_in, "token_out": t_out, "costo_usd": round(usd, 6)})
+        cw, cr = _token_cache(r)
+        registro.append({"modello": mid, "token_in": t_in, "token_out": t_out, "token_cache_scritti": cw,
+                         "token_cache_letti": cr, "costo_usd": round(usd, 6)})
         return r
     return f
 
@@ -636,7 +655,8 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
                 seguito = ""
                 rec["passi_continuazione"] = []
                 for passo, mod, msgs in passi:
-                    if rec["passi_continuazione"] and GW._orologio() - inizio >= GW.TEMPO_MASSIMO_NUOVO_TENTATIVO:
+                    if rec["passi_continuazione"] and not GW.nuovo_tentativo_consentito(
+                            GW._orologio() - inizio, len(rec["passi_continuazione"]), continuazione=True):
                         rec["tempo_massimo_superato"] = True
                         break
                     rec["passi_continuazione"].append(passo)
@@ -663,18 +683,24 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
                 strumenti.append({"nome": nome, "input": inp, "eseguito": False,
                                   "nota": "strumento non eseguito nel collaudo: risposta incompleta, da segnalare"})
         vuota = testo_senza_contenuto(testo) and not (usi and strumenti and not strumenti[-1]["eseguito"])
-        # Chi ha scritto il testo finale: il modello del primo giro (mod_giro) o, dopo «calcola», quello
-        # dell'ultimo passo della continuazione. Se NON è il modello in prova, la risposta è della catena di
-        # ripiego del prodotto: si registra a parte e l'esito del giro è quello del modello in prova.
-        autore = mod_testo if (mod_testo and usi and strumenti and strumenti[-1].get("eseguito")) else mod_giro
-        if not vuota and autore != rec["modello_richiesto"]:
-            rec["ripiego_prodotto"] = {"modello": autore, "esito": "ok", "risposta": testo,
-                                       "nota": "risposta della catena di ripiego del prodotto, non del modello in "
-                                               "prova: non conta come esito del modello in prova"}
-            codice = in_prova["errore"] or in_prova["senza_contenuto"] or "senza_contenuto"
-            rec.update(esito="errore" if in_prova["errore"] else "senza_contenuto", risposta="", codice=codice,
-                       errore=f"il modello in prova {rec['modello_richiesto']} non ha dato la risposta ({codice}); "
-                              f"ha risposto il ripiego del prodotto {autore}",
+        # Revisione interna #879 (P2-1): NESSUN mascheramento residuo. L'esito è «ok» SOLO se TUTTO il testo finale
+        # viene dal modello in prova: il turno del primo giro (testo e richiesta dello strumento: mod_giro) e, dopo
+        # «calcola», il passo della continuazione che ha scritto il seguito (mod_testo). Prima contava solo
+        # l'ultimo autore: «529 al primo giro → l'altro modello chiede calcola → continuazione vuota ×2 → risponde il
+        # modello in prova» usciva «ok», con la scelta dello strumento fatta dall'altro modello. Altrimenti l'esito
+        # è «ripiego»: la risposta della catena del prodotto si registra in «ripiego_prodotto» coi modelli effettivi
+        # che l'hanno scritta, non vale come risposta del modello in prova (risposta e controllo dei numeri vuoti).
+        contributi = [mod_giro]
+        if mod_testo and usi and strumenti and strumenti[-1].get("eseguito"):
+            contributi.append(mod_testo)
+        if not vuota and any(m != rec["modello_richiesto"] for m in contributi):
+            rec["ripiego_prodotto"] = {"modelli": contributi, "modello": contributi[-1], "risposta": testo,
+                                       "nota": "risposta (anche solo in parte) della catena di ripiego del prodotto, "
+                                               "non del modello in prova: non conta come sua risposta"}
+            codice = in_prova["errore"] or in_prova["senza_contenuto"] or "ripiego"
+            rec.update(esito="ripiego", risposta="", codice=codice,
+                       errore=f"il modello in prova {rec['modello_richiesto']} non ha scritto tutta la risposta "
+                              f"({codice}); modelli della risposta: {', '.join(contributi)}",
                        strumenti=strumenti, stop_reason=r1.get("stop_reason"), stop_reasons=stop_giri,
                        controllo_numeri=controllo_numeri("", voce["q"], sistema + "\n\n" + messaggio, calcoli))
             rec["costo"] = _riepilogo_costo(costi)

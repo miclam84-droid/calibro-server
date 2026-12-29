@@ -1236,10 +1236,45 @@ def vision():
     if "immagine" not in request.files:
         return jsonify({"errore":"immagine mancante"}), 400
     img_file = request.files["immagine"]
-    img_bytes = img_file.read()
-    media_type = img_file.content_type or "image/jpeg"
     lang = request.args.get("lang", "it")
     lang = lang if lang in ("it", "en", "es") else "it"
+    # Revisione interna #879 (P1): la foto si controlla e si prepara PRIMA della chiamata (preparazione_foto: tipo
+    # dai byte, orientamento EXIF, lato lungo ≤ 1568 px, peso sotto il limite dell'API con margine). Foto vuota, non
+    # immagine, HEIC o enorme = errore dell'UTENTE: 400 onesto, nessun avviso al titolare, nessun evento Sentry.
+    from preparazione_foto import FotoNonValida, MAX_BYTE_CARICATI, prepara_foto
+    img_bytes = img_file.read(MAX_BYTE_CARICATI + 1)
+    try:
+        img_bytes, media_type = prepara_foto(img_bytes)
+    except FotoNonValida as fe:
+        return jsonify({"errore": fe.messaggio(lang), "codice": "foto_" + fe.codice, "lang": lang}), 400
+    # Revisione interna #879 (P2-6): limite giornaliero per persona (proposta dello sviluppo, IN ATTESA DEL SÌ DEL
+    # TITOLARE: LIMITE_FOTO_AL_GIORNO foto al giorno per abbonato). Contatore atomico in locale_limiti (lo stesso
+    # UPSERT dei limiti HACCP, limite dentro l'istruzione); si consuma solo per una foto valida, prima della
+    # chiamata. Senza database (sviluppo, test) il limite non gira, come il controllo del piano.
+    if DATABASE_URL:
+        conn_l = None
+        try:
+            conn_l = _get_conn()
+            cur_l = conn_l.cursor()
+            consentita, attesa = consuma_foto_del_giorno(cur_l, user_id)
+            conn_l.commit()
+            cur_l.close()
+        except Exception as e_l:
+            print(f"[VISION] limite giornaliero non verificabile ({type(e_l).__name__}): rifiuto", flush=True)
+            try:
+                conn_l.rollback()
+            except Exception:
+                pass
+            # fail-closed come il controllo del piano: senza contatore la foto non parte
+            return jsonify({"errore": _LIMITE_FOTO_NON_VERIFICABILE[lang], "lang": lang}), 503
+        finally:
+            if conn_l is not None:
+                _release_conn(conn_l)
+        if not consentita:
+            ore = max(1, -(-int(attesa or 0) // 3600))
+            return jsonify({"errore": _LIMITE_FOTO_SUPERATO[lang].format(n=LIMITE_FOTO_AL_GIORNO, ore=ore),
+                            "codice": "limite_foto_giornaliero", "limite": LIMITE_FOTO_AL_GIORNO,
+                            "riprova_tra_secondi": int(attesa or 0), "lang": lang}), 429
     # lingua della risposta: anche lo spagnolo arriva alle istruzioni (prima ricadeva nell'inglese)
     import ai as _AI
     _esito_v = {}
@@ -1247,14 +1282,73 @@ def vision():
         risposta = GW.route_analisi_foto(img_bytes, _AI.istruzioni_analisi_foto(lang),
                                          _AI.RICHIESTA_ANALISI_FOTO[lang], media_type=media_type,
                                          modello=GW._MODEL_SONNET, esito=_esito_v)
-    except Exception:
+    except FotoNonValida as fe:
+        return jsonify({"errore": fe.messaggio(lang), "codice": "foto_" + fe.codice, "lang": lang}), 400
+    except Exception as e_v:
+        # Revisione interna #879 (P2-3): l'eccezione non si inghiotte. Il tipo va nel log e il titolare riceve
+        # l'avviso col suo codice (che l'utente legge nel messaggio): un difetto del percorso della foto non resta
+        # muto. Mai il testo dell'eccezione né la foto.
+        print(f"[VISION] analisi foto fallita: {type(e_v).__name__}", flush=True)
+        _esito_v = {"ai_non_disponibile": True,
+                    "rif_avviso": GW.avvisa_titolare(GW.AVVISO_FOTO_ERRORE_INTERNO,
+                                                     f"/v1/vision: eccezione {type(e_v).__name__}")}
         risposta = None
+    if _esito_v.get("foto_rifiutata"):
+        # l'API ha rifiutato con 400 una foto già controllata: lo si dice così, non «servizio non disponibile»
+        _rif = _esito_v.get("rif_avviso") or ""
+        return jsonify({"errore": _FOTO_RIFIUTATA[lang] + (" " + _CODICE_RIF_FOTO[lang] + _rif if _rif else ""),
+                        "codice": "foto_rifiutata", "rif": _rif, "lang": lang}), 422
     if GW.testo_senza_contenuto(risposta):
         # errore onesto della chat (codice di riferimento; il dettaglio solo nel log protetto, senza la foto)
         from routes.chat import messaggio_onesto_senza_risposta
         _d = messaggio_onesto_senza_risposta(_esito_v, lang, "/v1/vision: nessuna analisi della foto")
         return jsonify({"errore": _d["messaggio"], "codice": _d["codice"], "rif": _d["rif"], "lang": lang}), 503
     return jsonify({"analisi": risposta, "lang": lang})
+
+
+# Revisione interna #879 (P2-6): limite giornaliero dell'Analisi foto per persona. PROPOSTA DELLO SVILUPPO, IN ATTESA
+# DEL SÌ DEL TITOLARE: 30 foto al giorno per abbonato (Sonnet fino a circa $0,02 a foto, stima della revisione
+# interna: 30 × 0,02 = $0,60 al giorno al massimo per persona). Finestra fissa di un giorno (24 h allineate a UTC):
+# il contatore si azzera a mezzanotte UTC (01:00 in Italia d'inverno). Chiave «foto:<id account>» in locale_limiti,
+# cancellata con l'account (cancellazione_account).
+LIMITE_FOTO_AL_GIORNO = 30
+FINESTRA_FOTO_SECONDI = 86400
+CHIAVE_LIMITE_FOTO = "foto:"
+_SQL_CONSUMA_FOTO = """
+    INSERT INTO locale_limiti AS l (chiave, finestra, conteggio)
+    VALUES (%(k)s, to_timestamp(floor(extract(epoch FROM now()) / %(f)s) * %(f)s), 1)
+    ON CONFLICT (chiave, finestra) DO UPDATE SET conteggio = l.conteggio + 1
+        WHERE l.conteggio + 1 <= %(lim)s
+    RETURNING l.conteggio"""
+_SQL_ATTESA_FOTO = "SELECT GREATEST(1, CEIL(%(f)s - mod(extract(epoch FROM now())::numeric, %(f)s)))::int"
+_LIMITE_FOTO_SUPERATO = {
+    "it": "Hai usato le {n} analisi foto di oggi: il conteggio si azzera fra circa {ore} ore.",
+    "en": "You have used today's {n} photo analyses: the count resets in about {ore} hours.",
+    "es": "Has usado los {n} análisis de foto de hoy: el contador se reinicia en unas {ore} horas.",
+}
+_LIMITE_FOTO_NON_VERIFICABILE = {
+    "it": "Non riesco a verificare il limite giornaliero delle foto: riprova fra poco.",
+    "en": "I can't check the daily photo limit right now: try again shortly.",
+    "es": "No puedo comprobar el límite diario de fotos: inténtalo de nuevo en un momento.",
+}
+_FOTO_RIFIUTATA = {
+    "it": "Non sono riuscito a leggere questa foto: riprova con un'altra foto in JPEG o PNG.",
+    "en": "I couldn't read this photo: try again with another photo in JPEG or PNG.",
+    "es": "No he podido leer esta foto: inténtalo con otra foto en JPEG o PNG.",
+}
+_CODICE_RIF_FOTO = {"it": "Codice di riferimento: ", "en": "Reference code: ", "es": "Código de referencia: "}
+
+
+def consuma_foto_del_giorno(cur, user_id):
+    """Un'unica istruzione atomica (UPSERT con il limite dentro, come routes.persone_locale._consuma): richieste
+    simultanee non superano il limite. (True, None) se la foto è consentita (contatore +1); (False, secondi che
+    mancano alla fine della finestra) oltre il limite, contatore invariato."""
+    cur.execute(_SQL_CONSUMA_FOTO, {"k": CHIAVE_LIMITE_FOTO + str(int(user_id)), "f": FINESTRA_FOTO_SECONDI,
+                                    "lim": LIMITE_FOTO_AL_GIORNO})
+    if cur.fetchone() is not None:
+        return True, None
+    cur.execute(_SQL_ATTESA_FOTO, {"f": FINESTRA_FOTO_SECONDI})
+    return False, cur.fetchone()[0]
 
 @bp.route("/v1/composti/<ingrediente>")
 def composti_ingrediente(ingrediente):
@@ -2376,7 +2470,12 @@ def riconosci_ingredienti():
                 break
             try:
                 out = route_vision(img_bytes, prompt, media_type=mt, prima_del_ripiego=_consenti)
-            except Exception:
+            except Exception as e_rv:
+                # Revisione interna #879 (P1): con LETTURA_FOTO_SCHEDE=claude una foto non valida è un errore
+                # dell'UTENTE (preparazione_foto.FotoNonValida): 400 onesto, nessun registro errori né Sentry
+                from preparazione_foto import FotoNonValida
+                if isinstance(e_rv, FotoNonValida):
+                    return jsonify({"errore": e_rv.messaggio("it"), "codice": "foto_" + e_rv.codice}), 400
                 if _lim["bloccato"]:
                     break      # il limitatore ha negato il ripiego: stop, analisi parziale
                 raise          # errore vero dei provider: come prima (errore_recuperabile)

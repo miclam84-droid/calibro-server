@@ -407,7 +407,8 @@ def test_collaudo_primo_giro_vuoto_poi_vero(monkeypatch):
     rec, chiama = _esegui(monkeypatch, [_call("<reasoning></reasoning>"), _call("<reasoning>" + VERA)])
     # PR chat-seguito-877 (P2-2 della verifica finale #877): il secondo tentativo del primo giro è l'altro modello
     # (ripiego del prodotto): registrato a parte, l'esito è del modello in prova (prima «ok»)
-    assert rec["esito"] == "senza_contenuto" and rec["ripiego_prodotto"]["risposta"] == VERA and chiama.n == 2
+    # revisione interna #879 (P2-1, cambiato di proposito): risposta del ripiego = esito «ripiego»
+    assert rec["esito"] == "ripiego" and rec["ripiego_prodotto"]["risposta"] == VERA and chiama.n == 2
     assert rec["stop_reasons"] == {"primo": ["end_turn", "end_turn"], "continuazione": []}
 
 
