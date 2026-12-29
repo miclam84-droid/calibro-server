@@ -14,11 +14,17 @@ il modello. Due percorsi:
 - GATEWAY (ricetta del Recipe Builder, variante, traduzione): si chiamano le funzioni vere di
   builder.py dentro una SESSIONE DEL BANCO. Nella sessione (solo nel thread della richiesta admin)
   le chiamate del gateway ad Anthropic vanno al modello in prova, con una chiamata diretta che non
-  scrive il registro costi; i ripieghi su altri fornitori (GPT, Mistral, Gemini) sono bloccati e
-  registrati. Fuori dalla sessione il gateway resta identico (involucri trasparenti, c'è un test).
+  scrive il registro costi; le chiamate ad altri fornitori (GPT, Mistral, Gemini) sono bloccate e
+  registrate. Fuori dalla sessione il gateway resta identico (involucri trasparenti, c'è un test).
+Dopo la #877 (chat mai vuote, solo Anthropic) il banco segue la STESSA catena del prodotto: primo giro
+(modello, poi l'altro modello Anthropic collaudato), continuazione dopo uno strumento (continuazione,
+istruzione esplicita, altro modello). Ogni passaggio a un modello diverso da quello in prova si esegue
+davvero (come nel prodotto) ma rende il caso «ripiego», mai «ok», col modello effettivo nel registro.
+L'avviso al titolare (ai_gateway.avvisa_titolare) dentro una sessione non parte: resta nel registro.
 Database: solo la connessione in sola lettura passata dal chiamante. Nessuna scrittura di file,
 menu, ricette, cache delle traduzioni o registro costi.
 """
+import gc
 import hashlib
 import json
 import sys
@@ -140,7 +146,24 @@ _LUCCHETTO = threading.Lock()
 _MARCA = "_involucro_banco_prova"
 # funzioni del gateway che la sessione intercetta (fuori dalla sessione: identiche)
 INTERCETTATE = ("_anthropic_call", "_anthropic_stream", "_gpt_chat", "_openai_call", "_mistral_call",
-                "_gemini_call", "_log_db")
+                "_gemini_call", "_log_db", "avvisa_titolare")
+
+# Revisione interna #878, verifica di chiusura P2-a. Nel thread del banco, a sessione aperta, il GC ciclico può
+# finalizzare un oggetto di un'ALTRA richiesta (lo stream di un utente rimasto in un ciclo di riferimenti): il
+# suo «finally» chiama _log (riga dei costi dell'utente). Quella chiamata non è partita dal banco e non va
+# intercettata. Un contextvar non basta (il finalizzatore gira nel contesto del thread del banco), né cercare
+# esegui_caso nello stack (il finalizzatore gira SOPRA lo stack del banco, nel punto in cui è scattato il GC).
+# Il GC chiama i finalizzatori fra le fasi «start» e «stop» delle sue callback, nello stesso thread: durante
+# una raccolta in questo thread gli involucri passano la chiamata alla funzione originale, come fuori.
+_GC = threading.local()
+
+
+def _fase_gc(fase, info):
+    _GC.in_corso = fase == "start"
+
+
+def _in_raccolta_gc():
+    return getattr(_GC, "in_corso", False)
 
 
 class ErroreFornitore(RuntimeError):
@@ -171,7 +194,7 @@ def _sessione():
 def _avvolgi(nome, originale):
     def involucro(*a, **k):
         s = _sessione()
-        if s is None:
+        if s is None or _in_raccolta_gc():        # P2-a: un finalizzatore di un'altra richiesta
             return originale(*a, **k)
         f = sys._getframe(1)                      # chi chiama nel gateway (route_chat, route_fast, …)
         return s.intercetta(nome, a, k, chiamante=f.f_code.co_name, frame=f)
@@ -187,6 +210,8 @@ def installa():
     Trasparenti fuori da una sessione del banco."""
     import ai_gateway as GW
     with _LUCCHETTO:
+        if _fase_gc not in gc.callbacks:
+            gc.callbacks.append(_fase_gc)
         for nome in INTERCETTATE:
             f = getattr(GW, nome)
             if not getattr(f, _MARCA, False):
@@ -195,7 +220,7 @@ def installa():
 
 def installato():
     import ai_gateway as GW
-    return all(getattr(getattr(GW, n), _MARCA, False) for n in INTERCETTATE)
+    return _fase_gc in gc.callbacks and all(getattr(getattr(GW, n), _MARCA, False) for n in INTERCETTATE)
 
 
 def _prefisso_estrazione():
@@ -235,9 +260,10 @@ class Sessione:
         self.scadenza = time.monotonic() + self.tempo
         self.chiamate = []            # solo le chiamate al modello (token, costi, tempi)
         self.registro = []            # ogni chiamata intercettata o fatta dal banco
-        self.ripieghi_bloccati = []
+        self.ripieghi_bloccati = []   # chiamate bloccate (altri fornitori, chiamate non previste)
+        self.ripieghi = []            # passaggi del prodotto a un modello diverso da quello in prova (eseguiti)
         self.interruzione = None      # errore che ha interrotto il caso
-        self._frame_claude = []       # frame del gateway che hanno già chiamato Claude (vedi _gpt_chat)
+        self._giri = []               # [(frame del gateway, primo modello chiesto dal prodotto in quel giro)]
 
     def __enter__(self):
         installa()
@@ -248,7 +274,7 @@ class Sessione:
 
     def __exit__(self, *exc):
         _LOCALE.sessione = None
-        self._frame_claude = []
+        self._giri = []
         return False
 
     def _interrompi(self, errore):
@@ -265,7 +291,9 @@ class Sessione:
     # chiamata diretta all'API: stessa richiesta del gateway, senza registro costi
     def chiama(self, model, messages, max_tokens, system=None, tools=None, timeout=TEMPO_MAX_CHIAMATA,
                temperature=0, cache_strumenti=False, ruolo="compito", funzione="chat (chiamata diretta)",
-               registra_testi=True, registra_sistema=True):
+               registra_testi=True, registra_sistema=True, ripiego=None):
+        """`ripiego`: None, oppure un dizionario che descrive il passaggio del prodotto a un modello diverso
+        da quello in prova (la chiamata si fa comunque, come nel prodotto; esito «ripiego»)."""
         import os
         self._rifiuta_se_interrotta(funzione)
         voce = {"funzione": funzione, "ruolo": ruolo, "modello_richiesto": model, "max_tokens": max_tokens,
@@ -317,6 +345,10 @@ class Sessione:
                         token_out=int(u.get("output_tokens") or 0),
                         token_cache_scritti=cache_w, token_cache_letti=cache_r,
                         esito="ok" if _con_contenuto(data) else "senza_contenuto")
+            if ripiego is not None:
+                voce["esito"] = "ripiego" if voce["esito"] == "ok" else "ripiego senza contenuto"
+                self.ripieghi.append({**ripiego, "modello_richiesto": model,
+                                      "modello_effettivo": voce["modello_effettivo"], "esito": voce["esito"]})
             if registra_testi:
                 voce["risposta"] = _testi(data)
             return data
@@ -324,7 +356,8 @@ class Sessione:
             scaduto = isinstance(e, TempoEsaurito) or (
                 isinstance(e, TimeoutError) and time.monotonic() >= self.scadenza - 1)
             errore = errore_scadenza(self.tempo) if scaduto else descrivi_errore(e)
-            voce.update(esito="errore", errore=errore, http=errore.get("http"))
+            # P2-d: una risposta 200 malformata conserva il suo codice HTTP nel registro
+            voce.update(esito="errore", errore=errore, http=errore.get("http", voce.get("http")))
             self._interrompi(errore)
         finally:
             voce["secondi"] = round(time.monotonic() - t0, 2)
@@ -333,38 +366,55 @@ class Sessione:
         """Estrazione dei termini-chiave della chat: resta sul modello del prodotto (Haiku)."""
         return self.chiama(model, messages, max_tokens, ruolo="estrazione termini (modello del prodotto)")
 
+    def chiama_passo(self, model, messages, max_tokens, giro, passo, **k):
+        """Un passo della catena della chat (primo giro o continuazione), come il prodotto dopo la #877: se il
+        passo va a un modello diverso da quello in prova la chiamata si fa (come nel prodotto) ma è un ripiego."""
+        if model == self.modello:
+            return self.chiama(model, messages, max_tokens, ruolo=f"compito ({giro}, passo {passo})", **k)
+        return self.chiama(model, messages, max_tokens, ruolo=f"ripiego: altro modello ({giro}, passo {passo})",
+                           ripiego={"funzione": "chat (chiamata diretta)", "giro": giro, "passo": passo}, **k)
+
+    def _modello_primo(self, frame, model):
+        """Il modello che il prodotto chiede PER PRIMO nel giro del gateway, cioè nella funzione che chiama
+        _anthropic_call (route_chat, _testo_anthropic di route_fast/route_quality, _continuazione_route_chat).
+        Nel banco quel modello diventa il modello in prova; ogni altro modello chiesto nello stesso giro è il
+        passaggio del prodotto all'altro modello Anthropic (ripiego). La continuazione dopo lo strumento,
+        chiamata direttamente da route_chat, eredita il giro di route_chat."""
+        if frame is None:
+            return model
+        for f, primo in self._giri:
+            if f is frame:
+                return primo
+        for f, primo in self._giri:
+            if f is frame.f_back:
+                self._giri.append((frame, primo))
+                return primo
+        self._giri.append((frame, model))
+        return model
+
     def intercetta(self, nome, a, k, chiamante="", frame=None):
         if nome == "_log_db":                             # nessun registro costi nella sessione
             self.registro.append({"funzione": nome, "esito": "non scritto", "http": None, "modello": None})
             return None
+        if nome == "avvisa_titolare":
+            # Verifica di chiusura P2-c: un caso del banco non avvisa MAI il titolare (nessuna riga
+            # [AVVISO-TITOLARE], nessun evento errori_interni, nessuna riga in ai_usage_log, quindi niente nel
+            # contatore «avvisi_titolare» di /admin/costi-ai). Resta nel registro come «errore»: il prodotto qui
+            # ha esaurito la catena senza risposta (l'utente avrebbe l'errore onesto). Come l'originale: non
+            # solleva, ritorna None.
+            codice = str(a[0] if a else k.get("codice", ""))[:60]
+            self.registro.append({
+                "funzione": nome, "esito": "errore", "http": None, "modello": None, "chiamante": chiamante,
+                "codice": codice, "nota": "avviso al titolare soppresso nel banco",
+                "errore": {"tipo": "AvvisoTitolare",
+                           "messaggio": (f"qui il prodotto avrebbe avvisato il titolare ({codice}): catena esaurita "
+                                         "senza risposta; nel banco l'avviso non parte")}})
+            return None
         self._rifiuta_se_interrotta(nome)
         if nome == "_anthropic_call":
-            if frame is not None and not any(f is frame for f in self._frame_claude):
-                self._frame_claude.append(frame)
-            return self._anthropic_call(*a, **k)
-        if nome == "_gpt_chat":
-            if not any(f is frame for f in self._frame_claude):
-                # GPT prima di qualsiasi chiamata a Claude nello stesso giro del gateway: è il PRIMO
-                # percorso (route_chat manda a GPT-4o-mini i prompt «semplici» prima di Claude, P2-5),
-                # non un ripiego. Nel banco si blocca e la chiamata prosegue sul modello in prova.
-                voce = {"funzione": nome, "esito": "bloccato: primo percorso GPT", "http": None,
-                        "modello": "GPT-4o-mini", "chiamante": chiamante,
-                        "nota": ("nel prodotto questo prompt va prima a GPT-4o-mini (nessuna unità di misura): "
-                                 "l'utente riceverebbe la risposta di GPT; il banco misura il modello in prova")}
-                self.registro.append(voce)
-                self.ripieghi_bloccati.append(voce)
-                return None
-            # GPT dopo Claude nello stesso giro del gateway: il prodotto risponderebbe con GPT al posto
-            # del modello in prova (risposte vuote, o un errore ingoiato dal gateway). Il caso non misura
-            # il modello: esito «errore», mai «ok».
-            errore = {"tipo": "RipiegoBloccato",
-                      "messaggio": (f"il prodotto qui avrebbe risposto con GPT-4o-mini ({chiamante or 'gateway'}, "
-                                    "dopo una risposta vuota o un errore di Claude): bloccato, il caso non misura il modello")}
-            voce = {"funzione": nome, "esito": "errore", "http": None, "modello": "GPT-4o-mini",
-                    "chiamante": chiamante, "errore": errore}
-            self.registro.append(voce)
-            self.ripieghi_bloccati.append(voce)
-            self._interrompi(errore)
+            return self._anthropic_call(*a, _frame=frame, _chiamante=chiamante, **k)
+        # Dopo la #877 il gateway non chiama più GPT, Mistral o Gemini per l'utente, né lo stream fuori dalla
+        # chat: dentro una sessione ogni altra chiamata è non prevista. Bloccata, caso interrotto («errore»).
         errore = {"tipo": "ChiamataBloccata", "messaggio": f"{nome}: chiamata non prevista nel banco, bloccata"}
         voce = {"funzione": nome, "esito": "errore", "http": None, "modello": None, "chiamante": chiamante,
                 "errore": errore}
@@ -372,16 +422,26 @@ class Sessione:
         self.ripieghi_bloccati.append(voce)
         self._interrompi(errore)
 
-    def _anthropic_call(self, model, messages, max_tokens=800, temperature=0, tools=None, system=None, timeout=45):
-        """Stessa firma di ai_gateway._anthropic_call. Il modello diventa quello in prova, salvo
-        l'estrazione dei termini-chiave (prompt di ai.estrai_entita), che resta sul modello chiesto."""
+    def _anthropic_call(self, model, messages, max_tokens=800, temperature=0, tools=None, system=None, timeout=45,
+                        _frame=None, _chiamante=""):
+        """Stessa firma di ai_gateway._anthropic_call. Il primo modello che il prodotto chiede nel giro diventa
+        quello in prova; l'estrazione dei termini-chiave (prompt di ai.estrai_entita) resta sul modello chiesto.
+        Un altro modello nello stesso giro (route_fast Haiku → Sonnet, route_chat modello → altro modello) è il
+        passaggio del prodotto all'altro modello Anthropic: la chiamata va a QUEL modello, come nel prodotto,
+        ed è un ripiego (il caso non è «ok»). Se quel modello è proprio quello in prova, non è un ripiego."""
+        ripiego = None
         if _primo_testo(messages).startswith(_prefisso_estrazione()):
             m, ruolo = model, "estrazione termini (modello del prodotto)"
         else:
-            m, ruolo = self.modello, f"compito (il prodotto chiede {model})"
+            primo = self._modello_primo(_frame, model)
+            if model == primo or model == self.modello:
+                m, ruolo = self.modello, f"compito (il prodotto chiede {model})"
+            else:
+                m, ruolo = model, f"ripiego: altro modello del prodotto ({model}, dopo {primo})"
+                ripiego = {"funzione": "_anthropic_call", "chiamante": _chiamante}
         t0 = time.monotonic()
         data = self.chiama(m, messages, max_tokens, system=system, tools=tools, timeout=timeout,
-                           temperature=temperature, ruolo=ruolo, funzione="_anthropic_call")
+                           temperature=temperature, ruolo=ruolo, funzione="_anthropic_call", ripiego=ripiego)
         return data, (time.monotonic() - t0) * 1000
 
 
@@ -438,13 +498,19 @@ def esito_dal_registro(registro, esito_compito, gateway=False):
     come ripiego; altrimenti l'esito del compito. Mai «ok» con un errore nel registro.
     Percorso del gateway: se una chiamata del compito ha risposto senza contenuto, il prodotto può
     restituire lo stesso un valore di ripiego (traduci_campi_ricetta torna l'italiano): esito
-    «senza_contenuto», non «ok». Nella chat l'esito «senza_contenuto» lo decide già il testo finale."""
+    «senza_contenuto», non «ok». Nella chat l'esito «senza_contenuto» lo decide già il testo finale.
+    Dopo la #877: se il prodotto è passato a un modello diverso da quello in prova (altro modello Anthropic),
+    l'esito è «ripiego», mai «ok» (il caso non misura solo il modello in prova)."""
     if any(v.get("esito") == "errore" for v in registro):
         return "errore"
-    if gateway and esito_compito == "ok" and any(
+    if esito_compito != "ok":
+        return esito_compito or "errore"
+    if any(str(v.get("esito", "")).startswith("ripiego") for v in registro):
+        return "ripiego"
+    if gateway and any(
             v.get("esito") == "senza_contenuto" and str(v.get("ruolo", "")).startswith("compito") for v in registro):
         return "senza_contenuto"
-    return esito_compito or "errore"
+    return "ok"
 
 
 # ── Esecuzione dei compiti ─────────────────────────────────────────────────────────────────────
@@ -501,20 +567,35 @@ def _esegui_chat(s, db, caso):
                prompt_sha256=_sha(messaggio), sistema_caratteri=len(sistema), prompt_caratteri=len(messaggio),
                sistema=sistema, prompt=messaggio)          # regola AI-7: prompt registrato per intero
     messages = [{"role": "user", "content": messaggio}]
-    r1 = s.chiama(s.modello, messages, C.MAX_TOKENS, system=sistema, tools=_TOOLS, cache_strumenti=True,
-                  registra_sistema=False)
-    testo = _testi(r1)
-    usi = [b for b in r1.get("content", []) if b.get("type") == "tool_use"]
+    # Primo giro come /chiedi/stream dopo la #877 (GW.aperture_primo_giro): il modello in prova, poi, per una
+    # risposta senza contenuto, l'altro modello Anthropic collaudato (un ripiego: il caso non è «ok»). Un
+    # errore (rete, tempo, 4xx/5xx) interrompe il caso con esito «errore» (il prodotto passerebbe all'altro
+    # modello: il caso non misura il modello in prova).
+    stop_giri = {"primo": [], "continuazione": []}
+    out["passi_primo_giro"] = []
+    r1, testo, usi, mod_giro = None, "", [], s.modello
+    for passo, mod in zip(GW.PASSI_PRIMO_GIRO, (s.modello, GW.altro_modello_collaudato(s.modello))):
+        out["passi_primo_giro"].append(passo)
+        r1 = s.chiama_passo(mod, messages, C.MAX_TOKENS, "primo", passo, system=sistema, tools=_TOOLS,
+                            cache_strumenti=True, registra_sistema=False)
+        mod_giro = mod
+        stop_giri["primo"].append(r1.get("stop_reason"))
+        testo = C.testo_del_giro(r1)
+        usi = [b for b in r1.get("content", []) if b.get("type") == "tool_use"]
+        if usi or not GW.testo_senza_contenuto(testo):
+            break
     strumenti, calcoli = [], []
+    seguito = ""
+    continuazione_vuota = False
     if usi:
         tu = usi[-1]                       # come /chiedi/stream: si esegue l'ultima richiesta di strumento
         nome, inp = tu.get("name") or "", tu.get("input") or {}
-        seguito, ris = None, None
+        max_seguito, ris = None, None
         if nome == "calcola":
             ris = Motore.esegui(inp.get("calcolo", ""), inp.get("parametri", {}))
             calcoli.append(ris)
             strumenti.append({"nome": nome, "input": inp, "risultato": ris, "eseguito": True})
-            seguito = C.MAX_TOKENS_CALCOLA
+            max_seguito = C.MAX_TOKENS_CALCOLA
         elif nome == "componi_menu":
             voci = _voci_carta(inp)
             out["carta"] = {"voci": voci, "allergeni_piatto_per_piatto": analisi_allergeni_carta(voci),
@@ -523,28 +604,50 @@ def _esegui_chat(s, db, caso):
                    "nota": ("anteprima mostrata all'utente; i prezzi sono suggeriti e da "
                             "verificare; ora l'utente corregge a parole o approva per generare")}
             strumenti.append({"nome": nome, "input": inp, "eseguito": True})
-            seguito = MAX_TOKENS_CARTA
+            max_seguito = MAX_TOKENS_CARTA
         else:
             strumenti.append({"nome": nome, "input": inp, "eseguito": False,
                               "nota": "strumento non eseguito nel banco (scrive file o legge altri archivi)"})
-        if seguito:
-            messages2 = messages + [
-                {"role": "assistant", "content": [{"type": "tool_use", "id": tu.get("id"), "name": tu.get("name"), "input": inp}]},
-                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tu.get("id"),
-                                              "content": json.dumps(ris, ensure_ascii=False)}]},
-            ]
-            testo += _testi(s.chiama(s.modello, messages2, seguito, system=sistema, cache_strumenti=True,
-                                     ruolo="compito (continuazione dopo lo strumento)", registra_sistema=False))
+        if max_seguito:
+            # Continuazione come /chiedi/stream dopo la #877: il turno dell'assistente tiene il testo scritto
+            # prima dello strumento (GW.messaggi_dopo_strumento), senza strumenti; catena unica: continuazione,
+            # istruzione esplicita (stesso modello), altro modello Anthropic collaudato (ripiego); un tentativo
+            # nuovo parte solo entro GW.TEMPO_MASSIMO_NUOVO_TENTATIVO secondi; parte dal modello del primo giro.
+            messages2 = GW.messaggi_dopo_strumento(messages, testo, tu, ris)
+            m_istr = GW.messaggi_con_istruzione(messages2, "it")
+            passi = [("continuazione", mod_giro, messages2), ("istruzione", mod_giro, m_istr),
+                     ("altro_modello", GW.altro_modello_collaudato(mod_giro), m_istr)]
+            out["passi_continuazione"] = []
+            inizio = GW._orologio()
+            for passo, mod, msgs in passi:
+                if out["passi_continuazione"] and GW._orologio() - inizio >= GW.TEMPO_MASSIMO_NUOVO_TENTATIVO:
+                    out["tempo_massimo_superato"] = True
+                    break
+                out["passi_continuazione"].append(passo)
+                r2 = s.chiama_passo(mod, msgs, max_seguito, "continuazione", passo, system=sistema,
+                                    registra_sistema=False)
+                stop_giri["continuazione"].append(r2.get("stop_reason"))
+                seguito = C.testo_del_giro(r2)
+                if not GW.testo_senza_contenuto(seguito):
+                    break
+            continuazione_vuota = GW.testo_senza_contenuto(seguito)
+            if continuazione_vuota:
+                seguito = ""
     if caso["compito"] == "carta" and "carta" not in out:
         out["carta"] = None
         out["nota_carta"] = "il modello non ha usato lo strumento della carta (componi_menu)"
-    senza = GW.testo_senza_contenuto(testo) or r1.get("stop_reason") == GW._STOP_RIFIUTO
+    totale = testo + seguito
+    # senza contenuto: nessun testo vero; dopo uno strumento eseguito, la continuazione è rimasta senza testo
+    # (il prodotto chiude con l'errore onesto per «calcola», con la nota sotto la carta per «componi_menu»)
+    senza = continuazione_vuota or GW.testo_senza_contenuto(totale)
     out.update(esito="senza_contenuto" if senza and not out.get("carta") else "ok",
-               uscita=GW.togli_marcatori(testo).strip(), stop_reason=r1.get("stop_reason"), strumenti=strumenti,
-               controllo_numeri=C.controllo_numeri(testo, domanda, sistema + "\n\n" + messaggio, calcoli))
+               uscita=totale.strip(), stop_reason=r1.get("stop_reason"), stop_reasons=stop_giri,
+               strumenti=strumenti,
+               controllo_numeri=C.controllo_numeri(totale, domanda, sistema + "\n\n" + messaggio, calcoli))
     if senza:
-        out["nota_contenuto"] = ("risposta senza contenuto o rifiuto: il prodotto riproverebbe una volta, "
-                                 "il banco la registra così com'è")
+        out["nota_contenuto"] = ("risposta senza contenuto o rifiuto anche dopo la catena del prodotto (primo giro: "
+                                 "modello, altro modello; dopo lo strumento: continuazione, istruzione esplicita, "
+                                 "altro modello): l'utente riceverebbe l'errore onesto o la nota sotto il risultato")
     return out
 
 
@@ -599,9 +702,11 @@ def esegui_caso(db, caso, nome_modello, tempo=None):
                        for v in s.registro]
     rec["http"] = [v["http"] for v in s.registro if v.get("http") is not None]
     rec["ripieghi_bloccati"] = s.ripieghi_bloccati
-    if any(v.get("esito") == "bloccato: primo percorso GPT" for v in s.registro):
-        rec["nota_fedelta"] = ("nel prodotto almeno un prompt di questo caso va prima a GPT-4o-mini: l'utente "
-                               "riceverebbe GPT, il banco mostra il modello in prova")
+    rec["ripieghi"] = s.ripieghi
+    if s.ripieghi:
+        rec["nota_ripiego"] = ("il prodotto qui è passato a un modello diverso da quello in prova ("
+                               + ", ".join(sorted({r["modello_effettivo"] or r["modello_richiesto"] for r in s.ripieghi}))
+                               + "): il caso non misura solo il modello in prova, mai «ok»")
     errori = [c["errore"] for c in s.registro if c.get("errore")]
     if errori:
         rec["errori_chiamate"] = errori

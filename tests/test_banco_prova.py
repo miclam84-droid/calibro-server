@@ -94,6 +94,7 @@ class ApiFinta:
         self.vuoto = False          # le chiamate «compito» rispondono senza testo
         self.dopo_compito = None    # funzione chiamata dopo ogni chiamata «compito» riuscita
         self.coda_chat = []
+        self.sequenza = []          # risposte, in ordine, per le chiamate «compito» (con o senza strumenti)
 
     def __call__(self, req, timeout=None):
         assert req.full_url == B.URL_ANTHROPIC
@@ -114,6 +115,10 @@ class ApiFinta:
             self.dopo_compito()
         if self.vuoto:
             return _Risposta(_msg("", model=p["model"] + "-eff"))
+        if self.sequenza:
+            r = dict(self.sequenza.pop(0))
+            r["model"] = p["model"] + "-eff"          # il modello effettivo è quello chiesto
+            return _Risposta(r)
         if self.coda_chat and p.get("tools"):
             return _Risposta(self.coda_chat.pop(0))
         if "Genera UNA ricetta" in primo:
@@ -310,7 +315,7 @@ def test_calcola_eseguito_altri_strumenti_no(banco, monkeypatch):
 
 
 def test_variante_va_al_modello_in_prova(banco):
-    """Il prompt della variante contiene «ricalcola»: route_chat lo manda a Claude (mai a GPT-4o-mini)."""
+    """La variante passa da route_chat (dopo la #877 solo Anthropic): la chiamata va al modello in prova."""
     c, _, api = banco
     madre = {"nome": "Panino semplice", "ingredienti": [{"nome": "pane"}], "punto_critico": "freschezza"}
     caso = {"id": "V2", "compito": "variante", "ricetta_madre": madre, "modifica": "rendilo vegano"}
@@ -319,20 +324,23 @@ def test_variante_va_al_modello_in_prova(banco):
     assert api.richieste[-1]["payload"]["model"] == B.MODELLO_FABLE
 
 
-def test_ripiego_su_gpt_bloccato_e_registrato(monkeypatch):
-    """route_chat manda a GPT-4o-mini i prompt senza unità di misura: nella sessione il ripiego è
-    bloccato e registrato, e la chiamata va al modello in prova."""
+def test_route_chat_va_al_modello_in_prova_e_gpt_e_bloccato(monkeypatch):
+    """Riallineamento alla #877: route_chat non passa più da GPT-4o-mini (nemmeno per i prompt «semplici»):
+    nella sessione la chiamata va al modello in prova, nessun ripiego. Una chiamata a _gpt_chat dentro la
+    sessione non è prevista: bloccata, caso interrotto con esito «errore»."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     monkeypatch.setattr(GW, "_openai_call", lambda *a, **k: pytest.fail("nessuna chiamata a OpenAI"))
     monkeypatch.setattr(B, "_urlopen", lambda req, timeout=None: _Risposta(_msg("da Claude", model=json.loads(req.data)["model"])))
-    with B.Sessione("sonnet") as s:
+    with B.Sessione("opus") as s:
         out = GW.route_chat("Dimmi una curiosità sul pane.")
     assert out == "da Claude"
-    # P2-5: in route_chat GPT-4o-mini è il PRIMO percorso dei prompt «semplici», non un ripiego
-    assert [(v["funzione"], v["esito"], v["chiamante"]) for v in s.ripieghi_bloccati] == [
-        ("_gpt_chat", "bloccato: primo percorso GPT", "route_chat")]
-    assert "ripiego" not in s.ripieghi_bloccati[0]["esito"]
-    assert s.chiamate[0]["modello_richiesto"] == GW._MODEL_SONNET
+    assert s.ripieghi_bloccati == [] and s.ripieghi == []
+    assert [(v["modello_richiesto"], v["esito"]) for v in s.chiamate] == [(GW._MODEL_OPUS, "ok")]
+    with pytest.raises(B.CasoInterrotto) as ei:
+        with B.Sessione("opus") as s2:
+            GW._gpt_chat("x")
+    assert ei.value.errore["tipo"] == "ChiamataBloccata"
+    assert [(v["funzione"], v["esito"]) for v in s2.registro] == [("_gpt_chat", "errore")]
 
 
 # ───────────────────────── errori e tempi ─────────────────────────
@@ -422,46 +430,192 @@ def test_p1_2_esito_dal_registro_non_dal_valore_restituito(banco, monkeypatch):
     assert len(api.richieste) == 1 and "nota_errori" not in res
 
 
-def test_p1_2_ripiego_gpt_dopo_risposte_vuote_e_errore(banco):
-    """route_fast: due risposte vuote di Claude, poi il prodotto passerebbe a GPT-4o-mini. Il ripiego è
-    bloccato, registrato con l'etichetta giusta, e il caso è «errore» (non misura il modello)."""
-    c, _, api = banco
-    api.vuoto = True
-    res = _esegui(c, [CASI["traduzione"]]).get_json()["risultati"][0]
-    assert res["esito"] == "errore" and res["errore"]["tipo"] == "RipiegoBloccato"
-    assert [(v["funzione"], v["chiamante"]) for v in res["ripieghi_bloccati"]] == [("_gpt_chat", "route_fast")]
-
-
-def test_p1_2_risposta_vuota_nel_gateway_mai_ok(banco):
-    """La prima risposta del compito è vuota, route_fast riprova e il prodotto restituisce la traduzione:
-    il registro lo vede, l'esito è «senza_contenuto», non «ok» (stessa classe del P1-2: il valore
-    restituito dal prodotto non decide l'esito)."""
-    c, _, api = banco
+def _prima_vuota(api):
     stato = {"n": 0}
 
     def prima_vuota():
         stato["n"] += 1
         api.vuoto = stato["n"] == 1
     api.dopo_compito = prima_vuota
-    res = _esegui(c, [CASI["traduzione"]]).get_json()["risultati"][0]
+    return stato
+
+
+@pytest.mark.parametrize("modello", ["haiku", "opus", "fable"])
+def test_route_fast_altro_modello_e_ripiego_col_modello_effettivo(banco, modello):
+    """Riallineamento alla #877: route_fast è Haiku → Sonnet (mai GPT). Nel banco Haiku diventa il modello in
+    prova; se risponde vuoto, il prodotto passa a Sonnet: il banco segue la stessa catena (la chiamata va
+    DAVVERO a Sonnet) ma il caso ha esito «ripiego», mai «ok», con il modello effettivo nel registro."""
+    c, _, api = banco
+    _prima_vuota(api)
+    res = _esegui(c, [CASI["traduzione"]], modello=modello).get_json()["risultati"][0]
+    assert res["esito"] == "ripiego", res
+    assert [x["payload"]["model"] for x in api.richieste][:2] == [B.modello_id(modello), GW._MODEL_SONNET]
+    reg = [v for v in res["registro"] if v["funzione"] == "_anthropic_call"]
+    assert [(v["esito"], v["modello"]) for v in reg[:2]] == [
+        ("senza_contenuto", B.modello_id(modello) + "-eff"), ("ripiego", GW._MODEL_SONNET + "-eff")]
+    assert res["ripieghi"] == [{"funzione": "_anthropic_call", "chiamante": "_testo_anthropic",
+                                "modello_richiesto": GW._MODEL_SONNET, "modello_effettivo": GW._MODEL_SONNET + "-eff",
+                                "esito": "ripiego"}]
+    assert "nota_ripiego" in res and GW._MODEL_SONNET in res["modelli_effettivi"][1]
+
+
+def test_p1_2_risposta_vuota_nel_gateway_mai_ok(banco):
+    """Modello in prova = Sonnet: la prima risposta del compito è vuota, route_fast riprova su Sonnet (lo stesso
+    modello in prova, quindi non è un ripiego) e il prodotto restituisce la traduzione: il registro lo vede,
+    l'esito è «senza_contenuto», non «ok» (il valore restituito dal prodotto non decide l'esito)."""
+    c, _, api = banco
+    stato = _prima_vuota(api)
+    res = _esegui(c, [CASI["traduzione"]], modello="sonnet").get_json()["risultati"][0]
     assert stato["n"] >= 2
-    assert res["esito"] == "senza_contenuto" and "nota_contenuto" in res
+    assert res["esito"] == "senza_contenuto" and "nota_contenuto" in res and res["ripieghi"] == []
     assert [v["esito"] for v in res["registro"] if v["funzione"] == "_anthropic_call"][:2] == ["senza_contenuto", "ok"]
+    assert all(x["payload"]["model"] == GW._MODEL_SONNET for x in api.richieste)
 
 
-def test_p1_2_errore_ingoiato_da_route_chat_interrompe_il_caso(monkeypatch):
-    """route_chat cattura ogni eccezione (qui dello strumento di calcolo) e passa a GPT: nel banco quel
-    ripiego interrompe il caso, non restituisce None come se il modello non avesse risposto."""
+def test_gateway_tutto_vuoto_ripiego_senza_contenuto_mai_ok(banco):
+    """Tutte le risposte vuote: anche l'altro modello del prodotto (Sonnet) risponde vuoto, il prodotto
+    restituisce l'italiano. Esito «ripiego» (mai «ok»), ogni ripiego col suo modello effettivo."""
+    c, _, api = banco
+    api.vuoto = True
+    res = _esegui(c, [CASI["traduzione"]]).get_json()["risultati"][0]
+    assert res["esito"] == "ripiego"
+    assert res["ripieghi"] and all(r["modello_effettivo"] == GW._MODEL_SONNET + "-eff"
+                                   and r["esito"] == "ripiego senza contenuto" for r in res["ripieghi"])
+
+
+def test_route_chat_strumento_fallito_avviso_soppresso_ed_errore(monkeypatch, capsys, caplog):
+    """Riallineamento alla #877 + P2-c: route_chat ingoia l'errore dello strumento, chiama avvisa_titolare e
+    restituisce None (niente più GPT). Nel banco l'avviso NON parte (nessuna riga [AVVISO-TITOLARE], nessun
+    evento errori_interni, nessuna riga in ai_usage_log, quindi niente in /admin/costi-ai) ma resta nel
+    registro come «errore»: il caso non è mai «ok»."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     import motore as M
+    import errori_interni as EI
+    eventi, righe = [], []
+    monkeypatch.setattr(EI, "registra", lambda *a, **k: eventi.append(a))
+    monkeypatch.setattr(GW, "_log_db", lambda *a, **k: righe.append(a))
     monkeypatch.setattr(M, "esegui", lambda *a, **k: (_ for _ in ()).throw(ValueError("guasto")))
     monkeypatch.setattr(B, "_urlopen", lambda req, timeout=None: _Risposta(
         _msg("", model="m", tool=("calcola", {"calcolo": "x", "parametri": {}}))))
-    with pytest.raises(B.CasoInterrotto) as ei:
-        with B.Sessione("sonnet") as s:
-            GW.route_chat("Quanto sale per 1000 g di farina?", tools=[{"name": "calcola"}])
-    assert ei.value.errore["tipo"] == "RipiegoBloccato"
-    assert [v["esito"] for v in s.registro] == ["ok", "errore"]
+    caplog.set_level("DEBUG")
+    with B.Sessione("sonnet") as s:
+        out = GW.route_chat("Quanto sale per 1000 g di farina?", tools=[{"name": "calcola"}])
+    assert out is None
+    assert [(v["funzione"], v["esito"]) for v in s.registro] == [("_anthropic_call", "ok"), ("avvisa_titolare", "errore")]
+    assert s.registro[1]["errore"]["tipo"] == "AvvisoTitolare" and s.registro[1]["codice"] == GW.AVVISO_SENZA_RISPOSTA
+    assert eventi == [] and righe == []
+    assert "AVVISO-TITOLARE" not in capsys.readouterr().out + caplog.text
+    assert B.esito_dal_registro(s.registro, "ok", gateway=True) == "errore"
+    GW.avvisa_titolare("prova_fuori")                       # fuori dalla sessione: identico, l'avviso parte
+    assert len(eventi) == 1 and righe and righe[-1][2] == GW.ROUTE_AVVISO + "prova_fuori"
+
+
+def test_route_chat_continuazione_dopo_un_ripiego_resta_sull_altro_modello(monkeypatch):
+    """route_chat (modello del prodotto Sonnet → nel banco Opus): Opus vuoto, l'altro modello del prodotto (Haiku)
+    chiede «calcola»; la continuazione (_continuazione_route_chat) parte da Haiku come nel prodotto: resta un
+    ripiego su Haiku, non torna in silenzio al modello in prova."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    import motore as M
+    monkeypatch.setattr(M, "esegui", lambda *a, **k: {"valore": 1})
+    risposte = [_msg(""), _msg("", tool=("calcola", {"calcolo": "x", "parametri": {}})), _msg("Fatto.")]
+    modelli = []
+
+    def finta(req, timeout=None):
+        modelli.append(json.loads(req.data)["model"])
+        return _Risposta(risposte.pop(0))
+    monkeypatch.setattr(B, "_urlopen", finta)
+    with B.Sessione("opus") as s:
+        out = GW.route_chat("Quanto sale per 1000 g di farina?", tools=[{"name": "calcola"}])
+    assert out == "Fatto."
+    assert modelli == [GW._MODEL_OPUS, GW._MODEL_HAIKU, GW._MODEL_HAIKU]
+    assert [(r["chiamante"], r["modello_richiesto"]) for r in s.ripieghi] == [
+        ("route_chat", GW._MODEL_HAIKU), ("_continuazione_route_chat", GW._MODEL_HAIKU)]
+    assert B.esito_dal_registro(s.registro, "ok", gateway=True) == "ripiego"
+
+
+def test_p2c_un_caso_del_banco_non_avvisa_mai_il_titolare(banco, monkeypatch, capsys, caplog):
+    """P2-c dalla rotta: ricetta (route_chat) con risposte sempre vuote → il prodotto esaurisce la catena
+    (modello in prova, altro modello Anthropic) e avviserebbe il titolare. Nel banco: nessun avviso, nessun
+    evento, nessuna riga per /admin/costi-ai (la fixture fa fallire _log_db), esito «errore»."""
+    c, _, api = banco
+    import errori_interni as EI
+    eventi = []
+    monkeypatch.setattr(EI, "registra", lambda *a, **k: eventi.append(a))
+    caplog.set_level("DEBUG")
+    api.vuoto = True
+    res = _esegui(c, [CASI["ricetta"]]).get_json()["risultati"][0]
+    assert res["esito"] == "errore" and res["errore"]["tipo"] == "AvvisoTitolare", res
+    assert eventi == [] and "AVVISO-TITOLARE" not in capsys.readouterr().out + caplog.text
+    assert not any(v["funzione"] == "_log_db" for v in res["registro"])
+    assert any(v["funzione"] == "avvisa_titolare" for v in res["registro"])
+    assert res["ripieghi"] and res["ripieghi"][0]["modello_richiesto"] == GW._MODEL_HAIKU   # l'altro modello
+
+
+# ───────── chat del banco: stessa catena del prodotto dopo la #877, ogni altro modello = ripiego ─────────
+
+def test_chat_primo_giro_vuoto_altro_modello_e_ripiego(banco):
+    """Primo giro come /chiedi/stream (GW.aperture_primo_giro): modello in prova vuoto → l'altro modello
+    Anthropic collaudato (Sonnet per Opus). La chiamata va davvero a Sonnet, esito «ripiego», mai «ok»."""
+    c, _, api = banco
+    api.sequenza = [_msg(""), _msg("Risposta dell'altro modello.")]
+    res = _esegui(c, [CASI["diagnosi"]], modello="opus").get_json()["risultati"][0]
+    assert res["esito"] == "ripiego", res
+    compiti = [x["payload"] for x in api.richieste if x["payload"].get("tools")]
+    assert [p["model"] for p in compiti] == [GW._MODEL_OPUS, GW._MODEL_SONNET]
+    assert res["passi_primo_giro"] == list(GW.PASSI_PRIMO_GIRO)
+    assert res["uscita"] == "Risposta dell'altro modello."
+    assert res["ripieghi"] == [{"funzione": "chat (chiamata diretta)", "giro": "primo", "passo": "altro_modello",
+                                "modello_richiesto": GW._MODEL_SONNET, "modello_effettivo": GW._MODEL_SONNET + "-eff",
+                                "esito": "ripiego"}]
+    assert [v["modello"] for v in res["registro"] if v["funzione"] != "_anthropic_call"][-1] == GW._MODEL_SONNET + "-eff"
+
+
+def test_chat_continuazione_vuota_poi_istruzione_esplicita_sul_modello_in_prova(banco, monkeypatch):
+    """Continuazione dopo «calcola» come la #877: il turno dell'assistente tiene il testo scritto prima dello
+    strumento (GW.messaggi_dopo_strumento); continuazione vuota → stessi messaggi + ISTRUZIONE_CONTINUAZIONE,
+    senza strumenti, sullo STESSO modello in prova: esito «ok» (nessun altro modello)."""
+    c, _, api = banco
+    import motore as M
+    monkeypatch.setattr(M, "esegui", lambda nome, par: {"valore": 640, "unita": "g"})
+    api.sequenza = [_msg("Calcolo.", tool=("calcola", {"calcolo": "idratazione", "parametri": {"x": 1}})),
+                    _msg(""), _msg("Servono 640 g d'acqua.")]
+    res = _esegui(c, [CASI["domanda_lunga"]], modello="fable").get_json()["risultati"][0]
+    assert res["esito"] == "ok", res
+    compiti = [x["payload"] for x in api.richieste if not x["payload"]["messages"][0]["content"].startswith("Sei")]
+    assert [p["model"] for p in compiti] == [B.MODELLO_FABLE] * 3
+    assert all("tools" not in p for p in compiti[1:])
+    assert compiti[1]["messages"][1]["content"][0] == {"type": "text", "text": "Calcolo."}
+    assert compiti[2]["messages"][-1] == {"role": "user", "content": GW.ISTRUZIONE_CONTINUAZIONE["it"]}
+    assert res["passi_continuazione"] == ["continuazione", "istruzione"] and res["ripieghi"] == []
+    assert res["uscita"] == "Calcolo.Servono 640 g d'acqua."
+
+
+def test_chat_continuazione_all_altro_modello_e_ripiego(banco, monkeypatch):
+    c, _, api = banco
+    import motore as M
+    monkeypatch.setattr(M, "esegui", lambda nome, par: {"valore": 640, "unita": "g"})
+    api.sequenza = [_msg("", tool=("calcola", {"calcolo": "idratazione", "parametri": {}})),
+                    _msg(""), _msg(""), _msg("Dall'altro modello.")]
+    res = _esegui(c, [CASI["domanda_lunga"]], modello="sonnet").get_json()["risultati"][0]
+    assert res["esito"] == "ripiego", res
+    compiti = [x["payload"] for x in api.richieste if not x["payload"]["messages"][0]["content"].startswith("Sei")]
+    assert [p["model"] for p in compiti] == [GW._MODEL_SONNET] * 3 + [GW._MODEL_HAIKU]   # Sonnet → Haiku
+    assert compiti[3]["messages"][-1]["content"] == GW.ISTRUZIONE_CONTINUAZIONE["it"]
+    assert res["passi_continuazione"] == list(GW.PASSI_CONTINUAZIONE)
+    assert [(r["giro"], r["passo"], r["modello_effettivo"]) for r in res["ripieghi"]] == [
+        ("continuazione", "altro_modello", GW._MODEL_HAIKU + "-eff")]
+
+
+def test_chat_tutto_vuoto_senza_contenuto_e_nessun_avviso(banco, monkeypatch, capsys):
+    c, _, api = banco
+    import errori_interni as EI
+    eventi = []
+    monkeypatch.setattr(EI, "registra", lambda *a, **k: eventi.append(a))
+    api.vuoto = True
+    res = _esegui(c, [CASI["diagnosi"]], modello="haiku").get_json()["risultati"][0]
+    assert res["esito"] == "senza_contenuto" and res["esito"] != "ok"
+    assert [r["modello_richiesto"] for r in res["ripieghi"]] == [GW._MODEL_SONNET]
+    assert eventi == [] and "AVVISO-TITOLARE" not in capsys.readouterr().out
 
 
 def test_p2_scadenza_interrompe_il_caso_senza_attese_cascata_ne_sentry(banco, monkeypatch):
@@ -536,6 +690,109 @@ def test_p2_log_db_intercettato_nella_sessione(monkeypatch):
     assert len(scritti) == 1
 
 
+class _StreamFinto:
+    """Risposta in streaming finta per ai_gateway._anthropic_stream (righe SSE)."""
+    def __init__(self):
+        self._righe = [b'data: {"type": "message_start", "message": {"usage": {"input_tokens": 11, "output_tokens": 1}}}\n',
+                       b'data: {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Ciao"}}\n',
+                       b'data: {"type": "content_block_delta", "delta": {"type": "text_delta", "text": " ancora"}}\n']
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def __iter__(self):
+        return iter(self._righe)
+
+
+def test_p2a_stream_utente_chiuso_dal_gc_nel_thread_del_banco_non_perde_la_riga_costi(monkeypatch):
+    """P2-a: lo stream di un utente (generatore di _anthropic_stream fermo a metà, in un ciclo di riferimenti)
+    viene finalizzato dal GC ciclico nel thread del banco mentre la sessione è aperta. Il suo «finally» scrive la
+    riga dei costi: deve arrivare a _log_db vero (la riga dell'utente non si perde) e non sporcare il registro
+    del banco. Un contextvar o un controllo «esegui_caso nello stack» non bastano: il finalizzatore gira nel
+    contesto e sopra lo stack del thread del banco."""
+    import gc
+    import urllib.request as U
+    righe = []
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.setattr(GW, "_log_db", lambda *a, **k: righe.append(a))
+    monkeypatch.setattr(U, "urlopen", lambda req, timeout=None: _StreamFinto())
+    monkeypatch.setattr(B, "_urlopen", lambda req, timeout=None: _Risposta(_msg("dal banco")))
+    B.installa()
+
+    def utente():                          # thread di una richiesta utente: lo stream resta a metà, in un ciclo
+        g = GW._anthropic_stream(GW._MODEL_HAIKU, [{"role": "user", "content": "x"}])
+        assert next(g) == {"tipo": "testo", "delta": "Ciao"}
+        ciclo = {"g": g}
+        ciclo["io"] = ciclo
+    gc.collect()
+    gc.disable()
+    try:
+        t = threading.Thread(target=utente, name="utente")
+        t.start(); t.join()
+        with B.Sessione("opus") as s:
+            GW._anthropic_call(GW._MODEL_HAIKU, [{"role": "user", "content": "caso"}], max_tokens=5)
+            gc.collect()                   # il GC ciclico gira nel thread del banco, a sessione aperta
+            GW._log("anthropic", GW._MODEL_OPUS, "dal banco", 1.0, 1, 1)   # questa invece è del banco
+    finally:
+        gc.enable()
+    assert [(r[1], r[2], r[4]) for r in righe] == [(GW._MODEL_HAIKU, "chiedi_stream", 11)]   # riga dell'utente
+    assert [v["funzione"] for v in s.registro] == ["_anthropic_call", "_log_db"]          # solo il banco
+    assert s.registro[1]["esito"] == "non scritto"
+
+
+def _ingoia(volte):
+    """Una funzione del prodotto finta che cattura BaseException (quindi anche CasoInterrotto) e restituisce
+    un valore: le due difese di riserva della sessione devono reggere da sole (P2-b)."""
+    def traduci(ricetta, lingua):
+        for _ in range(volte):
+            try:
+                GW.route_fast("Translate: x")
+            except BaseException:
+                pass
+        return {"nome": "tradotta"}
+    return traduci
+
+
+def test_p2b_esito_errore_dal_registro_anche_se_il_prodotto_ingoia_l_interruzione(banco, monkeypatch):
+    """Difesa di riserva in esito_dal_registro: CasoInterrotto ingoiato, il prodotto restituisce un valore →
+    l'esito resta «errore» perché il registro ha una chiamata fallita."""
+    c, _, api = banco
+    import builder
+    monkeypatch.setattr(builder, "traduci_campi_ricetta", _ingoia(1))
+    api.errore = (500, json.dumps({"error": {"type": "api_error"}}).encode())
+    res = _esegui(c, [CASI["traduzione"]]).get_json()["risultati"][0]
+    assert res["uscita"] == {"nome": "tradotta"}
+    assert res["esito"] == "errore" and res["errore"]["http"] == 500
+
+
+def test_p2b_dopo_l_interruzione_ogni_chiamata_e_rifiutata(banco, monkeypatch):
+    """Difesa di riserva _rifiuta_se_interrotta: dopo l'interruzione (ingoiata) una chiamata nuova non parte."""
+    c, _, api = banco
+    import builder
+    monkeypatch.setattr(builder, "traduci_campi_ricetta", _ingoia(3))
+    api.errore = (529, json.dumps({"error": {"type": "overloaded_error"}}).encode())
+    res = _esegui(c, [CASI["traduzione"]]).get_json()["risultati"][0]
+    assert len(api.richieste) == 1
+    assert [v["esito"] for v in res["registro"]] == ["errore", "rifiutata: caso già interrotto",
+                                                      "rifiutata: caso già interrotto"]
+    assert res["esito"] == "errore" and res["errore"]["http"] == 529
+
+
+def test_p2d_risposta_200_malformata_conserva_il_codice_http(banco, monkeypatch):
+    c, _, api = banco
+
+    class _Malformata(_Risposta):
+        def read(self):
+            return b"<html>non json</html>"
+    monkeypatch.setattr(B, "_urlopen", lambda req, timeout=None: _Malformata({}))
+    res = _esegui(c, [CASI["traduzione"]]).get_json()["risultati"][0]
+    assert res["esito"] == "errore" and res["errore"]["tipo"] == "JSONDecodeError"
+    assert res["registro"][0]["http"] == 200 and res["http"] == [200]
+
+
 def test_p1_1_pagina_al_massimo_2_casi_e_colonna_http():
     app = flask.Flask(__name__, template_folder=str(RADICE / "templates"))
     app.register_blueprint(R.bp_banco_prova)
@@ -581,8 +838,10 @@ def test_involucri_rimessi_se_qualcuno_li_toglie(monkeypatch):
     B.installa()
     monkeypatch.setattr(GW, "_gpt_chat", lambda *a, **k: "gpt")
     assert not B.installato()
-    with B.Sessione("haiku") as s:
-        assert B.installato() and GW._gpt_chat("x") is None       # bloccato e registrato
+    with pytest.raises(B.CasoInterrotto):
+        with B.Sessione("haiku") as s:
+            assert B.installato()
+            GW._gpt_chat("x")                                      # bloccato e registrato
     assert s.ripieghi_bloccati and GW._gpt_chat("x") == "gpt"      # fuori: identico
 
 
