@@ -10,23 +10,23 @@
 --
 -- Restituisce una riga per controllo: (controllo, ok, dettaglio). L'ultima riga, «esito», dice che
 -- cosa farebbe il comando:
---   ok = true  e dettaglio «crea»             → le 5 tabelle mancano, niente omonimi: il comando le crea;
---   ok = true  e dettaglio «nessuna modifica» → le 5 tabelle ci sono già con la struttura attesa;
+--   ok = true  e dettaglio «crea»             → le 6 tabelle mancano, niente omonimi: il comando le crea;
+--   ok = true  e dettaglio «nessuna modifica» → le 6 tabelle ci sono già con la struttura attesa;
 --   ok = false                                → il comando si fermerebbe (vedi le righe con ok = false).
--- Impronte attese: T1 ef540076ab0c53fbd138992d2232d5fd, T2 db03a9772fd7bbd20b8c12b76018250e (le stesse del comando).
+-- Impronte attese: T1 ef540076ab0c53fbd138992d2232d5fd, T2 c1067d44343517c08223d00ed05090ed (le stesse del comando).
 -- ============================================================================
 
 WITH
 par AS (
     SELECT ARRAY['haccp_punto', 'haccp_registrazione', 'haccp_nc', 'haccp_nc_chiusura',
-                 'haccp_controfirma']::text[] AS tabelle,
+                 'haccp_controfirma', 'haccp_nc_verifica']::text[] AS tabelle,
            ARRAY['haccp_esito', 'haccp_solo_aggiunta', 'haccp_registrazione_controlla',
                  'haccp_membro_controlla', 'haccp_nc_apri']::text[] AS funzioni,
            ARRAY['locale', 'locale_invito', 'locale_membro', 'locale_limiti']::text[] AS t1,
            ARRAY['haccp_punto', 'haccp_registrazione', 'haccp_nc', 'haccp_nc_chiusura',
-                 'haccp_controfirma',
+                 'haccp_controfirma', 'haccp_nc_verifica',
                  'haccp_punto_id_seq', 'haccp_registrazione_id_seq', 'haccp_nc_id_seq',
-                 'haccp_nc_chiusura_id_seq', 'haccp_controfirma_id_seq',
+                 'haccp_nc_chiusura_id_seq', 'haccp_controfirma_id_seq', 'haccp_nc_verifica_id_seq',
                  'haccp_punto_pkey', 'haccp_punto_id_locale_uq', 'haccp_punto_locale_ix',
                  'haccp_registrazione_pkey', 'haccp_registrazione_id_locale_uq',
                  'haccp_registrazione_id_locale_punto_uq', 'haccp_registrazione_chiave_uq',
@@ -34,9 +34,10 @@ par AS (
                  'haccp_nc_pkey', 'haccp_nc_id_locale_uq', 'haccp_nc_registrazione_uq',
                  'haccp_nc_locale_ix',
                  'haccp_nc_chiusura_pkey', 'haccp_nc_chiusura_nc_uq',
-                 'haccp_controfirma_pkey', 'haccp_controfirma_uq']::text[] AS relazioni,
+                 'haccp_controfirma_pkey', 'haccp_controfirma_uq',
+                 'haccp_nc_verifica_pkey', 'haccp_nc_verifica_nc_uq']::text[] AS relazioni,
            'ef540076ab0c53fbd138992d2232d5fd'::text AS atteso_t1,
-           'db03a9772fd7bbd20b8c12b76018250e'::text AS atteso
+           'c1067d44343517c08223d00ed05090ed'::text AS atteso
 ),
 impronta AS (
     SELECT (SELECT count(*) FROM public.nodes) AS nodi,
@@ -167,9 +168,9 @@ controlli AS (
     SELECT 5, 't1_struttura', trovato = (SELECT atteso_t1 FROM par),
            'impronta T1 trovata ' || trovato || ' / attesa ' || (SELECT atteso_t1 FROM par) FROM struttura_t1
     UNION ALL
-    SELECT 6, 'tabelle_presenti', (SELECT count(*) FROM presenti) IN (0, 5),
+    SELECT 6, 'tabelle_presenti', (SELECT count(*) FROM presenti) IN (0, 6),
            coalesce((SELECT string_agg(relname || '=' || relkind::text, ', ' ORDER BY relname) FROM presenti), 'nessuna')
-               || ' (ammesso: nessuna oppure tutte e 5)'
+               || ' (ammesso: nessuna oppure tutte e 6)'
     UNION ALL
     SELECT 7, 'tipo_relazioni', NOT EXISTS (SELECT 1 FROM presenti WHERE relkind <> 'r'),
            'le tabelle presenti devono essere tabelle vere (relkind r)'
@@ -185,7 +186,7 @@ SELECT controllo, ok, dettaglio FROM (
     UNION ALL
     SELECT 99, 'esito', bool_and(ok),
            CASE WHEN NOT bool_and(ok) THEN 'il comando si fermerebbe: vedi le righe con ok = false'
-                WHEN (SELECT count(*) FROM presenti) = 5 THEN 'nessuna modifica (già presenti con la struttura attesa)'
-                ELSE 'crea (le 5 tabelle mancano, nessun omonimo)' END
+                WHEN (SELECT count(*) FROM presenti) = 6 THEN 'nessuna modifica (già presenti con la struttura attesa)'
+                ELSE 'crea (le 6 tabelle mancano, nessun omonimo)' END
       FROM controlli
 ) z ORDER BY ord;

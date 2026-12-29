@@ -18,15 +18,22 @@
 #   chiude una non conformità: titolare_osa, responsabile_haccp, operatore — ma la decisione
 #     «rilasciato dopo valutazione» solo titolare o responsabile;
 #   controfirma un giorno: verificatore, titolare_osa;
-#   legge ed esporta (PDF/CSV): ogni ruolo attivo, consulente compreso (sola lettura).
+#   verifica la chiusura di una non conformità: verificatore, titolare_osa — mai chi l'ha chiusa;
+#   legge ed esporta (PDF/CSV): ogni ruolo attivo, consulente compreso (sola lettura). Dopo la
+#     chiusura del locale chi ne era titolare o responsabile HACCP in quel momento può ancora
+#     ESPORTARE (solo PDF/CSV, nessuna scrittura) per 5 anni (M8) — decisione del titolare, 29/12.
 #
 # Regole: registro solo in aggiunta (trigger in DB, anche contro l'SQL diretto: A6, R12); una
 # correzione è una riga nuova con corregge_id e motivo; ogni fuori limite apre una non conformità
 # nel DB stesso (A5); doppio invio = una riga (chiave di idempotenza, A7); NaN, infinito, fuori scala,
 # più di un decimale, stringhe al posto di numeri → 400 (A7, DATI-9: niente correzioni silenziose);
 # ora in UTC nel DB, giorno di calendario e ore mostrate in Europe/Rome (colonna generata in DB);
-# nessuna soglia senza fonte: voce della libreria T0 (haccp_libreria.py) o scelta dell'OSA dichiarata
-# con la motivazione, altrimenti «da stabilire dall'OSA, con convalida» ed esito «non valutabile».
+# nessuna soglia senza fonte: voce della libreria T0 (haccp_libreria.py) che si applica al tipo di
+# attività del locale, con le sue condizioni di validità (che cosa si misura, su quale alimento, chi è
+# obbligato); un riferimento che non si applica da solo solo come scelta dell'OSA con la motivazione;
+# scelta dell'OSA dichiarata con la motivazione e con che cosa si misura; altrimenti «da stabilire
+# dall'OSA, con convalida» ed esito «non valutabile». Una correzione si giudica con la soglia della
+# riga che corregge.
 # Testi: «entro il limite del piano» / «fuori limite» / «non valutabile» (mai le parole vietate da V3).
 # ============================================================
 import csv
@@ -52,6 +59,11 @@ PUO_CONFIGURARE = frozenset({"titolare_osa", "responsabile_haccp"})
 PUO_CHIUDERE_NC = frozenset({"titolare_osa", "responsabile_haccp", "operatore"})
 PUO_RILASCIARE = frozenset({"titolare_osa", "responsabile_haccp"})
 PUO_CONTROFIRMARE = frozenset({"titolare_osa", "verificatore"})
+PUO_VERIFICARE_NC = frozenset({"titolare_osa", "verificatore"})
+# M8 (decisione del titolare, 29/12): dopo la chiusura del locale, chi aveva uno di questi ruoli al
+# momento della chiusura esporta ancora i registri (sola lettura) per ANNI_EXPORT_DOPO_CHIUSURA anni
+EX_CHE_ESPORTANO = frozenset({"titolare_osa", "responsabile_haccp"})
+ANNI_EXPORT_DOPO_CHIUSURA = 5
 
 FREQUENZE = ("ogni_giorno", "al_bisogno")
 FREQUENZA_PREDEFINITA = {"abbattitore": "al_bisogno", "ricevimento_merci": "al_bisogno"}
@@ -63,6 +75,10 @@ SCALA = {"temperatura": (-50, 150), "abbattimento": (-50, 150), "merce": (-50, 1
 DURATA_MAX_MIN = 1440
 MAX_PERIODO_GIORNI = 366
 MAX_RIGHE_PERIODO = 20000
+# tetto dichiarato dei file (P2-6 #876): un PDF di 3.000 registrazioni si genera in pochi secondi
+# (misura nella PR); oltre, si chiede un periodo più breve. Il CSV è leggero: resta il tetto generale.
+MAX_RIGHE_PDF = 3000
+MAX_RIGHE_CSV = MAX_RIGHE_PERIODO
 MAX_NC_APERTE = 200
 _RE_CHIAVE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 _RE_DATA = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -76,7 +92,9 @@ AVVERTENZA = ("Registro di autocontrollo generato da Matter con i dati inseriti 
               "dall'OSA, con convalida». Ore in Europe/Rome.")
 
 _STATI_T2 = {"punto_disattivato": 409, "soglia_senza_fonte": 400, "gia_corretta": 409, "nc_gia_chiusa": 409,
-             "chiave_usata": 409, "controfirma_cambiata": 409, "registro_vuoto": 409, "periodo_non_valido": 400}
+             "chiave_usata": 409, "controfirma_cambiata": 409, "registro_vuoto": 409, "periodo_non_valido": 400,
+             "riferimento_non_applicabile": 400, "misura_mancante": 400, "nc_non_chiusa": 409,
+             "nc_gia_verificata": 409, "verifica_stessa_persona": 409, "periodo_troppo_grande": 400}
 _TESTI_T2 = {
     "punto_disattivato": {"it": "Questo punto di controllo è disattivato.", "en": "This control point is deactivated.",
                           "es": "Este punto de control está desactivado."},
@@ -100,9 +118,37 @@ _TESTI_T2 = {
     "registro_vuoto": {"it": "In questo giorno non c'è nessuna registrazione da controfirmare.",
                        "en": "There is no record to countersign on this day.",
                        "es": "Este día no hay ningún registro que refrendar."},
-    "periodo_non_valido": {"it": "Periodo non valido: date AAAA-MM-GG, dal ≤ al, al massimo 366 giorni.",
-                           "en": "Invalid period: dates YYYY-MM-DD, from ≤ to, at most 366 days.",
-                           "es": "Periodo no válido: fechas AAAA-MM-DD, desde ≤ hasta, como máximo 366 días."},
+    "periodo_non_valido": {"it": "Periodo non valido: date AAAA-MM-GG, dal ≤ al, al massimo 366 giorni, mai nel futuro.",
+                           "en": "Invalid period: dates YYYY-MM-DD, from ≤ to, at most 366 days, never in the future.",
+                           "es": "Periodo no válido: fechas AAAA-MM-DD, desde ≤ hasta, como máximo 366 días, nunca en el futuro."},
+    "riferimento_non_applicabile": {
+        "it": "Questa voce della libreria non si applica da sola al tuo tipo di attività (per esempio è un obbligo del "
+              "produttore): è un riferimento. Se vuoi usarla, adottala come scelta dell'OSA, con la motivazione.",
+        "en": "This library entry does not apply on its own to your type of business (for example it is a producer's "
+              "obligation): it is a reference. To use it, adopt it as the operator's choice, with the reason.",
+        "es": "Esta entrada de la biblioteca no se aplica sola a tu tipo de actividad (por ejemplo es una obligación del "
+              "productor): es una referencia. Si quieres usarla, adóptala como elección del operador, con el motivo."},
+    "misura_mancante": {"it": "Dì che cosa si misura: il prodotto con la sonda, il cuore del prodotto o l'aria "
+                              "dell'apparecchio.",
+                        "en": "Say what is measured: the product with the probe, the core of the product or the air "
+                              "of the appliance.",
+                        "es": "Indica qué se mide: el producto con la sonda, el centro del producto o el aire del "
+                              "aparato."},
+    "nc_non_chiusa": {"it": "Questa non conformità non è ancora chiusa: si verifica dopo la chiusura.",
+                      "en": "This non-conformity is not closed yet: it is verified after closing.",
+                      "es": "Esta no conformidad aún no está cerrada: se verifica después del cierre."},
+    "nc_gia_verificata": {"it": "La chiusura di questa non conformità è già stata verificata.",
+                          "en": "The closing of this non-conformity has already been verified.",
+                          "es": "El cierre de esta no conformidad ya se ha verificado."},
+    "verifica_stessa_persona": {"it": "Hai chiuso tu questa non conformità: la verifica la fa un'altra persona.",
+                                "en": "You closed this non-conformity: someone else verifies it.",
+                                "es": "Cerraste tú esta no conformidad: la verifica otra persona."},
+    "periodo_troppo_grande": {"it": "Troppe registrazioni per un solo file (al massimo 3.000 nel PDF e 20.000 nel CSV): "
+                                    "scegli un periodo più breve.",
+                              "en": "Too many records for one file (at most 3,000 in the PDF and 20,000 in the CSV): "
+                                    "choose a shorter period.",
+                              "es": "Demasiados registros para un solo archivo (como máximo 3.000 en el PDF y 20.000 en "
+                                    "el CSV): elige un periodo más corto."},
 }
 PL.registra_codici(_STATI_T2, _TESTI_T2)
 
@@ -187,11 +233,14 @@ def _membro(cur, locale_id, uid):
     return r[0], r[1]
 
 
-def _soglia(tipo, s, membro_id):
+def _soglia(tipo, s, membro_id, tipo_attivita):
     """Colonne della soglia di un punto dal corpo della richiesta. V1: libreria (voce adottabile per
-    questo tipo, con la sua fonte) o scelta dell'OSA con motivazione; «da stabilire» senza numeri."""
+    questo tipo che si applica al tipo di attività del locale, con la sua fonte e le sue condizioni di
+    validità), riferimento della libreria adottato dall'OSA (voce che NON si applica da sola: con la
+    motivazione), scelta dell'OSA con motivazione e con che cosa si misura; «da stabilire» senza numeri."""
     vuota = {"soglia_origine": "da_stabilire", "soglia_min": None, "soglia_max": None, "tempo_max_min": None,
-             "libreria_voce": None, "fonte_testo": None, "motivazione_osa": None, "soglia_da": None}
+             "libreria_voce": None, "fonte_testo": None, "motivazione_osa": None, "soglia_da": None,
+             "misura": None, "contesto_testo": None}
     if tipo == "sanificazione":
         if s not in (None, {}) and not (isinstance(s, dict) and s.get("origine") == "non_applicabile"):
             raise R("dati_non_validi")
@@ -203,22 +252,37 @@ def _soglia(tipo, s, membro_id):
     origine = s.get("origine")
     if origine == "da_stabilire":
         return vuota
-    if origine == "libreria":
+    if origine in ("libreria", "riferimento_osa"):
         voce = s.get("voce")
         try:
-            trovata = LIB.soglia_da_voce(tipo, voce) if isinstance(voce, str) else None
+            trovata = LIB.soglia_da_voce(tipo, voce, tipo_attivita=tipo_attivita) if isinstance(voce, str) else None
         except LIB.LibreriaNonValida:
             raise R("servizio_non_disponibile")
         if trovata is None:
             raise R("soglia_senza_fonte")
-        smin, smax, fonte = trovata
-        return dict(vuota, soglia_origine="libreria", soglia_min=_dec(smin), soglia_max=_dec(smax),
-                    libreria_voce=voce, fonte_testo=fonte, soglia_da=membro_id)
+        mot = None
+        if origine == "libreria":
+            if not trovata["applicabile"]:
+                raise R("riferimento_non_applicabile")     # P1 #876: mai «LEGGE» fuori dal suo ambito
+        else:
+            if trovata["applicabile"]:
+                raise R("dati_non_validi")                 # si applica da sola: è una voce, non un riferimento
+            mot = s.get("motivazione")
+            if not isinstance(mot, str) or len(mot.strip()) < 3:
+                raise R("soglia_senza_fonte")
+            mot = testo(mot, 300, minimo=3)
+        return dict(vuota, soglia_origine=origine, soglia_min=_dec(trovata["min"]), soglia_max=_dec(trovata["max"]),
+                    libreria_voce=voce, fonte_testo=trovata["fonte"], motivazione_osa=mot, soglia_da=membro_id,
+                    misura=trovata["misura"], contesto_testo=trovata["contesto"])
     if origine == "scelta_osa":
         mot = s.get("motivazione")
         if not isinstance(mot, str) or len(mot.strip()) < 3:
             raise R("soglia_senza_fonte")
         mot = testo(mot, 300, minimo=3)
+        ammesse = LIB.MISURE_PER_TIPO[tipo]
+        misura = s.get("misura", ammesse[0] if len(ammesse) == 1 else None)
+        if misura not in ammesse:
+            raise R("misura_mancante")
         lo, hi = SCALA[LIB.TIPI_PUNTO[tipo]["registrazione"]]
         smin = numero(s["min"], lo, hi) if s.get("min") is not None else None
         smax = numero(s["max"], lo, hi) if s.get("max") is not None else None
@@ -232,7 +296,7 @@ def _soglia(tipo, s, membro_id):
         if smin is not None and smax is not None and smin > smax:
             raise R("dati_non_validi")
         return dict(vuota, soglia_origine="scelta_osa", soglia_min=smin, soglia_max=smax, tempo_max_min=tmax,
-                    motivazione_osa=mot, soglia_da=membro_id)
+                    motivazione_osa=mot, soglia_da=membro_id, misura=misura)
     raise R("dati_non_validi")
 
 
@@ -251,18 +315,36 @@ def _num(v):
 
 
 _COL_PUNTO = ("id, tipo, nome, frequenza, soglia_origine, soglia_min, soglia_max, tempo_max_min, libreria_voce, "
-              "fonte_testo, motivazione_osa, soglia_il, creato_il, disattivato_il")
+              "fonte_testo, motivazione_osa, soglia_il, creato_il, disattivato_il, misura, contesto_testo")
 
 
-def _punto_json(r):
+def _soglia_di(r):
+    """La soglia di una riga di punto (o di registrazione letta con _COL_SOGLIA_REG), nell'ordine delle
+    colonne di haccp_registrazione: origine, min, max, tempo, voce, fonte, motivazione, misura, contesto."""
+    return (r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[14], r[15])
+
+
+def _testo_misura(misura):
+    return LIB.TESTO_MISURA.get(misura) if misura else None
+
+
+def _punto_json(r, tipo_attivita=None):
     tipo = r[1]
     conf = LIB.TIPI_PUNTO[tipo]
+    origine = r[4]
+    # difesa in lettura: una voce «libreria» fuori dal suo ambito (possibile solo con SQL diretto) non si
+    # mostra mai come «LEGGE»: si segnala come riferimento non applicabile
+    applicabile = None
+    if origine in ("libreria", "riferimento_osa"):
+        applicabile = origine == "libreria" and LIB.applicabile(r[8], tipo_attivita)
     return {"id": r[0], "tipo": tipo, "nome": r[2], "frequenza": r[3], "registrazione": conf["registrazione"],
             "attivo": r[13] is None,
-            "soglia": {"origine": r[4], "min": _num(r[5]), "max": _num(r[6]), "tempo_max_min": r[7],
+            "soglia": {"origine": origine, "min": _num(r[5]), "max": _num(r[6]), "tempo_max_min": r[7],
                        "unita": conf["unita"], "voce": r[8], "fonte": r[9], "motivazione": r[10],
-                       "scelta_il": _utc(r[11]), "da_stabilire": r[4] == "da_stabilire",
-                       "testo_da_stabilire": LIB.DA_STABILIRE if r[4] == "da_stabilire" else None}}
+                       "misura": r[14], "testo_misura": _testo_misura(r[14]), "contesto": r[15],
+                       "applicabile": applicabile,
+                       "scelta_il": _utc(r[11]), "da_stabilire": origine == "da_stabilire",
+                       "testo_da_stabilire": LIB.DA_STABILIRE if origine == "da_stabilire" else None}}
 
 
 def _punto(cur, locale_id, punto_id, blocca=None):
@@ -289,7 +371,7 @@ _SQL_REG = """
            r.valore, r.durata_min, r.eseguito, r.merce_esito, r.olio_azione, r.prodotto, r.fornitore, r.lotto,
            r.nota, r.soglia_origine, r.soglia_min, r.soglia_max, r.tempo_max_min, r.libreria_voce, r.fonte_testo,
            r.motivazione_osa, r.esito, r.corregge_id, r.motivo_correzione, r.membro_id, m.ruolo, u.email,
-           (SELECT c.id FROM haccp_registrazione c WHERE c.corregge_id = r.id), n.id
+           (SELECT c.id FROM haccp_registrazione c WHERE c.corregge_id = r.id), n.id, r.misura, r.contesto_testo
       FROM haccp_registrazione r
       JOIN haccp_punto p ON p.id = r.punto_id
       JOIN locale_membro m ON m.id = r.membro_id
@@ -304,13 +386,18 @@ _SQL_NC = """
            c.chiusa_il, to_char(c.chiusa_il AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD HH24:MI'),
            c.azione_correttiva, c.decisione_prodotto, c.quantita, c.membro_id, cm.ruolo, cu.email,
            p.nome, r.tipo, r.valore, r.durata_min, r.eseguito, r.merce_esito, r.prodotto, r.fornitore,
-           r.soglia_min, r.soglia_max, r.tempo_max_min, r.soglia_origine, r.giorno, r.esito, p.tipo
+           r.soglia_min, r.soglia_max, r.tempo_max_min, r.soglia_origine, r.giorno, r.esito, p.tipo,
+           v.verificata_il, to_char(v.verificata_il AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD HH24:MI'), v.nota,
+           v.membro_id, vm.ruolo, vu.email, r.misura
       FROM haccp_nc n
       JOIN haccp_registrazione r ON r.id = n.registrazione_id
       JOIN haccp_punto p ON p.id = r.punto_id
       LEFT JOIN haccp_nc_chiusura c ON c.nc_id = n.id
       LEFT JOIN locale_membro cm ON cm.id = c.membro_id
       LEFT JOIN utenti cu ON cu.id = cm.user_id
+      LEFT JOIN haccp_nc_verifica v ON v.nc_id = n.id
+      LEFT JOIN locale_membro vm ON vm.id = v.membro_id
+      LEFT JOIN utenti vu ON vu.id = vm.user_id
      WHERE n.locale_id = %s AND {filtro}
      ORDER BY n.id {ordine}
      LIMIT %s"""
@@ -324,7 +411,8 @@ def _reg_json(r):
             "eseguito": r[10], "merce_esito": r[11], "olio_azione": r[12], "prodotto": r[13], "fornitore": r[14],
             "lotto": r[15], "nota": r[16],
             "soglia": {"origine": r[17], "min": _num(r[18]), "max": _num(r[19]), "tempo_max_min": r[20],
-                       "voce": r[21], "fonte": r[22], "motivazione": r[23]},
+                       "voce": r[21], "fonte": r[22], "motivazione": r[23], "misura": r[32],
+                       "testo_misura": _testo_misura(r[32]), "contesto": r[33]},
             "esito": r[24], "corregge_id": r[25], "motivo_correzione": r[26], "membro_id": r[27],
             "chi": _chi(r[28], r[29]), "corretta_da": r[30], "nc_id": r[31]}
 
@@ -337,8 +425,13 @@ def _nc_json(r):
             "chiusa_da_membro": r[9], "chiusa_da": _chi(r[10], r[11]) if chiusa else None,
             "punto": r[12], "tipo": r[13], "valore": _num(r[14]), "durata_min": r[15], "eseguito": r[16],
             "merce_esito": r[17], "prodotto": r[18], "fornitore": r[19],
-            "soglia": {"min": _num(r[20]), "max": _num(r[21]), "tempo_max_min": r[22], "origine": r[23]},
-            "giorno": r[24].isoformat(), "esito": r[25], "unita": LIB.TIPI_PUNTO[r[26]]["unita"]}
+            "soglia": {"min": _num(r[20]), "max": _num(r[21]), "tempo_max_min": r[22], "origine": r[23],
+                       "misura": r[33]},
+            "giorno": r[24].isoformat(), "esito": r[25], "unita": LIB.TIPI_PUNTO[r[26]]["unita"],
+            # verifica della chiusura (HACCP-7): chi, quando; mai chi ha chiuso
+            "verificata": r[27] is not None, "verificata_il": _utc(r[27]), "verificata_ora_locale": r[28],
+            "verifica_nota": r[29], "verificata_da_membro": r[30],
+            "verificata_da": _chi(r[31], r[32]) if r[27] is not None else None}
 
 
 def _canonico(v):
@@ -351,25 +444,28 @@ def _canonico(v):
 
 def impronta(locale_id, dal, al, righe_reg, righe_nc):
     """SHA-256 della forma canonica del registro del periodo (righe di DB, non testi tradotti né
-    email: la cancellazione di un account non cambia l'impronta). Uguale in pagina, JSON, PDF e CSV."""
+    email: la cancellazione di un account non cambia l'impronta). Uguale in pagina, JSON, PDF e CSV.
+    Come le controfirme, le verifiche delle chiusure NON entrano nell'impronta: sono firme SUL
+    registro (una verifica non rende «vecchia» la controfirma del giorno)."""
     reg = [[_canonico(x) for x in (r[0], r[1], r[4], r[5].astimezone(dt.timezone.utc), r[6], r[8], r[9], r[10], r[11],
                                    r[12], r[13], r[14], r[15], r[16], r[17], r[18], r[19], r[20], r[21], r[22], r[23],
-                                   r[24], r[25], r[26], r[27])] for r in righe_reg]
+                                   r[24], r[25], r[26], r[27], r[32], r[33])] for r in righe_reg]
     nc = [[_canonico(x) for x in (r[0], r[1], r[2].astimezone(dt.timezone.utc),
                                   r[4].astimezone(dt.timezone.utc) if r[4] else None, r[6], r[7], r[8], r[9])]
           for r in righe_nc]
-    corpo = json.dumps({"versione": "registro-haccp-t2/v1", "locale": int(locale_id), "dal": dal.isoformat(),
+    corpo = json.dumps({"versione": "registro-haccp-t2/v2", "locale": int(locale_id), "dal": dal.isoformat(),
                         "al": al.isoformat(), "registrazioni": reg, "non_conformita": nc},
                        sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(corpo.encode("utf-8")).hexdigest()
 
 
-def registro(cur, locale_id, dal, al):
-    """Registrazioni, non conformità e controfirme del periodo [dal, al] (giorni di Europe/Rome)."""
-    cur.execute(_SQL_REG.format(filtro="r.giorno BETWEEN %s AND %s"), (int(locale_id), dal, al, MAX_RIGHE_PERIODO + 1))
+def registro(cur, locale_id, dal, al, massimo=MAX_RIGHE_PERIODO):
+    """Registrazioni, non conformità e controfirme del periodo [dal, al] (giorni di Europe/Rome).
+    Più di `massimo` registrazioni → 400 «periodo_troppo_grande» (tetto dichiarato)."""
+    cur.execute(_SQL_REG.format(filtro="r.giorno BETWEEN %s AND %s"), (int(locale_id), dal, al, massimo + 1))
     righe = cur.fetchall()
-    if len(righe) > MAX_RIGHE_PERIODO:
-        raise R("periodo_non_valido")
+    if len(righe) > massimo:
+        raise R("periodo_troppo_grande")
     cur.execute(_SQL_NC.format(filtro="r.giorno BETWEEN %s AND %s", ordine="ASC"),
                 (int(locale_id), dal, al, MAX_RIGHE_PERIODO + 1))
     nc = cur.fetchall()
@@ -399,6 +495,12 @@ def _periodo():
     return dal, al
 
 
+def _locale_attivita(cur, locale_id):
+    cur.execute("SELECT tipo_attivita FROM locale WHERE id = %s", (int(locale_id),))
+    r = cur.fetchone()
+    return r[0] if r else None
+
+
 def _locale(cur, locale_id):
     cur.execute("SELECT id, nome, indirizzo, tipo_attivita FROM locale WHERE id = %s", (int(locale_id),))
     l = cur.fetchone()
@@ -410,7 +512,8 @@ def _locale(cur, locale_id):
 def permessi_di(ruolo):
     return {"registra": ruolo in PUO_REGISTRARE, "configura": ruolo in PUO_CONFIGURARE,
             "chiude_nc": ruolo in PUO_CHIUDERE_NC, "rilascia": ruolo in PUO_RILASCIARE,
-            "controfirma": ruolo in PUO_CONTROFIRMARE, "esporta": ruolo in RUOLI}
+            "controfirma": ruolo in PUO_CONTROFIRMARE, "verifica_nc": ruolo in PUO_VERIFICARE_NC,
+            "esporta": ruolo in RUOLI}
 
 
 # ── GET ────────────────────────────────────────────────────────────────────────────────
@@ -424,7 +527,7 @@ def _oggi(cur, uid, sessione, locale_id):
     loc = _locale(cur, locale_id)
     cur.execute("SELECT " + _COL_PUNTO + " FROM haccp_punto WHERE locale_id = %s AND disattivato_il IS NULL "
                 "ORDER BY id LIMIT 500", (int(locale_id),))
-    punti = [_punto_json(r) for r in cur.fetchall()]
+    punti = [_punto_json(r, loc["tipo_attivita"]) for r in cur.fetchall()]
     dati = registro(cur, locale_id, giorno, giorno)
     per_punto = {}
     for r in dati["registrazioni"]:
@@ -435,7 +538,13 @@ def _oggi(cur, uid, sessione, locale_id):
     cur.execute(_SQL_NC.format(filtro="NOT EXISTS (SELECT 1 FROM haccp_nc_chiusura x WHERE x.nc_id = n.id)",
                                ordine="DESC"), (int(locale_id), MAX_NC_APERTE))
     aperte = [_nc_json(r) for r in cur.fetchall()]
+    da_verificare = []
+    if ruolo in PUO_VERIFICARE_NC:
+        cur.execute(_SQL_NC.format(filtro="c.id IS NOT NULL AND v.id IS NULL", ordine="DESC"),
+                    (int(locale_id), MAX_NC_APERTE))
+        da_verificare = [_nc_json(r) for r in cur.fetchall()]
     return {"locale": loc, "ruolo": ruolo, "mio_membro_id": mid, "permessi": permessi_di(ruolo),
+            "attivita": list(LIB.attivita_del_locale(loc["tipo_attivita"])), "nc_da_verificare": da_verificare,
             "giorno": giorno.isoformat(), "oggi": giorno == oggi, "fuso": FUSO, "punti": punti,
             "da_fare": sum(1 for p in punti if p["stato"] == "da_fare"),
             "registrazioni_del_giorno": len(dati["registrazioni"]), "impronta_giorno": dati["impronta"],
@@ -454,14 +563,15 @@ def oggi(locale_id):
 def _libreria(cur, uid, sessione, locale_id):
     _membro(cur, locale_id, uid)
     try:
-        return LIB.opzioni()
+        return LIB.opzioni(tipo_attivita=_locale_attivita(cur, locale_id))
     except LIB.LibreriaNonValida:
         raise R("servizio_non_disponibile")
 
 
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/libreria", methods=["GET"])
 def libreria(locale_id):
-    """Voci della libreria T0 adottabili come soglia per tipo di punto, e voci di riferimento."""
+    """Voci della libreria T0 adottabili come soglia per tipo di punto (con le condizioni di validità e se
+    si applicano al tipo di attività del locale), e voci di riferimento."""
     return PL._lettura(_libreria, locale_id)
 
 
@@ -480,15 +590,53 @@ def registro_periodo(locale_id):
     return PL._lettura(_registro_get, locale_id)
 
 
+def _ex_che_esporta(cur, locale_id, uid):
+    """M8 — decisione del titolare, 29/12 (raccomandazione della revisione interna #876, P2-7).
+    Locale CHIUSO da meno di 5 anni e l'account ne era titolare o responsabile HACCP al momento della
+    chiusura (appartenenza chiusa con stato 'locale_chiuso'): può ancora esportare i registri (PDF/CSV,
+    sola lettura). Nessun'altra rotta lo ammette: niente lettura in pagina, niente scritture.
+    (membro_id, ruolo) oppure 404 identico a «locale inesistente»."""
+    cur.execute("SELECT m.id, m.ruolo FROM locale_membro m JOIN locale l ON l.id = m.locale_id "
+                "WHERE m.locale_id = %s AND m.user_id = %s AND m.stato = 'locale_chiuso' "
+                "AND m.ruolo = ANY(%s) AND l.chiuso_il IS NOT NULL "
+                "AND l.chiuso_il > now() - make_interval(years => %s) ORDER BY m.id DESC LIMIT 1",
+                (int(locale_id), int(uid), sorted(EX_CHE_ESPORTANO), ANNI_EXPORT_DOPO_CHIUSURA))
+    r = cur.fetchone()
+    if r is None:
+        raise R("non_trovato")
+    return r[0], r[1]
+
+
+def _chi_esporta(cur, locale_id, uid):
+    """Membro attivo (ogni ruolo) oppure ex titolare/responsabile di un locale chiuso (M8)."""
+    try:
+        return _membro(cur, locale_id, uid)
+    except PL._Rifiuto as r:
+        if r.codice != "non_trovato":
+            raise
+    return _ex_che_esporta(cur, locale_id, uid)
+
+
+def _consuma_export(cur, locale_id):
+    """Limite di frequenza degli export, PER LOCALE (SEC-9; P2-6 #876): lo stesso UPSERT atomico dei
+    limiti della T1 (locale_limiti, limite dentro l'UPSERT; oltre → 429 senza incremento). È l'unica
+    scrittura di questi GET, confermata subito in una transazione propria prima di leggere il registro
+    (come i contatori del perimetro Cifra): i registri non si toccano."""
+    cur.execute("SET LOCAL lock_timeout = '5s'")
+    PL._consuma(cur, "esporta", int(locale_id))
+    cur.connection.commit()
+
+
 def _esporta(formato):
     def corpo(cur, uid, sessione, locale_id):
-        _membro(cur, locale_id, uid)
+        _chi_esporta(cur, locale_id, uid)
         dal, al = _periodo()
-        dati = registro(cur, locale_id, dal, al)
+        _consuma_export(cur, locale_id)
+        dati = registro(cur, locale_id, dal, al, MAX_RIGHE_PDF if formato == "pdf" else MAX_RIGHE_CSV)
         loc = _locale(cur, locale_id)
         cur.execute("SELECT " + _COL_PUNTO + " FROM haccp_punto WHERE locale_id = %s ORDER BY id LIMIT 500",
                     (int(locale_id),))
-        punti = [_punto_json(r) for r in cur.fetchall()]
+        punti = [_punto_json(r, loc["tipo_attivita"]) for r in cur.fetchall()]
         cur.execute("SELECT to_char(now() AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD HH24:MI')")
         generato = cur.fetchone()[0]
         nome = "registro-haccp-%d-%s-%s.%s" % (int(locale_id), dal.isoformat(), al.isoformat(), formato)
@@ -507,7 +655,8 @@ def _esporta(formato):
 
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/export.pdf", methods=["GET"])
 def esporta_pdf(locale_id):
-    """PDF del registro del periodo: avvertenza e impronta su ogni pagina, fonte di ogni soglia."""
+    """PDF del registro del periodo: avvertenza e impronta su ogni pagina, fonte e condizioni di validità
+    di ogni soglia. Al massimo MAX_RIGHE_PDF registrazioni; limite di frequenza per locale."""
     return PL._lettura(_esporta("pdf"), locale_id)
 
 
@@ -515,6 +664,27 @@ def esporta_pdf(locale_id):
 def esporta_csv(locale_id):
     """CSV del registro del periodo (= + - @ neutralizzati nei testi, HACCP-7)."""
     return PL._lettura(_esporta("csv"), locale_id)
+
+
+def _locali_chiusi(cur, uid, sessione):
+    """M8 — decisione del titolare, 29/12: locali chiusi di cui l'account era titolare o responsabile
+    HACCP alla chiusura, con la data fino a cui può esportarne i registri."""
+    cur.execute("SELECT DISTINCT ON (l.id) l.id, l.nome, l.chiuso_il, m.ruolo, "
+                "to_char((l.chiuso_il + make_interval(years => %s)) AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD') "
+                "FROM locale_membro m JOIN locale l ON l.id = m.locale_id "
+                "WHERE m.user_id = %s AND m.stato = 'locale_chiuso' AND m.ruolo = ANY(%s) "
+                "AND l.chiuso_il IS NOT NULL AND l.chiuso_il > now() - make_interval(years => %s) "
+                "ORDER BY l.id, m.id DESC LIMIT 100",
+                (ANNI_EXPORT_DOPO_CHIUSURA, int(uid), sorted(EX_CHE_ESPORTANO), ANNI_EXPORT_DOPO_CHIUSURA))
+    return {"locali_chiusi": [{"id": r[0], "nome": r[1], "chiuso_il": _utc(r[2]), "ruolo": r[3],
+                               "esportabile_fino_al": r[4]} for r in cur.fetchall()],
+            "anni_dopo_la_chiusura": ANNI_EXPORT_DOPO_CHIUSURA}
+
+
+@bp_registri_haccp.route("/v1/haccp/locali-chiusi", methods=["GET"])
+def locali_chiusi():
+    """Locali chiusi i cui registri l'account può ancora esportare (M8, sola lettura)."""
+    return PL._lettura(_locali_chiusi)
 
 
 # ── POST: punti ────────────────────────────────────────────────────────────────────────
@@ -530,15 +700,18 @@ def _crea_punto(cur, uid, d, locale_id):
     freq = d.get("frequenza", FREQUENZA_PREDEFINITA.get(tipo, "ogni_giorno"))
     if freq not in FREQUENZE:
         raise R("dati_non_validi")
-    s = _soglia(tipo, d.get("soglia"), mid)
+    attivita = _locale_attivita(cur, locale_id)
+    s = _soglia(tipo, d.get("soglia"), mid, attivita)
     cur.execute("INSERT INTO haccp_punto (locale_id, tipo, nome, frequenza, soglia_origine, soglia_min, soglia_max, "
-                "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, soglia_da, soglia_il, creato_da) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CASE WHEN %s IS NULL THEN NULL ELSE now() END, %s) "
+                "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, misura, contesto_testo, soglia_da, "
+                "soglia_il, creato_da) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+                "CASE WHEN %s IS NULL THEN NULL ELSE now() END, %s) "
                 "RETURNING id", (int(locale_id), tipo, nome, freq, s["soglia_origine"], s["soglia_min"], s["soglia_max"],
                                  s["tempo_max_min"], s["libreria_voce"], s["fonte_testo"], s["motivazione_osa"],
-                                 s["soglia_da"], s["soglia_da"], mid))
+                                 s["misura"], s["contesto_testo"], s["soglia_da"], s["soglia_da"], mid))
     pid = cur.fetchone()[0]
-    return {"_stato": 201, "punto": _punto_json(_punto(cur, locale_id, pid))}
+    return {"_stato": 201, "punto": _punto_json(_punto(cur, locale_id, pid), attivita)}
 
 
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/punti", methods=["POST"])
@@ -554,13 +727,16 @@ def _cambia_soglia(cur, uid, d, locale_id, punto_id):
     p = _punto(cur, locale_id, punto_id, blocca="update")
     if p[13] is not None:
         raise R("punto_disattivato")
-    s = _soglia(p[1], d.get("soglia"), mid)
+    attivita = _locale_attivita(cur, locale_id)
+    s = _soglia(p[1], d.get("soglia"), mid, attivita)
     cur.execute("UPDATE haccp_punto SET soglia_origine = %s, soglia_min = %s, soglia_max = %s, tempo_max_min = %s, "
-                "libreria_voce = %s, fonte_testo = %s, motivazione_osa = %s, soglia_da = %s, "
-                "soglia_il = CASE WHEN %s IS NULL THEN NULL ELSE now() END WHERE id = %s AND locale_id = %s",
+                "libreria_voce = %s, fonte_testo = %s, motivazione_osa = %s, misura = %s, contesto_testo = %s, "
+                "soglia_da = %s, soglia_il = CASE WHEN %s IS NULL THEN NULL ELSE now() END "
+                "WHERE id = %s AND locale_id = %s",
                 (s["soglia_origine"], s["soglia_min"], s["soglia_max"], s["tempo_max_min"], s["libreria_voce"],
-                 s["fonte_testo"], s["motivazione_osa"], s["soglia_da"], s["soglia_da"], int(punto_id), int(locale_id)))
-    return {"punto": _punto_json(_punto(cur, locale_id, punto_id))}
+                 s["fonte_testo"], s["motivazione_osa"], s["misura"], s["contesto_testo"], s["soglia_da"],
+                 s["soglia_da"], int(punto_id), int(locale_id)))
+    return {"punto": _punto_json(_punto(cur, locale_id, punto_id), attivita)}
 
 
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/punti/<int:punto_id>/soglia", methods=["POST"])
@@ -638,20 +814,22 @@ def _nc_di(cur, locale_id, rid):
     return _nc_json(r) if r else None
 
 
-def _inserisci(cur, locale_id, mid, punto, campi, chiave, corregge_id=None, motivo=None):
+def _inserisci(cur, locale_id, mid, punto, campi, chiave, corregge_id=None, motivo=None, soglia=None):
     """INSERT idempotente. (id, nuova) oppure _Rifiuto «chiave_usata» se la chiave è di un'altra
-    registrazione (altra persona o altro punto)."""
+    registrazione (altra persona o altro punto). `soglia` (vedi _soglia_di): quella del punto, oppure,
+    per una correzione, quella della riga corretta (P2-3 #876; il trigger in DB lo controlla)."""
     tipo = LIB.TIPI_PUNTO[punto[1]]["registrazione"]
-    es = esito(tipo, campi["valore"], campi["durata_min"], campi["eseguito"], punto[5], punto[6], punto[7])
+    so = soglia or _soglia_di(punto)
+    es = esito(tipo, campi["valore"], campi["durata_min"], campi["eseguito"], so[1], so[2], so[3])
     cur.execute("INSERT INTO haccp_registrazione (locale_id, punto_id, membro_id, tipo, valore, durata_min, eseguito, "
                 "merce_esito, olio_azione, prodotto, fornitore, lotto, nota, soglia_origine, soglia_min, soglia_max, "
-                "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, esito, corregge_id, motivo_correzione, "
-                "chiave) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                "%s, %s, %s) ON CONFLICT (locale_id, chiave) DO NOTHING RETURNING id",
+                "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, misura, contesto_testo, esito, "
+                "corregge_id, motivo_correzione, chiave) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+                "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (locale_id, chiave) DO NOTHING RETURNING id",
                 (int(locale_id), punto[0], mid, tipo, campi["valore"], campi["durata_min"], campi["eseguito"],
                  campi["merce_esito"], campi["olio_azione"], campi["prodotto"], campi["fornitore"], campi["lotto"],
-                 campi["nota"], punto[4], punto[5], punto[6], punto[7], punto[8], punto[9], punto[10], es,
-                 corregge_id, motivo, chiave))
+                 campi["nota"]) + tuple(so) + (es, corregge_id, motivo, chiave))
     r = cur.fetchone()
     if r is not None:
         return r[0], True
@@ -684,24 +862,27 @@ def _registra(cur, uid, d, locale_id):
     if p[13] is not None:
         raise R("punto_disattivato")
     campi = _campi(LIB.TIPI_PUNTO[p[1]]["registrazione"], d)
-    corregge, motivo = d.get("corregge_id"), None
+    corregge, motivo, soglia = d.get("corregge_id"), None, None
     if corregge is not None:
         corregge = PL._intero_id(corregge)
         motivo = testo(d.get("motivo_correzione"), 300, minimo=3)
-        # lucchetto di riga (non è un UPDATE: il trigger «solo in aggiunta» non scatta) e controllo
-        cur.execute("SELECT punto_id FROM haccp_registrazione WHERE id = %s AND locale_id = %s FOR UPDATE",
-                    (corregge, int(locale_id)))
+        # lucchetto di riga (non è un UPDATE: il trigger «solo in aggiunta» non scatta) e controllo;
+        # la correzione si giudica con la soglia della riga corretta, non con quella attuale del punto
+        cur.execute("SELECT punto_id, soglia_origine, soglia_min, soglia_max, tempo_max_min, libreria_voce, "
+                    "fonte_testo, motivazione_osa, misura, contesto_testo FROM haccp_registrazione "
+                    "WHERE id = %s AND locale_id = %s FOR UPDATE", (corregge, int(locale_id)))
         c = cur.fetchone()
         if c is None:
             raise R("non_trovato")
         if c[0] != pid:
             raise R("dati_non_validi")
+        soglia = tuple(c[1:])
         cur.execute("SELECT 1 FROM haccp_registrazione WHERE corregge_id = %s", (corregge,))
         if cur.fetchone():
             raise R("gia_corretta")
     elif d.get("motivo_correzione") not in (None, ""):
         raise R("dati_non_validi")
-    rid, nuova = _inserisci(cur, locale_id, mid, p, campi, chiave, corregge, motivo)
+    rid, nuova = _inserisci(cur, locale_id, mid, p, campi, chiave, corregge, motivo, soglia)
     return {"_stato": 201 if nuova else 200, "duplicato": not nuova, "registrazione": _una(cur, locale_id, rid),
             "nc": _nc_di(cur, locale_id, rid)}
 
@@ -709,12 +890,15 @@ def _registra(cur, uid, d, locale_id):
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/registrazioni", methods=["POST"])
 def registra(locale_id):
     """Nuova registrazione (o correzione: corregge_id + motivo_correzione). Esito calcolato dal server
-    rispetto alla soglia del punto; fuori limite → non conformità aperta (nella risposta: «nc»)."""
+    rispetto alla soglia del punto (per una correzione: quella della riga corretta); fuori limite → non
+    conformità aperta (nella risposta: «nc»). La non conformità della riga corretta resta aperta finché
+    qualcuno la chiude (traccia: per esempio «errore di battitura, corretto con la n. …»)."""
     return PL._scrittura(_registra, locale_id)
 
 
 def _sanificazioni_fatte(cur, uid, d, locale_id):
-    """A2: tutte le sanificazioni giornaliere ancora da fare oggi, fatte, in un tocco più la conferma."""
+    """A2: tutte le sanificazioni giornaliere ancora da fare oggi, fatte, in un tocco più la conferma.
+    Solo i punti «ogni giorno»: quelli «quando serve» non si toccano."""
     mid, ruolo = _membro(cur, locale_id, uid)
     if ruolo not in PUO_REGISTRARE:
         raise R("ruolo_insufficiente")
@@ -722,6 +906,13 @@ def _sanificazioni_fatte(cur, uid, d, locale_id):
     if not isinstance(chiave, str) or not _RE_CHIAVE.fullmatch(chiave) or len(chiave) > 48:
         raise R("dati_non_validi")
     oggi = _oggi_roma(cur)
+    # P2-2 #876: due persone che premono insieme. Lucchetto esclusivo sui punti di sanificazione del
+    # locale PRIMA di leggere che cosa manca: la seconda richiesta aspetta la prima e poi, con una
+    # lettura nuova (READ COMMITTED: ogni istruzione vede i COMMIT già fatti), non trova più niente
+    # da fare. (FOR SHARE da solo non bastava: due letture condivise vedevano entrambe «da fare».)
+    cur.execute("SELECT id FROM haccp_punto WHERE locale_id = %s AND tipo = 'sanificazione' "
+                "AND disattivato_il IS NULL ORDER BY id FOR UPDATE", (int(locale_id),))
+    cur.fetchall()
     cur.execute("SELECT " + _COL_PUNTO + " FROM haccp_punto p WHERE p.locale_id = %s AND p.tipo = 'sanificazione' "
                 "AND p.frequenza = 'ogni_giorno' AND p.disattivato_il IS NULL AND NOT EXISTS (SELECT 1 FROM "
                 "haccp_registrazione r WHERE r.punto_id = p.id AND r.giorno = %s) "
@@ -776,6 +967,36 @@ def chiudi_nc(locale_id, nc_id):
     return PL._scrittura(_chiudi_nc, locale_id, nc_id)
 
 
+def _verifica_nc(cur, uid, d, locale_id, nc_id):
+    mid, ruolo = _membro(cur, locale_id, uid)
+    if ruolo not in PUO_VERIFICARE_NC:
+        raise R("ruolo_insufficiente")
+    nota = testo(d.get("nota"), 300, facoltativo=True)
+    cur.execute("SELECT id FROM haccp_nc WHERE id = %s AND locale_id = %s FOR UPDATE", (int(nc_id), int(locale_id)))
+    if cur.fetchone() is None:
+        raise R("non_trovato")
+    cur.execute("SELECT membro_id FROM haccp_nc_chiusura WHERE nc_id = %s", (int(nc_id),))
+    c = cur.fetchone()
+    if c is None:
+        raise R("nc_non_chiusa")
+    if c[0] == mid:
+        raise R("verifica_stessa_persona")
+    cur.execute("SELECT 1 FROM haccp_nc_verifica WHERE nc_id = %s", (int(nc_id),))
+    if cur.fetchone():
+        raise R("nc_gia_verificata")
+    cur.execute("INSERT INTO haccp_nc_verifica (locale_id, nc_id, membro_id, nota) VALUES (%s, %s, %s, %s)",
+                (int(locale_id), int(nc_id), mid, nota))
+    cur.execute(_SQL_NC.format(filtro="n.id = %s", ordine="ASC"), (int(locale_id), int(nc_id), 1))
+    return {"_stato": 201, "nc": _nc_json(cur.fetchone())}
+
+
+@bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/nc/<int:nc_id>/verifica", methods=["POST"])
+def verifica_nc(locale_id, nc_id):
+    """Verifica della chiusura di una non conformità (HACCP-7): verificatore o titolare, mai chi l'ha
+    chiusa; una sola per caso; chi e quando restano nel registro (PDF/CSV)."""
+    return PL._scrittura(_verifica_nc, locale_id, nc_id)
+
+
 def _controfirma(cur, uid, d, locale_id):
     mid, ruolo = _membro(cur, locale_id, uid)
     if ruolo not in PUO_CONTROFIRMARE:
@@ -825,8 +1046,13 @@ def _n(v):
     return "" if v is None else ("%.1f" % v).replace(".", ",")
 
 
+MISURA_BREVE = {"prodotto": "prodotto, con sonda", "cuore": "cuore del prodotto, con sonda",
+                "aria": "aria dell'apparecchio", "bagno": "bagno d'olio"}
+
+
 def testo_soglia(s, unita):
-    """«max 4,0 °C · CF-03» / «min 65,0 °C · scelta dell'OSA» / «da stabilire dall'OSA, con convalida»."""
+    """«max 4,0 °C (prodotto, con sonda) · CF-03» / «max 4,0 °C (prodotto, con sonda) · CF-06 come scelta
+    dell'OSA» / «min 65,0 °C (cuore del prodotto, con sonda) · scelta dell'OSA» / «da stabilire …»."""
     o = s.get("origine")
     if o == "non_applicabile":
         return "soglia non applicabile (fatto / non fatto)"
@@ -839,16 +1065,26 @@ def testo_soglia(s, unita):
         parti.append("max %s %s" % (_n(s["max"]), unita or ""))
     if s.get("tempo_max_min") is not None:
         parti.append("entro %d min" % s["tempo_max_min"])
-    origine = s.get("voce") if o == "libreria" else "scelta dell'OSA, da convalidare"
-    return "%s · %s" % (", ".join(p.strip() for p in parti), origine)
+    misura = (" (%s)" % MISURA_BREVE[s["misura"]]) if s.get("misura") in MISURA_BREVE else ""
+    origine = {"libreria": s.get("voce"),
+               "riferimento_osa": "%s come scelta dell'OSA, da convalidare" % s.get("voce")}.get(
+        o, "scelta dell'OSA, da convalidare")
+    return "%s%s · %s" % (", ".join(p.strip() for p in parti), misura, origine)
 
 
 def testo_fonte(s):
+    """Fonte della soglia con le sue condizioni di validità (P1 #876): mai un'etichetta «LEGGE» senza
+    che cosa si misura, su quale alimento, chi è obbligato e se vale per il tipo di attività."""
     o = s.get("origine")
     if o == "libreria":
-        return "%s: %s" % (s.get("voce"), s.get("fonte"))
+        return "%s: %s · %s" % (s.get("voce"), s.get("fonte"), s.get("contesto") or "")
+    if o == "riferimento_osa":
+        return "%s adottato come scelta dell'OSA (da convalidare): %s · %s · %s" % (
+            s.get("voce"), s.get("motivazione") or "", s.get("fonte"), s.get("contesto") or "")
     if o == "scelta_osa":
-        return "Scelta dell'OSA (da convalidare): %s" % (s.get("motivazione") or "")
+        mis = LIB.TESTO_MISURA.get(s.get("misura"))
+        return "Scelta dell'OSA (da convalidare): %s%s" % (s.get("motivazione") or "",
+                                                          (" · Si misura: %s" % mis) if mis else "")
     if o == "da_stabilire":
         return "Nessuna fonte: " + LIB.DA_STABILIRE
     return "—"
@@ -915,9 +1151,10 @@ def csv_registro(loc, dati, generato):
     w.writerow(["# " + AVVERTENZA])
     w.writerow(["n", "data e ora (Europe/Rome)", "giorno", "punto", "tipo", "valore", "unita", "durata_min",
                 "eseguita", "prodotto", "fornitore", "lotto", "merce", "olio", "soglia_min", "soglia_max",
-                "tempo_max_min", "origine_soglia", "fonte_soglia", "esito", "chi", "corregge_n", "motivo_correzione",
-                "corretta_da_n", "nota", "nc_n", "nc_stato", "azione_correttiva", "decisione_prodotto", "quantita",
-                "nc_chiusa_il", "nc_chiusa_da"])
+                "tempo_max_min", "misura", "origine_soglia", "fonte_e_condizioni_soglia", "esito", "chi",
+                "corregge_n", "motivo_correzione", "corretta_da_n", "nota", "nc_n", "nc_stato", "azione_correttiva",
+                "decisione_prodotto", "quantita", "nc_chiusa_il", "nc_chiusa_da", "nc_verificata_il",
+                "nc_verificata_da"])
     nc = {n["registrazione_id"]: n for n in dati["non_conformita"]}
     for r in dati["registrazioni"]:
         n = nc.get(r["id"]) or {}
@@ -926,10 +1163,10 @@ def csv_registro(loc, dati, generato):
             r["id"], r["ora_locale"], r["giorno"], r["punto"], r["tipo"], _n(r["valore"]), r["unita"],
             r["durata_min"], "" if r["eseguito"] is None else ("si" if r["eseguito"] else "no"), r["prodotto"],
             r["fornitore"], r["lotto"], r["merce_esito"], r["olio_azione"], _n(s["min"]), _n(s["max"]),
-            s["tempo_max_min"], s["origine"], testo_fonte(s), r["esito"], testo_chi(r["chi"]), r["corregge_id"],
-            r["motivo_correzione"], r["corretta_da"], r["nota"], n.get("id"), n.get("stato"),
+            s["tempo_max_min"], s.get("testo_misura"), s["origine"], testo_fonte(s), r["esito"], testo_chi(r["chi"]),
+            r["corregge_id"], r["motivo_correzione"], r["corretta_da"], r["nota"], n.get("id"), n.get("stato"),
             n.get("azione_correttiva"), n.get("decisione_prodotto"), n.get("quantita"), n.get("chiusa_ora_locale"),
-            testo_chi(n.get("chiusa_da")))])
+            testo_chi(n.get("chiusa_da")), n.get("verificata_ora_locale"), testo_chi(n.get("verificata_da")))])
     for f in dati["controfirme"]:
         w.writerow([cella_csv(x) for x in ("# controfirma", f["giorno"], f["ora_locale"], testo_chi(f["chi"]),
                                            f["impronta"], f["n_registrazioni"])])
@@ -941,12 +1178,17 @@ def csv_registro(loc, dati, generato):
 _SOSTITUZIONI_PDF = {"≤": "<=", "≥": ">=", "−": "-", "≈": "~", "→": "->", "’": "'", "‘": "'", "“": '"', "”": '"'}
 
 
-def _pdf_testo(v):
-    """Testo sicuro per i font standard (cp1252) e per i Paragraph di reportlab (escape: SEC-26)."""
+def _pdf_piano(v):
+    """Testo per i font standard (cp1252), SENZA escape: per canvas.drawString, che scrive i caratteri
+    così come sono (un «&amp;» uscirebbe alla lettera: P2-10 #876)."""
     s = "" if v is None else str(v)
     s = "".join(_SOSTITUZIONI_PDF.get(ch, ch) for ch in s)
-    s = s.encode("cp1252", "replace").decode("cp1252")
-    return html.escape(s, quote=False)
+    return s.encode("cp1252", "replace").decode("cp1252")
+
+
+def _pdf_testo(v):
+    """Testo sicuro per i Paragraph di reportlab (mini-HTML: escape, SEC-26)."""
+    return html.escape(_pdf_piano(v), quote=False)
 
 
 def pdf(loc, dati, punti, generato):
@@ -982,7 +1224,7 @@ def pdf(loc, dati, punti, generato):
     def piede(canvas, _doc):
         canvas.saveState()
         canvas.setFont("Helvetica", 6.8)
-        testo_av = _pdf_testo(AVVERTENZA).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+        testo_av = _pdf_piano(AVVERTENZA)
         y = 17 * mm
         riga = ""
         for parola in testo_av.split(" "):
@@ -995,7 +1237,7 @@ def pdf(loc, dati, punti, generato):
                 riga = prova
         canvas.drawString(12 * mm, y, riga)
         canvas.drawString(12 * mm, 6 * mm, "Impronta SHA-256 del registro: %s  ·  %s  ·  pagina %d"
-                          % (imp, _pdf_testo(loc["nome"]), canvas.getPageNumber()))
+                          % (imp, _pdf_piano(loc["nome"]), canvas.getPageNumber()))
         canvas.restoreState()
 
     el = [P("Registro di autocontrollo — " + loc["nome"], st_t),
@@ -1005,8 +1247,8 @@ def pdf(loc, dati, punti, generato):
           P("Impronta SHA-256: " + imp, st_p)]
 
     el.append(P("Punti di controllo e soglie (stato attuale; ogni registrazione riporta la soglia applicata in quel momento)", st_h))
-    righe = [[P("Punto", st_b), P("Tipo", st_b), P("Soglia", st_b), P("Origine e fonte della soglia", st_b),
-              P("Stato", st_b)]]
+    righe = [[P("Punto", st_b), P("Tipo", st_b), P("Soglia (che cosa si misura)", st_b),
+              P("Origine, fonte e condizioni di validità della soglia", st_b), P("Stato", st_b)]]
     for p in punti:
         righe.append([P(p["nome"]), P(TIPI_PUNTO_IT.get(p["tipo"], p["tipo"])), P(testo_soglia(p["soglia"], p["soglia"]["unita"])),
                       P(testo_fonte(p["soglia"])), P("attivo" if p["attivo"] else "disattivato")])
@@ -1025,7 +1267,7 @@ def pdf(loc, dati, punti, generato):
         righe.append([P("—"), P("nessuna registrazione nel periodo")] + [P("")] * 6)
     el.append(tabella(righe, [11, 24, 34, 50, 42, 24, 40, 48]))
 
-    el.append(P("Fonti delle soglie applicate nel periodo", st_h))
+    el.append(P("Fonti e condizioni di validità delle soglie applicate nel periodo", st_h))
     fonti = []
     for r in dati["registrazioni"]:
         f = "%s — %s" % (r["punto"], testo_fonte(r["soglia"]))
@@ -1036,16 +1278,19 @@ def pdf(loc, dati, punti, generato):
 
     el.append(P("Non conformità", st_h))
     righe = [[P(x, st_b) for x in ("N.", "Aperta", "Punto e rilevazione", "Azione correttiva", "Decisione sul prodotto",
-                                   "Quantità", "Chiusa da / il")]]
+                                   "Quantità", "Chiusa da / il", "Verifica della chiusura")]]
     for n in dati["non_conformita"]:
         ril = "registrazione n. %d · %s" % (n["registrazione_id"], ESITI_IT.get(n["esito"], n["esito"]))
         righe.append([P(str(n["id"])), P(n["aperta_ora_locale"]), P("%s · %s" % (n["punto"], ril)),
                       P(n["azione_correttiva"] or "APERTA: nessuna azione registrata"),
                       P(DECISIONI_IT.get(n["decisione_prodotto"], "da decidere")), P(n["quantita"] or ""),
-                      P(("%s · %s" % (testo_chi(n["chiusa_da"]), n["chiusa_ora_locale"])) if n["stato"] == "chiusa" else "aperta")])
+                      P(("%s · %s" % (testo_chi(n["chiusa_da"]), n["chiusa_ora_locale"])) if n["stato"] == "chiusa" else "aperta"),
+                      P(("%s · %s%s" % (testo_chi(n["verificata_da"]), n["verificata_ora_locale"],
+                                        (" · " + n["verifica_nota"]) if n["verifica_nota"] else ""))
+                        if n["verificata"] else ("non verificata" if n["stato"] == "chiusa" else "—"))])
     if len(righe) == 1:
-        righe.append([P("—"), P("nessuna non conformità nel periodo")] + [P("")] * 5)
-    el.append(tabella(righe, [11, 24, 55, 70, 38, 22, 53]))
+        righe.append([P("—"), P("nessuna non conformità nel periodo")] + [P("")] * 6)
+    el.append(tabella(righe, [11, 22, 48, 58, 34, 20, 40, 40]))
 
     el.append(P("Controfirme", st_h))
     if dati["controfirme"]:

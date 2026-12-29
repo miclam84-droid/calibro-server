@@ -3,18 +3,18 @@
 -- ============================================================================
 -- HACCP T2 — ANNULLAMENTO di sql/haccp_t2_registri.sql
 --
--- Toglie le 5 tabelle create dal comando (haccp_controfirma, haccp_nc_chiusura, haccp_nc,
--- haccp_registrazione, haccp_punto), con le loro sequenze, i loro indici e i loro trigger, poi le
+-- Toglie le 6 tabelle create dal comando (haccp_nc_verifica, haccp_controfirma, haccp_nc_chiusura,
+-- haccp_nc, haccp_registrazione, haccp_punto), con le loro sequenze, i loro indici e i loro trigger, poi le
 -- 5 funzioni (haccp_esito, haccp_solo_aggiunta, haccp_registrazione_controlla,
 -- haccp_membro_controlla, haccp_nc_apri). NON tocca le tabelle della T1 né nessun'altra tabella.
 --
 -- SI FERMA (STOP, nessuna modifica) se:
 --   - l'impronta del database non è quella attesa (nodi 7418 / Prodotti 1647);
---   - le 5 tabelle non ci sono tutte (installazione parziale o assente) o non sono tabelle vere;
+--   - le 6 tabelle non ci sono tutte (installazione parziale o assente) o non sono tabelle vere;
 --   - la struttura non è esattamente quella del comando (stessa impronta strutturale);
---   - c'è anche una sola riga in una delle 5 tabelle: i registri di un locale non si cancellano
+--   - c'è anche una sola riga in una delle 6 tabelle: i registri di un locale non si cancellano
 --     con un annullamento (decisione M8: restano al locale; e il registro è solo in aggiunta);
---   - un'altra tabella o vista dipende da una delle 5 (chiavi esterne, viste o regole);
+--   - un'altra tabella o vista dipende da una delle 6 (chiavi esterne, viste o regole);
 --   - un trigger o un vincolo di un'altra tabella usa una delle 5 funzioni.
 -- DROP ... RESTRICT, senza CASCADE e senza IF EXISTS. Un solo blocco, lock_timeout 5 s.
 -- ============================================================================
@@ -22,13 +22,13 @@
 DO $$
 DECLARE
     tabelle     text[] := ARRAY['haccp_punto', 'haccp_registrazione', 'haccp_nc', 'haccp_nc_chiusura',
-                                'haccp_controfirma'];
+                                'haccp_controfirma', 'haccp_nc_verifica'];
     funzioni    text[] := ARRAY['haccp_esito', 'haccp_solo_aggiunta', 'haccp_registrazione_controlla',
                                 'haccp_membro_controlla', 'haccp_nc_apri'];
     relazioni   text[] := ARRAY['haccp_punto', 'haccp_registrazione', 'haccp_nc', 'haccp_nc_chiusura',
-                                'haccp_controfirma',
+                                'haccp_controfirma', 'haccp_nc_verifica',
                                 'haccp_punto_id_seq', 'haccp_registrazione_id_seq', 'haccp_nc_id_seq',
-                                'haccp_nc_chiusura_id_seq', 'haccp_controfirma_id_seq',
+                                'haccp_nc_chiusura_id_seq', 'haccp_controfirma_id_seq', 'haccp_nc_verifica_id_seq',
                                 'haccp_punto_pkey', 'haccp_punto_id_locale_uq', 'haccp_punto_locale_ix',
                                 'haccp_registrazione_pkey', 'haccp_registrazione_id_locale_uq',
                                 'haccp_registrazione_id_locale_punto_uq', 'haccp_registrazione_chiave_uq',
@@ -36,8 +36,9 @@ DECLARE
                                 'haccp_nc_pkey', 'haccp_nc_id_locale_uq', 'haccp_nc_registrazione_uq',
                                 'haccp_nc_locale_ix',
                                 'haccp_nc_chiusura_pkey', 'haccp_nc_chiusura_nc_uq',
-                                'haccp_controfirma_pkey', 'haccp_controfirma_uq'];
-    atteso      text := 'db03a9772fd7bbd20b8c12b76018250e';
+                                'haccp_controfirma_pkey', 'haccp_controfirma_uq',
+                                'haccp_nc_verifica_pkey', 'haccp_nc_verifica_nc_uq'];
+    atteso      text := 'c1067d44343517c08223d00ed05090ed';
     n_nodi      bigint;
     n_prodotti  bigint;
     n_presenti  int;
@@ -58,8 +59,8 @@ BEGIN
     SELECT count(*) INTO n_presenti
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public' AND c.relname = ANY(tabelle) AND c.relkind = 'r';
-    IF n_presenti <> 5 THEN
-        RAISE EXCEPTION 'HACCP-T2 ANNULLA: % tabelle vere su 5 (installazione assente o parziale). STOP, nessuna modifica.',
+    IF n_presenti <> 6 THEN
+        RAISE EXCEPTION 'HACCP-T2 ANNULLA: % tabelle vere su 6 (installazione assente o parziale). STOP, nessuna modifica.',
             n_presenti;
     END IF;
 
@@ -110,11 +111,11 @@ BEGIN
     END IF;
 
     -- lucchetto esclusivo prima di contare le righe: nessuna scrittura può entrare nel frattempo
-    LOCK TABLE haccp_punto, haccp_registrazione, haccp_nc, haccp_nc_chiusura, haccp_controfirma
-        IN ACCESS EXCLUSIVE MODE;
+    LOCK TABLE haccp_punto, haccp_registrazione, haccp_nc, haccp_nc_chiusura, haccp_controfirma,
+        haccp_nc_verifica IN ACCESS EXCLUSIVE MODE;
     SELECT (SELECT count(*) FROM haccp_punto) + (SELECT count(*) FROM haccp_registrazione)
          + (SELECT count(*) FROM haccp_nc) + (SELECT count(*) FROM haccp_nc_chiusura)
-         + (SELECT count(*) FROM haccp_controfirma) INTO n_righe;
+         + (SELECT count(*) FROM haccp_controfirma) + (SELECT count(*) FROM haccp_nc_verifica) INTO n_righe;
     IF n_righe <> 0 THEN
         RAISE EXCEPTION 'HACCP-T2 ANNULLA: % righe nelle tabelle (registri di locali veri). STOP: non si cancellano (M8).',
             n_righe;
@@ -143,6 +144,7 @@ BEGIN
         RAISE EXCEPTION 'HACCP-T2 ANNULLA: % oggetti esterni dipendono dalle tabelle o dalle funzioni. STOP, nessuna modifica.', n_dip;
     END IF;
 
+    DROP TABLE haccp_nc_verifica RESTRICT;
     DROP TABLE haccp_controfirma RESTRICT;
     DROP TABLE haccp_nc_chiusura RESTRICT;
     DROP TABLE haccp_nc RESTRICT;
@@ -163,6 +165,6 @@ BEGIN
     IF n_presenti <> 0 THEN
         RAISE EXCEPTION 'HACCP-T2 ANNULLA: verifica fallita, % oggetti ancora presenti. Annullato tutto.', n_presenti;
     END IF;
-    RAISE NOTICE 'HACCP-T2 ANNULLA ok: tolte haccp_punto, haccp_registrazione, haccp_nc, haccp_nc_chiusura, haccp_controfirma (erano vuote) e le 5 funzioni.';
+    RAISE NOTICE 'HACCP-T2 ANNULLA ok: tolte haccp_punto, haccp_registrazione, haccp_nc, haccp_nc_chiusura, haccp_controfirma, haccp_nc_verifica (erano vuote) e le 5 funzioni.';
 END
 $$;

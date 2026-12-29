@@ -78,29 +78,33 @@ def prepara(nuova):
                             (A, 4, "verificatore"), (A, 5, "consulente_lettura"), (A, 8, "operatore"),
                             (B, 6, "titolare_osa")]:
         sql(nuova, "INSERT INTO locale_membro (locale_id, user_id, ruolo) VALUES (%s, %s, %s)", (lid, uid, ruolo))
-    _, _, fonte03 = LIB.soglia_da_voce("frigo", "CF-03")
-    _, _, fonte05 = LIB.soglia_da_voce("freezer", "CF-05")
-    punti = [  # id 1..8
-        (A, "frigo", "Frigo vetrina", "ogni_giorno", "libreria", None, 4.0, None, "CF-03", fonte03, None),
-        (A, "freezer", "Freezer", "ogni_giorno", "libreria", None, -18.0, None, "CF-05", fonte05, None),
-        (A, "banco_caldo", "Banco caldo", "ogni_giorno", "scelta_osa", 65.0, None, None, None, None,
-         "valore di prova dei test, da convalidare"),
-        (A, "abbattitore", "Abbattitore", "al_bisogno", "scelta_osa", None, 10.0, 90, None, None,
-         "valore di prova dei test, da convalidare"),
-        (A, "friggitrice", "Friggitrice", "ogni_giorno", "scelta_osa", None, 20.0, None, None, None,
-         "valore di prova dei test, da convalidare"),
-        (A, "sanificazione", "Piani di lavoro", "ogni_giorno", "non_applicabile", None, None, None, None, None, None),
-        (A, "ricevimento_merci", "Merci refrigerate", "al_bisogno", "da_stabilire", None, None, None, None, None, None),
-        (B, "frigo", "Frigo B", "ogni_giorno", "libreria", None, 4.0, None, "CF-03", fonte03, None),
+    s03 = LIB.soglia_da_voce("frigo", "CF-03", tipo_attivita="panificio_pasticceria")
+    s05 = LIB.soglia_da_voce("freezer", "CF-05", tipo_attivita="panificio_pasticceria")
+    s03b = LIB.soglia_da_voce("frigo", "CF-03", tipo_attivita="bar")
+    mot = "valore di prova dei test, da convalidare"
+    punti = [  # id 1..8: (locale, tipo, nome, frequenza, origine, min, max, tempo, voce, fonte, motivazione, misura, contesto)
+        (A, "frigo", "Frigo vetrina", "ogni_giorno", "libreria", None, 4.0, None, "CF-03", s03["fonte"], None,
+         "prodotto", s03["contesto"]),
+        (A, "freezer", "Freezer", "ogni_giorno", "libreria", None, -18.0, None, "CF-05", s05["fonte"], None,
+         "prodotto", s05["contesto"]),
+        (A, "banco_caldo", "Banco caldo", "ogni_giorno", "scelta_osa", 65.0, None, None, None, None, mot, "prodotto", None),
+        (A, "abbattitore", "Abbattitore", "al_bisogno", "scelta_osa", None, 10.0, 90, None, None, mot, "cuore", None),
+        (A, "friggitrice", "Friggitrice", "ogni_giorno", "scelta_osa", None, 20.0, None, None, None, mot, "bagno", None),
+        (A, "sanificazione", "Piani di lavoro", "ogni_giorno", "non_applicabile", None, None, None, None, None, None,
+         None, None),
+        (A, "ricevimento_merci", "Merci refrigerate", "al_bisogno", "da_stabilire", None, None, None, None, None, None,
+         None, None),
+        (B, "frigo", "Frigo B", "ogni_giorno", "libreria", None, 4.0, None, "CF-03", s03b["fonte"], None,
+         "prodotto", s03b["contesto"]),
     ]
-    for lid, tipo, nome, freq, orig, smin, smax, tmax, voce, fonte, mot in punti:
+    for lid, tipo, nome, freq, orig, smin, smax, tmax, voce, fonte, mot, misura, ctx in punti:
         creato = 1 if lid == A else 7   # membro 1 = titolare A, membro 7 = titolare B
         con_soglia = orig in ("libreria", "scelta_osa")
         sql(nuova, "INSERT INTO haccp_punto (locale_id, tipo, nome, frequenza, soglia_origine, soglia_min, soglia_max, "
-                   "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, soglia_da, soglia_il, creato_da) "
-                   "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (lid, tipo, nome, freq, orig, smin, smax, tmax, voce, fonte, mot, creato if con_soglia else None,
-             "2026-12-01T10:00:00Z" if con_soglia else None, creato))
+                   "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, misura, contesto_testo, soglia_da, "
+                   "soglia_il, creato_da) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (lid, tipo, nome, freq, orig, smin, smax, tmax, voce, fonte, mot, misura, ctx,
+             creato if con_soglia else None, "2026-12-01T10:00:00Z" if con_soglia else None, creato))
 
 
 FRIGO, FREEZER, CALDO, ABBATTITORE, FRIGGITRICE, SANIF, MERCI, FRIGO_B = range(1, 9)
@@ -135,7 +139,8 @@ def reg(n, punto, lid=A, **campi):
 
 def _impronta_dati(nuova):
     out = []
-    for t in ("haccp_punto", "haccp_registrazione", "haccp_nc", "haccp_nc_chiusura", "haccp_controfirma"):
+    for t in ("haccp_punto", "haccp_registrazione", "haccp_nc", "haccp_nc_chiusura", "haccp_controfirma",
+              "haccp_nc_verifica"):
         out.append(sql(nuova, "SELECT md5(coalesce(string_agg(x::text, ',' ORDER BY x.id), '')) FROM %s x" % t)[0][0])
     return tuple(out)
 
@@ -155,9 +160,10 @@ def _rotte(lid, nuova):
         "pdf": ("GET", "/v1/locali/%d/haccp/export.pdf?dal=%s&al=%s" % (lid, oggi, oggi), None),
         "csv": ("GET", "/v1/locali/%d/haccp/export.csv?dal=%s&al=%s" % (lid, oggi, oggi), None),
         "crea_punto": ("POST", "/v1/locali/%d/haccp/punti" % lid,
-                       {"tipo": "frigo", "nome": "Frigo nuovo", "soglia": {"origine": "libreria", "voce": "CF-04"}}),
+                       {"tipo": "frigo", "nome": "Frigo nuovo", "soglia": {"origine": "libreria", "voce": "CF-03"}}),
         "soglia": ("POST", "/v1/locali/%d/haccp/punti/%d/soglia" % (lid, FRIGO if lid == A else FRIGO_B),
-                   {"soglia": {"origine": "libreria", "voce": "CF-04"}}),
+                   {"soglia": {"origine": "scelta_osa", "max": 3.0, "misura": "prodotto",
+                               "motivazione": "più prudente, da convalidare"}}),
         "disattiva": ("POST", "/v1/locali/%d/haccp/punti/%d/disattiva" % (lid, FRIGO if lid == A else FRIGO_B), {}),
         "registra": ("POST", "/v1/locali/%d/haccp/registrazioni" % lid,
                      {"punto_id": FRIGO if lid == A else FRIGO_B, "valore": 3.0, "chiave": None}),
@@ -166,6 +172,7 @@ def _rotte(lid, nuova):
                       {"azione_correttiva": "spostato il prodotto in un altro frigo", "decisione_prodotto": "bloccato",
                        "quantita": "2 vaschette"}),
         "controfirma": ("POST", "/v1/locali/%d/haccp/controfirma" % lid, {"giorno": oggi, "impronta": "{imp}"}),
+        "verifica_nc": ("POST", "/v1/locali/%d/haccp/nc/%s/verifica" % (lid, "{ncv}"), {"nota": "controllato"}),
     }
 
 
@@ -177,6 +184,7 @@ ATTESI = {  # rotta → ruoli ammessi
     "disattiva": {"titolare", "responsabile"},
     "registra": {"titolare", "responsabile", "operatore"}, "sanificazioni": {"titolare", "responsabile", "operatore"},
     "chiudi_nc": {"titolare", "responsabile", "operatore"}, "controfirma": {"titolare", "verificatore"},
+    "verifica_nc": {"titolare", "verificatore"},
 }
 
 
@@ -184,12 +192,17 @@ def _prepara_nc_e_impronta(nuova):
     r = reg(3, FRIGO, valore=9.0)
     assert r.status_code == 201, r.get_json()
     nc = r.get_json()["nc"]["id"]
+    # una seconda non conformità chiusa dall'operatore: da verificare (verificatore o titolare)
+    ncv = reg(3, FRIGO, valore=9.5).get_json()["nc"]["id"]
+    assert _post("/v1/locali/%d/haccp/nc/%d/chiudi" % (A, ncv), 3,
+                 {"azione_correttiva": "spostato in altro frigo", "decisione_prodotto": "nessun_prodotto"}).status_code == 200
+    _prepara_nc_e_impronta.ncv = ncv
     imp = _get("/v1/locali/%d/haccp/oggi" % A, 1).get_json()["impronta_giorno"]
     return nc, imp
 
 
 def _chiama(metodo, url, corpo, n, nc, imp):
-    url = url.replace("{nc}", str(nc))
+    url = url.replace("{nc}", str(nc)).replace("{ncv}", str(getattr(_prepara_nc_e_impronta, "ncv", 0)))
     if corpo is not None:
         corpo = json.loads(json.dumps(corpo).replace("{imp}", imp))
         if "chiave" in corpo:
@@ -223,6 +236,10 @@ def test_matrice_dichiarata_uguale_a_quella_dei_trigger(amb):
     firma = re.search(r"'haccp_controfirma' THEN ARRAY\[([^\]]*)\]", corpo).group(1)
     assert set(re.findall(r"'(\w+)'", chiusura)) == set(RH.PUO_CHIUDERE_NC)
     assert set(re.findall(r"'(\w+)'", firma)) == set(RH.PUO_CONTROFIRMARE)
+    verifica = re.search(r"'haccp_nc_verifica' THEN ARRAY\[([^\]]*)\]", corpo).group(1)
+    rilascio = re.search(r"'rilasciato_dopo_valutazione' THEN\s+ammessi := ARRAY\[([^\]]*)\]", corpo).group(1)
+    assert set(re.findall(r"'(\w+)'", verifica)) == set(RH.PUO_VERIFICARE_NC)
+    assert set(re.findall(r"'(\w+)'", rilascio)) == set(RH.PUO_RILASCIARE)
 
 
 def test_account_disattivato_401_e_senza_sessione_401(amb):
@@ -275,6 +292,7 @@ def test_oggetti_di_un_altro_locale_non_si_toccano(amb):
     assert _post("/v1/locali/2/haccp/nc/%d/chiudi" % nc, 6,
                  {"azione_correttiva": "prova di accesso", "decisione_prodotto": "nessun_prodotto"}).status_code == 404
     assert reg(6, FRIGO_B, lid=B, valore=3.0, corregge_id=rid, motivo_correzione="prova").status_code == 404
+    assert _post("/v1/locali/2/haccp/nc/%d/verifica" % _prepara_nc_e_impronta.ncv, 6, {}).status_code == 404
     assert _impronta_dati(amb) == prima
     # e i dati di A non compaiono nel registro di B
     oggi = _oggi(amb)
@@ -354,12 +372,12 @@ def test_doppio_invio_concorrente_una_riga(amb):
     import threading
     import time
     k = chiave()
-    _, _, fonte = LIB.soglia_da_voce("frigo", "CF-03")
     prima = amb()
     cur = prima.cursor()
     cur.execute("INSERT INTO haccp_registrazione (locale_id, punto_id, membro_id, tipo, valore, soglia_origine, "
-                "soglia_max, libreria_voce, fonte_testo, esito, chiave) VALUES (1, 1, 3, 'temperatura', 9.0, 'libreria', "
-                "4.0, 'CF-03', %s, 'fuori_limite', %s)", (fonte, k))
+                "soglia_max, libreria_voce, fonte_testo, misura, contesto_testo, esito, chiave) SELECT 1, 1, 3, "
+                "'temperatura', 9.0, soglia_origine, soglia_max, libreria_voce, fonte_testo, misura, contesto_testo, "
+                "'fuori_limite', %s FROM haccp_punto WHERE id = 1", (k,))
     esito = {}
     t = threading.Thread(target=lambda: esito.setdefault("r", reg(3, FRIGO, valore=9.0, chiave=k)))
     t.start()
@@ -479,8 +497,8 @@ def test_sanificazioni_tutte_fatte_un_tocco(amb):
     ("abbattitore", {"origine": "libreria", "voce": "AB-02"}),     # vale solo dopo la convalida
     ("frigo", {"origine": "scelta_osa", "max": 5.0}),              # senza motivazione
     ("frigo", {"origine": "scelta_osa", "max": 5.0, "motivazione": "  "}),
-    ("frigo", {"origine": "scelta_osa", "motivazione": "scelta interna"}),   # senza numero
-    ("abbattitore", {"origine": "scelta_osa", "max": 10.0, "motivazione": "scelta interna"}),   # senza tempo
+    ("frigo", {"origine": "scelta_osa", "motivazione": "scelta interna", "misura": "prodotto"}),   # senza numero
+    ("abbattitore", {"origine": "scelta_osa", "max": 10.0, "motivazione": "scelta interna", "misura": "cuore"}),
 ])
 def test_soglia_senza_fonte_rifiutata(amb, tipo, soglia):
     r = _post("/v1/locali/1/haccp/punti", 1, {"tipo": tipo, "nome": "Prova", "soglia": soglia})
@@ -494,20 +512,23 @@ def test_soglia_da_libreria_porta_la_fonte_e_scelta_osa_la_motivazione(amb):
     s = r.get_json()["punto"]["soglia"]
     assert s["max"] == 4.0 and s["min"] is None and s["voce"] == "CF-03"
     assert "DPR 26.3.1980 n. 327, art. 31, settimo comma" in s["fonte"] and "vigenza da confermare" in s["fonte"]
-    assert s["fonte"].startswith("LEGGE")
+    assert s["fonte"].startswith("LEGGE") and "si applica a: commercio al dettaglio" in s["fonte"]
     r = _post("/v1/locali/1/haccp/punti/%d/soglia" % r.get_json()["punto"]["id"], 1,
-              {"soglia": {"origine": "scelta_osa", "max": 3.0, "motivazione": "più prudente del DPR, da convalidare"}})
+              {"soglia": {"origine": "scelta_osa", "max": 3.0, "misura": "prodotto",
+                          "motivazione": "più prudente del DPR, da convalidare"}})
     s = r.get_json()["punto"]["soglia"]
     assert s["origine"] == "scelta_osa" and s["max"] == 3.0 and s["fonte"] is None and "prudente" in s["motivazione"]
 
 
 def test_registrazione_conserva_la_soglia_di_quel_momento(amb):
     rid = reg(3, FRIGO, valore=3.5).get_json()["registrazione"]["id"]
-    _post("/v1/locali/1/haccp/punti/%d/soglia" % FRIGO, 1, {"soglia": {"origine": "libreria", "voce": "CF-04"}})
+    _post("/v1/locali/1/haccp/punti/%d/soglia" % FRIGO, 1,
+          {"soglia": {"origine": "scelta_osa", "max": 3.0, "misura": "prodotto", "motivazione": "più prudente"}})
     oggi = _oggi(amb)
     righe = _get("/v1/locali/1/haccp/registro?dal=%s&al=%s" % (oggi, oggi), 1).get_json()["registrazioni"]
     assert righe[0]["id"] == rid and righe[0]["soglia"]["voce"] == "CF-03" and righe[0]["soglia"]["max"] == 4.0
-    assert reg(3, FRIGO, valore=9.0).get_json()["registrazione"]["soglia"]["voce"] == "CF-04"
+    nuova = reg(3, FRIGO, valore=9.0).get_json()["registrazione"]["soglia"]
+    assert nuova["origine"] == "scelta_osa" and nuova["max"] == 3.0
 
 
 def test_libreria_rifiuta_voce_adottabile_senza_fonte_o_numero(tmp_path, monkeypatch):
@@ -547,8 +568,9 @@ def test_libreria_alterata_503_e_niente_scritto(amb, monkeypatch):
 def test_giorno_calcolato_in_europe_rome(amb):
     for quando in ("2026-12-28T22:59:00Z", "2026-12-28T23:00:00Z", "2026-07-15T21:59:00Z", "2026-07-15T22:00:00Z"):
         sql(amb, "INSERT INTO haccp_registrazione (locale_id, punto_id, membro_id, tipo, registrata_il, valore, "
-                 "soglia_origine, soglia_max, libreria_voce, fonte_testo, esito, chiave) SELECT 1, 1, 3, 'temperatura', "
-                 "%s, 3.0, soglia_origine, soglia_max, libreria_voce, fonte_testo, 'entro_limite', %s FROM haccp_punto "
+                 "soglia_origine, soglia_max, libreria_voce, fonte_testo, misura, contesto_testo, esito, chiave) "
+                 "SELECT 1, 1, 3, 'temperatura', %s, 3.0, soglia_origine, soglia_max, libreria_voce, fonte_testo, "
+                 "misura, contesto_testo, 'entro_limite', %s FROM haccp_punto "
                  "WHERE id = 1", (quando, chiave()))
     giorni = [r[0].isoformat() for r in sql(amb, "SELECT giorno FROM haccp_registrazione ORDER BY id")]
     assert giorni == ["2026-12-28", "2026-12-29", "2026-07-15", "2026-07-16"]
@@ -719,15 +741,19 @@ def test_cancellazione_account_il_registro_resta_al_locale(amb):
 # ═══════════════════ 8. GET senza scritture, 503 ═══════════════════
 
 def test_get_non_scrivono(amb):
+    """I GET non scrivono nei registri né negli altri contatori. Unica scrittura dichiarata: il
+    contatore «esporta» del locale (limite di frequenza degli export, P2-6 #876)."""
     _riempi(amb)
     oggi = _oggi(amb)
-    prima = _impronta_dati(amb), sql(amb, "SELECT count(*) FROM locale_limiti")[0][0]
+    altri = "SELECT count(*) FROM locale_limiti WHERE chiave NOT LIKE 'esporta:%'"
+    prima = _impronta_dati(amb), sql(amb, altri)[0][0]
     for url in ("/v1/locali/1/haccp/oggi", "/v1/locali/1/haccp/libreria",
                 "/v1/locali/1/haccp/registro?dal=%s&al=%s" % (oggi, oggi),
                 "/v1/locali/1/haccp/export.pdf?dal=%s&al=%s" % (oggi, oggi),
                 "/v1/locali/1/haccp/export.csv?dal=%s&al=%s" % (oggi, oggi), "/v1/locali/1/haccp/oggi?giorno=2026-01-01"):
         assert _get(url, 5).status_code == 200, url
-    assert (_impronta_dati(amb), sql(amb, "SELECT count(*) FROM locale_limiti")[0][0]) == prima
+    assert (_impronta_dati(amb), sql(amb, altri)[0][0]) == prima
+    assert sql(amb, "SELECT chiave, conteggio FROM locale_limiti WHERE chiave LIKE 'esporta:%'") == [("esporta:1", 2)]
 
 
 def test_senza_tabelle_t2_503(pg_haccp, monkeypatch):  # noqa: F811

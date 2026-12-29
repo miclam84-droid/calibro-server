@@ -8,9 +8,13 @@
 -- viene modificata; si leggono soltanto il conteggio dei nodi per l'impronta e il catalogo):
 --   1. haccp_punto          — punti di controllo del locale (frigo, freezer, abbattitore, banco caldo,
 --                             friggitrice, sanificazione, ricevimento merci) con la soglia e la sua
---                             origine: voce della libreria T0 (con il testo della fonte), scelta
---                             dichiarata dall'OSA (con la motivazione), «da stabilire» o «non si
---                             applica» (sanificazione). È configurazione: si aggiorna, non si cancella.
+--                             origine: voce della libreria T0 che si applica al tipo di attività
+--                             del locale (con il testo della fonte e le condizioni di validità: che
+--                             cosa si misura, su quale alimento, chi è obbligato), riferimento della
+--                             libreria adottato dall'OSA con la motivazione, scelta dichiarata
+--                             dall'OSA (con la motivazione e che cosa si misura), «da stabilire» o
+--                             «non si applica» (sanificazione). È configurazione: si aggiorna, non si
+--                             cancella.
 --   2. haccp_registrazione  — registrazioni (temperatura, sanificazione, merce in entrata, olio di
 --                             frittura, abbattimento): chi (membro del locale), quando (UTC; giorno di
 --                             calendario in Europe/Rome come colonna generata), valore, soglia
@@ -21,12 +25,17 @@
 --   4. haccp_nc_chiusura    — chiusura della non conformità: azione correttiva, decisione sul
 --                             prodotto, quantità, chi e quando. Una sola per caso. Solo in aggiunta.
 --   5. haccp_controfirma    — controfirma di un giorno di registro (verificatore o titolare), con
---                             l'impronta di ciò che ha visto. Solo in aggiunta.
+--                             l'impronta di ciò che ha visto. Mai un giorno futuro. Solo in aggiunta.
+--   5-bis. haccp_nc_verifica — verifica della chiusura di una non conformità (verificatore o titolare,
+--                             mai chi l'ha chiusa), chi e quando. Una per caso. Solo in aggiunta.
 --   6. funzioni: haccp_esito() (esito rispetto alla soglia, la stessa regola del codice Python),
 --      haccp_solo_aggiunta() (rifiuta UPDATE, DELETE e TRUNCATE sui registri),
 --      haccp_registrazione_controlla() (membro attivo del locale con un ruolo che registra, punto
---      attivo del tipo giusto, soglia uguale a quella del punto, esito ricalcolato),
---      haccp_membro_controlla() (membro attivo con il ruolo giusto per chiusure e controfirme),
+--      attivo del tipo giusto, soglia uguale a quella del punto — o, per una correzione, a quella della
+--      riga corretta —, esito ricalcolato),
+--      haccp_membro_controlla() (membro attivo con il ruolo giusto per chiusure, controfirme e verifiche;
+--      «rilasciato dopo valutazione» solo titolare o responsabile; nessuna controfirma di un giorno
+--      futuro; la chiusura la verifica una persona diversa da chi l'ha chiusa),
 --      haccp_nc_apri() (apre la non conformità).
 --
 -- CONSERVAZIONE (M8): tutto è legato al locale (chiavi esterne ON DELETE RESTRICT verso locale e
@@ -39,12 +48,12 @@
 -- SICUREZZA (stesso schema della T1):
 --   - impronta del database (nodi 7418 / Prodotti 1647, LOTTO-6) o si ferma;
 --   - schema public e search_path fissati dentro la transazione; lock_timeout 5 s;
---   - installazione parziale (alcune delle 5 tabelle sì, altre no) → STOP;
+--   - installazione parziale (alcune delle 6 tabelle sì, altre no) → STOP;
 --   - omonimi (tabelle, sequenze, indici, tipi o funzioni con gli stessi nomi) → STOP;
 --   - tabelle già presenti con struttura diversa (impronta strutturale: colonne anche generate,
 --     vincoli, indici, trigger con il loro stato, RLS, policy, regole, funzioni) → STOP;
 --   - un solo blocco DO: o va per intero o non cambia niente.
--- IDEMPOTENTE: se le 5 tabelle ci sono già con la struttura attesa, si ferma con un NOTICE e non
+-- IDEMPOTENTE: se le 6 tabelle ci sono già con la struttura attesa, si ferma con un NOTICE e non
 -- cambia niente.
 -- LIMITE DICHIARATO: il proprietario delle tabelle può spegnere i trigger con i comandi di
 -- amministrazione di Postgres: il «solo in aggiunta» vale per chi scrive con
@@ -54,13 +63,13 @@
 DO $$
 DECLARE
     tabelle     text[] := ARRAY['haccp_punto', 'haccp_registrazione', 'haccp_nc', 'haccp_nc_chiusura',
-                                'haccp_controfirma'];
+                                'haccp_controfirma', 'haccp_nc_verifica'];
     funzioni    text[] := ARRAY['haccp_esito', 'haccp_solo_aggiunta', 'haccp_registrazione_controlla',
                                 'haccp_membro_controlla', 'haccp_nc_apri'];
     relazioni   text[] := ARRAY['haccp_punto', 'haccp_registrazione', 'haccp_nc', 'haccp_nc_chiusura',
-                                'haccp_controfirma',
+                                'haccp_controfirma', 'haccp_nc_verifica',
                                 'haccp_punto_id_seq', 'haccp_registrazione_id_seq', 'haccp_nc_id_seq',
-                                'haccp_nc_chiusura_id_seq', 'haccp_controfirma_id_seq',
+                                'haccp_nc_chiusura_id_seq', 'haccp_controfirma_id_seq', 'haccp_nc_verifica_id_seq',
                                 'haccp_punto_pkey', 'haccp_punto_id_locale_uq', 'haccp_punto_locale_ix',
                                 'haccp_registrazione_pkey', 'haccp_registrazione_id_locale_uq',
                                 'haccp_registrazione_id_locale_punto_uq', 'haccp_registrazione_chiave_uq',
@@ -68,9 +77,10 @@ DECLARE
                                 'haccp_nc_pkey', 'haccp_nc_id_locale_uq', 'haccp_nc_registrazione_uq',
                                 'haccp_nc_locale_ix',
                                 'haccp_nc_chiusura_pkey', 'haccp_nc_chiusura_nc_uq',
-                                'haccp_controfirma_pkey', 'haccp_controfirma_uq'];
+                                'haccp_controfirma_pkey', 'haccp_controfirma_uq',
+                                'haccp_nc_verifica_pkey', 'haccp_nc_verifica_nc_uq'];
     atteso_t1   text := 'ef540076ab0c53fbd138992d2232d5fd';
-    atteso      text := 'db03a9772fd7bbd20b8c12b76018250e';
+    atteso      text := 'c1067d44343517c08223d00ed05090ed';
     t1          text[] := ARRAY['locale', 'locale_invito', 'locale_membro', 'locale_limiti'];
     n_nodi      bigint;
     n_prodotti  bigint;
@@ -141,12 +151,12 @@ BEGIN
             trovato, atteso_t1;
     END IF;
 
-    -- 3) stato attuale delle 5 tabelle: nessuna (si crea) oppure tutte (si verifica e ci si ferma)
+    -- 3) stato attuale delle 6 tabelle: nessuna (si crea) oppure tutte (si verifica e ci si ferma)
     SELECT count(*) INTO n_presenti
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'public' AND c.relname = ANY(tabelle);
-    IF n_presenti NOT IN (0, 5) THEN
-        RAISE EXCEPTION 'HACCP-T2: installazione parziale (% tabelle su 5 presenti). Nessuna modifica: serve una decisione a mano.',
+    IF n_presenti NOT IN (0, 6) THEN
+        RAISE EXCEPTION 'HACCP-T2: installazione parziale (% tabelle su 6 presenti). Nessuna modifica: serve una decisione a mano.',
             n_presenti;
     END IF;
 
@@ -208,6 +218,8 @@ BEGIN
             libreria_voce   TEXT,
             fonte_testo     TEXT,
             motivazione_osa TEXT,
+            misura          TEXT,
+            contesto_testo  TEXT,
             soglia_da       BIGINT,
             soglia_il       TIMESTAMPTZ,
             creato_da       BIGINT NOT NULL,
@@ -225,27 +237,44 @@ BEGIN
                                                            'friggitrice', 'sanificazione', 'ricevimento_merci')),
             CONSTRAINT haccp_punto_nome_ck CHECK (char_length(btrim(nome)) BETWEEN 1 AND 80 AND char_length(nome) <= 80),
             CONSTRAINT haccp_punto_frequenza_ck CHECK (frequenza IN ('ogni_giorno', 'al_bisogno')),
-            CONSTRAINT haccp_punto_origine_ck CHECK (soglia_origine IN ('libreria', 'scelta_osa', 'da_stabilire',
-                                                                        'non_applicabile')),
-            -- V1: nessuna soglia senza fonte. Libreria: voce + testo della fonte. Scelta dell'OSA:
-            -- motivazione dichiarata. «Da stabilire» e «non si applica»: nessun numero.
+            CONSTRAINT haccp_punto_origine_ck CHECK (soglia_origine IN ('libreria', 'riferimento_osa', 'scelta_osa',
+                                                                        'da_stabilire', 'non_applicabile')),
+            -- V1: nessuna soglia senza fonte. Libreria: voce + testo della fonte + condizioni di
+            -- validità (che cosa si misura, su quale alimento, chi è obbligato: P1 #876), e solo se la
+            -- voce si applica al tipo di attività del locale (lo decide la rotta con la libreria).
+            -- Riferimento adottato dall'OSA (voce che NON si applica da sola al locale): voce + fonte +
+            -- condizioni + motivazione dichiarata. Scelta dell'OSA: motivazione dichiarata.
+            -- «Da stabilire» e «non si applica»: nessun numero.
             CONSTRAINT haccp_punto_soglia_ck CHECK (
                 (soglia_origine IN ('da_stabilire', 'non_applicabile')
                     AND soglia_min IS NULL AND soglia_max IS NULL AND tempo_max_min IS NULL
-                    AND libreria_voce IS NULL AND fonte_testo IS NULL AND motivazione_osa IS NULL)
-                OR (soglia_origine = 'libreria'
+                    AND libreria_voce IS NULL AND fonte_testo IS NULL AND motivazione_osa IS NULL
+                    AND contesto_testo IS NULL)
+                OR (soglia_origine IN ('libreria', 'riferimento_osa')
                     AND libreria_voce ~ '^[A-Z]{2}-[0-9]{2}$'
                     AND fonte_testo IS NOT NULL AND char_length(fonte_testo) BETWEEN 10 AND 600
-                    AND motivazione_osa IS NULL AND tempo_max_min IS NULL
+                    AND contesto_testo IS NOT NULL AND char_length(contesto_testo) BETWEEN 10 AND 1200
+                    AND ((soglia_origine = 'libreria' AND motivazione_osa IS NULL)
+                         OR (soglia_origine = 'riferimento_osa' AND motivazione_osa IS NOT NULL
+                             AND char_length(btrim(motivazione_osa)) BETWEEN 3 AND 300
+                             AND char_length(motivazione_osa) <= 300))
+                    AND tempo_max_min IS NULL
                     AND (soglia_min IS NOT NULL OR soglia_max IS NOT NULL)
                     AND soglia_da IS NOT NULL AND soglia_il IS NOT NULL)
                 OR (soglia_origine = 'scelta_osa'
-                    AND libreria_voce IS NULL AND fonte_testo IS NULL
+                    AND libreria_voce IS NULL AND fonte_testo IS NULL AND contesto_testo IS NULL
                     AND motivazione_osa IS NOT NULL AND char_length(btrim(motivazione_osa)) BETWEEN 3 AND 300
                     AND char_length(motivazione_osa) <= 300
                     AND (soglia_min IS NOT NULL OR soglia_max IS NOT NULL OR tempo_max_min IS NOT NULL)
                     AND soglia_da IS NOT NULL AND soglia_il IS NOT NULL)),
             CONSTRAINT haccp_punto_sanificazione_ck CHECK ((tipo = 'sanificazione') = (soglia_origine = 'non_applicabile')),
+            -- che cosa si misura (P1 #876): obbligatorio con una soglia numerica, e coerente col tipo
+            CONSTRAINT haccp_punto_misura_ck CHECK (
+                ((soglia_origine IN ('libreria', 'riferimento_osa', 'scelta_osa')) = (misura IS NOT NULL))
+                AND (misura IS NULL
+                     OR (tipo IN ('frigo', 'freezer', 'ricevimento_merci') AND misura IN ('prodotto', 'aria'))
+                     OR (tipo IN ('banco_caldo', 'abbattitore') AND misura IN ('prodotto', 'cuore'))
+                     OR (tipo = 'friggitrice' AND misura = 'bagno'))),
             CONSTRAINT haccp_punto_minmax_ck CHECK (soglia_min IS NULL OR soglia_max IS NULL OR soglia_min <= soglia_max),
             CONSTRAINT haccp_punto_scala_ck CHECK ((soglia_min IS NULL OR soglia_min BETWEEN -60 AND 300)
                                                    AND (soglia_max IS NULL OR soglia_max BETWEEN -60 AND 300)),
@@ -279,6 +308,8 @@ BEGIN
             libreria_voce     TEXT,
             fonte_testo       TEXT,
             motivazione_osa   TEXT,
+            misura            TEXT,
+            contesto_testo    TEXT,
             esito             TEXT NOT NULL,
             corregge_id       BIGINT,
             motivo_correzione TEXT,
@@ -390,6 +421,29 @@ BEGIN
             CONSTRAINT haccp_controfirma_conteggi_ck CHECK (n_registrazioni >= 0 AND n_nc >= 0)
         );
 
+        -- verifica della chiusura di una non conformità (HACCP-7; revisione interna #876, P2-8):
+        -- chi verifica (verificatore o titolare, mai chi ha chiuso) e quando. Una per caso, solo
+        -- dopo la chiusura (chiave esterna verso la chiusura), solo in aggiunta.
+        CREATE TABLE haccp_nc_verifica (
+            id            BIGSERIAL,
+            locale_id     BIGINT NOT NULL,
+            nc_id         BIGINT NOT NULL,
+            membro_id     BIGINT NOT NULL,
+            verificata_il TIMESTAMPTZ NOT NULL DEFAULT now(),
+            nota          TEXT,
+            CONSTRAINT haccp_nc_verifica_pkey PRIMARY KEY (id),
+            CONSTRAINT haccp_nc_verifica_nc_uq UNIQUE (nc_id),
+            CONSTRAINT haccp_nc_verifica_locale_fk FOREIGN KEY (locale_id) REFERENCES locale (id) ON DELETE RESTRICT,
+            CONSTRAINT haccp_nc_verifica_nc_fk FOREIGN KEY (nc_id, locale_id) REFERENCES haccp_nc (id, locale_id)
+                ON DELETE RESTRICT,
+            CONSTRAINT haccp_nc_verifica_chiusura_fk FOREIGN KEY (nc_id) REFERENCES haccp_nc_chiusura (nc_id)
+                ON DELETE RESTRICT,
+            CONSTRAINT haccp_nc_verifica_membro_fk FOREIGN KEY (membro_id) REFERENCES locale_membro (id)
+                ON DELETE RESTRICT,
+            CONSTRAINT haccp_nc_verifica_nota_ck CHECK (nota IS NULL OR (char_length(btrim(nota)) BETWEEN 1 AND 300
+                                                                        AND char_length(nota) <= 300))
+        );
+
         -- 7) solo in aggiunta (A6, R12): nessuna modifica né cancellazione, anche in SQL diretto
         CREATE FUNCTION haccp_solo_aggiunta() RETURNS trigger
             LANGUAGE plpgsql
@@ -410,6 +464,7 @@ BEGIN
         AS $f$
         DECLARE
             p haccp_punto%ROWTYPE;
+            o haccp_registrazione%ROWTYPE;
         BEGIN
             IF NOT EXISTS (SELECT 1 FROM locale_membro
                             WHERE id = NEW.membro_id AND locale_id = NEW.locale_id AND stato = 'attivo'
@@ -430,19 +485,36 @@ BEGIN
                 RAISE EXCEPTION 'HACCP-T2: tipo di registrazione % non ammesso per un punto %', NEW.tipo, p.tipo
                     USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_registrazione_punto';
             END IF;
-            -- la soglia applicata è quella del punto in questo momento (copia congelata, mai inventata)
-            IF NEW.soglia_origine IS DISTINCT FROM p.soglia_origine OR NEW.soglia_min IS DISTINCT FROM p.soglia_min
-               OR NEW.soglia_max IS DISTINCT FROM p.soglia_max OR NEW.tempo_max_min IS DISTINCT FROM p.tempo_max_min
-               OR NEW.libreria_voce IS DISTINCT FROM p.libreria_voce OR NEW.fonte_testo IS DISTINCT FROM p.fonte_testo
-               OR NEW.motivazione_osa IS DISTINCT FROM p.motivazione_osa THEN
-                RAISE EXCEPTION 'HACCP-T2: la soglia della registrazione non è quella del punto'
-                    USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_registrazione_soglia';
+            IF NEW.corregge_id IS NULL THEN
+                -- la soglia applicata è quella del punto in questo momento (copia congelata, mai inventata)
+                IF NEW.soglia_origine IS DISTINCT FROM p.soglia_origine OR NEW.soglia_min IS DISTINCT FROM p.soglia_min
+                   OR NEW.soglia_max IS DISTINCT FROM p.soglia_max OR NEW.tempo_max_min IS DISTINCT FROM p.tempo_max_min
+                   OR NEW.libreria_voce IS DISTINCT FROM p.libreria_voce OR NEW.fonte_testo IS DISTINCT FROM p.fonte_testo
+                   OR NEW.motivazione_osa IS DISTINCT FROM p.motivazione_osa OR NEW.misura IS DISTINCT FROM p.misura
+                   OR NEW.contesto_testo IS DISTINCT FROM p.contesto_testo THEN
+                    RAISE EXCEPTION 'HACCP-T2: la soglia della registrazione non è quella del punto'
+                        USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_registrazione_soglia';
+                END IF;
+            ELSE
+                -- una correzione si giudica con la soglia della riga che corregge (revisione interna
+                -- #876, P2-3): un errore di battitura non cambia limite se nel frattempo il punto ha
+                -- cambiato soglia
+                SELECT * INTO o FROM haccp_registrazione WHERE id = NEW.corregge_id AND locale_id = NEW.locale_id;
+                IF NOT FOUND OR NEW.soglia_origine IS DISTINCT FROM o.soglia_origine
+                   OR NEW.soglia_min IS DISTINCT FROM o.soglia_min OR NEW.soglia_max IS DISTINCT FROM o.soglia_max
+                   OR NEW.tempo_max_min IS DISTINCT FROM o.tempo_max_min OR NEW.libreria_voce IS DISTINCT FROM o.libreria_voce
+                   OR NEW.fonte_testo IS DISTINCT FROM o.fonte_testo OR NEW.motivazione_osa IS DISTINCT FROM o.motivazione_osa
+                   OR NEW.misura IS DISTINCT FROM o.misura OR NEW.contesto_testo IS DISTINCT FROM o.contesto_testo THEN
+                    RAISE EXCEPTION 'HACCP-T2: la soglia della correzione non è quella della registrazione corretta'
+                        USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_registrazione_soglia';
+                END IF;
             END IF;
             RETURN NEW;
         END
         $f$;
 
-        -- 9) chiusure e controfirme: membro attivo del locale con il ruolo giusto
+        -- 9) chiusure, controfirme e verifiche delle chiusure: membro attivo del locale con il ruolo
+        --    giusto (le rotte fanno gli stessi controlli prima, con 403/409 puliti)
         CREATE FUNCTION haccp_membro_controlla() RETURNS trigger
             LANGUAGE plpgsql
             SET search_path = public, pg_catalog
@@ -452,12 +524,34 @@ BEGIN
         BEGIN
             ammessi := CASE TG_TABLE_NAME
                 WHEN 'haccp_nc_chiusura' THEN ARRAY['titolare_osa', 'responsabile_haccp', 'operatore']
-                WHEN 'haccp_controfirma' THEN ARRAY['titolare_osa', 'verificatore'] END;
+                WHEN 'haccp_controfirma' THEN ARRAY['titolare_osa', 'verificatore']
+                WHEN 'haccp_nc_verifica' THEN ARRAY['titolare_osa', 'verificatore'] END;
+            -- «rilasciato dopo valutazione»: solo titolare o responsabile, anche in SQL diretto (P2-5).
+            -- (IF annidati: NEW ha i campi della sua tabella, e un AND non garantisce l'ordine)
+            IF TG_TABLE_NAME = 'haccp_nc_chiusura' THEN
+                IF NEW.decisione_prodotto = 'rilasciato_dopo_valutazione' THEN
+                    ammessi := ARRAY['titolare_osa', 'responsabile_haccp'];
+                END IF;
+            END IF;
             IF ammessi IS NULL OR NOT EXISTS (
                     SELECT 1 FROM locale_membro WHERE id = NEW.membro_id AND locale_id = NEW.locale_id
                        AND stato = 'attivo' AND ruolo = ANY(ammessi)) THEN
                 RAISE EXCEPTION 'HACCP-T2: % rifiutata: non è un membro attivo del locale con il ruolo richiesto', TG_TABLE_NAME
                     USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_membro';
+            END IF;
+            -- nessuna controfirma di un giorno che non è ancora cominciato (Europe/Rome)
+            IF TG_TABLE_NAME = 'haccp_controfirma' THEN
+                IF NEW.giorno > (now() AT TIME ZONE 'Europe/Rome')::date THEN
+                    RAISE EXCEPTION 'HACCP-T2: controfirma di un giorno futuro rifiutata'
+                        USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_controfirma_giorno';
+                END IF;
+            END IF;
+            -- la chiusura la verifica una persona diversa da chi l'ha chiusa (HACCP-7)
+            IF TG_TABLE_NAME = 'haccp_nc_verifica' THEN
+                IF EXISTS (SELECT 1 FROM haccp_nc_chiusura WHERE nc_id = NEW.nc_id AND membro_id = NEW.membro_id) THEN
+                    RAISE EXCEPTION 'HACCP-T2: chi ha chiuso la non conformità non può verificarne la chiusura'
+                        USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_nc_verifica_persona';
+                END IF;
             END IF;
             RETURN NEW;
         END
@@ -500,6 +594,12 @@ BEGIN
         CREATE TRIGGER haccp_controfirma_solo_aggiunta_tg BEFORE UPDATE OR DELETE ON haccp_controfirma
             FOR EACH ROW EXECUTE FUNCTION haccp_solo_aggiunta();
         CREATE TRIGGER haccp_controfirma_no_truncate_tg BEFORE TRUNCATE ON haccp_controfirma
+            FOR EACH STATEMENT EXECUTE FUNCTION haccp_solo_aggiunta();
+        CREATE TRIGGER haccp_nc_verifica_controlla_tg BEFORE INSERT ON haccp_nc_verifica
+            FOR EACH ROW EXECUTE FUNCTION haccp_membro_controlla();
+        CREATE TRIGGER haccp_nc_verifica_solo_aggiunta_tg BEFORE UPDATE OR DELETE ON haccp_nc_verifica
+            FOR EACH ROW EXECUTE FUNCTION haccp_solo_aggiunta();
+        CREATE TRIGGER haccp_nc_verifica_no_truncate_tg BEFORE TRUNCATE ON haccp_nc_verifica
             FOR EACH STATEMENT EXECUTE FUNCTION haccp_solo_aggiunta();
     ELSE
         -- già presenti: devono essere tabelle vere (relkind 'r')
@@ -559,20 +659,20 @@ BEGIN
             trovato, atteso;
     END IF;
 
-    IF n_presenti = 5 THEN
-        RAISE NOTICE 'HACCP-T2 GIÀ PRESENTE: le 5 tabelle (con trigger e funzioni attesi) esistono con la struttura attesa. Nessuna modifica.';
+    IF n_presenti = 6 THEN
+        RAISE NOTICE 'HACCP-T2 GIÀ PRESENTE: le 6 tabelle (con trigger e funzioni attesi) esistono con la struttura attesa. Nessuna modifica.';
         RETURN;
     END IF;
 
     -- 12) tabelle appena create: vuote
     SELECT (SELECT count(*) FROM haccp_punto) + (SELECT count(*) FROM haccp_registrazione)
          + (SELECT count(*) FROM haccp_nc) + (SELECT count(*) FROM haccp_nc_chiusura)
-         + (SELECT count(*) FROM haccp_controfirma) INTO n_righe;
+         + (SELECT count(*) FROM haccp_controfirma) + (SELECT count(*) FROM haccp_nc_verifica) INTO n_righe;
     IF n_righe <> 0 THEN
         RAISE EXCEPTION 'HACCP-T2: verifica fallita, righe inattese (%) nelle tabelle nuove. Annullato.', n_righe;
     END IF;
 
-    RAISE NOTICE 'HACCP-T2 ok: create haccp_punto, haccp_registrazione, haccp_nc, haccp_nc_chiusura, haccp_controfirma (vuote), 5 funzioni e i loro trigger (struttura %).', trovato;
+    RAISE NOTICE 'HACCP-T2 ok: create haccp_punto, haccp_registrazione, haccp_nc, haccp_nc_chiusura, haccp_controfirma, haccp_nc_verifica (vuote), 5 funzioni e i loro trigger (struttura %).', trovato;
 END
 $$;
 
@@ -580,5 +680,6 @@ $$;
 SELECT table_name, count(*) AS colonne
   FROM information_schema.columns
  WHERE table_schema = 'public'
-   AND table_name IN ('haccp_punto', 'haccp_registrazione', 'haccp_nc', 'haccp_nc_chiusura', 'haccp_controfirma')
+   AND table_name IN ('haccp_punto', 'haccp_registrazione', 'haccp_nc', 'haccp_nc_chiusura', 'haccp_controfirma',
+                     'haccp_nc_verifica')
  GROUP BY table_name ORDER BY table_name;

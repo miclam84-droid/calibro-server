@@ -23,7 +23,8 @@ ATTESI = set(TABELLE) | {
     "haccp_registrazione_pkey", "haccp_registrazione_id_locale_uq", "haccp_registrazione_id_locale_punto_uq",
     "haccp_registrazione_chiave_uq", "haccp_registrazione_corregge_uq", "haccp_registrazione_giorno_ix",
     "haccp_nc_pkey", "haccp_nc_id_locale_uq", "haccp_nc_registrazione_uq", "haccp_nc_locale_ix",
-    "haccp_nc_chiusura_pkey", "haccp_nc_chiusura_nc_uq", "haccp_controfirma_pkey", "haccp_controfirma_uq"}
+    "haccp_nc_chiusura_pkey", "haccp_nc_chiusura_nc_uq", "haccp_controfirma_pkey", "haccp_controfirma_uq",
+    "haccp_nc_verifica_id_seq", "haccp_nc_verifica_pkey", "haccp_nc_verifica_nc_uq"}
 
 
 def _relazioni(voci):
@@ -163,7 +164,7 @@ def test_dryrun_una_sola_select_in_sola_lettura(t1):
     righe = {r[0]: (r[1], r[2]) for r in cur.fetchall()}
     c.rollback()
     c.close()
-    assert righe["esito"] == (True, "crea (le 5 tabelle mancano, nessun omonimo)")
+    assert righe["esito"] == (True, "crea (le 6 tabelle mancano, nessun omonimo)")
     assert catalogo(t1) == prima
     assert psycopg2 is not None
 
@@ -255,7 +256,7 @@ def test_testi_dei_file():
         assert not re.search(r"\bCASCADE\b", codice)
     annulla = open(SQL_ANNULLA, encoding="utf-8").read()
     codice_annulla = "\n".join(r for r in annulla.splitlines() if not r.lstrip().startswith("--"))
-    assert "IF EXISTS" not in codice_annulla and codice_annulla.count("RESTRICT;") == 10
+    assert "IF EXISTS" not in codice_annulla and codice_annulla.count("RESTRICT;") == 11
     comando = open(SQL_COMANDO, encoding="utf-8").read()
     codice = "\n".join(r for r in comando.splitlines() if not r.lstrip().startswith("--"))
     assert codice.count("DO $$") == 1
@@ -275,21 +276,22 @@ def _dati_minimi(nuova):
     for lid, uid, ruolo in [(1, 1, "titolare_osa"), (1, 2, "operatore"), (1, 3, "consulente_lettura"),
                             (2, 4, "titolare_osa"), (1, 5, "verificatore")]:
         sql(nuova, "INSERT INTO locale_membro (locale_id, user_id, ruolo) VALUES (%s, %s, %s)", (lid, uid, ruolo))
-    _, _, fonte = LIB.soglia_da_voce("frigo", "CF-03")
+    s03 = LIB.soglia_da_voce("frigo", "CF-03", tipo_attivita="bar")
     sql(nuova, "INSERT INTO haccp_punto (locale_id, tipo, nome, frequenza, soglia_origine, soglia_max, libreria_voce, "
-               "fonte_testo, soglia_da, soglia_il, creato_da) VALUES (1, 'frigo', 'Frigo', 'ogni_giorno', 'libreria', 4.0, "
-               "'CF-03', %s, 1, now(), 1)", (fonte,))
-    return fonte
+               "fonte_testo, misura, contesto_testo, soglia_da, soglia_il, creato_da) VALUES (1, 'frigo', 'Frigo', "
+               "'ogni_giorno', 'libreria', 4.0, 'CF-03', %s, 'prodotto', %s, 1, now(), 1)", (s03["fonte"], s03["contesto"]))
+    return s03["fonte"]
 
 
 _N = itertools.count(1)
 
 
 def _ins(nuova, valore, membro=2, esito=None, locale=1, punto=1, **extra):
-    _, _, fonte = LIB.soglia_da_voce("frigo", "CF-03")
+    s03 = LIB.soglia_da_voce("frigo", "CF-03", tipo_attivita="bar")
     es = esito or RH.esito("temperatura", Decimal(str(valore)), None, None, None, Decimal("4.0"), None)
     campi = {"locale_id": locale, "punto_id": punto, "membro_id": membro, "tipo": "temperatura", "valore": valore,
-             "soglia_origine": "libreria", "soglia_max": 4.0, "libreria_voce": "CF-03", "fonte_testo": fonte,
+             "soglia_origine": "libreria", "soglia_max": 4.0, "libreria_voce": "CF-03", "fonte_testo": s03["fonte"],
+             "misura": "prodotto", "contesto_testo": s03["contesto"],
              "esito": es, "chiave": "chiave-sql-diretto-%06d" % next(_N)}
     campi.update(extra)
     cols = ", ".join(campi)
@@ -305,6 +307,7 @@ def test_solo_aggiunta_anche_in_sql_diretto(t2):
             "quantita) VALUES (1, 1, 2, 'spostato in altro frigo', 'bloccato', '2 kg')")
     sql(t2, "INSERT INTO haccp_controfirma (locale_id, giorno, membro_id, impronta, n_registrazioni, n_nc) "
             "VALUES (1, current_date, 5, %s, 1, 1)", ("c" * 64,))
+    sql(t2, "INSERT INTO haccp_nc_verifica (locale_id, nc_id, membro_id) VALUES (1, 1, 5)")
     prima = {t: sql(t2, "SELECT md5(string_agg(x::text, ',' ORDER BY x.id)) FROM %s x" % t) for t in SOLO_AGGIUNTA}
     for t in SOLO_AGGIUNTA:
         for istr in ("UPDATE %s SET id = id" % t, "DELETE FROM %s" % t, "TRUNCATE %s CASCADE" % t):

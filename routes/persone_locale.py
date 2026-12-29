@@ -96,6 +96,7 @@ LIMITI = {
     "crea": (10, 86400),      # locali creati, per account
     "invita": (30, 86400),    # inviti, per locale (consumato solo dopo il controllo di ruolo)
     "accetta": (10, 900),     # tentativi di accettare un invito, per account (anche quelli falliti)
+    "esporta": (30, 3600),    # HACCP T2: PDF/CSV del registro, per LOCALE (revisione interna #876, P2-6)
 }
 
 ATTIVA_EMAIL_INVITI = "HACCP_INVITI_EMAIL"   # interruttore: invio vero solo con valore "1" (spento di default)

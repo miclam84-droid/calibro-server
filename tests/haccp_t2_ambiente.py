@@ -13,8 +13,9 @@ from haccp_t1_ambiente import (RADICE, SQL_COMANDO as SQL_T1, catalogo, esegui_f
 SQL_COMANDO = os.path.join(RADICE, "sql", "haccp_t2_registri.sql")
 SQL_DRYRUN = os.path.join(RADICE, "sql", "haccp_t2_registri_DRYRUN.sql")
 SQL_ANNULLA = os.path.join(RADICE, "sql", "haccp_t2_registri_ANNULLA.sql")
-TABELLE = ("haccp_punto", "haccp_registrazione", "haccp_nc", "haccp_nc_chiusura", "haccp_controfirma")
-SOLO_AGGIUNTA = ("haccp_registrazione", "haccp_nc", "haccp_nc_chiusura", "haccp_controfirma")
+TABELLE = ("haccp_punto", "haccp_registrazione", "haccp_nc", "haccp_nc_chiusura", "haccp_controfirma",
+           "haccp_nc_verifica")
+SOLO_AGGIUNTA = ("haccp_registrazione", "haccp_nc", "haccp_nc_chiusura", "haccp_controfirma", "haccp_nc_verifica")
 FUNZIONI = ("haccp_esito", "haccp_solo_aggiunta", "haccp_registrazione_controlla", "haccp_membro_controlla",
             "haccp_nc_apri")
 
@@ -39,7 +40,7 @@ def svuota(nuova):
     c = nuova()
     cur = c.cursor()
     cur.execute("SET session_replication_role = replica")
-    cur.execute("TRUNCATE haccp_controfirma, haccp_nc_chiusura, haccp_nc, haccp_registrazione, haccp_punto, "
+    cur.execute("TRUNCATE haccp_nc_verifica, haccp_controfirma, haccp_nc_chiusura, haccp_nc, haccp_registrazione, haccp_punto, "
                 "locale_limiti, locale_membro, locale_invito, locale, sessioni, utenti RESTART IDENTITY CASCADE")
     c.commit()
     c.close()
