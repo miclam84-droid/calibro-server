@@ -95,6 +95,16 @@ def _riff(tipo, d):
     return tipo + struct.pack("<I", len(d)) + d + (b"\0" if len(d) & 1 else b"")
 
 
+# Tetti scritti come numeri (non letti da PF): un mutante che alza un tetto a 10**9 deve dare FAILED, non costruire
+# 10**9 voci o chunk ed esaurire la RAM. I valori di PF si controllano a parte (test_tetti_dichiarati).
+VOCI, BYTE_EXIF, PHOTOSHOP, COMPRESSI, CHUNK_WEBP = 256, 65_535, 4, 64, 10_000
+
+
+def test_tetti_dichiarati():
+    assert (PF.MAX_VOCI_IFD_EXIF, PF.MAX_BYTE_EXIF, PF.MAX_SEGMENTI_PHOTOSHOP_JPEG, PF.MAX_CHUNK_COMPRESSI_PNG,
+            PF.MAX_CHUNK_WEBP, PF.MAX_DECOMPRESSI_PNG) == (VOCI, BYTE_EXIF, PHOTOSHOP, COMPRESSI, CHUNK_WEBP, 4 << 20)
+
+
 def _rifiutata(dati):
     with pytest.raises(PF.FotoNonValida) as e:
         PF.controlla_byte(dati)
@@ -120,8 +130,8 @@ def test_al_massimo_256_voci_nel_primo_ifd(contenitore):
         return {"jpeg": lambda: _jpeg_con_app(_app(0xE1, b"Exif\0\0" + t)),
                 "png": lambda: _png_con(_ck(b"eXIf", t)),
                 "webp": lambda: _webp_con(_riff(b"EXIF", t))}[contenitore]()
-    PF.controlla_byte(con(PF.MAX_VOCI_IFD_EXIF))
-    assert _rifiutata(con(PF.MAX_VOCI_IFD_EXIF + 1)) == "non_supportata"
+    PF.controlla_byte(con(VOCI))
+    assert _rifiutata(con(VOCI + 1)) == "non_supportata"
 
 
 @pytest.mark.parametrize("contenitore", ["jpeg", "png", "webp"])
@@ -141,10 +151,10 @@ def test_dati_delle_voci_sovrapposti_rifiutati(contenitore):
 
 @pytest.mark.parametrize("contenitore", ["png", "webp"])
 def test_blocco_exif_oltre_64_kib_rifiutato(contenitore):
-    t = _tiff([], PF.MAX_BYTE_EXIF + 1)
+    t = _tiff([], BYTE_EXIF + 1)
     dati = _png_con(_ck(b"eXIf", t)) if contenitore == "png" else _webp_con(_riff(b"EXIF", t))
     assert _rifiutata(dati) == "non_supportata"
-    t = _tiff([], PF.MAX_BYTE_EXIF)
+    t = _tiff([], BYTE_EXIF)
     PF.controlla_byte(_png_con(_ck(b"eXIf", t)) if contenitore == "png" else _webp_con(_riff(b"EXIF", t)))
 
 
@@ -160,8 +170,8 @@ def test_mpf_e_photoshop_del_jpeg_limitati():
     piccolo = _app(0xE2, b"MPF\0" + _tiff([], orient=1))
     assert _rifiutata(_jpeg_con_app(piccolo, piccolo)) == "non_supportata"
     ps = _app(0xED, b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0\0\0\0\0" * 5000)
-    PF.controlla_byte(_jpeg_con_app(*[ps] * PF.MAX_SEGMENTI_PHOTOSHOP_JPEG))
-    assert _rifiutata(_jpeg_con_app(*[ps] * (PF.MAX_SEGMENTI_PHOTOSHOP_JPEG + 1))) == "non_supportata"
+    PF.controlla_byte(_jpeg_con_app(*[ps] * PHOTOSHOP))
+    assert _rifiutata(_jpeg_con_app(*[ps] * (PHOTOSHOP + 1))) == "non_supportata"
 
 
 def test_foto_vere_coi_loro_metadati_passano():
@@ -192,8 +202,8 @@ def _itxt(chiave, testo, compresso=True):
                          ids=["zTXt", "iTXt"])
 def test_png_testi_compressi_contati(fa):
     """D2: zTXt e iTXt contano come l'iCCP (tetto MAX_CHUNK_COMPRESSI_PNG)."""
-    PF.controlla_byte(_png_con(*[fa(i) for i in range(PF.MAX_CHUNK_COMPRESSI_PNG)]))
-    assert _rifiutata(_png_con(*[fa(i) for i in range(PF.MAX_CHUNK_COMPRESSI_PNG + 1)])) == "non_supportata"
+    PF.controlla_byte(_png_con(*[fa(i) for i in range(COMPRESSI)]))
+    assert _rifiutata(_png_con(*[fa(i) for i in range(COMPRESSI + 1)])) == "non_supportata"
 
 
 @pytest.mark.parametrize("tipo", [b"zTXt", b"iTXt", b"iCCP"])
@@ -215,7 +225,7 @@ def test_png_bomba_compressa_fermata_senza_decomprimerla(tipo, monkeypatch):
             return out
     monkeypatch.setattr(PF.zlib, "decompressobj", Spia)
     assert _rifiutata(_png_con(_ck(tipo, contenuto))) == "non_supportata"
-    assert viste and max(viste) <= PF.MAX_DECOMPRESSI_PNG + 1
+    assert viste and max(viste) <= (4 << 20) + 1
 
 
 def test_png_compressi_limitati_anche_nella_somma():
@@ -255,7 +265,7 @@ def test_webp_riempimento_dei_chunk_dispari_contato():
     """D1: dopo un chunk di lunghezza dispari c'è un byte di riempimento. Ignorarlo disallinea il conto e nasconde
     sia il troppo di chunk sia un EXIF ostile che li segue."""
     dispari = _riff(b"ZZZZ", b"x")                                  # 8 + 1 + 1 di riempimento
-    assert _rifiutata(_webp_con(*[dispari] * PF.MAX_CHUNK_WEBP)) == "non_supportata"
+    assert _rifiutata(_webp_con(*[dispari] * CHUNK_WEBP)) == "non_supportata"
     assert _rifiutata(_webp_con(dispari, _riff(b"EXIF", _bomba_voci(300, 60_000)))) == "non_supportata"
     PF.controlla_byte(_webp_con(dispari, _riff(b"EXIF", _tiff([], orient=1))))
 
@@ -355,23 +365,26 @@ def _scrive_exif(b):
     return b"Exif\0\0" in b or b"eXIf" in b
 
 
-@pytest.mark.parametrize("orient, dim, angolo", [(3, (200, 100), (194, 94)), (6, (100, 200), (94, 5)),
-                                                 (8, (100, 200), (5, 194))])
+@pytest.mark.parametrize("orient, verticale, angolo", [(3, False, "id"), (6, True, "sd"), (8, True, "is")])
 @pytest.mark.parametrize("fa", [
     lambda im, t: _salva(im, "JPEG", exif=b"Exif\0\0" + t),
     lambda im, t: _salva(im, "WEBP", exif=b"Exif\0\0" + t),
     lambda im, t: _png_con(_ck(b"eXIf", t), base=_salva(im, "PNG")),
     lambda im, t: _png_con(_ck(b"eXIf", t), base=_salva(im, "PNG"), dopo=True),        # eXIf DOPO i dati
+    lambda im, t: _png_con(_ck(b"eXIf", t), base=_salva(im.resize((2000, 1000)), "PNG"), dopo=True),
     lambda im, t: _png_con(_ztxt(b"Raw profile type exif", _profilo_grezzo(t)), base=_salva(im, "PNG")),
-], ids=["jpeg", "webp", "png_eXIf", "png_eXIf_dopo_i_dati", "png_raw_profile"])
-def test_orientamento_applicato_e_nessun_exif_all_uscita(fa, orient, dim, angolo):
+], ids=["jpeg", "webp", "png_eXIf", "png_eXIf_dopo_i_dati", "png_grande_eXIf_dopo_i_dati", "png_raw_profile"])
+def test_orientamento_applicato_e_nessun_exif_all_uscita(fa, orient, verticale, angolo):
     """L'angolo rosso (in alto a sinistra nei pixel salvati) finisce dove lo mette l'orientamento: 6 = in alto a
-    destra, 8 = in basso a sinistra, 3 = in basso a destra. Little e big-endian (II, MM)."""
+    destra, 8 = in basso a sinistra, 3 = in basso a destra. Little e big-endian (II, MM). Il PNG grande passa dalla
+    ricompressione: l'eXIf dopo i dati si legge dopo load()."""
     im = _rossa_in_alto_a_sinistra((200, 100))
     for e in ("<", ">"):
         out, mt = PF.prepara_foto(fa(im, _tiff([(0x010F, 2, 4, 0x00707041)], e=e, orient=orient)))
-        assert _apri(out).size == dim, (orient, e)
-        assert _angolo_rosso(out) == [angolo], (orient, e, _angolo_rosso(out))
+        w, h = _apri(out).size
+        assert (h > w) == verticale, (orient, e, w, h)
+        atteso = {"sd": (w - 6, 5), "is": (5, h - 6), "id": (w - 6, h - 6)}[angolo]
+        assert _angolo_rosso(out) == [atteso], (orient, e, _angolo_rosso(out))
         assert not _scrive_exif(out), mt
 
 

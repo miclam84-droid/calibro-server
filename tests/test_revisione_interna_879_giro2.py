@@ -655,6 +655,9 @@ def test_vision_bomba_400_onesto_senza_consumare_il_limite(manda_con_db, monkeyp
 def test_decodifica_oltre_il_tempo_interrotta(monkeypatch):
     """Difesa in profondità: il tempo si controlla a ogni blocco letto da Pillow. Scadenza già passata → nessuna
     decodifica; scadenza breve su una bomba ammessa a forza (tetto di scansioni tolto) → interrotta DURANTE load()."""
+    # quinto giro: anche la ricompressione controlla la scadenza; qui il tempo va fermato PRIMA (durante le letture
+    # di Pillow), quindi la ricompressione non deve mai essere raggiunta (mutante C3: lettore senza orologio).
+    monkeypatch.setattr(PF, "_ricomprimi", lambda *a, **k: pytest.fail("decodifica finita: andava interrotta prima"))
     monkeypatch.setattr(PF, "TEMPO_MAX_DECODIFICA", -1.0, raising=False)
     with pytest.raises(PF.FotoNonValida) as e:
         PF.prepara_foto(_salva(Image.new("RGB", (3000, 2000), (5, 6, 7)), "JPEG"))
@@ -1076,6 +1079,7 @@ def test_tetto_di_tempo_della_decodifica_e_10_secondi(monkeypatch, trascorsi, in
     monkeypatch.setattr(PF, "time", _Orologio(1000.0, 1000.0 + trascorsi))
     dati = _salva(Image.new("RGB", (3000, 2000), (5, 6, 7)), "JPEG")
     if interrotta:
+        monkeypatch.setattr(PF, "_ricomprimi", lambda *a, **k: pytest.fail("interrotta solo alla ricompressione"))
         with pytest.raises(PF.FotoNonValida) as e:
             PF.prepara_foto(dati)
         assert e.value.codice == "non_supportata"
