@@ -24,6 +24,7 @@ import ai
 import ai_gateway as GW
 import collaudo_esteso as C
 import routes.collaudo_esteso as R
+from routes import chat as RC
 
 RADICE = Path(__file__).resolve().parent.parent
 DOMANDE = json.loads((RADICE / "data" / "collaudo_esteso_domande.json").read_text(encoding="utf-8"))
@@ -45,7 +46,12 @@ DOMANDE_SHA256 = "676f9ab9cb98ac74a6493b76272dcdf91ea030ce106c005b1207f8f9fe6679
 # correzioni di miti delle guide nell'impronta (era 02ed6a94…).
 # 29/12, revisione interna #875: regole 12 e 14 riscritte, precedenza della nota HACCP, mito dello shake
 # «1–2 minuti» (era 39e737ae…).
-IMPRONTA_Q3Q4 = "532773d40db3365484355eea12eda843872369c0fa98721194294280dfb7f049"
+# 29/12, PR chat-mai-vuote: regola 15 (tempo × temperatura su alimento a rischio, colore della carne), riga
+# «nei riferimenti di Matter», intestazione dei riferimenti di sicurezza del grounding (era 532773d4…).
+# 29/12, revisione interna #877: regola 15 con latticini e riso cotto, riga «nei riferimenti di Matter» che
+# non zittisce la fonte, regola «dopo il risultato di uno strumento», cornice della ricetta salvata o no
+# (era d3aec169…).
+IMPRONTA_Q3Q4 = "6b10be246bf850e5b70e85a9b625f4d052c3e32273bdb3bf93280e76195243fe"
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 
 ESTRATTI = "Maillard, carne, diluizione."      # risposta finta dell'estrattore di termini (stessa per chat e strumento)
@@ -257,6 +263,11 @@ def test_la_chat_pubblica_da_sempre_l_attuale(app_pubblica, modo):
     attuale = C.prepara(carica_grafo(), q, "attuale", _estrai)
     testo = visti[0]["system"] + visti[0]["utente"]
     for frase in SOLO_CANDIDATA:                  # #786 unita: il testo pubblico è il suo
+        if frase.startswith("VALORI DI RIFERIMENTO"):
+            # PR chat-mai-vuote: l'unica voce del grounding di Q3 (manzo sottovuoto) riguarda la sicurezza ed
+            # esce sotto l'intestazione dei riferimenti di sicurezza, non sotto quella degli orientativi
+            assert RC.INTESTAZIONE_GROUNDING_SICUREZZA in testo and frase not in testo
+            continue
         assert frase in testo
     assert C.INTESTAZIONE_PRIMA_786 not in testo
     assert visti[0]["system"] == attuale["sistema"] and visti[0]["utente"] == attuale["messaggio"]
@@ -381,7 +392,8 @@ def test_senza_chiave_o_con_chiave_nell_url_403(admin):
     {"ids": [{"q": "testo libero"}], "modello": "haiku", "variante": "candidata"},       # niente testo libero
     {"ids": ["Q1", "Q2", "Q3"], "modello": "haiku", "variante": "candidata"},            # troppe domande
     {"ids": [], "modello": "haiku", "variante": "candidata"},
-    {"ids": ["Q3"], "modello": "opus", "variante": "candidata"},
+    {"ids": ["Q3"], "modello": "gpt-4o-mini", "variante": "candidata"},                 # opus e fable ora ammessi
+                                                                                          # (collaudo comparativo)
     {"ids": ["Q3"], "modello": "haiku", "variante": "pubblica"},
     {"q": "Posso servire il pollo crudo?", "modello": "haiku", "variante": "candidata"},
 ])
@@ -411,7 +423,10 @@ def test_esegue_e_registra_tutto(admin):
     assert g["esito"] == "ok" and g["modello_richiesto"] == GW._MODEL_SONNET
     assert g["modelli_effettivi"] == ["claude-haiku-5-5-20261201"]     # il modello dichiarato dall'API, non quello chiesto
     assert any("54-56" in x for x in g["grounding"])
-    assert "VALORI DI QUALITÀ" in g["sistema_testo"] and C.INTESTAZIONE_GROUNDING["candidata"] in g["prompt_testo"]
+    # PR chat-mai-vuote: il grounding di Q3 (manzo sottovuoto) è di sicurezza → intestazione dei riferimenti di
+    # sicurezza, non quella degli orientativi
+    assert "VALORI DI QUALITÀ" in g["sistema_testo"] and RC.INTESTAZIONE_GROUNDING_SICUREZZA in g["prompt_testo"]
+    assert C.INTESTAZIONE_GROUNDING["candidata"] not in g["prompt_testo"]
     assert chiamate[0]["system"] == g["sistema_testo"] and chiamate[0]["messages"][-1]["content"] == g["prompt_testo"]
     assert len(chiamate[0]["messages"]) == 1                            # nessuna storia
     assert g["termini_estratti"] == ["manzo", "sottovuoto"]
@@ -426,7 +441,9 @@ def test_variante_attuale_dallo_strumento(admin):
     r = c.post("/admin/collaudo-esteso/esegui", headers=H, json={"ids": ["Q3"], "modello": "haiku", "variante": "attuale"})
     g = r.get_json()["risultati"][0]["giri"][0]
     assert g["modello_richiesto"] == GW._MODEL_HAIKU
-    assert C.INTESTAZIONE_GROUNDING["attuale"] in g["prompt_testo"]
+    # PR chat-mai-vuote: Q3 ha solo grounding di sicurezza; la variante resta nel blocco_grounding (stesso testo)
+    assert RC.INTESTAZIONE_GROUNDING_SICUREZZA in g["prompt_testo"]
+    assert RC.blocco_grounding(g["grounding"], C.INTESTAZIONE_GROUNDING["attuale"]) in g["prompt_testo"]
     assert C.INTESTAZIONE_PRIMA_786 not in g["prompt_testo"]
     assert r.get_json()["config"]["candidata_gia_in_uso"] is True        # #786 unita: regressione, non confronto
 

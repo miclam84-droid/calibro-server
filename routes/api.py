@@ -5426,63 +5426,33 @@ def assistente_galileo():
         di_dominio = any(k in dom_l for k in ["impasto","lievit","fermentaz","maillard","emulsion","coagula",
                          "temperatura di","ph ","brix","abbatt","haccp","conservazione","cottura sottovuoto",
                          "ganache","carbonara","besciamella","perche la","perche il","come mai la"])
-        # serve la WEB SEARCH? (info aggiornate: prezzi, oggi, notizie, meteo, eventi...)
-        serve_web = any(k in dom_l for k in ["prezzo","prezzi","quanto costa","costo","oggi","adesso","ora ",
-                         "news","notizi","meteo","tempo a","aggiornat","ultim","2025","2026","quotazion",
-                         "cerca","trova online","sul web","in questo momento","attuale","stasera","domani","orari"])
-        key = os.environ.get("OPENAI_API_KEY", "")
         sys_prompt = ("Sei l'Assistente Galileo, un assistente generalista utile, completo e onesto, "
                       "incluso in un'app professionale per la ristorazione. "
                       "Rispondi su QUALSIASI argomento, con la stessa cura di un buon assistente AI: "
                       "spiegazioni complete quando servono, codice quando richiesto (anche articolato), "
                       "passaggi ed esempi. Non puoi generare immagini o file: se te li chiedono, dillo con garbo "
-                      "e offri un'alternativa testuale. Sii diretto e vai al punto, senza divagare.")
+                      "e offri un'alternativa testuale. Non hai accesso al web: per prezzi, notizie, meteo o "
+                      "altri dati di oggi dillo in una frase, senza inventarli. "
+                      "Sii diretto e vai al punto, senza divagare.")
+        # Decisione del titolare (29/12 14:40): nessun testo per l'utente da GPT. Prima: GPT-4o-mini, e per le
+        # domande «di oggi» la ricerca web di OpenAI. Ora: ordine unico della chat, solo Anthropic — Haiku
+        # (assistente senza piano), poi Sonnet (ai_gateway.route_chat), poi l'errore onesto col codice; la
+        # ricerca web è spenta (con Claude: passo separato, dopo un collaudo). La spesa la registra il gateway
+        # (ai_usage_log), e l'avviso al titolare se nessun modello risponde.
+        import ai_gateway as _GW
         usato_web = False
-        _tin = 0; _tout = 0
-        if serve_web:
-            # WEB SEARCH via OpenAI Responses API (tool web_search) - Galileo conosce il presente (#231)
-            try:
-                _ctx = ("Conversazione precedente:\n" + "\n".join(f"{_m['role']}: {_m['content']}" for _m in _st) + "\n\n") if _st else ""
-                _inp = sys_prompt + chr(10)+chr(10) + _ctx + "Domanda dell'utente (rispondi in italiano, conciso, coi dati trovati sul web): " + domanda
-                rpayload = {"model": "gpt-4o-mini", "tools": [{"type": "web_search_preview"}], "input": _inp}
-                rreq = ur.Request("https://api.openai.com/v1/responses", data=json.dumps(rpayload).encode(),
-                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-                rrr = ur.urlopen(rreq, timeout=45); ddd = json.loads(rrr.read().decode())
-                # estraggo il testo dalla risposta Responses
-                risposta = ""
-                for item in ddd.get("output", []):
-                    if item.get("type") == "message":
-                        for ct in item.get("content", []):
-                            if ct.get("type") == "output_text": risposta += ct.get("text", "")
-                if not risposta: risposta = ddd.get("output_text", "")
-                _u = ddd.get("usage", {})
-                token_reali = _u.get("total_tokens", stima+300)
-                _tin = _u.get("prompt_tokens", 0) or _u.get("input_tokens", 0)
-                _tout = _u.get("completion_tokens", 0) or _u.get("output_tokens", 0)
-                usato_web = bool(risposta)
-            except Exception:
-                usato_web = False
-        if not usato_web:
-            payload = {"model": "gpt-4o-mini", "max_tokens": 1500,
-                       "messages": [{"role": "system", "content": sys_prompt}] + _st + [{"role": "user", "content": domanda}]}
-            req = ur.Request("https://api.openai.com/v1/chat/completions", data=json.dumps(payload).encode(),
-                             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-            rr = ur.urlopen(req, timeout=40); dd = json.loads(rr.read().decode())
-            risposta = dd["choices"][0]["message"]["content"]
-            _u = dd.get("usage", {})
-            token_reali = _u.get("total_tokens", stima)
-            _tin = _u.get("prompt_tokens", 0)
-            _tout = _u.get("completion_tokens", 0)
-        # tracciabilita costi: registra la spesa dell'Assistente anche nel registro unico del gateway
-        # (ai_usage_log), altrimenti e' invisibile a /admin/costi e al pannello unico (oss.metriche).
+        _esito_g = {}
         try:
-            import ai_gateway as _GW
-            if not (_tin or _tout):
-                _tin = int(token_reali or 0)
-            _GW._log("openai", "gpt-4o-mini", "assistente_galileo", 0,
-                     tokens_in=int(_tin or 0), tokens_out=int(_tout or 0))
+            risposta = _GW.route_chat(domanda, history=_st, modello=_GW._MODEL_HAIKU, sistema=sys_prompt,
+                                      esito=_esito_g)
         except Exception:
-            pass
+            risposta = None
+        if _GW.testo_senza_contenuto(risposta):
+            from routes.chat import messaggio_onesto_senza_risposta
+            cur.close()
+            _d = messaggio_onesto_senza_risposta(_esito_g, "it", "/v1/assistente/galileo: nessuna risposta AI")
+            return jsonify({"errore": _d["codice"], **_d, "energia": energia, "autorizzato": True}), 503
+        token_reali = stima
         cur.execute("""INSERT INTO assistente_uso (account,giorno,token_usati) VALUES (%s,%s,%s)
                        ON CONFLICT (account,giorno) DO UPDATE SET token_usati=assistente_uso.token_usati+%s""",
                     (account, oggi, token_reali, token_reali))
@@ -6099,7 +6069,7 @@ def diagnosi_interattiva():
         for _disc, _parole in _MAP:
             if any(_p in _sl for _p in _parole):
                 disciplina = _disc; break
-    key = os.environ.get("OPENAI_API_KEY","")
+    key = os.environ.get("ANTHROPIC_API_KEY","")   # arricchimento AI: Haiku → Sonnet (mai GPT)
     from db import _get_conn, _release_conn
     conn = None
     try:
@@ -6149,7 +6119,6 @@ def diagnosi_interattiva():
         except Exception as _ff_err:
             print(f"[API diagnosi] match fenomeno sorgentato fallito: {_ff_err}", flush=True)
         if key:
-            import urllib.request as ur
             _disc_txt = f"disciplina: {disciplina}" if disciplina else "disciplina: da dedurre dal sintomo"
             _vincolo = (f"IMPORTANTE: il sintomo appartiene alla disciplina '{disciplina}'. Resta RIGOROSAMENTE in "
                         f"questo dominio: cause, fenomeno e correzioni devono essere pertinenti a {disciplina}, "
@@ -6174,9 +6143,12 @@ def diagnosi_interattiva():
                  f'"sensori_da_controllare":[{{"sensore":"vista/tatto/olfatto","domanda":"cosa osservare"}}]}}. '
                  f"2-4 cause ordinate per probabilita. Patch concrete come al banco. SOLO JSON.")
             try:
-                pl={"model":"gpt-4o-mini","max_tokens":700,"temperature":0.3,"messages":[{"role":"system","content":sys},{"role":"user","content":"Diagnosi."}]}
-                rq=ur.Request("https://api.openai.com/v1/chat/completions",data=json.dumps(pl).encode(),headers={"Authorization":f"Bearer {key}","Content-Type":"application/json"})
-                tx=json.loads(ur.urlopen(rq,timeout=40).read().decode())["choices"][0]["message"]["content"]
+                # Decisione del titolare (29/12 14:40): niente GPT per i testi che l'utente vede. Haiku → Sonnet
+                # (ai_gateway.route_fast); se nessuno risponde, restano le cause del patrimonio (sotto).
+                # tempo_totale = l'attesa che la pagina Causa dichiara («fino a 40 secondi», ATTESA_MAX_S):
+                # due modelli, ma in tutto non oltre i 40 s di prima.
+                import ai_gateway as _GWd
+                tx = _GWd.route_fast(sys + "\n\nDiagnosi.", max_tokens=700, tempo_totale=40) or ""
                 import re as _re
                 m=_re.search(r'\{.*\}',tx,_re.DOTALL)
                 if m: risultato.update(json.loads(m.group(0)))
@@ -6293,7 +6265,7 @@ def composer_simula():
     _bloccata = limite_ai_rotta("composer")
     if _bloccata is not None:
         return _bloccata
-    key = os.environ.get("OPENAI_API_KEY","")
+    key = os.environ.get("ANTHROPIC_API_KEY","")   # simulazione AI: Haiku → Sonnet (mai GPT)
     from db import _get_conn, _release_conn
     conn = None
     try:
@@ -6318,7 +6290,6 @@ def composer_simula():
         risultato = {"variabile":variabile,"da":da_valore,"a":a_valore,"nome_preparazione":nome_prep,
                      "effetti_timeline":[],"fenomeni_attivati":[],"avvertimenti":[],"profilo_risultante":""}
         if key:
-            import urllib.request as ur
             caus_ctx = json.dumps(fenomeni_ctx[:3],ensure_ascii=False) if fenomeni_ctx else "usa la scienza generale"
             sys=(f"Esperto simulazione culinaria. Preparazione: {nome_prep or 'generica'}. "
                  f"CAMBIO: {variabile} da {da_valore} a {a_valore}. Causalita dei fenomeni: {caus_ctx}. "
@@ -6328,9 +6299,10 @@ def composer_simula():
                  f'"profilo_risultante":"come cambia il risultato finale, concreto"}}. '
                  f"Effetti a catena reali, non generici. SOLO JSON.")
             try:
-                pl={"model":"gpt-4o-mini","max_tokens":700,"temperature":0.3,"messages":[{"role":"system","content":sys},{"role":"user","content":"Simula."}]}
-                rq=ur.Request("https://api.openai.com/v1/chat/completions",data=json.dumps(pl).encode(),headers={"Authorization":f"Bearer {key}","Content-Type":"application/json"})
-                tx=json.loads(ur.urlopen(rq,timeout=40).read().decode())["choices"][0]["message"]["content"]
+                # Decisione del titolare (29/12 14:40): niente GPT per i testi che l'utente vede. Haiku → Sonnet
+                # (ai_gateway.route_fast); se nessuno risponde, la simulazione resta vuota come prima.
+                import ai_gateway as _GWs
+                tx = _GWs.route_fast(sys + "\n\nSimula.", max_tokens=700) or ""
                 import re as _re
                 m=_re.search(r'\{.*\}',tx,_re.DOTALL)
                 if m: risultato.update(json.loads(m.group(0)))
@@ -6569,10 +6541,27 @@ def chat_multimodale():
             if nome_sch: sys_ctx = f"L'utente sta guardando: {nome_sch}. "
         prompt = (f"Sei Matter, assistente scientifico del mestiere di cucina/bar. {sys_ctx}"
                   f"Rispondi in modo concreto e operativo, da collega esperto al banco, alla domanda: {domanda}")
+        # revisione #877 (P2-7): niente testo finto («(errore nel motore chat)») al posto della risposta e
+        # nessuna risposta vuota: l'errore onesto unico della chat, col codice di riferimento
+        _esito_mm = {}
+        # Decisione del titolare (29/12 14:40): ordine unico della chat, solo Anthropic — modello del piano
+        # (Pro → Sonnet, altrimenti Haiku), poi l'altro modello collaudato (in route_chat), mai GPT.
         try:
-            risposta = GW.route_chat(prompt)
+            from utils import _e_pro as _e_pro_mm
+            _tok_mm = (request.form.get("token") or request.args.get("token") or request.headers.get("X-Token", "")
+                       or "")
+            _mod_mm = GW._MODEL_SONNET if (_tok_mm and _e_pro_mm(_utente_da_token(_tok_mm))) else GW._MODEL_HAIKU
         except Exception:
-            risposta = "(errore nel motore chat)"
+            _mod_mm = GW._MODEL_HAIKU
+        try:
+            risposta = GW.route_chat(prompt, modello=_mod_mm, esito=_esito_mm)
+        except Exception:
+            risposta = None
+        if GW.testo_senza_contenuto(risposta):
+            from routes.chat import messaggio_onesto_senza_risposta
+            _d = messaggio_onesto_senza_risposta(_esito_mm, "it", "/v1/chat-multimodale: nessuna risposta AI")
+            return jsonify({"errore": _d["codice"], **_d, "domanda_ricostruita": domanda,
+                            "foto_lette": n_foto}), 503
         return jsonify({"risposta": risposta, "domanda_ricostruita": domanda, "foto_lette": n_foto})
     except Exception as e:
         return jsonify({"errore":_testo_errore(e)}), 500

@@ -491,7 +491,8 @@ def test_route_chat_usa_le_istruzioni_come_sistema(monkeypatch):
         return {"content": [{"type": "text", "text": "risposta"}]}, {}
     monkeypatch.setattr(GW, "_anthropic_call", finto_anthropic)
     assert GW.route_chat("chi ha inventato lo spritz?", sistema="ISTRUZIONI") == "risposta"
-    assert visti["gpt"] == ("chi ha inventato lo spritz?", "ISTRUZIONI")      # domanda semplice: prima GPT
+    # #877 secondo giro (titolare 29/12 14:40): niente più «domanda semplice: prima GPT»; solo Claude
+    assert "gpt" not in visti
     assert visti["anthropic"] == ("chi ha inventato lo spritz?", "ISTRUZIONI")
 
 

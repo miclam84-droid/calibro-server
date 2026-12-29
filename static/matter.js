@@ -3652,7 +3652,9 @@ function chiediSuRicetta(){
     nome: d.nome||'questa ricetta',
     ingredienti: (d.ingredienti||[]).map(function(x){ return {nome: (typeof x==='string'?x:(x.nome||'')), quantita:(x.quantita||''), unita:(x.unita||'')}; }),
     punto_critico: d.punto_critico||'',
-    numeri: d.numeri||''
+    numeri: d.numeri||'',
+    // revisione #877 (P2-6): una ricetta del suo account (salvata, con id) è sua: la chat può dire «la tua ricetta»
+    salvata_dall_utente: !!d._ricetta_id
   });
 }
 // chip contesto in cima alla chat "Stai parlando di: [nome]"
@@ -5730,6 +5732,11 @@ async function inviaFoto(input){
           +'<button class="foto-audio-btn" onclick="_fotoAscolta(this,\''+_txtAudio+'\')"><i class="ph ph-speaker-high"></i> Ascolta</button>'
           +'</div>'
           +'<p style="margin:4px 0 0;font-size:13px;line-height:1.5">'+esc(j.output_scientifico)+'</p></div>';
+      }
+      // revisione #877 (P2-7): analisi non arrivata → la nota onesta del server, col codice di riferimento
+      if(!j.output_scientifico && j.nota_output){
+        html += '<div class="s-block" style="margin-top:8px"><p style="margin:0;font-size:13px;line-height:1.5">'
+          +esc(j.nota_output)+'</p></div>';
       }
       // AGGANCIO AL LOOP — prossimi passi
       if(j.ingredienti_riconosciuti && j.ingredienti_riconosciuti.length>0){

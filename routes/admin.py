@@ -4061,8 +4061,15 @@ def admin_costi_ai():
                             FROM ai_usage_log WHERE ts > NOW() - (? || ' days')::interval
                             GROUP BY route ORDER BY c DESC""", (str(giorni),)).fetchall()
         n = tot["n"] or 0; costo = float(tot["c"] or 0)
+        # Decisione del titolare (29/12 14:40): contatore degli avvisi della chat rimasta senza risposta
+        # (ai_gateway.avvisa_titolare: route «avviso:<codice>», nessun dato dell'utente)
+        avvisi = db.execute("""SELECT route, COUNT(*) n, MAX(ts) ultimo FROM ai_usage_log
+                            WHERE ts > NOW() - (? || ' days')::interval AND route LIKE ?
+                            GROUP BY route ORDER BY n DESC""", (str(giorni), "avviso:%")).fetchall()
         return jsonify({
             "periodo_giorni": giorni,
+            "avvisi_titolare": [{"codice": str(r["route"])[len("avviso:"):], "volte": r["n"],
+                                 "ultimo": str(r["ultimo"]) if r["ultimo"] else None} for r in avvisi],
             "chiamate_totali": n,
             "costo_totale_usd": round(costo, 4),
             "costo_medio_per_chiamata_usd": round(costo / n, 6) if n else 0,

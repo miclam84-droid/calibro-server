@@ -115,7 +115,14 @@ def galileo(monkeypatch):
         stato["conn_aperte"] += 1
         return stato["conn"]
 
+    def anthropic(model, messages, **k):
+        stato["ai"] += 1
+        return {"content": [{"type": "text", "text": "risposta"}], "stop_reason": "end_turn"}, 0
+
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    # #877 secondo giro (titolare 29/12 14:40): Galileo non usa più GPT-4o-mini via urlopen ma il gateway
+    # Anthropic (route_chat → _anthropic_call): la chiamata AI finta si conta lì
+    monkeypatch.setattr(ai_gateway, "_anthropic_call", anthropic)
     monkeypatch.setattr(db, "_get_conn", get_conn)
     monkeypatch.setattr(db, "_release_conn", lambda c: None)
     monkeypatch.setattr(ai_gateway, "_log", lambda *a, **k: None)

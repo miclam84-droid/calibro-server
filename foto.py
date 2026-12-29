@@ -342,6 +342,7 @@ def analizza_foto(image_bytes: bytes, media_type: str = "image/jpeg",
         })
 
     # ── 5) OUTPUT SCIENTIFICO ricco ───────────────────────────────────────────
+    nota_output = None
     if not riconosciuti:
         output = (
             "Non ho trovato ingredienti riconoscibili nel grafo scientifico. "
@@ -383,11 +384,20 @@ def analizza_foto(image_bytes: bytes, media_type: str = "image/jpeg",
             ),
         }
         prompt_out = lingua_prompt.get(lang, lingua_prompt["it"])
+        # revisione #877 (P2-7): senza risposta del modello (o con un errore) niente testo d'errore spacciato per
+        # analisi: output None e la nota onesta unica della chat col codice di riferimento (nota_output)
+        _esito_foto = {}
         try:
             from ai import chiedi_mistral
-            output = chiedi_mistral(prompt_out)
+            output = chiedi_mistral(prompt_out, esito=_esito_foto)
         except Exception as e:
-            output = _testo_errore(e)
+            print(f"[FOTO] analisi AI fallita: {type(e).__name__}", flush=True)
+            output = None
+        import ai_gateway as _GWf
+        if _GWf.testo_senza_contenuto(output):
+            from routes.chat import messaggio_onesto_senza_risposta
+            output = None
+            nota_output = messaggio_onesto_senza_risposta(_esito_foto, lang, "foto: nessuna analisi AI")["messaggio"]
 
     # ── RISULTATO ─────────────────────────────────────────────────────────────
     totale = len(items)
@@ -399,6 +409,7 @@ def analizza_foto(image_bytes: bytes, media_type: str = "image/jpeg",
         "suggerimenti_per_ingrediente": suggerimenti_per_ingrediente,
         "fenomeni": fenomeni,
         "output_scientifico": output,
+        **({"nota_output": nota_output} if nota_output else {}),
         "meta": {
             "lang": lang,
             "totale_visione": totale,

@@ -773,6 +773,7 @@ window.I18N_DICT = {
     var acc = "", bolla = null, errore = false, chiuso = false, fallbackFatto = false, fileFatto = false;
     var erroreMsg = "";   // messaggio dell'evento error del server (con codice di riferimento)
     var avvisoMsg = "";   // revisione #875: risposta interrotta dopo i primi token (evento «avviso»)
+    var notaMsg = "";     // revisione #877: il risultato (file, carta, food cost) è valido, manca la spiegazione
     var ctrl = (window.AbortController ? new AbortController() : null), idle = null;
     // ── MOTORE DI COMPOSE ──────────────────────────────────────────────────────
     // acc = testo autoritativo dal server. mostrati = quanti caratteri ho già rivelato.
@@ -875,6 +876,8 @@ window.I18N_DICT = {
         if(bolla && fonteCorrente === "web") marcaFonte(bolla, "web");
       } else if(ev.tipo === "avviso"){
         if(typeof ev.messaggio === "string" && ev.messaggio.trim()) avvisoMsg = ev.messaggio.trim();
+      } else if(ev.tipo === "nota_risultato"){
+        if(typeof ev.messaggio === "string" && ev.messaggio.trim()) notaMsg = ev.messaggio.trim();
       } else if(ev.tipo === "error"){
         errore = true;
         if(typeof ev.messaggio === "string" && ev.messaggio.trim()) erroreMsg = ev.messaggio.trim();
@@ -906,11 +909,29 @@ window.I18N_DICT = {
     function finalizza(){
       stopIdle();
       if(chiuso || fallbackFatto) return;
-      if(!acc && !fileFatto && erroreMsg){
+      if(notaMsg && fileFatto){
+        // revisione interna #877 (P2-2, proposta in attesa del sì del titolare): il file, la carta o il food
+        // cost qui sopra sono validi e sono la risposta; manca solo la spiegazione. Riga onesta, nessun
+        // «Riprova» (rigenererebbe e farebbe pagare di nuovo); nella storia solo il testo vero, se c'è.
+        chiuso = true;
+        if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
+        if(acc){ streamFinito = true; tickCompose(); history.push({ q: domanda, r: acc }); convSalva(domanda, acc, fonteCorrente); }
+        aggiungiNota(notaMsg);
+        bloccaInvio(false);
+        try{ input.focus(); }catch(_e){}
+        return;
+      }
+      if(acc && erroreMsg && !avvisoMsg){
+        // revisione interna #877 (P2-3): un errore arrivato DOPO del testo vuol dire risposta interrotta: il
+        // testo a metà non si salva come risposta completa (prima l'errore veniva ignorato e il testo salvato)
+        avvisoMsg = erroreMsg;
+      }
+      if(!acc && erroreMsg){
         // revisione interna #870 (P3, UI-6): il server ha detto cosa è successo (servizio giù,
         // quota rimborsata, codice di riferimento). Si mostra quel messaggio, con «Riprova»;
         // niente ripiego silenzioso su /chiedi, che sarebbe un secondo tentativo AI e perderebbe
-        // il codice.
+        // il codice. PR chat-mai-vuote: anche dopo un file, un'anteprima o un food cost già mostrati
+        // (restano sulla pagina): senza testo non è una risposta e non va nella storia.
         chiuso = true;
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
         aggiungiErrore(erroreMsg, function(){ inviaDomanda(domanda, false); });
