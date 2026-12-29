@@ -28,12 +28,17 @@ import urllib.request
 from ai_gateway import _STOP_RIFIUTO, testo_senza_contenuto, togli_marcatori
 
 VARIANTI = ("attuale", "candidata")
-MODELLI = ("haiku", "sonnet")
+# Decisione del titolare (29/12 14:40): collaudo COMPARATIVO, solo in questo strumento admin (nessun cambio per
+# gli utenti): oltre ai due modelli della chat (Haiku, Sonnet) anche Opus 5.5 e Fable 5.2, con la stessa
+# catena e le stesse istruzioni. Prezzi nel registro costi di ai_gateway (_COSTS: Opus 4/20 $, Fable 8/40 $
+# per milione di token).
+MODELLI = ("haiku", "sonnet", "opus", "fable")
 SEP_CONTESTO = "\n\nCONTESTO DAL GRAFO:\n"
 MAX_TOKENS = 8192            # come /chiedi/stream (prima chiamata)
 MAX_TOKENS_CALCOLA = 1400    # come /chiedi/stream (continuazione dopo «calcola»)
-TENTATIVI_PER_GIRO = 2       # primo giro come /chiedi/stream (ai_gateway.giro_mai_vuoto): un secondo tentativo;
-                             # la continuazione dopo «calcola» ha la catena di ai_gateway.aperture_continuazione
+TENTATIVI_PER_GIRO = 2       # primo giro come /chiedi/stream (ai_gateway.aperture_primo_giro): il modello in prova,
+                             # poi l'altro modello Anthropic collaudato; la continuazione dopo «calcola» ha la
+                             # catena di ai_gateway.aperture_continuazione
 
 # ── Intestazione dei valori del grounding ─────────────────────────────────────────────────────
 # Prima di #786 /chiedi/stream usava INTESTAZIONE_PRIMA_786. La PR #786 (correzione del revisore
@@ -360,7 +365,8 @@ def prepara(db, domanda, variante, estrai):
 # ── Chiamata diretta al modello: nessun registro su database ──────────────────────────────────
 def modello_id(nome):
     import ai_gateway as GW
-    return {"haiku": GW._MODEL_HAIKU, "sonnet": GW._MODEL_SONNET}[nome]
+    return {"haiku": GW._MODEL_HAIKU, "sonnet": GW._MODEL_SONNET, "opus": GW._MODEL_OPUS,
+            "fable": GW._MODEL_FABLE}[nome]
 
 
 def _chiama_modello(model, messages, max_tokens, system=None, tools=None, timeout=90):
@@ -509,16 +515,33 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
         # (vuoto, solo marcatori, rifiuto) si ripete UNA volta, nel primo giro senza strumenti e nella
         # continuazione dopo «calcola»; se resta senza contenuto l'esito è «risposta_vuota», come l'errore
         # onesto della chat. Lo stop_reason di ogni chiamata si registra (primo giro e continuazione).
+        # Decisione del titolare (29/12 14:40): come la pagina, il secondo tentativo del primo giro va all'ALTRO
+        # modello Anthropic collaudato (per una risposta senza contenuto o per un errore di rete, timeout, 5xx);
+        # se tutti e due falliscono per errore, l'esito è «errore» (col codice HTTP), come prima.
         stop_giri = {"primo": [], "continuazione": []}
         r1, testo, usi = None, "", []
-        for _n in range(TENTATIVI_PER_GIRO):
-            r1 = chiama(rec["modello_richiesto"], messages, MAX_TOKENS, system=sistema, tools=_TOOLS)
+        rec["passi_primo_giro"] = []
+        mod_giro = rec["modello_richiesto"]
+        ultimo_errore = None
+        for passo, mod in zip(GW.PASSI_PRIMO_GIRO,
+                              (rec["modello_richiesto"], GW.altro_modello_collaudato(rec["modello_richiesto"]))):
+            rec["passi_primo_giro"].append(passo)
+            try:
+                r = chiama(mod, messages, MAX_TOKENS, system=sistema, tools=_TOOLS)
+            except Exception as e1:
+                ultimo_errore = e1
+                rec["modelli_effettivi"].append(f"errore:{mod}")
+                stop_giri["primo"].append(f"errore:{type(e1).__name__}")
+                continue
+            r1, mod_giro, ultimo_errore = r, mod, None
             rec["modelli_effettivi"].append(r1.get("model", ""))
             stop_giri["primo"].append(r1.get("stop_reason"))
             testo = testo_del_giro(r1)
             usi = [b for b in r1.get("content", []) if b.get("type") == "tool_use"]
             if usi or not testo_senza_contenuto(testo):
                 break
+        if r1 is None and ultimo_errore is not None:
+            raise ultimo_errore
         strumenti, calcoli = [], []
         if usi:
             tu = usi[-1]                     # come /chiedi/stream: si esegue l'ultima richiesta di strumento
@@ -532,14 +555,21 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
                 # catena unica: continuazione, istruzione esplicita, altro modello Anthropic collaudato
                 # (mai GPT). Si registrano passo, stop_reason e modello effettivo di ogni tentativo; un
                 # tentativo che fallisce per rete o 5xx passa al successivo (stop_reason «errore:<tipo>»).
+                # Revisione #877, secondo giro (P2 della verifica): come la pagina, un tentativo nuovo della
+                # continuazione parte solo entro GW.TEMPO_MASSIMO_NUOVO_TENTATIVO secondi dal suo inizio, e la
+                # catena parte dal modello che ha chiesto lo strumento.
                 messages2 = GW.messaggi_dopo_strumento(messages, testo, tu, ris)
                 m_istr = GW.messaggi_con_istruzione(messages2, rec["lingua"])
-                passi = [("continuazione", rec["modello_richiesto"], messages2),
-                         ("istruzione", rec["modello_richiesto"], m_istr),
-                         ("altro_modello", GW.altro_modello_collaudato(rec["modello_richiesto"]), m_istr)]
+                passi = [("continuazione", mod_giro, messages2),
+                         ("istruzione", mod_giro, m_istr),
+                         ("altro_modello", GW.altro_modello_collaudato(mod_giro), m_istr)]
                 seguito = ""
                 rec["passi_continuazione"] = []
+                inizio_cont = GW._orologio()
                 for passo, mod, msgs in passi:
+                    if rec["passi_continuazione"] and GW._orologio() - inizio_cont >= GW.TEMPO_MASSIMO_NUOVO_TENTATIVO:
+                        rec["tempo_massimo_superato"] = True
+                        break
                     rec["passi_continuazione"].append(passo)
                     try:
                         r2 = chiama(mod, msgs, MAX_TOKENS_CALCOLA, system=sistema)

@@ -264,7 +264,9 @@ def test_d5_chiedi_altro_modello_nei_metadati(a, monkeypatch):
     monkeypatch.setattr(GW, "_anthropic_call", call)
     st, d = _chiedi(a)
     assert st == 200 and d["risposta"] == VERA
-    assert d["modelli_effettivi"] == [GW._MODEL_HAIKU, GW._MODEL_HAIKU, GW._MODEL_SONNET]
+    # secondo giro (titolare 29/12 14:40): «modelli_effettivi» elenca OGNI modello chiamato, anche il primo giro
+    # (prima solo la continuazione): primo giro Haiku (strumento), poi Haiku, Haiku con l'istruzione, Sonnet
+    assert d["modelli_effettivi"] == [GW._MODEL_HAIKU, GW._MODEL_HAIKU, GW._MODEL_HAIKU, GW._MODEL_SONNET]
 
 
 def test_d5_collaudo_esteso_catena_e_testo_prima(monkeypatch):

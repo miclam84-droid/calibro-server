@@ -389,7 +389,8 @@ def test_senza_chiave_o_con_chiave_nell_url_403(admin):
     {"ids": [{"q": "testo libero"}], "modello": "haiku", "variante": "candidata"},       # niente testo libero
     {"ids": ["Q1", "Q2", "Q3"], "modello": "haiku", "variante": "candidata"},            # troppe domande
     {"ids": [], "modello": "haiku", "variante": "candidata"},
-    {"ids": ["Q3"], "modello": "opus", "variante": "candidata"},
+    {"ids": ["Q3"], "modello": "gpt-4o-mini", "variante": "candidata"},                 # opus e fable ora ammessi
+                                                                                          # (collaudo comparativo)
     {"ids": ["Q3"], "modello": "haiku", "variante": "pubblica"},
     {"q": "Posso servire il pollo crudo?", "modello": "haiku", "variante": "candidata"},
 ])

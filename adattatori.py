@@ -190,12 +190,15 @@ def flusso_scienza(ctx):
         # risposta interrotta; dopo un file, un'anteprima o un food cost già mostrati, la nota del risultato.
         _testo_primo = []      # revisione #877: il testo del primo giro torna nel turno dell'assistente
 
+        _stati = {}            # stato di giro_mai_vuoto per giro ("primo", "continuazione")
+
         def _giro(apri, quale, aperture=None):
             nonlocal tool_da_eseguire
             from routes.chat import _STATO_RIPROVA, _STRUMENTO_CON_RISULTATO, _fine_giro_chat
-            stato = {}
-            _k = ({"aperture": aperture, "riprova_su_eccezione": True,
-                   "tempo_massimo": GW.TEMPO_MASSIMO_NUOVO_TENTATIVO} if aperture else {})
+            stato = _stati.setdefault(quale, {})
+            _k = ({"aperture": aperture, "riprova_su_eccezione": True} if aperture else {})
+            if quale == "continuazione":
+                _k["tempo_massimo"] = GW.TEMPO_MASSIMO_NUOVO_TENTATIVO
             try:
                 for ev in GW.giro_mai_vuoto(apri, stato, **_k):
                     if ev["tipo"] == "testo":
@@ -217,6 +220,13 @@ def flusso_scienza(ctx):
                 if quale != "continuazione" or not _w or _w != _vis["widget"] or stato.get("mostrato"):
                     raise
                 stato.update(vuoto=True, errore=_ec, stop_reasons=[f"errore:{type(_ec).__name__}"])
+            # revisione #877, secondo giro (P2 della verifica): il passaggio all'altro modello Anthropic collaudato
+            # si dichiara anche dall'orchestratore, come nella pagina (evento «meta»)
+            _passi = list(stato.get("passi") or [])
+            if "altro_modello" in _passi and not stato.get("vuoto"):
+                _base = _min if quale == "primo" else GW.modello_del_giro(_min, _stati.get("primo"))
+                yield {"tipo": "meta", ("passi_primo_giro" if quale == "primo" else "passi_continuazione"): _passi,
+                       "modello_di_riserva": GW.altro_modello_collaudato(_base)}
             _nome = tool_da_eseguire.get("name") if tool_da_eseguire else None
             _fine = _fine_giro_chat(
                 stato, quale, _nome, _vis["widget"], quale == "continuazione" and _vis["testo_primo"], None,
@@ -232,12 +242,14 @@ def flusso_scienza(ctx):
             # stessa catena della pagina: continuazione, istruzione esplicita, altro modello Anthropic collaudato
             return (yield from _giro(None, "continuazione", aperture=GW.aperture_continuazione(
                 lambda _m, _msgs: stream_fn(_m, _msgs, max_tokens=max_tokens, system=sistema_cache),
-                _min, messages2, lingua)))
+                GW.modello_del_giro(_min, _stati.get("primo")), messages2, lingua)))
 
         # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la
         # tabella come JSON del tool-call (altrimenti troncato, output vuoto).
-        if (yield from _giro(lambda: stream_fn(_min, messages, max_tokens=8192, tools=_TOOLS,
-                                               system=sistema_cache), "primo")):
+        # Decisione del titolare (29/12 14:40): ordine unico anche nel primo giro (modello del piano, poi l'altro
+        # modello Anthropic collaudato, per una risposta senza contenuto o per un errore di rete), come la pagina.
+        if (yield from _giro(None, "primo", aperture=GW.aperture_primo_giro(
+                lambda _m: stream_fn(_m, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache), _min))):
             return
 
         if tool_da_eseguire:
@@ -435,7 +447,7 @@ def ad_navigazione(ctx, accumulato=None):
     return {"testo": "", "tokens": 0, "meta": {"nessuna_guida": True}}
 
 
-# ── GENERALE — avvolge route_chat (Sonnet→gpt-4o-mini, no web) ─────────────────
+# ── GENERALE — avvolge route_chat (modello del piano → altro modello Anthropic, mai GPT, no web) ──────
 # Revisione #786 (secondo giro, 28/12): prima la domanda arrivava al modello NUDA, senza istruzioni.
 # Ci finiscono le domande non di mestiere ma anche ogni domanda che il classificatore non riconosce
 # (ripiego «generale» e «_default»): ora porta le istruzioni minime ai.ISTRUZIONI_GENERALE nella
@@ -454,8 +466,12 @@ def ad_generale(ctx, accumulato=None):
                 history.append({"role": "user", "content": _h["q"]})
                 history.append({"role": "assistant", "content": _h["r"]})
     chat_fn = ctx.get("_chat_fn") or GW.route_chat
+    # Decisione del titolare (29/12 14:40): ordine unico della chat, solo Anthropic — modello del piano (Pro →
+    # Sonnet, altrimenti Haiku), poi l'altro modello collaudato (dentro route_chat), mai GPT.
+    _piano = (ctx.get("identita") or {}).get("piano")
+    _k = {"modello": GW._MODEL_SONNET if _piano == "pro" else GW._MODEL_HAIKU} if chat_fn is GW.route_chat else {}
     try:
-        out = chat_fn(domanda, history=history, sistema=sistema)
+        out = chat_fn(domanda, history=history, sistema=sistema, **_k)
         if not out:
             return {"testo": "", "tokens": 0, "errore": "risposta_vuota"}
         return {"testo": out, "tokens": 0}
@@ -463,12 +479,20 @@ def ad_generale(ctx, accumulato=None):
         return {"testo": "", "tokens": 0, "errore": _testo_errore(e)}
 
 
-# ── WEB — avvolge _ricerca_web_openai (OpenAI Responses + web_search_preview) ──
+# ── WEB — ricerca sul web: SPENTA per l'utente ──────────────────────────────────
+# Decisione del titolare (29/12 14:40): nessun testo per l'utente da GPT. La ricerca web passava da OpenAI
+# (Responses + web_search_preview, gpt-4o-mini): in produzione ora non parte; ad_web risponde vuoto con
+# l'errore «ricerca_web_spenta» e chi chiama ripiega sul banco (Claude), come già faceva per un web muto.
+# Il gancio _web_fn resta per i test e per l'autodiagnosi admin. Ricerca web con Claude: passo separato,
+# dopo un collaudo.
+RICERCA_WEB_SPENTA = "ricerca_web_spenta"
+
+
 def ad_web(ctx, accumulato=None):
     domanda = (ctx.get("domanda") or "").strip()
     web_fn = ctx.get("_web_fn")
     if web_fn is None:
-        from routes.admin import _ricerca_web_openai as web_fn
+        return {"testo": "", "tokens": 0, "errore": RICERCA_WEB_SPENTA}
     testo, err = web_fn(domanda, "gpt-4o-mini")
     if err:
         return {"testo": testo or "", "tokens": 0, "errore": _testo_errore(err, contesto="ad_web")}

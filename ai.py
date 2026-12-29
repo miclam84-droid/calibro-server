@@ -638,19 +638,25 @@ _ALIMENTI_IT = (
     r"pesc[ei]|salmon[ei]|tonno|merluzz[oi]|baccalà|baccala|stoccafisso|polp[oi]|polip[oi]|calamar[oi]|"
     r"seppi[ae]|totan[oi]|frutti di mare|mollusch[i]|crostace[io]|gamber[ioe]|gamberett[io]|scamp[io]|"
     r"cozz[ae]|vongol[ae]|ostric(?:a|he)|aragost[ae]|astic[ei]|uov[ao]|tuorl[oi]|albumi|prosciutt[oi] cott[oi]|"
-    r"latte(?!\s+(?:montat\w*|di cocco|di mandorl\w*|d'avena|di soia|vegetal\w*))|panna|latticini|"
-    r"crema pasticcera|crema inglese|riso cotto|riso bollito"
+    r"polpett[ae]|maionese|"
+    r"(?<!caffè )(?<!caffe )(?<!caffé )latte(?!\s+(?:montat\w*|di cocco|di mandorl\w*|d'avena|di soia|vegetal\w*))|"
+    r"panna|latticini|"
+    # «crema» generica conta (prudenza: crema pasticcera, inglese, di formaggio, vellutate…), tranne la crema
+    # del caffè (vedi anche _CONTESTO_CAFFE)
+    r"crema(?!\s+(?:(?:di|del|al)\s+)?caff\w*)|riso cotto|riso bollito"
 )
 _ALIMENTI_EN = (
     r"chicken|poultry|turkey|duck|meat|beef|veal|pork|lamb|rabbit|game meat|venison|burgers?|sausages?|"
     r"fish(?!\s+sauce)|salmon|tuna|cod|salt cod|octopus|squid|calamari|cuttlefish|seafood|shellfish|"
     r"shrimps?|prawns?|mussels?|clams?|oysters?|eggs?|yolks?|egg whites|"
-    r"(?<!steamed )milk(?!\s*shake)|cream|dairy|custard|pastry cream|cooked rice|rice"
+    r"meatballs?|mayonnaise|mayo|"
+    r"(?<!steamed )milk(?!\s*shake)|(?<!coconut )cream(?!\s+of\s+tartar)|dairy|custard|pastry cream|cooked rice|"
+    r"rice(?!\s+(?:vinegar|wine|flour|paper|syrup|milk|noodles|crackers?|cakes?|bran))"
 )
 _ALIMENTI_ES = (
     r"aves?|pollo|pavo|pato|carnes?|ternera|cerdo|cordero|conejo|jabalí|hamburguesas?|salchichas?|"
     r"pescados?|salmón|atún|merluza|bacalao|pulpo|calamar(?:es)?|sepia|mariscos?|gambas?|mejillones|"
-    r"almejas|ostras|huevos?|yemas?|claras|"
+    r"almejas|ostras|huevos?|yemas?|claras|albóndigas|albondigas|mayonesa|"
     r"leche(?!\s+(?:de coco|de almendra|de avena|de soja|vegetal))|nata|lácteos|crema pastelera|natillas|"
     r"arroz cocido|arroz hervido"
 )
@@ -658,7 +664,10 @@ _ALIMENTO_A_RISCHIO = r"\b(?:" + _ALIMENTI_IT + "|" + _ALIMENTI_EN + "|" + _ALIM
 _TEMP = r"\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*(?:°\s*[CF]?|gradi\b|degrees?\b|grados?\b)"
 _NUM_DURATA = (r"\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?\s*"
                r"(?:h\b|ore\b|ora\b|hours?\b|hrs?\b|horas?\b|min\b|minuti\b|minutes?\b|minutos?\b|"
-               r"s\b|sec\b|secondi\b|seconds?\b|segundos?\b|')")
+               r"s\b|sec\b|secondi\b|seconds?\b|segundos?\b|'|"
+               # revisione #877, secondo giro (P2 della verifica): durate in giorni e settimane («carne macinata
+               # 4 °C per 2 giorni», «oysters 4 °C for 3 days», «2 días»)
+               r"giorn[oi]\b|gg\b|days?\b|d[ií]as?\b|settiman[ae]\b|weeks?\b|semanas?\b)")
 # temperatura poi durata: «63 °C × 4 h», «63°C per 4 h», «63 °C, 4 h», «a 5 °C entro 2 h»
 _DURATA = (r"(?:\s*,?\s*(?:[×x*]|per|for|por|durante|within|entro|in|en)\s*|\s*,\s*|\s+)" + _NUM_DURATA)
 # durata poi temperatura (P2-1, falso negativo): «4 ore a 63 °C», «4 h a 63°C», «4 hours at 63 °C»
@@ -683,15 +692,28 @@ _SENZA_ALIMENTO_A_RISCHIO = re.compile(
     r"\b(?:meatless|vegan\w*|vegetarian\w*|vegetal\w*|veg|plant[- ]based|senza carne|sin carne)\b", re.I)
 
 
+# Revisione interna #877, secondo giro (P2 della verifica, falsi positivi): nel caffè «latte» e «crema» sono la
+# bevanda e la schiuma dell'espresso («caffè latte», «estrazione 93 °C per 25 s, crema nocciola»). Se gli unici
+# alimenti a rischio della coppia sono questi e la frase parla di caffè, la coppia non si sposta.
+_ALIMENTO_RE = re.compile(_ALIMENTO_A_RISCHIO, re.I)
+_SOLO_NEL_CAFFE = {"latte", "crema", "milk", "cream", "leche", "nata"}
+_CONTESTO_CAFFE = re.compile(r"\b(?:caff[eèé]\w*|espresso|coffee|café|cappuccin\w*|macchiat\w*|estrazion\w*)",
+                             re.I)
+
+
 def coppia_tempo_temperatura_a_rischio(testo):
     """True se il testo ha una coppia tempo × temperatura su un alimento a rischio (TEMPO_TEMPERATURA_RISCHIO)
     che non sta nella stessa frase di un prodotto da forno o di un impasto cotto (_IMPASTO_COTTO) o di un
-    alimento senza carne (_SENZA_ALIMENTO_A_RISCHIO)."""
+    alimento senza carne (_SENZA_ALIMENTO_A_RISCHIO), né riguarda solo latte o crema in una frase sul caffè
+    (_CONTESTO_CAFFE)."""
     t = str(testo or "")
     for m in TEMPO_TEMPERATURA_RISCHIO.finditer(t):
         inizio = max(t.rfind(c, 0, m.start()) for c in ".;!?\n·") + 1
         fine = min([i for i in (t.find(c, m.end()) for c in ".;!?\n·") if i >= 0] or [len(t)])
         frase = t[inizio:fine]
+        alimenti = {a.lower() for a in _ALIMENTO_RE.findall(m.group(0))}
+        if alimenti and alimenti <= _SOLO_NEL_CAFFE and _CONTESTO_CAFFE.search(frase):
+            continue
         if not _IMPASTO_COTTO.search(frase) and not _SENZA_ALIMENTO_A_RISCHIO.search(frase):
             return True
     return False
@@ -1998,7 +2020,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
     return f"{regole}\n\nCONTESTO DAL GRAFO:\n{contesto_txt}\n\nDOMANDA: {domanda}\n\n{_dir_lingua}{_regola_b}\n\nRISPOSTA:"
 
 def _mistral_raw(prompt, max_tokens=None):
-    """Wrapper retrocompatibile → AI Gateway compat_mistral_raw."""
+    """Wrapper retrocompatibile → AI Gateway compat_mistral_raw, che ora è route_fast (Haiku → Sonnet): Mistral
+    non scrive testo per l'utente (decisione del titolare, 29/12 14:40)."""
     import ai_gateway as GW
     return GW.compat_mistral_raw(prompt, max_tokens=max_tokens)
 

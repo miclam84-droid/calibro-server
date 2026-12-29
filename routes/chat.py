@@ -881,6 +881,22 @@ def _fine_giro_chat(stato, quale, strumento, widget_mostrato, testo_gia_mostrato
             return "spiegazione_mancante", {"tipo": "nota_risultato", "codice": "spiegazione_mancante",
                                             "messaggio": _SPIEGAZIONE_MANCANTE[w][lingua], "rif": rif,
                                             "quota_rimborsata": False}
+        if stato.get("tutti_errori") and quale == "primo":
+            # decisione del titolare (29/12 14:40): nessun modello Anthropic raggiungibile (rete, timeout, 5xx
+            # anche sull'altro modello) = «servizio non disponibile», col codice di riferimento e il rimborso
+            from errori_interni import nuovo_rif, registra
+            lingua = lang if lang in _AI_NON_DISPONIBILE else "it"
+            row_id = (trial_info or {}).get("trial_row_id")
+            rimborsata = _rimborsa_trial(row_id) if row_id else False
+            rif = nuovo_rif()
+            registra(stato.get("errore") or dettaglio, rif, "chat: nessun modello Anthropic raggiungibile: "
+                     + dettaglio)
+            msg = _AI_NON_DISPONIBILE[lingua] + " " + _CODICE_DI_RIFERIMENTO[lingua] + rif
+            if rimborsata:
+                msg += " " + _QUOTA_NON_SCALATA[lingua]
+            return "ai_non_disponibile", {"tipo": "avviso" if testo_gia_mostrato else "error",
+                                          "codice": "ai_non_disponibile", "messaggio": msg, "rif": rif,
+                                          "quota_rimborsata": bool(rimborsata)}
         d = _errore_risposta_vuota(trial_info, lang, dettaglio,
                                    dopo_strumento=bool(strumento) and quale == "continuazione")
         return "risposta_vuota", {"tipo": "avviso" if testo_gia_mostrato else "error", "codice": d["codice"],
@@ -1323,31 +1339,22 @@ def chiedi():
     _esito_m = {}
     risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m,
                               lingua=lang)
-    # Collaudo C1 (correzione 2): risposta senza contenuto (rifiuto, vuota, solo marcatori) → UN altro
-    # tentativo; se resta senza contenuto, errore onesto con codice e quota rimborsata. Un servizio giù
-    # (nessuna risposta e nessun «senza_contenuto») resta com'era: errore ai_non_disponibile.
-    # Revisione interna #875 (P1-1): dopo un rifiuto o una risposta vuota il gateway NON passa a GPT, e
-    # la riprova è solo di Claude (ripiego=False: nemmeno un errore di rete la porta su GPT), come lo stream.
+    # Decisione del titolare (29/12 14:40): il gateway (route_chat) fa già l'ordine unico della chat — modello
+    # del piano, poi l'altro modello Anthropic collaudato, e dopo uno strumento la catena della continuazione —
+    # e non chiama MAI GPT. Qui nessun'altra chiamata: risposta senza contenuto (rifiuto, vuota, solo marcatori)
+    # → errore onesto «risposta_vuota» con codice e quota rimborsata; nessun modello raggiungibile → errore
+    # «ai_non_disponibile» (sotto), anch'esso con rimborso. L'avviso al titolare l'ha già registrato il gateway.
     _senza = bool(risposta) and _GWc.testo_senza_contenuto(risposta) or (
         not risposta and _esito_m.get("senza_contenuto"))
-    if _senza and _esito_m.get("continuazione"):
-        # PR chat-mai-vuote: la continuazione dopo lo strumento ha già avuto il suo secondo tentativo nel
-        # gateway (route_chat): errore onesto con codice e quota rimborsata, senza altre chiamate.
+    if _senza:
         log_evento("risposta", domanda, fenomeni=[f["name"] for f in contesto["fenomeni"]],
                    esito="risposta_vuota")
+        _cont = bool(_esito_m.get("continuazione"))
         return jsonify(_errore_risposta_vuota(
-            trial_info, lang, f"/chiedi: continuazione dopo lo strumento senza contenuto due volte, "
-                              f"modello={_mod_chiedi}, stop_reason="
-                              + "/".join(str(x) for x in _esito_m.get("stop_continuazione") or []))), 503
-    if _senza:
-        _esito_m = {}
-        risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m,
-                                  ripiego=False, lingua=lang)
-        if _GWc.testo_senza_contenuto(risposta) and (risposta or _esito_m.get("senza_contenuto")):
-            log_evento("risposta", domanda, fenomeni=[f["name"] for f in contesto["fenomeni"]],
-                       esito="risposta_vuota")
-            return jsonify(_errore_risposta_vuota(
-                trial_info, lang, f"/chiedi: risposta senza contenuto due volte, modello={_mod_chiedi}")), 503
+            trial_info, lang, (f"/chiedi: continuazione dopo lo strumento senza contenuto, modello={_mod_chiedi}, "
+                               f"stop_reason=" + "/".join(str(x) for x in _esito_m.get("stop_continuazione") or []))
+            if _cont else f"/chiedi: risposta senza contenuto dal modello del piano e dall'altro modello, "
+                          f"modelli={'/'.join(_esito_m.get('modelli_effettivi') or [])}")), 503
     # log_evento ritorna l'id della riga inserita (RETURNING id) — fix log_id bug
     log_id = log_evento("risposta", domanda,
                fenomeni=[f["name"] for f in contesto["fenomeni"]],
@@ -1443,8 +1450,8 @@ def chiedi():
         "log_id": log_id,
         "trial": trial_info,
         "numero_bersaglio": numero_bersaglio_agg,
-        # revisione #877 (titolare 29/12): se la spiegazione dopo lo strumento è arrivata dall'altro modello
-        # Anthropic collaudato, il passaggio si dichiara nei metadati della risposta
+        # revisione #877 (titolare 29/12): se la risposta (primo giro o spiegazione dopo lo strumento) è arrivata
+        # dall'altro modello Anthropic collaudato, il passaggio si dichiara nei metadati della risposta
         **({"modelli_effettivi": _esito_m["modelli_effettivi"]}
            if len(set(_esito_m.get("modelli_effettivi") or [])) > 1 else {}),
     })
@@ -1723,6 +1730,7 @@ def chiedi_stream():
                     out.append(sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
                                     "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
                                     "stop_reasons": _stop_giri,
+                                    "passi_primo_giro": list(_giro.get("passi") or []),
                                     "passi_continuazione": list(_passi_cont), "esito_server": esito}))
                 out.append(sse(evento))
                 return out
@@ -1737,14 +1745,14 @@ def chiedi_stream():
                     None, _cont,
                     aperture=GW.aperture_continuazione(
                         lambda _m, _msgs: _gs(_m, _msgs, max_tokens=max_tokens, system=sistema_cache),
-                        _min, messages2, lang),
+                        GW.modello_del_giro(_min, _giro), messages2, lang),
                     riprova_su_eccezione=True, tempo_massimo=GW.TEMPO_MASSIMO_NUOVO_TENTATIVO),
                     "continuazione")
                 _passi_cont[:] = list(_cont.get("passi") or [])
                 if "altro_modello" in _passi_cont and _cont.get("mostrato"):
                     # il passaggio all'altro modello Anthropic collaudato si dichiara nei metadati
                     yield sse({"tipo": "meta", "passi_continuazione": list(_passi_cont),
-                               "modello_di_riserva": GW.altro_modello_collaudato(_min)})
+                               "modello_di_riserva": GW.altro_modello_collaudato(GW.modello_del_giro(_min, _giro))})
                 _fine = _chiusura_senza_testo(_cont, "continuazione")
                 for _x in _fine:
                     yield _x
@@ -1753,8 +1761,17 @@ def chiedi_stream():
             # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella come JSON del
             # tool-call; con un tetto basso veniva troncato a meta' JSON, il content_block_stop non arrivava e
             # il file non veniva mai generato (output vuoto).
+            # Decisione del titolare (29/12 14:40): ordine unico anche nel primo giro — modello del piano, poi
+            # l'altro modello Anthropic collaudato (per una risposta senza contenuto o per un errore di rete,
+            # timeout o 5xx), poi l'errore onesto con rimborso e l'avviso al titolare. Mai GPT.
             yield from _inoltra(GW.giro_mai_vuoto(
-                lambda: _gs(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache), _giro), "primo")
+                None, _giro, aperture=GW.aperture_primo_giro(
+                    lambda _m: _gs(_m, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache), _min),
+                riprova_su_eccezione=True), "primo")
+            if "altro_modello" in (_giro.get("passi") or []) and not _giro.get("vuoto"):
+                # il passaggio all'altro modello Anthropic collaudato si dichiara nei metadati
+                yield sse({"tipo": "meta", "passi_primo_giro": list(_giro.get("passi") or []),
+                           "modello_di_riserva": GW.altro_modello_collaudato(_min)})
             _fine_primo = _chiusura_senza_testo(_giro, "primo")
             if _fine_primo:
                 for _x in _fine_primo:
@@ -1912,8 +1929,8 @@ def chiedi_stream():
             if _collaudo:
                 yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
                            "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
-                           "stop_reasons": _stop_giri, "passi_continuazione": list(_passi_cont),
-                           "esito_server": "ok"})
+                           "stop_reasons": _stop_giri, "passi_primo_giro": list(_giro.get("passi") or []),
+                           "passi_continuazione": list(_passi_cont), "esito_server": "ok"})
             yield sse({"tipo": "done"})
         except Exception as e:
             if _collaudo:
@@ -1957,8 +1974,8 @@ def chiedi_stream():
             _committed = False
             try:
                 for _ev in adattatori.flusso_scienza(_ctx):
-                    if _ev.get("tipo") == "meta":
-                        continue
+                    if _ev.get("tipo") == "meta" and "modello_di_riserva" not in _ev:
+                        continue    # stato del grounding: interno; il passaggio all'altro modello invece passa
                     _committed = True
                     yield sse(_ev)
             except Exception as _e:

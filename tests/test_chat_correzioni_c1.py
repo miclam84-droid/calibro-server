@@ -415,4 +415,6 @@ def test_chiedi_servizio_giu_resta_ai_non_disponibile_senza_nuovo_tentativo(a, m
         raise ValueError("servizio finto giù")
     monkeypatch.setattr(GW, "_anthropic_call", rotta)
     st, d = _chiedi(a)
-    assert st == 503 and d["codice"] == "ai_non_disponibile" and len(chiamate) == 1
+    # #877 secondo giro (titolare 29/12 14:40): prima dell'errore, l'altro modello Anthropic collaudato (prima
+    # una sola chiamata, poi GPT nel gateway); nessun nuovo tentativo di /chiedi oltre a quello del gateway
+    assert st == 503 and d["codice"] == "ai_non_disponibile" and chiamate == [GW._MODEL_HAIKU, GW._MODEL_SONNET]
