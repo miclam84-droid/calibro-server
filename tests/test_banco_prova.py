@@ -140,6 +140,11 @@ class _SoloLettura:
 def banco(monkeypatch):
     monkeypatch.setenv("ADMIN_SECRET", SEGRETO)
     monkeypatch.setenv("ANTHROPIC_API_KEY", CHIAVE_API)
+    # Prima delle sostituzioni qui sotto: i moduli che fanno «from db import carica_grafo» all'import
+    # (routes/chat.py, …) devono legarsi alla funzione vera. Se il primo import avvenisse qui dentro
+    # resterebbero legati alla guardia e i test successivi di altri file fallirebbero («nessun grafo
+    # dal pool»: visto unendo con il master dopo la #876).
+    import app  # noqa: F401
     import db as DB
     grafo = DB.carica_grafo()                            # grafo locale dai seed, letto dietro la guardia
     log = []
