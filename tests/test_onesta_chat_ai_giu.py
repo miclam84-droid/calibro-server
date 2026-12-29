@@ -116,7 +116,9 @@ def test_stream_modello_muto_non_e_una_risposta(a, monkeypatch):
         yield {"tipo": "stop"}
     monkeypatch.setattr(GW, "_anthropic_stream", muto)
     _st, ev = _stream(a)
-    assert [e.get("codice") for e in ev if e.get("tipo") == "error"] == ["ai_non_disponibile"]
+    # collaudo C1 (29/12): un modello che risponde senza testo è una risposta vuota, non un servizio giù:
+    # un secondo tentativo, poi errore «risposta_vuota» con codice di riferimento (tests/test_chat_correzioni_c1.py)
+    assert [e.get("codice") for e in ev if e.get("tipo") == "error"] == ["risposta_vuota"]
     assert not any(e.get("tipo") == "done" for e in ev)
     assert _righe(a) == 0
 

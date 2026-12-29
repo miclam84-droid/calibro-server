@@ -462,7 +462,11 @@ def test_nessun_blocco_si_dichiara_verificato_e_il_motivo_e_scritto():
 
 # 28/12, quarto giro: regola 5 (i valori non si tacciono, nota «fonte da verificare»), regola B col suo stato,
 # etichetta del blocco senza fonte, schede con identificatori interi.
-IMPRONTA = "02ed6a949db5cdf99c64f0b7b068a60ae99d57050ca88af335c62a0ae0e5221a"
+# 29/12 (correzioni del collaudo C1): regole 12-14, nota HACCP solo dove serve, leva con stima dichiarata,
+# correzioni di miti delle guide nell'impronta (era 02ed6a94…).
+# 29/12, revisione interna #875: regole 12 e 14 riscritte, precedenza della nota HACCP, mito dello shake
+# «1–2 minuti» (era 39e737ae…).
+IMPRONTA = "532773d40db3365484355eea12eda843872369c0fa98721194294280dfb7f049"
 
 
 def test_impronta_fissata():
