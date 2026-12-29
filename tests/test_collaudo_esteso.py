@@ -172,7 +172,10 @@ def _sorgenti():
 
 
 def test_nessun_modulo_pubblico_importa_lo_strumento():
-    ammessi = {"app.py": {"routes.collaudo_esteso"}, "routes/collaudo_esteso.py": {"collaudo_esteso"}}
+    # banco_prova.py (banco di prova dei modelli, 29/12): strumento admin che riusa prepara() per avere
+    # lo stesso prompt della chat; nessun modulo pubblico lo importa (tests/test_banco_prova.py).
+    ammessi = {"app.py": {"routes.collaudo_esteso"}, "routes/collaudo_esteso.py": {"collaudo_esteso"},
+               "banco_prova.py": {"collaudo_esteso"}}
     for rel, p in _sorgenti():
         if p.suffix != ".py":
             continue
