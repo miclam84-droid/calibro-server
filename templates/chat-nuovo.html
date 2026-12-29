@@ -1523,6 +1523,13 @@ window.I18N_DICT = {
 
   function sendFoto(file, outEl){
     if(!file) return;
+    // revisione interna #879, quinto giro (P1-2): un HEIC (scelto con File) si ferma qui con un messaggio
+    // chiaro, prima di inviare; lo scatto dalla fotocamera arriva già in JPEG.
+    if(window.FotoFormato && window.FotoFormato.eHeic(file)){
+      if(outEl){ outEl.hidden=true; }
+      showMsg(window.FotoFormato.messaggioHeic(window._lang||"it"), "err");
+      return;
+    }
     if(!gate(function(){ sendFoto(file, outEl); })) return;
     var previewUrl=null;
     try{ previewUrl=URL.createObjectURL(file); }catch(e){}
@@ -1576,16 +1583,18 @@ window.I18N_DICT = {
       btnMic.addEventListener("click", function(){ onMicClick(btnMic, target, isChat); });
     }
 
-    var btnFoto  = document.getElementById("btn-foto");
-    var fotoInput= document.getElementById("foto-input");
     var visionOut= document.getElementById("vision-out");
-    if(btnFoto && fotoInput){
-      btnFoto.addEventListener("click", function(){ onFotoClick(fotoInput); });
-      fotoInput.addEventListener("change", function(){
-        if(fotoInput.files && fotoInput.files[0]){ sendFoto(fotoInput.files[0], visionOut); }
-        fotoInput.value="";
+    // «Scatta» (btn-foto → foto-input con capture) e «Dalla galleria» (btn-galleria → foto-galleria): stesso invio
+    [["btn-foto", "foto-input"], ["btn-galleria", "foto-galleria"]].forEach(function(coppia){
+      var btn = document.getElementById(coppia[0]);
+      var inp = document.getElementById(coppia[1]);
+      if(!btn || !inp) return;
+      btn.addEventListener("click", function(){ onFotoClick(inp); });
+      inp.addEventListener("change", function(){
+        if(inp.files && inp.files[0]){ sendFoto(inp.files[0], visionOut); }
+        inp.value="";
       });
-    }
+    });
 
     // ri-etichetta il foglio di login al cambio lingua, senza rompere l'hook esistente
     var prevApply = window.onI18nApply;

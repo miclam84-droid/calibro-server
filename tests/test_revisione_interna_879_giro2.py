@@ -192,11 +192,11 @@ def test_al_massimo_due_decodifiche_insieme(monkeypatch):
 
 
 def test_riduzione_prima_della_rotazione_exif(monkeypatch):
-    """exif_transpose lavora sull'immagine già ridotta (prima copiava l'immagine intera)."""
-    from PIL import ImageOps
+    """La rotazione lavora sull'immagine già ridotta (prima copiava l'immagine intera). Quinto giro: la rotazione è
+    img.transpose (exif_transpose non si usa più: analizzava l'EXIF senza tetto)."""
     viste = []
-    vero = ImageOps.exif_transpose
-    monkeypatch.setattr(ImageOps, "exif_transpose", lambda im, **k: viste.append(im.size) or vero(im, **k))
+    vero = Image.Image.transpose
+    monkeypatch.setattr(Image.Image, "transpose", lambda im, m: viste.append(im.size) or vero(im, m))
     ex = Image.Exif()
     ex[0x0112] = 6
     PF.prepara_foto(_salva(Image.new("RGB", (4000, 3000), (200, 0, 0)), "JPEG", exif=ex.tobytes()))
@@ -913,8 +913,12 @@ _PROVE_OSTILI = [
     ("png_2M_idat_vuoti", lambda: _png_pieno(_ck(b"IDAT"), "dopo"), "non_supportata"),
     ("png_iccp_bombe", lambda: _png_pieno(_ck(b"iCCP", b"x\0\0" + _BOMBA_ZLIB)), "non_supportata"),
     ("png_chunk_al_tetto", lambda: _png_con_chunk(_ck(b"zzZz"), _al_tetto(PF.MAX_CHUNK_PNG - 4, 12)), "ok"),
+    # quinto giro: al tetto del numero (64) E della somma decompressa (MAX_DECOMPRESSI_PNG = 4 MiB): 64 × 64 000 byte
     ("png_iccp_al_tetto",
-     lambda: _png_con_chunk(_ck(b"iCCP", b"x\0\0" + _BOMBA_ZLIB), _al_tetto(PF.MAX_CHUNK_COMPRESSI_PNG, 1100)), "ok"),
+     lambda: _png_con_chunk(_ck(b"iCCP", b"x\0\0" + zlib.compress(b"\0" * 64_000, 9)),
+                            _al_tetto(PF.MAX_CHUNK_COMPRESSI_PNG, 100)), "ok"),
+    ("png_iccp_oltre_la_somma_decompressa",
+     lambda: _png_con_chunk(_ck(b"iCCP", b"x\0\0" + _BOMBA_ZLIB), 5), "non_supportata"),
     ("gif_commento_13M_sottoblocchi",
      lambda: _gif_prima_del_fotogramma(b"\x21\xfe" + b"\x01x" * (_LIM // 2 - 400) + b"\x00"), "non_supportata"),
     ("gif_5M_estensioni", lambda: _gif_prima_del_fotogramma(b"\x21\xfe\x01x\x00" * (_LIM // 5 - 100)),

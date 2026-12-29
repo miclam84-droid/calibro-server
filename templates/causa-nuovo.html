@@ -217,13 +217,23 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
         <span data-i18n="mic_label">Parla</span>
       </button>
+      <!-- Revisione interna #879, quinto giro (P1-2): due azioni chiare. «Scatta» apre subito la fotocamera
+           (capture): lo scatto arriva in JPEG anche da iPhone. «Dalla galleria» sceglie una foto già fatta.
+           accept con JPEG per primo: Safari converte l'HEIC in JPEG (con "image/*" non lo faceva). -->
       <button type="button" class="media-btn" id="btn-foto"
-              aria-label="Foto del problema" title="Foto del problema"
+              aria-label="Scatta una foto del problema" title="Scatta una foto del problema"
               data-i18n-aria="foto_aria" data-i18n-title="foto_title">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3l2-2h8l2 2h3v12H3z"/><circle cx="12" cy="13" r="3.5"/></svg>
-        <span data-i18n="foto_label">Foto del problema</span>
+        <span data-i18n="foto_label">Scatta</span>
       </button>
-      <input type="file" id="foto-input" accept="image/*" hidden>
+      <input type="file" id="foto-input" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
+      <button type="button" class="media-btn" id="btn-galleria"
+              aria-label="Scegli una foto dalla galleria" title="Scegli una foto dalla galleria"
+              data-i18n-aria="galleria_aria" data-i18n-title="galleria_title">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
+        <span data-i18n="galleria_label">Dalla galleria</span>
+      </button>
+      <input type="file" id="foto-galleria" accept="image/jpeg,image/png,image/webp" hidden>
     </div>
     <div class="media-msg" id="media-msg" role="status" aria-live="polite" hidden></div>
     <div class="vision-out" id="vision-out" aria-live="polite" hidden></div>
@@ -322,12 +332,16 @@ window.I18N_DICT = {
   mic_label: {it:"Parla", en:"Speak", es:"Habla"},
   mic_aria: {it:"Parla: detta il problema", en:"Speak: dictate the problem", es:"Habla: dicta el problema"},
   mic_title: {it:"Parla: detta il problema", en:"Speak: dictate the problem", es:"Habla: dicta el problema"},
-  foto_label: {it:"Foto del problema", en:"Photo of the problem", es:"Foto del problema"},
-  foto_aria: {it:"Foto del problema: analizza un piatto, una scheda o un'etichetta", en:"Photo of the problem: analyse a dish, a spec sheet or a label", es:"Foto del problema: analiza un plato, una ficha o una etiqueta"},
-  foto_title: {it:"Foto del problema", en:"Photo of the problem", es:"Foto del problema"}
+  foto_label: {it:"Scatta", en:"Take photo", es:"Hacer foto"},
+  foto_aria: {it:"Scatta una foto del problema: un piatto, una scheda o un'etichetta", en:"Take a photo of the problem: a dish, a spec sheet or a label", es:"Haz una foto del problema: un plato, una ficha o una etiqueta"},
+  foto_title: {it:"Scatta una foto del problema", en:"Take a photo of the problem", es:"Haz una foto del problema"},
+  galleria_label: {it:"Dalla galleria", en:"From gallery", es:"De la galería"},
+  galleria_aria: {it:"Scegli una foto dalla galleria", en:"Choose a photo from the gallery", es:"Elige una foto de la galería"},
+  galleria_title: {it:"Scegli una foto dalla galleria", en:"Choose a photo from the gallery", es:"Elige una foto de la galería"}
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/foto-formato.js?v=1"></script>
 
 <script>
 (function(){
@@ -947,6 +961,13 @@ window.I18N_DICT = {
 
   function sendFoto(file, outEl){
     if(!file) return;
+    // revisione interna #879, quinto giro (P1-2): un HEIC (scelto con File) si ferma qui con un messaggio
+    // chiaro, prima di inviare; lo scatto dalla fotocamera arriva già in JPEG.
+    if(window.FotoFormato && window.FotoFormato.eHeic(file)){
+      if(outEl){ outEl.hidden=true; }
+      showMsg(window.FotoFormato.messaggioHeic(window._lang||"it"), "err");
+      return;
+    }
     if(!gate(function(){ sendFoto(file, outEl); })) return;
     var previewUrl=null;
     try{ previewUrl=URL.createObjectURL(file); }catch(e){}
@@ -1000,16 +1021,18 @@ window.I18N_DICT = {
       btnMic.addEventListener("click", function(){ onMicClick(btnMic, target, isChat); });
     }
 
-    var btnFoto  = document.getElementById("btn-foto");
-    var fotoInput= document.getElementById("foto-input");
     var visionOut= document.getElementById("vision-out");
-    if(btnFoto && fotoInput){
-      btnFoto.addEventListener("click", function(){ onFotoClick(fotoInput); });
-      fotoInput.addEventListener("change", function(){
-        if(fotoInput.files && fotoInput.files[0]){ sendFoto(fotoInput.files[0], visionOut); }
-        fotoInput.value="";
+    // «Scatta» (btn-foto → foto-input con capture) e «Dalla galleria» (btn-galleria → foto-galleria): stesso invio
+    [["btn-foto", "foto-input"], ["btn-galleria", "foto-galleria"]].forEach(function(coppia){
+      var btn = document.getElementById(coppia[0]);
+      var inp = document.getElementById(coppia[1]);
+      if(!btn || !inp) return;
+      btn.addEventListener("click", function(){ onFotoClick(inp); });
+      inp.addEventListener("change", function(){
+        if(inp.files && inp.files[0]){ sendFoto(inp.files[0], visionOut); }
+        inp.value="";
       });
-    }
+    });
 
     // ri-etichetta il foglio di login al cambio lingua, senza rompere l'hook esistente
     var prevApply = window.onI18nApply;
