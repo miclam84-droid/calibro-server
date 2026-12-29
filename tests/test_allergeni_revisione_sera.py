@@ -89,6 +89,7 @@ def test_allergene_scritto_resta_certo(ing, certo):
 # ── 3. menu e PDF: i possibili in una sezione separata «da verificare» ──────────
 
 from test_g1_menu_proprietario import DISP_A, FakeDB, _crea_app  # noqa: E402
+from conferma_carta_aiuto import conferma_tutte  # noqa: E402
 
 VOCI_MENU = [
     {"nome": "Crêpe alla Nutella", "prezzo": "6", "ingredienti": ["farina", "latte", "uova", "nutella"]},
@@ -107,7 +108,10 @@ def menu(monkeypatch):
                      headers=DISP_A)
         assert r.status_code == 200, r.get_json()
         mid = r.get_json()["id"]
-        return mid, db.righe[mid]["voci"]
+        voci = db.righe[mid]["voci"]
+        # PR onesta-utente: qui si prova la resa di una carta CONFERMATA dal ristoratore
+        conferma_tutte(cli, mid, DISP_A)
+        return mid, voci
     return cli, crea
 
 

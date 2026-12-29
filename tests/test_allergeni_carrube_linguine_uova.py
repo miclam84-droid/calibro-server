@@ -191,9 +191,17 @@ def test_vegetariano_non_tolto_da_radici_dentro_le_parole(nome):
     assert analizza_dieta([nome])["stato"]["vegetariano"] == "si", nome
 
 
-@pytest.mark.parametrize("nome", ["melagrana", "caffè papua nuova guinea", "cipollotto"])
+@pytest.mark.parametrize("nome", ["melagrana", "caffè nuovo", "olio nuovo", "cipollotto"])
 def test_vegano_non_tolto_da_radici_dentro_le_parole(nome):
     assert analizza_dieta([nome])["stato"]["vegano"] == "si", nome
+
+
+def test_nuova_non_e_uova_anche_con_parole_ignote():
+    # verifica interna #871 (N1): «papua», «guinea» non sono parole note, quindi il regime non è più «si»; ma
+    # resta non determinabile, mai «no» per le uova dentro «nuova»
+    d = analizza_dieta(["caffè papua nuova guinea"])
+    assert d["stato"]["vegano"] == "non_determinabile"
+    assert not any("«uov" in m for m in d["motivi"]["vegano"]), d["motivi"]
 
 
 # «tellin» NON passa a inizio parola (revisione interna #867, D1): Valtellina resta come su master

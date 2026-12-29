@@ -21,6 +21,7 @@ import routes.allergeni as al
 import routes.menu_builder as mb
 from test_allergeni_revisione_terzo_giro import _ITALIANO, _semina_menu_vecchio, menu  # noqa: F401
 from test_g1_menu_proprietario import DISP_A
+from conferma_carta_aiuto import conferma_tutte
 
 CAMPI_ANALISI = ("allergeni", "allergeni_nomi", "allergeni_warning", "allergeni_da_verificare",
                  "allergeni_fonte", "allergeni_impronta")
@@ -80,8 +81,12 @@ def test_builder_secondo_salvataggio_non_perde_gli_allergeni(menu):
     cli, _c, fdb = menu
     mid, dopo_crea = _crea(cli, fdb, _copia(VOCI_BUILDER))
     attesi = [_analisi(v) for v in dopo_crea]
+    # PR onesta-utente: il ristoratore conferma; il secondo salvataggio di voci identiche
+    # deve conservare anche le conferme (altrimenti la carta tornerebbe «in verifica»)
+    assert conferma_tutte(cli, mid, DISP_A) == 3
     b, dopo_salva = _salva(cli, fdb, mid, _copia(VOCI_BUILDER), lingua="it")
     assert [_analisi(v) for v in dopo_salva] == attesi
+    assert all(mb.conferma_valida(v) for v in dopo_salva)
     assert b["voci_non_analizzate"] == []
     assert "avviso_voci_non_analizzate" not in b
     # e la carta pubblica non segna nessuna voce come «non analizzata»
