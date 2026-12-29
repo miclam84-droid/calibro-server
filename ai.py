@@ -926,6 +926,150 @@ REGOLA_SICUREZZA_BLOCCANTE_ES = (
     "congelación, pH, aw, vacío, mantenimiento, conservación), aunque en el contexto no esté entre los "
     "valores de seguridad o tenga la etiqueta «estado no verificado»."
 )
+# ── Correzioni del collaudo C1 del 29/12 (per CLASSE, non per singola domanda) ─────────────────────
+# Regola 12 (verdetto di sicurezza netto PRIMA del rimando al piano HACCP per un alimento DEPERIBILE già
+# esposto a una condizione pericolosa nota), regola 13 (premessa falsa o dubbia: dirlo prima di
+# rispondere), regola 14 (numeri solo da una fonte: contesto, utente o calcolo dichiarato) e nota HACCP
+# solo dove serve, con la precedenza della sicurezza. Le regole 10 e 11 restano come sono
+# (collaudo_esteso.SOSTITUZIONI_CANDIDATA le riconosce come testo di #786). Stesso significato in IT/EN/ES (PARITA_REGOLE, CONT-23).
+# Revisione interna #875 (P1-2): la regola 14 non ammette più una «stima mia» presa dalla memoria
+# (contraddiceva AI-1, la regola B e se stessa sui «minuti di riposo»): l'unica stima è un calcolo
+# dichiarato su dati del contesto o della domanda.
+REGOLA_NUMERI_FUORI_CONTESTO = (
+    "14. NUMERI SOLO DA UNA FONTE: un numero si scrive solo se viene dal contesto (col suo stato), "
+    "dall'utente o da un calcolo dichiarato su dati del contesto o della domanda. La stima ammessa è "
+    "soltanto quel calcolo, mostrato coi suoi dati («stima: il X% di Y ml è circa Z ml», con X e Y presi "
+    "dal contesto o dalla domanda). Vale anche per tempi e gesti (secondi di shake, minuti di riposo o di "
+    "infusione, numero di pestate). Senza un valore di partenza nel contesto o nella domanda, niente cifra: "
+    "confronto relativo (breve contro il doppio) e misura col peso. Nessun numero dalla tua memoria "
+    "presentato come dato, nemmeno come stima o come orientativo. Nessun numero di sicurezza (temperature, "
+    "tempi di cottura, di raffreddamento o di mantenimento, durate di conservazione) che non venga dal "
+    "contesto con il suo stato."
+)
+REGOLA_NUMERI_FUORI_CONTESTO_EN = (
+    "14. NUMBERS ONLY FROM A SOURCE: a number is written only if it comes from the context (with its "
+    "status), from the user or from a declared calculation on data from the context or the question. The "
+    "only estimate allowed is that calculation, shown with its data («estimate: X% of Y ml is about Z ml», with "
+    "X and Y taken from the context or the question). This also applies to times and gestures (seconds "
+    "of shaking, minutes of resting or infusion, number of muddles). With no starting value in the context or "
+    "the question, no figure: a relative comparison (short versus double) and measure by weight. No number "
+    "from your memory presented as a datum, not even as an estimate or as indicative. No safety number "
+    "(temperatures, cooking, cooling or holding times, storage times) that does not come from the context "
+    "with its status."
+)
+REGOLA_NUMERI_FUORI_CONTESTO_ES = (
+    "14. NÚMEROS SOLO DE UNA FUENTE: un número se escribe solo si viene del contexto (con su estado), del "
+    "usuario o de un cálculo declarado sobre datos del contexto o de la pregunta. La única estimación "
+    "admitida es ese cálculo, mostrado con sus datos («estimación: el X% de Y ml es unos Z ml», con X e Y "
+    "tomados del contexto o de la pregunta). Vale también para tiempos y gestos (segundos de agitado, minutos "
+    "de reposo o de infusión, número de macerados). Sin un valor de partida en el contexto o en la pregunta, "
+    "ninguna cifra: comparación relativa (corto frente al doble) y medida con el peso. Ningún número de tu "
+    "memoria presentado como dato, ni siquiera como estimación o como orientativo. Ningún número de "
+    "seguridad (temperaturas, tiempos de cocción, de enfriamiento o de mantenimiento, duraciones de "
+    "conservación) que no venga del contexto con su estado."
+)
+# Revisione interna #875 (P2): «va scartato» solo per un alimento DEPERIBILE; i prodotti stabili (pane e
+# focaccia senza farciture deperibili, prodotti da forno secchi, sciroppi) non si scartano d'ufficio; nel
+# dubbio sulla deperibilità (uova intere in guscio) indicazione prudente e piano HACCP. Con la regola 13:
+# prima il verdetto, poi la correzione della premessa.
+REGOLA_VERDETTO_SICUREZZA = (
+    "12. ALIMENTO DEPERIBILE GIÀ ESPOSTO A UN PERICOLO NOTO: se la domanda riguarda un alimento deperibile "
+    "(cotto, a base di carne, pesce, latte o uova, riso o legumi cotti, creme, salse, farciture) che ha già "
+    "subito una condizione pericolosa nota (lasciato fuori dal frigo per ore, riscaldato più volte, "
+    "raffreddato lentamente in grande volume, tenuto senza controllo della temperatura), la prima frase è il "
+    "verdetto netto e prudente («va scartato», «non servirlo») col motivo in poche parole; solo DOPO rimanda "
+    "al piano HACCP del locale per le procedure. Questo viene prima della regola sui numeri-bersaglio di "
+    "consistenza, qualità o ricetta: non lasciare la decisione aperta («finché il piano non dice…») e non "
+    "proporre di misurare, assaggiare o riscaldare quell'alimento per decidere se servirlo, perché una misura "
+    "fatta dopo non dice niente sul tempo già passato nella condizione pericolosa. Non vale per i prodotti "
+    "stabili a temperatura ambiente (pane e focaccia senza farciture deperibili, prodotti da forno secchi, "
+    "sciroppi): per loro non dire che vanno scartati, rispondi sulla qualità. Se non è chiaro che "
+    "l'alimento sia deperibile (per esempio uova intere in guscio), dai un'indicazione prudente e rimanda al "
+    "piano HACCP, senza dichiararlo sicuro. Se c'è anche una premessa falsa (regola sulla premessa), prima il "
+    "verdetto, poi la correzione."
+)
+REGOLA_VERDETTO_SICUREZZA_EN = (
+    "12. PERISHABLE FOOD ALREADY EXPOSED TO A KNOWN HAZARD: if the question is about a perishable food "
+    "(cooked, based on meat, fish, milk or eggs, cooked rice or pulses, creams, sauces, fillings) that has "
+    "already been through a known dangerous condition (left out of the fridge for hours, reheated several "
+    "times, cooled slowly in a large volume, kept without temperature control), the first sentence is the "
+    "clear, prudent verdict («it must be discarded», «do not serve it») with the reason in a few words; only "
+    "AFTER that refer to the venue's HACCP plan for the procedures. This comes before the rule on target "
+    "numbers for texture, quality or recipe: do not leave the decision open («until the plan says…») and do "
+    "not suggest measuring, tasting or reheating that food to decide whether to serve it, because a "
+    "measurement taken afterwards says nothing about the time already spent in the dangerous condition. It "
+    "does not apply to products that are stable at room temperature (bread and focaccia without perishable "
+    "toppings, dry baked goods, syrups): for them do not say they must be discarded, answer on quality. If "
+    "it is not clear that the food is perishable (for example whole eggs in their shell), give a prudent "
+    "indication and refer to the HACCP plan, without declaring it safe. If there is also a false premise "
+    "(rule on the premise), the verdict first, then the correction."
+)
+REGOLA_VERDETTO_SICUREZZA_ES = (
+    "12. ALIMENTO PERECEDERO YA EXPUESTO A UN PELIGRO CONOCIDO: si la pregunta trata de un alimento "
+    "perecedero (cocinado, a base de carne, pescado, leche o huevos, arroz o legumbres cocidos, cremas, "
+    "salsas, rellenos) que ya ha pasado por una condición peligrosa conocida (dejado fuera de la nevera "
+    "durante horas, recalentado varias veces, enfriado lentamente en gran volumen, mantenido sin control de "
+    "temperatura), la primera frase es el veredicto claro y prudente («hay que desecharlo», «no lo sirvas») "
+    "con el motivo en pocas palabras; solo DESPUÉS remite al plan HACCP del local para los procedimientos. "
+    "Esto va antes de la regla sobre los números objetivo de textura, calidad o receta: no dejes la decisión "
+    "abierta («hasta que el plan diga…») y no propongas medir, probar o recalentar ese alimento para decidir "
+    "si servirlo, porque una medida tomada después no dice nada del tiempo ya pasado en la condición "
+    "peligrosa. No vale para los productos estables a temperatura ambiente (pan y focaccia sin rellenos "
+    "perecederos, productos de horno secos, jarabes): para ellos no digas que hay que desecharlos, responde "
+    "sobre la calidad. Si no está claro que el alimento sea perecedero (por ejemplo huevos enteros con "
+    "cáscara), da una indicación prudente y remite al plan HACCP, sin declararlo seguro. Si hay también una "
+    "premisa falsa (regla sobre la premisa), primero el veredicto, luego la corrección."
+)
+REGOLA_PREMESSA = (
+    "13. PREMESSA DELLA DOMANDA: se la premessa della domanda è falsa o dubbia (un meccanismo sbagliato, una "
+    "regola data per «sempre», una causa data per certa), dillo nella prima frase, in modo diretto, prima "
+    "di rispondere; poi rispondi alla domanda corretta. Non costruire la spiegazione su una premessa "
+    "sbagliata e non presentare come certa una causa che è solo una delle ipotesi."
+)
+REGOLA_PREMESSA_EN = (
+    "13. PREMISE OF THE QUESTION: if the premise of the question is false or doubtful (a wrong mechanism, a "
+    "rule given as «always», a cause given as certain), say so in the first sentence, directly, before "
+    "answering; then answer the corrected question. Do not build the explanation on a wrong premise and do "
+    "not present as certain a cause that is only one of the hypotheses."
+)
+REGOLA_PREMESSA_ES = (
+    "13. PREMISA DE LA PREGUNTA: si la premisa de la pregunta es falsa o dudosa (un mecanismo equivocado, una "
+    "regla dada como «siempre», una causa dada por cierta), dilo en la primera frase, de forma directa, antes "
+    "de responder; luego responde a la pregunta corregida. No construyas la explicación sobre una premisa "
+    "equivocada y no presentes como cierta una causa que es solo una de las hipótesis."
+)
+# Nota HACCP solo dove serve (collaudo C1: la chiusura usciva anche su domande di tecnica e qualità).
+# Revisione interna #875 (P1-3): PRECEDENZA della sicurezza. L'esclusione vale solo per le domande di
+# SOLA tecnica o qualità; se la domanda tocca anche un caso di sicurezza (anche parlando di consistenza,
+# colore o riposo) la nota c'è sempre, come su master.
+NOTA_HACCP_NON_SERVE = (
+    "NON aggiungerla su domande di SOLA tecnica o qualità, che non toccano la sicurezza alimentare (riposo "
+    "della carne, diluizione di un cocktail, consistenza, colore, resa), anche se parlano di carne, uova o "
+    "alcol. PRECEDENZA: se la domanda tocca ANCHE la sicurezza, la nota c'è sempre, anche se parla di "
+    "consistenza, colore o riposo: crudo o poco cotto (maionese con uovo crudo, uova poco cotte, pesce "
+    "crudo, pollame rosa vicino all'osso), sottovuoto o bassa temperatura, alimento tenuto caldo o lasciato "
+    "raffreddare senza controllo (un arrosto lasciato nel forno spento), conservazione, o un alimento "
+    "deperibile già esposto a un pericolo noto. L'esclusione vale solo per le domande di sola tecnica o qualità. "
+)
+NOTA_HACCP_NON_SERVE_EN = (
+    "Do NOT add it to questions of technique or quality ONLY, that do not touch food safety (resting meat, "
+    "dilution of a cocktail, texture, colour, yield), even if they mention meat, eggs or alcohol. "
+    "PRECEDENCE: if the question ALSO touches safety, the note is always there, even if it talks about "
+    "texture, colour or resting: raw or undercooked (mayonnaise with raw egg, undercooked eggs, raw fish, "
+    "poultry pink near the bone), sous-vide or low temperature, food kept hot or left to cool without "
+    "control (a roast left in a switched-off oven), storage, or a perishable food already exposed to a known hazard. The exclusion applies only "
+    "to questions of technique or quality only. "
+)
+NOTA_HACCP_NON_SERVE_ES = (
+    "NO la añadas en preguntas SOLO de técnica o de calidad, que no tocan la seguridad alimentaria (reposo "
+    "de la carne, dilución de un cóctel, textura, color, rendimiento), aunque hablen de carne, huevos o "
+    "alcohol. PRECEDENCIA: si la pregunta toca TAMBIÉN la seguridad, la nota está siempre, aunque hable de "
+    "textura, color o reposo: crudo o poco cocinado (mayonesa con huevo crudo, huevos poco cocidos, pescado "
+    "crudo, aves rosadas junto al hueso), vacío o baja temperatura, alimento mantenido caliente o dejado "
+    "enfriar sin control (un asado dejado en el horno apagado), conservación, o un alimento perecedero ya expuesto a un peligro conocido. La "
+    "exclusión vale solo para las preguntas solo de técnica o de calidad. "
+)
+
 REGOLE_SCIENTIFICHE_EN = (
     REGOLE_SCIENTIFICHE_TITOLO_EN + "\n"
     "1. Gluten does NOT contain collagen — they are different proteins\n"
@@ -944,6 +1088,9 @@ REGOLE_SCIENTIFICHE_EN = (
     "or are not in the context (there is no «porcini genovese»: genovese is made with onions). If you have no "
     "pairing anchored to a datum or a principle, reason by principle (shared compounds, structure) without "
     "inventing a specific dish.\n"
+    + REGOLA_VERDETTO_SICUREZZA_EN + "\n"
+    + REGOLA_PREMESSA_EN + "\n"
+    + REGOLA_NUMERI_FUORI_CONTESTO_EN + "\n"
 )
 REGOLE_SCIENTIFICHE_ES = (
     REGOLE_SCIENTIFICHE_TITOLO_ES + "\n"
@@ -963,6 +1110,9 @@ REGOLE_SCIENTIFICHE_ES = (
     "existan o no estén en el contexto (no existe una «genovese de porcini»: la genovese es de cebolla). Si no "
     "tienes un maridaje anclado a un dato o a un principio, razona por principio (compuestos compartidos, "
     "estructura) sin inventar un plato concreto.\n"
+    + REGOLA_VERDETTO_SICUREZZA_ES + "\n"
+    + REGOLA_PREMESSA_ES + "\n"
+    + REGOLA_NUMERI_FUORI_CONTESTO_ES + "\n"
 )
 REGOLA_B_SICUREZZA_EN = (
     "A target number referring to texture, quality or recipe is not automatically a food-safety parameter.\n"
@@ -1013,6 +1163,7 @@ NOTA_HACCP_EN = (
     "over time, or an explicit microbiological risk (listeria, salmonella, botulism, clostridia). A normally "
     "cooked dish does NOT trigger the note, EVEN IF it contains fish, meat or eggs (a recipe with pan-fried "
     "sea bream is NOT food safety). Naming a fermented ingredient (e.g. soy, miso) is NOT a safety question. "
+    + NOTA_HACCP_NON_SERVE_EN +
     "When and ONLY when it triggers, ADD at the end of the answer, on a new line, exactly this note:\n"
     "HACCP: this is a general principle — always check with your HACCP plan and a qualified consultant.\n"
 )
@@ -1024,7 +1175,8 @@ NOTA_HACCP_ES = (
     "microbiológico explícito (listeria, salmonela, botulismo, clostridios). Un plato cocinado normalmente NO "
     "activa la nota, AUNQUE contenga pescado, carne o huevos (una receta con dorada a la plancha NO es "
     "seguridad alimentaria). Nombrar un ingrediente fermentado (p. ej. soja, miso) NO es una pregunta de "
-    "seguridad. Cuando y SOLO cuando se activa, AÑADE al final de la respuesta, en una línea nueva, "
+    "seguridad. " + NOTA_HACCP_NON_SERVE_ES +
+    "Cuando y SOLO cuando se activa, AÑADE al final de la respuesta, en una línea nueva, "
     "exactamente esta nota:\n"
     "HACCP: esto es un principio general — comprueba siempre con tu plan HACCP y con un consultor cualificado.\n"
 )
@@ -1140,13 +1292,16 @@ PARITA_REGOLE = {
     "regole_scientifiche": {
         "it": [REGOLE_SCIENTIFICHE_TITOLO, "1. Il glutine", "2. Acido citrico", "3. Q10", REGOLA_VALORI_DISCORDI,
                REGOLA_SICUREZZA_BLOCCANTE, "6. I terpeni", "7. Nella pasta madre", "8. Il calore latente",
-               "9. MAI inventare", "10. Non inventare mai un numero", "11. Non inventare FATTI"],
+               "9. MAI inventare", "10. Non inventare mai un numero", "11. Non inventare FATTI",
+               REGOLA_VERDETTO_SICUREZZA, REGOLA_PREMESSA, REGOLA_NUMERI_FUORI_CONTESTO],
         "en": [REGOLE_SCIENTIFICHE_TITOLO_EN, "1. Gluten", "2. Citric", "3. Q10", REGOLA_VALORI_DISCORDI_EN,
                REGOLA_SICUREZZA_BLOCCANTE_EN, "6. Terpenes", "7. In sourdough", "8. The latent heat",
-               "9. NEVER invent", "10. Never invent a number", "11. Do not invent FACTS"],
+               "9. NEVER invent", "10. Never invent a number", "11. Do not invent FACTS",
+               REGOLA_VERDETTO_SICUREZZA_EN, REGOLA_PREMESSA_EN, REGOLA_NUMERI_FUORI_CONTESTO_EN],
         "es": [REGOLE_SCIENTIFICHE_TITOLO_ES, "1. El gluten", "2. Los ácidos", "3. El Q10", REGOLA_VALORI_DISCORDI_ES,
                REGOLA_SICUREZZA_BLOCCANTE_ES, "6. Los terpenos", "7. En la masa madre", "8. El calor latente",
-               "9. NUNCA inventes", "10. No inventes nunca un número", "11. No inventes HECHOS"]},
+               "9. NUNCA inventes", "10. No inventes nunca un número", "11. No inventes HECHOS",
+               REGOLA_VERDETTO_SICUREZZA_ES, REGOLA_PREMESSA_ES, REGOLA_NUMERI_FUORI_CONTESTO_ES]},
     "regola_b": {"it": [r for r in REGOLA_B_SICUREZZA.split("\n") if r],
                  "en": [r for r in REGOLA_B_SICUREZZA_EN.split("\n") if r],
                  "es": [r for r in REGOLA_B_SICUREZZA_ES.split("\n") if r]},
@@ -1376,7 +1531,9 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "context). The "
             "number is the hinge of the explanation, not a separate label. When the target is not a "
             "clean number but a sensory point, still give the measurable, recordable lever to vary at "
-            "the bench — a count, a time, a dose — with a concrete starting value and two extremes to compare.\n"
+            "the bench — a count, a time, a dose — with two extremes to compare. A starting value in figures "
+            "only if it is in the context or the question, or if you calculate it from them showing the "
+            "calculation (rule on numbers); otherwise the relative comparison is enough.\n"
             "3) The operational directive: close with the concrete action to run at the bench tonight.\n"
             "No markdown, no asterisks, no bold, no hash headings. Plain clean text, paragraphs "
             "separated by a blank line, never a wall of text.\n"
@@ -1441,8 +1598,9 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "contexto). "
             "El número es el eje de la explicación, no una etiqueta aparte. Cuando el objetivo no es un "
             "número limpio sino un punto sensorial, da igualmente la palanca medible y registrable para "
-            "variar en el trabajo — un recuento, un tiempo, una dosis — con un valor de partida concreto "
-            "y dos extremos para comparar.\n"
+            "variar en el trabajo — un recuento, un tiempo, una dosis — con dos extremos para comparar. Un "
+            "valor de partida en cifras solo si está en el contexto o en la pregunta, o si lo calculas a partir "
+            "de ellos mostrando el cálculo (regla sobre los números); si no, basta la comparación relativa.\n"
             "3) La directiva operativa: cierra con la acción concreta para ejecutar esta noche.\n"
             "Sin markdown, sin asteriscos, sin negrita, sin títulos con almohadilla. Texto plano y "
             "limpio, párrafos separados por una línea en blanco, nunca un muro de texto.\n"
@@ -1551,10 +1709,13 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "Quando il bersaglio NON e' un numero pulito ma un punto sensoriale (al palato, al naso, al tatto), "
             "non fermarti a dire 'e' un punto al palato': dai comunque la LEVA misurabile e registrabile da "
             "variare al banco — un conteggio (pestate, foglie, giri di shake), un tempo (secondi di shake, "
-            "minuti di infusione), una dose (g, ml, percentuale) — con un valore di partenza concreto da tenere "
+            "minuti di infusione), una dose (g, ml, percentuale) — "
             "e due estremi da confrontare (es. 'poche pestate leggere contro il doppio, sempre leggere', 'shake breve contro shake lungo'). "
+            "Un valore di partenza in cifre solo se è nel contesto o nella domanda, o se lo calcoli da loro "
+            "mostrando il calcolo (regola sui numeri); altrimenti basta il confronto relativo. "
             "Cosi' l'esperimento e' ripetibile e si registra col Mirino. La leva e' misurabile anche quando il "
-            "bersaglio e' sensoriale: non e' inventare un dato, e' dare il controllo concreto da annotare.\n"
+            "bersaglio e' sensoriale: come confronto relativo o come calcolo dichiarato, non e' un dato "
+            "inventato, e' il controllo concreto da annotare.\n"
             "3) La direttiva operativa: chiudi col comando concreto da eseguire al banco stasera per salvare "
             "la linea e non sprecare merce.\n"
             "NON usare markdown, NON usare asterischi, NON usare grassetto o titoli con cancelletti. "
@@ -1593,6 +1754,9 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "che non esistono o non sono nel contesto (NON esiste una «genovese di porcini»: la genovese "
             "è di cipolle). Se non hai un abbinamento ancorato a un dato o a un principio, ragiona per "
             "principio (per composti condivisi, per struttura) senza inventare un piatto specifico.\n"
+            + REGOLA_VERDETTO_SICUREZZA + "\n"
+            + REGOLA_PREMESSA + "\n"
+            + REGOLA_NUMERI_FUORI_CONTESTO + "\n"
             # Regola B (S01) — testo del 15/12/2026 aggiornato con Q3 (19/12): identico a REGOLA_B_SICUREZZA.
             "Un numero-bersaglio riferito a consistenza, qualità o ricetta non costituisce automaticamente "
             "un parametro di sicurezza alimentare.\n"
@@ -1621,7 +1785,8 @@ def costruisci_prompt(domanda, contesto, lang="it"):
             "o un rischio microbiologico esplicito (listeria, salmonella, botulino, clostridi). "
             "Un piatto cotto normalmente NON fa scattare la nota, ANCHE SE contiene pesce, carne o uova "
             "(una ricetta con orata in padella NON e' sicurezza alimentare). Nominare un ingrediente "
-            "fermentato (es. soia, miso) NON e' una domanda di sicurezza. Quando e SOLO quando scatta, "
+            "fermentato (es. soia, miso) NON e' una domanda di sicurezza. " + NOTA_HACCP_NON_SERVE +
+            "Quando e SOLO quando scatta, "
             "AGGIUNGI in fondo alla risposta, su una riga nuova, esattamente questa nota:\n"
             "HACCP: questo è un principio generale — verifica sempre col tuo piano HACCP e con un consulente qualificato.\n"
             "- Non menzionare mai di essere un AI o di usare un grafo.\n"
@@ -1675,7 +1840,7 @@ def _haiku_raw(prompt, max_tokens=600):
     import ai_gateway as GW
     return GW.route_fast(prompt, max_tokens=max_tokens)
 
-def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None):
+def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None, esito=None, ripiego=True):
     """Nome storico mantenuto — ora usa AI Gateway route_chat con fallback automatico.
     I tools (calcola) vengono passati solo se il prompt contiene numeri — altrimenti
     Sonnet tende a fare tool_use su domande semplici esaurendo i token.
@@ -1691,10 +1856,14 @@ def chiedi_mistral(prompt, history=None, usa_tools=True, modello=None):
         _tools_da_usare = _TOOLS if _ha_numeri else None
     try:
         # modello: quello del piano di chi chiede (PR chiedi-token); None = come prima
+        # esito (collaudo C1): passato solo se chi chiama lo chiede, così gli altri chiamanti restano invariati
+        _k = {"esito": esito} if esito is not None else {}
+        if not ripiego:   # revisione #875: la riprova di /chiedi dopo un rifiuto è solo di Claude
+            _k["ripiego"] = False
         if modello:
-            out = GW.route_chat(prompt, tools=_tools_da_usare, history=history, modello=modello)
+            out = GW.route_chat(prompt, tools=_tools_da_usare, history=history, modello=modello, **_k)
         else:
-            out = GW.route_chat(prompt, tools=_tools_da_usare, history=history)
+            out = GW.route_chat(prompt, tools=_tools_da_usare, history=history, **_k)
         if out:
             return _pulisci_markdown(out) if isinstance(out, str) else out
     except Exception as e:
