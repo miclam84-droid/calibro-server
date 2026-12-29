@@ -511,13 +511,16 @@ def test_soglia_da_libreria_porta_la_fonte_e_scelta_osa_la_motivazione(amb):
                                               "soglia": {"origine": "libreria", "voce": "CF-03"}})
     s = r.get_json()["punto"]["soglia"]
     assert s["max"] == 4.0 and s["min"] is None and s["voce"] == "CF-03"
-    assert "DPR 26.3.1980 n. 327, art. 31, settimo comma" in s["fonte"] and "vigenza da confermare" in s["fonte"]
-    assert s["fonte"].startswith("LEGGE") and "si applica a: commercio al dettaglio" in s["fonte"]
+    t = s["riferimento"]["testo"]
+    assert "DPR 26.3.1980 n. 327, art. 31, settimo comma" in t and "vigenza da confermare" in t
+    # secondo giro #876: la T0 dice «Matter non la chiama obbligo di legge» → mai come obbligo
+    assert "che Matter non chiama obbligo di legge" in t and " · obbligo di legge · " not in t
+    assert "si applica da sola al tuo tipo di attività (commercio al dettaglio)" in t
     r = _post("/v1/locali/1/haccp/punti/%d/soglia" % r.get_json()["punto"]["id"], 1,
               {"soglia": {"origine": "scelta_osa", "max": 3.0, "misura": "prodotto",
                           "motivazione": "più prudente del DPR, da convalidare"}})
     s = r.get_json()["punto"]["soglia"]
-    assert s["origine"] == "scelta_osa" and s["max"] == 3.0 and s["fonte"] is None and "prudente" in s["motivazione"]
+    assert s["origine"] == "scelta_osa" and s["max"] == 3.0 and s["riferimento"] is None and "prudente" in s["motivazione"]
 
 
 def test_registrazione_conserva_la_soglia_di_quel_momento(amb):
@@ -741,11 +744,11 @@ def test_cancellazione_account_il_registro_resta_al_locale(amb):
 # ═══════════════════ 8. GET senza scritture, 503 ═══════════════════
 
 def test_get_non_scrivono(amb):
-    """I GET non scrivono nei registri né negli altri contatori. Unica scrittura dichiarata: il
-    contatore «esporta» del locale (limite di frequenza degli export, P2-6 #876)."""
+    """I GET non scrivono nei registri né negli altri contatori. Uniche scritture dichiarate: i
+    contatori degli export, della persona e del locale (P2-6 #876 e secondo giro)."""
     _riempi(amb)
     oggi = _oggi(amb)
-    altri = "SELECT count(*) FROM locale_limiti WHERE chiave NOT LIKE 'esporta:%'"
+    altri = "SELECT count(*) FROM locale_limiti WHERE chiave NOT LIKE 'esporta:%' AND chiave NOT LIKE 'espersona:%'"
     prima = _impronta_dati(amb), sql(amb, altri)[0][0]
     for url in ("/v1/locali/1/haccp/oggi", "/v1/locali/1/haccp/libreria",
                 "/v1/locali/1/haccp/registro?dal=%s&al=%s" % (oggi, oggi),
@@ -753,7 +756,8 @@ def test_get_non_scrivono(amb):
                 "/v1/locali/1/haccp/export.csv?dal=%s&al=%s" % (oggi, oggi), "/v1/locali/1/haccp/oggi?giorno=2026-01-01"):
         assert _get(url, 5).status_code == 200, url
     assert (_impronta_dati(amb), sql(amb, altri)[0][0]) == prima
-    assert sql(amb, "SELECT chiave, conteggio FROM locale_limiti WHERE chiave LIKE 'esporta:%'") == [("esporta:1", 2)]
+    assert sql(amb, "SELECT chiave, conteggio FROM locale_limiti WHERE chiave LIKE 'esp%' ORDER BY chiave") == [
+        ("espersona:5", 2), ("esporta:1", 2)]
 
 
 def test_senza_tabelle_t2_503(pg_haccp, monkeypatch):  # noqa: F811

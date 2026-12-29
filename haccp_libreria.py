@@ -17,10 +17,11 @@
 #    è «da stabilire dall'OSA, con convalida»: l'OSA la dichiara esplicitamente, con la motivazione;
 #  - la voce adottata la sceglie un titolare o un responsabile HACCP (rotte), e il punto conserva
 #    il testo della fonte com'era in quel momento (copia, non riferimento).
+#  - UNA SOLA USCITA (P1 del secondo giro): ogni voce si stampa solo con riferimento(), sotto.
 #  - CONDIZIONI DI VALIDITÀ (revisione interna #876, P1): ogni voce adottabile porta con sé, presi
 #    TESTUALMENTE dalla T0, che cosa si misura (prodotto/cuore/aria/bagno), su quale alimento vale e
 #    chi è obbligato (produttore, dettaglio, somministrazione). Una voce si applica in automatico
-#    («LEGGE · vigenza …» sul punto) SOLO se il suo ambito comprende l'attività del locale; altrimenti
+#    (origine «libreria» sul punto) SOLO se il suo ambito comprende l'attività del locale; altrimenti
 #    è un «riferimento non applicabile al tuo tipo di attività»: l'OSA può adottarla solo come scelta
 #    propria, con la motivazione (origine «riferimento_osa»). Il caricamento confronta ogni campo con
 #    il file T0 e si rifiuta se non coincide (e un test fa lo stesso).
@@ -69,10 +70,7 @@ MISURE = ("prodotto", "cuore", "aria", "bagno")
 MISURE_PER_TIPO = {"frigo": ("prodotto", "aria"), "freezer": ("prodotto", "aria"),
                    "ricevimento_merci": ("prodotto", "aria"), "banco_caldo": ("prodotto", "cuore"),
                    "abbattitore": ("cuore", "prodotto"), "friggitrice": ("bagno",), "sanificazione": ()}
-TESTO_MISURA = {"prodotto": "temperatura del prodotto, con la sonda nel prodotto (non il display dell'apparecchio)",
-                "cuore": "temperatura al cuore del prodotto, con la sonda",
-                "aria": "temperatura dell'aria dell'apparecchio (termometro o display)",
-                "bagno": "composti polari del bagno d'olio"}
+# testi di «che cosa si misura»: _MISURA_L e testo_misura(), più sotto (tradotti)
 
 # ── chi è obbligato e dove si applica ───────────────────────────────────────────────────
 ATTIVITA = ("produttore", "dettaglio", "somministrazione")
@@ -81,8 +79,7 @@ ATTIVITA = ("produttore", "dettaglio", "somministrazione")
 ATTIVITA_LOCALE = {"bar": ("somministrazione",), "ristorante": ("somministrazione",),
                    "pizzeria": ("somministrazione",), "panificio_pasticceria": ("dettaglio",),
                    "gelateria": ("dettaglio",), "gastronomia": ("dettaglio",), "altro": ()}
-ATTIVITA_IT = {"produttore": "produttore o fornitore", "dettaglio": "commercio al dettaglio",
-               "somministrazione": "somministrazione"}
+# nomi delle attività: _ATTIVITA_L, più sotto (tradotti)
 
 # Condizioni di validità delle voci adottabili. Ogni testo «_t0» è COPIATO dalla T0 (campo indicato):
 # carica() e tests/test_haccp_t2_correzioni.py li confrontano con il file. «obbligati» è la lettura
@@ -147,54 +144,229 @@ def applicabile(voce_id, tipo_attivita):
     return bool(att) and ctx is not None and set(att) <= set(ctx["obbligati"])
 
 
-def _vigenza(voce):
-    return {"verificata": "vigenza verificata", "da_confermare": "vigenza da confermare",
-            "non_applicabile": "vigenza non applicabile"}.get(voce.get("vigenza"), "vigenza non indicata")
+# ── UNA sola uscita per un riferimento della libreria (revisione interna #876, P1 del secondo giro) ──
+# Scheda del punto, scheda di configurazione, JSON delle rotte, PDF e CSV stampano una voce della T0
+# SOLO con riferimento() qui sotto: valore, natura (mai «LEGGE» da sola: se la T0 dice «Matter non la
+# chiama obbligo di legge» la voce non esce come obbligo), vigenza esatta della T0, alimento, che cosa
+# si misura, chi è obbligato, se vale per il tipo di attività del locale, fonte. Un test
+# (tests/test_haccp_t2_riferimenti.py) scorre template e codice e fallisce se un codice CF-/RM-/MC-…
+# o l'etichetta «LEGGE» compaiono fuori da qui. Le parole della T0 restano in italiano tra «»; le
+# spiegazioni sono tradotte (EN, ES).
+LINGUE = ("it", "en", "es")
+FRASE_NON_OBBLIGO = "Matter non la chiama obbligo di legge"
+
+_NATURA = {
+    "obbligo_di_legge": {"it": "obbligo di legge", "en": "legal requirement", "es": "obligación legal"},
+    "legge_non_obbligo": {"it": "norma citata come legge, che Matter non chiama obbligo di legge",
+                          "en": "provision cited as law, which Matter does not call a legal requirement",
+                          "es": "norma citada como ley, que Matter no llama obligación legal"},
+    "norma_di_legge": {"it": "norma di legge", "en": "legal provision", "es": "disposición legal"},
+    "linea_guida_ufficiale": {"it": "linea guida ufficiale (non è una legge)", "en": "official guideline (not a law)",
+                              "es": "guía oficial (no es una ley)"},
+    "buona_pratica": {"it": "buona pratica (non è una legge)", "en": "good practice (not a law)",
+                      "es": "buena práctica (no es una ley)"},
+    "scelta_osa": {"it": "scelta dell'OSA, da convalidare (nessun valore dalla libreria)",
+                   "en": "operator's choice, to be validated (no value from the library)",
+                   "es": "elección del operador, por validar (ningún valor de la biblioteca)"},
+}
+_VIGENZA = {
+    "verificata": {"it": "vigenza verificata", "en": "in force: verified", "es": "vigencia verificada"},
+    "da_confermare": {"it": "vigenza da confermare", "en": "in force: to be confirmed",
+                      "es": "vigencia por confirmar"},
+    "non_applicabile": {"it": "vigenza non applicabile", "en": "in force: not applicable",
+                        "es": "vigencia no aplicable"},
+}
+_ETICHETTE = {"valore": {"it": "valore", "en": "value", "es": "valor"},
+              "alimento": {"it": "vale per", "en": "applies to", "es": "se aplica a"},
+              "misura": {"it": "si misura", "en": "measured on", "es": "se mide"},
+              "obbligato": {"it": "obbligato", "en": "who is bound", "es": "obligado"},
+              "fonte": {"it": "fonte", "en": "source", "es": "fuente"},
+              "senza_numero": {"it": "nessun valore numerico nella norma", "en": "no numeric value in the provision",
+                               "es": "ningún valor numérico en la norma"},
+              "nessuna_fonte": {"it": "nessuna fonte", "en": "no source", "es": "ninguna fuente"},
+              "non_indicato": {"it": "non indicato nella libreria T0", "en": "not stated in the T0 library",
+                               "es": "no indicado en la biblioteca T0"},
+              "osa_fissa": {"it": "nessuno: il valore lo fissa l'OSA nel piano, con convalida",
+                            "en": "nobody: the operator sets the value in the plan, with validation",
+                            "es": "nadie: el operador fija el valor en el plan, con validación"},
+              "non_dichiarato": {"it": "non dichiarato", "en": "not declared", "es": "no declarado"},
+              "si_applica": {"it": "si applica da sola al tuo tipo di attività (%s)",
+                             "en": "applies on its own to your type of business (%s)",
+                             "es": "se aplica sola a tu tipo de actividad (%s)"},
+              "non_si_applica": {"it": "non si applica da sola al tuo tipo di attività (%s): solo come scelta "
+                                       "dell'OSA, con la motivazione",
+                                 "en": "does not apply on its own to your type of business (%s): only as the "
+                                       "operator's choice, with the reason",
+                                 "es": "no se aplica sola a tu tipo de actividad (%s): solo como elección del "
+                                       "operador, con el motivo"},
+              "riferimento": {"it": "riferimento: mai applicato da solo come soglia",
+                              "en": "reference: never applied on its own as a threshold",
+                              "es": "referencia: nunca se aplica sola como umbral"}}
+_ATTIVITA_L = {"produttore": {"it": "produttore o fornitore", "en": "producer or supplier", "es": "productor o proveedor"},
+               "dettaglio": {"it": "commercio al dettaglio", "en": "retail", "es": "comercio minorista"},
+               "somministrazione": {"it": "somministrazione", "en": "food service", "es": "restauración"}}
+_MISURA_L = {"prodotto": {"it": "temperatura del prodotto, con la sonda nel prodotto (non il display dell'apparecchio)",
+                          "en": "product temperature, with the probe in the product (not the appliance display)",
+                          "es": "temperatura del producto, con la sonda en el producto (no la pantalla del aparato)"},
+             "cuore": {"it": "temperatura al cuore del prodotto, con la sonda",
+                       "en": "core temperature of the product, with the probe",
+                       "es": "temperatura en el centro del producto, con la sonda"},
+             "aria": {"it": "temperatura dell'aria dell'apparecchio (termometro o display)",
+                      "en": "air temperature of the appliance (thermometer or display)",
+                      "es": "temperatura del aire del aparato (termómetro o pantalla)"},
+             "bagno": {"it": "composti polari del bagno d'olio", "en": "polar compounds of the oil bath",
+                       "es": "compuestos polares del baño de aceite"}}
+# chi è obbligato per le voci di RIFERIMENTO (non adottabili), dove la T0 lo dice: (campo, citazione
+# testuale controllata al caricamento, sintesi tradotta). Dove la T0 non lo dice: «non indicato».
+_RIF_TRASPORTO = "L'Allegato C riguarda il TRASPORTO: al ricevimento è il criterio con cui l'OSA accetta o respinge (RM-07)."
+_SINTESI = {"trasporto": {"it": "chi trasporta la merce; per il locale è il criterio per accettare o respingere al "
+                                "ricevimento",
+                          "en": "whoever transports the goods; for the business it is the criterion to accept or "
+                                "reject on receipt",
+                          "es": "quien transporta la mercancía; para el local es el criterio para aceptar o rechazar "
+                                "en la recepción"},
+            "mense": {"it": "ristorazione scolastica in Campania, non i pubblici esercizi",
+                      "en": "school catering in Campania, not public food businesses",
+                      "es": "comedores escolares en Campania, no los establecimientos públicos"}}
+OBBLIGATO_RIF = {
+    "RM-01": ("note", _RIF_TRASPORTO, "trasporto"), "RM-02": ("note", _RIF_TRASPORTO, "trasporto"),
+    "RM-03": ("note", _RIF_TRASPORTO, "trasporto"), "RM-04": ("note", _RIF_TRASPORTO, "trasporto"),
+    "RM-05": ("note", _RIF_TRASPORTO, "trasporto"), "RM-06": ("note", _RIF_TRASPORTO, "trasporto"),
+    "MC-02": ("differenze_regionali", "Ambito: ristorazione scolastica in Campania.", "mense"),
+    "AB-02": ("differenze_regionali", "Atto della Campania valido per la ristorazione scolastica: non è una regola "
+                                      "per i pubblici esercizi.", "mense"),
+}
 
 
-def _obbligati_testo(ctx):
-    if not ctx or not ctx["obbligati"]:
-        return "non indicato nella libreria"
-    return ", ".join(ATTIVITA_IT[a] for a in ctx["obbligati"])
+def _l(d, lang):
+    return d.get(lang) or d["it"]
+
+
+def _lingua(lang):
+    return lang if lang in LINGUE else "it"
+
+
+def natura(voce):
+    """Come la voce si presenta (mai l'etichetta «LEGGE» da sola). Una LEGGE di cui la T0 dice «Matter
+    non la chiama obbligo di legge» (o con natura_limite «scelta_operativa» nel contratto) non è un
+    obbligo; «obbligo di legge» solo con natura_limite «obbligo_legge»."""
+    et = voce.get("etichetta")
+    nat = (voce.get("mappatura_contratto_cifra") or {}).get("natura_limite")
+    if et == "LEGGE":
+        if FRASE_NON_OBBLIGO in str(voce.get("note") or "") or nat == "scelta_operativa":
+            return "legge_non_obbligo"
+        return "obbligo_di_legge" if nat == "obbligo_legge" else "norma_di_legge"
+    return {"LINEA GUIDA UFFICIALE": "linea_guida_ufficiale", "BUONA PRATICA": "buona_pratica",
+            "SCELTA DELL'OSA": "scelta_osa"}.get(et, "scelta_osa")
+
+
+def _valore_t0(v, lang):
+    if _numero(v.get("valore")):
+        return "%s %s %s" % (v.get("operatore") or "", ("%g" % v["valore"]), v.get("unita") or "")
+    if v.get("valore") is None:
+        return _l(_ETICHETTE["senza_numero"], lang)
+    return "«%s»%s" % (v["valore"], (" " + v["unita"]) if v.get("unita") else "")
+
+
+def _obbligato(voce, lang):
+    vid = voce.get("id")
+    ctx = CONTESTO.get(vid)
+    if ctx is not None:
+        if not ctx["obbligati"]:
+            return _l(_ETICHETTE["non_indicato"], lang)
+        chi = ", ".join(_l(_ATTIVITA_L[a], lang) for a in ctx["obbligati"])
+        return "%s (T0, %s: «%s»)" % (chi, ctx["obbligato_campo"], ctx["obbligato_t0"])
+    if vid in OBBLIGATO_RIF:
+        campo, citazione, sintesi = OBBLIGATO_RIF[vid]
+        return "%s (T0, %s: «%s»)" % (_l(_SINTESI[sintesi], lang), campo, citazione)
+    if voce.get("etichetta") == "SCELTA DELL'OSA":
+        return _l(_ETICHETTE["osa_fissa"], lang)
+    return _l(_ETICHETTE["non_indicato"], lang)
+
+
+def _ambito(voce, tipo_attivita, lang):
+    vid = voce.get("id")
+    if vid not in CONTESTO:
+        return _l(_ETICHETTE["riferimento"], lang), None
+    att = attivita_del_locale(tipo_attivita)
+    att_t = ", ".join(_l(_ATTIVITA_L[a], lang) for a in att) if att else _l(_ETICHETTE["non_dichiarato"], lang)
+    ok = applicabile(vid, tipo_attivita)
+    return _l(_ETICHETTE["si_applica" if ok else "non_si_applica"], lang) % att_t, ok
+
+
+def riferimento(voce, tipo_attivita=None, lang="it", percorso=None):
+    """L'UNICA uscita di una voce della libreria (pagina, JSON, PDF, CSV). `voce`: id o voce.
+    {"id", "natura", "vigenza", "applicabile", "fonte", "contesto", "testo"}: «fonte» = natura · vigenza ·
+    fonte, «contesto» = valore · alimento · misura · obbligato · ambito (le due parti che il punto
+    conserva nel DB, in italiano), «testo» = id, titolo e tutte le parti. Le parole della T0 restano
+    in italiano tra «»; il resto è nella lingua chiesta."""
+    lang = _lingua(lang)
+    if isinstance(voce, str):
+        voci = carica(percorso)
+        if voce not in voci:       # solo con SQL diretto (il DB non conosce la libreria): niente condizioni inventate
+            t = {"it": "«%s»: voce assente dalla libreria %s, nessuna condizione disponibile",
+                 "en": "«%s»: entry missing from the library %s, no conditions available",
+                 "es": "«%s»: entrada ausente de la biblioteca %s, ninguna condición disponible"}[lang] % (voce, VERSIONE)
+            return {"id": voce, "natura": None, "vigenza": None, "applicabile": False, "lingua": lang,
+                    "fonte": t, "contesto": t, "testo": t}
+        voce = voci[voce]
+    E = _ETICHETTE
+    nat = natura(voce)
+    fonti = "; ".join("«%s, %s»" % (f["atto"].strip(), f["punto"].strip()) for f in voce.get("fonti") or [])
+    ctx = CONTESTO.get(voce.get("id"))
+    sa = voce.get("si_applica_a") or {}
+    misura = "«%s»" % (sa.get("temperatura_misurata_su") or "—")
+    if ctx is not None:
+        misura += " — " + _l(_MISURA_L[ctx["misura"]], lang)
+    ambito, ok = _ambito(voce, tipo_attivita, lang)
+    fonte = " · ".join([_l(_NATURA[nat], lang), _l(_VIGENZA.get(voce.get("vigenza"), {"it": "vigenza non indicata",
+                                                                                       "en": "in force: not stated",
+                                                                                       "es": "vigencia no indicada"}),
+                                                    lang),
+                        "%s: %s" % (_l(E["fonte"], lang), fonti or _l(E["nessuna_fonte"], lang))])
+    contesto = " · ".join(["%s: %s" % (_l(E["valore"], lang), _valore_t0(voce, lang).strip()),
+                           "%s: «%s»" % (_l(E["alimento"], lang), sa.get("prodotto") or "—"),
+                           "%s: %s" % (_l(E["misura"], lang), misura),
+                           "%s: %s" % (_l(E["obbligato"], lang), _obbligato(voce, lang)),
+                           ambito])
+    testo = "%s «%s»: %s · %s" % (voce.get("id"), voce.get("titolo"), contesto, fonte)
+    return {"id": voce.get("id"), "natura": nat, "vigenza": voce.get("vigenza"), "applicabile": ok,
+            "lingua": lang, "fonte": fonte, "contesto": contesto, "testo": testo}
 
 
 def fonte_testo(voce, tipo_attivita=None):
-    """Etichetta, vigenza e fonte, MAI senza l'ambito (≤ 600).
-    Si applica al locale: «LEGGE · vigenza … · si applica a: somministrazione · DPR …»;
-    non si applica: «riferimento non applicabile al tuo tipo di attività (LEGGE per: produttore o
-    fornitore) · vigenza … · Reg. …» — mai «LEGGE · vigenza verificata» da solo (P1 #876)."""
-    fonti = "; ".join("%s, %s" % (f["atto"].strip(), f["punto"].strip()) for f in voce.get("fonti") or [])
-    ctx = CONTESTO.get(voce.get("id"))
-    if applicabile(voce.get("id"), tipo_attivita):
-        att = ", ".join(ATTIVITA_IT[a] for a in attivita_del_locale(tipo_attivita))
-        testo = "%s · %s · si applica a: %s · %s" % (voce.get("etichetta"), _vigenza(voce), att,
-                                                    fonti or "nessuna fonte")
-    else:
-        testo = "riferimento non applicabile al tuo tipo di attività (%s per: %s) · %s · %s" % (
-            voce.get("etichetta"), _obbligati_testo(ctx), _vigenza(voce), fonti or "nessuna fonte")
-    return testo if len(testo) <= 600 else testo[:597] + "..."
+    """Parte «fonte» (natura · vigenza · fonte) in italiano, come il punto la conserva nel DB."""
+    return riferimento(voce, tipo_attivita, "it")["fonte"]
 
 
 def contesto_testo(voce, tipo_attivita=None):
-    """Condizioni di validità, con le parole della T0 (≤ 1200): che cosa si misura, su quale alimento,
-    chi è obbligato, e se vale per il tipo di attività del locale."""
-    ctx = CONTESTO.get(voce.get("id"))
-    if ctx is None:
-        return None
-    att = attivita_del_locale(tipo_attivita)
-    pezzi = ["Si misura: %s (T0: «%s»)" % (TESTO_MISURA[ctx["misura"]], ctx["misura_t0"]),
-             "Vale per: %s" % ctx["alimento_t0"]]
-    if ctx["obbligato_t0"]:
-        pezzi.append("Obbligato: %s (T0, %s: «%s»)" % (_obbligati_testo(ctx), ctx["obbligato_campo"],
-                                                       ctx["obbligato_t0"]))
-    else:
-        pezzi.append("Obbligato: non indicato nella libreria T0")
-    pezzi.append("Tuo tipo di attività: %s — %s" % (
-        ", ".join(ATTIVITA_IT[a] for a in att) if att else "non dichiarato",
-        "si applica" if applicabile(voce.get("id"), tipo_attivita)
-        else "non si applica da sola: solo come scelta dell'OSA, con la motivazione"))
-    testo = ". ".join(pezzi) + "."
-    return testo if len(testo) <= 1200 else testo[:1197] + "..."
+    """Parte «contesto» (valore, alimento, misura, obbligato, ambito) in italiano, come nel DB."""
+    return riferimento(voce, tipo_attivita, "it")["contesto"]
+
+
+def testo_misura(misura, lang="it"):
+    """Spiegazione di che cosa si misura (codice del punto), nella lingua chiesta."""
+    return _l(_MISURA_L[misura], _lingua(lang)) if misura in _MISURA_L else None
+
+
+def controlla_riferimento(voce):
+    """Solleva LibreriaNonValida se una voce mostrata non ha ciò che riferimento() deve stampare, o se
+    la sua natura contraddice la T0 (P1 #876, secondo giro)."""
+    vid = voce.get("id")
+    if voce.get("vigenza") not in VIGENZE:
+        raise LibreriaNonValida("%s: vigenza mancante" % vid)
+    sa = voce.get("si_applica_a") or {}
+    if not str(sa.get("prodotto") or "").strip() or not str(sa.get("temperatura_misurata_su") or "").strip():
+        raise LibreriaNonValida("%s: alimento o misura mancanti" % vid)
+    if FRASE_NON_OBBLIGO in str(voce.get("note") or "") and \
+            (voce.get("mappatura_contratto_cifra") or {}).get("natura_limite") == "obbligo_legge":
+        raise LibreriaNonValida("%s: «obbligo_legge» per una voce che Matter non chiama obbligo di legge" % vid)
+    if voce.get("etichetta") != "SCELTA DELL'OSA" and not voce.get("fonti"):
+        raise LibreriaNonValida("%s: senza fonte" % vid)
+    if vid in OBBLIGATO_RIF:
+        campo, citazione, _s = OBBLIGATO_RIF[vid]
+        if citazione not in str(voce.get(campo) or ""):
+            raise LibreriaNonValida("%s: obbligato non trovato nel testo della T0" % vid)
 
 
 def controlla_contesto(voce):
@@ -257,59 +429,52 @@ def carica(percorso=None):
         for vid in conf["adottabili"]:
             controlla_adottabile(voci[vid])
             controlla_contesto(voci[vid])
+        for vid in conf["adottabili"] + conf["riferimenti"]:
+            controlla_riferimento(voci[vid])
     _CACHE[percorso] = voci
     return voci
 
 
 def soglia_da_voce(tipo, voce_id, percorso=None, tipo_attivita=None):
     """Soglia che viene da `voce_id` per un punto di tipo `tipo` in un locale di `tipo_attivita`:
-    {"min", "max", "fonte", "contesto", "misura", "applicabile"}; None se la voce non è adottabile
-    per quel tipo. «applicabile» False = riferimento: le rotte lo accettano solo come scelta dell'OSA."""
+    {"min", "max", "fonte", "contesto", "misura", "applicabile"} («fonte» e «contesto» = le due parti
+    italiane di riferimento(), che il punto conserva nel DB); None se la voce non è adottabile per quel
+    tipo. «applicabile» False = riferimento: le rotte lo accettano solo come scelta dell'OSA."""
     conf = TIPI_PUNTO.get(tipo)
     if not conf or voce_id not in conf["adottabili"]:
         return None
     v = carica(percorso)[voce_id]
     valore = round(float(v["valore"]), 1)
     smin, smax = (None, valore) if v["operatore"] == "≤" else (valore, None)
-    return {"min": smin, "max": smax, "fonte": fonte_testo(v, tipo_attivita),
-            "contesto": contesto_testo(v, tipo_attivita), "misura": CONTESTO[voce_id]["misura"],
-            "applicabile": applicabile(voce_id, tipo_attivita)}
+    rif = riferimento(v, tipo_attivita, "it")
+    return {"min": smin, "max": smax, "fonte": rif["fonte"], "contesto": rif["contesto"],
+            "misura": CONTESTO[voce_id]["misura"], "applicabile": applicabile(voce_id, tipo_attivita)}
 
 
-def _testo_valore(v):
-    if _numero(v.get("valore")):
-        return "%s %s %s" % (v.get("operatore") or "", v["valore"], v.get("unita") or "")
-    return "%s%s" % (v.get("valore") or DA_STABILIRE, (" " + v["unita"]) if v.get("unita") else "")
-
-
-def scheda(voce, tipo_attivita=None):
-    """Ciò che la pagina mostra di una voce (testo della libreria, mai riscritto), con le sue
-    condizioni di validità: che cosa si misura, su quale alimento, chi è obbligato, se vale qui."""
-    sa = voce.get("si_applica_a") or {}
+def scheda(voce, tipo_attivita=None, lang="it"):
+    """Ciò che le rotte danno di una voce: id, codici (misura, attività obbligate, se vale qui) e il
+    riferimento() completo. Nessun campo della T0 sciolto (etichetta, valore, titolo, fonte) fuori dal
+    riferimento: chi lo mostra stampa riferimento["testo"]."""
     ctx = CONTESTO.get(voce["id"])
-    return {"id": voce["id"], "titolo": voce.get("titolo"), "valore": _testo_valore(voce).strip(),
-            "etichetta": voce.get("etichetta"), "vigenza": voce.get("vigenza"),
-            "significato": voce.get("significato"), "fonte": fonte_testo(voce, tipo_attivita),
-            "misura": ctx["misura"] if ctx else None, "misura_t0": sa.get("temperatura_misurata_su"),
-            "alimento": sa.get("prodotto"),
+    return {"id": voce["id"], "misura": ctx["misura"] if ctx else None,
             "obbligati": list(ctx["obbligati"]) if ctx else None,
-            "obbligato_t0": ctx["obbligato_t0"] if ctx else None,
-            "applicabile": applicabile(voce["id"], tipo_attivita),
-            "contesto": contesto_testo(voce, tipo_attivita)}
+            "applicabile": applicabile(voce["id"], tipo_attivita) if ctx else None,
+            "riferimento": riferimento(voce, tipo_attivita, lang)}
 
 
-def opzioni(percorso=None, tipo_attivita=None):
+def opzioni(percorso=None, tipo_attivita=None, lang="it"):
     """Per ogni tipo di punto: voci adottabili (con la soglia che ne viene e se si applicano al
-    locale da sole) e voci di riferimento."""
+    locale da sole) e voci di riferimento, ognuna con il suo riferimento() nella lingua chiesta."""
     voci = carica(percorso)
     out = {}
     for tipo, conf in TIPI_PUNTO.items():
         adott = []
         for vid in conf["adottabili"]:
             s = soglia_da_voce(tipo, vid, percorso, tipo_attivita)
-            adott.append(dict(scheda(voci[vid], tipo_attivita), soglia_min=s["min"], soglia_max=s["max"]))
+            adott.append(dict(scheda(voci[vid], tipo_attivita, lang), soglia_min=s["min"], soglia_max=s["max"]))
         out[tipo] = {"registrazione": conf["registrazione"], "unita": conf["unita"], "adottabili": adott,
                      "misure": list(MISURE_PER_TIPO[tipo]),
-                     "riferimenti": [scheda(voci[vid], tipo_attivita) for vid in conf["riferimenti"]]}
+                     "riferimenti": [scheda(voci[vid], tipo_attivita, lang) for vid in conf["riferimenti"]]}
     return {"versione": VERSIONE, "da_stabilire": DA_STABILIRE, "tipo_attivita": tipo_attivita,
-            "attivita": list(attivita_del_locale(tipo_attivita)), "testo_misura": TESTO_MISURA, "tipi": out}
+            "attivita": list(attivita_del_locale(tipo_attivita)),
+            "testo_misura": {m: testo_misura(m, lang) for m in MISURE}, "tipi": out}

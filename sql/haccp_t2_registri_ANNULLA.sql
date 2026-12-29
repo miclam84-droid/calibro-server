@@ -38,7 +38,7 @@ DECLARE
                                 'haccp_nc_chiusura_pkey', 'haccp_nc_chiusura_nc_uq',
                                 'haccp_controfirma_pkey', 'haccp_controfirma_uq',
                                 'haccp_nc_verifica_pkey', 'haccp_nc_verifica_nc_uq'];
-    atteso      text := 'c1067d44343517c08223d00ed05090ed';
+    atteso      text := 'ddbdc8b90d60d7f584a936787b866e34';
     n_nodi      bigint;
     n_prodotti  bigint;
     n_presenti  int;

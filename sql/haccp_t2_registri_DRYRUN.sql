@@ -13,7 +13,7 @@
 --   ok = true  e dettaglio «crea»             → le 6 tabelle mancano, niente omonimi: il comando le crea;
 --   ok = true  e dettaglio «nessuna modifica» → le 6 tabelle ci sono già con la struttura attesa;
 --   ok = false                                → il comando si fermerebbe (vedi le righe con ok = false).
--- Impronte attese: T1 ef540076ab0c53fbd138992d2232d5fd, T2 c1067d44343517c08223d00ed05090ed (le stesse del comando).
+-- Impronte attese: T1 ef540076ab0c53fbd138992d2232d5fd, T2 ddbdc8b90d60d7f584a936787b866e34 (le stesse del comando).
 -- ============================================================================
 
 WITH
@@ -37,7 +37,7 @@ par AS (
                  'haccp_controfirma_pkey', 'haccp_controfirma_uq',
                  'haccp_nc_verifica_pkey', 'haccp_nc_verifica_nc_uq']::text[] AS relazioni,
            'ef540076ab0c53fbd138992d2232d5fd'::text AS atteso_t1,
-           'c1067d44343517c08223d00ed05090ed'::text AS atteso
+           'ddbdc8b90d60d7f584a936787b866e34'::text AS atteso
 ),
 impronta AS (
     SELECT (SELECT count(*) FROM public.nodes) AS nodi,

@@ -35,7 +35,8 @@
 --      riga corretta —, esito ricalcolato),
 --      haccp_membro_controlla() (membro attivo con il ruolo giusto per chiusure, controfirme e verifiche;
 --      «rilasciato dopo valutazione» solo titolare o responsabile; nessuna controfirma di un giorno
---      futuro; la chiusura la verifica una persona diversa da chi l'ha chiusa),
+--      futuro; la chiusura la verifica una PERSONA diversa da chi l'ha chiusa, confrontando l'account
+--      dietro le due righe di appartenenza),
 --      haccp_nc_apri() (apre la non conformità).
 --
 -- CONSERVAZIONE (M8): tutto è legato al locale (chiavi esterne ON DELETE RESTRICT verso locale e
@@ -80,7 +81,7 @@ DECLARE
                                 'haccp_controfirma_pkey', 'haccp_controfirma_uq',
                                 'haccp_nc_verifica_pkey', 'haccp_nc_verifica_nc_uq'];
     atteso_t1   text := 'ef540076ab0c53fbd138992d2232d5fd';
-    atteso      text := 'c1067d44343517c08223d00ed05090ed';
+    atteso      text := 'ddbdc8b90d60d7f584a936787b866e34';
     t1          text[] := ARRAY['locale', 'locale_invito', 'locale_membro', 'locale_limiti'];
     n_nodi      bigint;
     n_prodotti  bigint;
@@ -546,9 +547,15 @@ BEGIN
                         USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_controfirma_giorno';
                 END IF;
             END IF;
-            -- la chiusura la verifica una persona diversa da chi l'ha chiusa (HACCP-7)
+            -- la chiusura la verifica una PERSONA diversa da chi l'ha chiusa (HACCP-7): si confronta
+            -- l'account dietro le due appartenenze, perché un cambio di ruolo o un nuovo invito creano
+            -- una riga di appartenenza nuova per la stessa persona (revisione interna #876, secondo giro)
             IF TG_TABLE_NAME = 'haccp_nc_verifica' THEN
-                IF EXISTS (SELECT 1 FROM haccp_nc_chiusura WHERE nc_id = NEW.nc_id AND membro_id = NEW.membro_id) THEN
+                IF EXISTS (SELECT 1 FROM haccp_nc_chiusura c
+                             JOIN locale_membro mc ON mc.id = c.membro_id
+                             JOIN locale_membro mv ON mv.id = NEW.membro_id
+                            WHERE c.nc_id = NEW.nc_id
+                              AND (c.membro_id = NEW.membro_id OR mc.user_id = mv.user_id)) THEN
                     RAISE EXCEPTION 'HACCP-T2: chi ha chiuso la non conformità non può verificarne la chiusura'
                         USING ERRCODE = 'check_violation', CONSTRAINT = 'haccp_nc_verifica_persona';
                 END IF;

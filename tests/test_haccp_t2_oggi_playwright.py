@@ -191,7 +191,7 @@ def test_a1_dalla_home_con_due_locali_in_tre_tocchi(browser, srv):
     p.wait_for_selector("#ho-v-%d" % FRIGO)
     assert "PRODOTTO" in p.text_content("#ho-misura-%d" % FRIGO) and "non il display" in p.text_content("#ho-misura-%d" % FRIGO)
     assert "PRODOTTO" in p.get_attribute("#ho-v-%d" % FRIGO, "placeholder")
-    assert "Vale per:" in p.text_content("#ho-fonte-%d" % FRIGO)
+    assert "vale per: «" in p.text_content("#ho-fonte-%d" % FRIGO)
     p.tap("#ho-v-%d" % FRIGO); tocchi += 1                    # 2: il campo
     p.keyboard.type("3,5")
     p.tap("#ho-reg-%d" % FRIGO); tocchi += 1                  # 3: Registra
@@ -254,5 +254,57 @@ def test_verificatore_controfirma_e_scarica_il_pdf(browser, srv):
     dati = open(dl.value.path(), "rb").read()
     imp = sql(nuova, "SELECT impronta FROM haccp_controfirma")[0][0]
     assert dati[:5] == b"%PDF-" and imp.encode() in dati
+    assert reg["errori"] == []
+    ctx.close()
+
+
+# ── secondo giro #876, P1: scheda di configurazione, ogni riferimento con le sue condizioni ──
+CONDIZIONI = {
+    "it": ("vigenza da confermare", "si misura: «prodotto durante il trasporto»", "obbligato: chi trasporta la merce",
+           "fonte: «DPR 26.3.1980 n. 327", "che Matter non chiama obbligo di legge"),
+    "en": ("in force: to be confirmed", "measured on: «prodotto durante il trasporto»",
+           "who is bound: whoever transports the goods", "source: «DPR 26.3.1980 n. 327",
+           "which Matter does not call a legal requirement"),
+    "es": ("vigencia por confirmar", "se mide: «prodotto durante il trasporto»",
+           "obligado: quien transporta la mercancía", "fuente: «DPR 26.3.1980 n. 327",
+           "que Matter no llama obligación legal"),
+}
+
+
+@pytest.mark.parametrize("lingua", ["it", "en", "es"])
+def test_configurazione_riferimenti_con_vigenza_alimento_misura_obbligato_e_fonte(browser, srv, lingua):
+    import re
+    url, _nuova = srv
+    ctx, p, reg = _telefono(browser, url, lingua, SESS[1])
+    p.goto(url + "/haccp/oggi")
+    p.wait_for_selector("#ho-cfg-tipo")
+    p.select_option("#ho-cfg-tipo", "ricevimento_merci")
+    p.wait_for_selector("#ho-cfg-riferimenti")
+    righe = [t.strip() for t in p.eval_on_selector_all("#ho-cfg-riferimenti p", "ns => ns.map(n => n.textContent)")][1:]
+    rm = {r[2:7]: r for r in righe if r[2:4] == "RM"}
+    assert sorted(rm) == ["RM-01", "RM-02", "RM-03", "RM-04", "RM-05", "RM-06", "RM-07"], righe
+    for vid in ("RM-01", "RM-02", "RM-03", "RM-04", "RM-05"):
+        for pezzo in CONDIZIONI[lingua]:
+            assert pezzo in rm[vid], (vid, pezzo, rm[vid])
+    assert "«latte pastorizzato in confezione»" in rm["RM-01"]
+    testo = p.text_content("#ho-config")
+    assert "LEGGE" not in testo and "; LEGGE)" not in testo
+    # banco caldo: MC-01 (DPR, vigenza da confermare) mai come obbligo; MC-02 linea guida delle mense
+    p.select_option("#ho-cfg-tipo", "banco_caldo")
+    p.wait_for_function("document.querySelector('#ho-cfg-riferimenti') && "
+                        "document.querySelector('#ho-cfg-riferimenti').textContent.indexOf('MC-01') >= 0")
+    mc = p.text_content("#ho-cfg-riferimenti")
+    assert CONDIZIONI[lingua][0] in mc and CONDIZIONI[lingua][4] in mc and "LEGGE" not in mc
+    # nessun codice della libreria in pagina senza le sue condizioni (vigenza e fonte nella stessa riga)
+    for riga in p.eval_on_selector_all("#ho-config p, #ho-config label", "ns => ns.map(n => n.textContent)"):
+        if re.search(r"\b(CF|RM|MC|AB|OF)-\d{2} «", riga):
+            assert re.search({"it": r"vigenza (verificata|da confermare|non applicabile)",
+                              "en": r"in force: (verified|to be confirmed|not applicable)",
+                              "es": r"vigencia (verificada|por confirmar|no aplicable)"}[lingua], riga), riga
+            assert CONDIZIONI[lingua][3].split(":")[0] + ": «" in riga, riga
+    # la scheda del punto (frigo CF-03) dice la stessa cosa nella stessa lingua
+    assert CONDIZIONI[lingua][4] in p.text_content("#ho-fonte-%d" % FRIGO)
+    assert CONDIZIONI[lingua][0] in p.text_content("#ho-fonte-%d" % FRIGO)
+    _controlli_telefono(p)
     assert reg["errori"] == []
     ctx.close()

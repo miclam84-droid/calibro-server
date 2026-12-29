@@ -62,8 +62,8 @@ def test_ogni_voce_usata_ha_le_condizioni_testuali_della_t0(percorso):
     for vid in sorted(usate):
         assert vid in t0, vid
         sa = t0[vid]["si_applica_a"]
-        s = LIB.scheda(t0[vid], "bar")
-        assert s["misura_t0"] == sa["temperatura_misurata_su"] and s["alimento"] == sa["prodotto"], vid
+        t = LIB.riferimento(t0[vid], "bar", "it")["testo"]
+        assert "«%s»" % sa["temperatura_misurata_su"] in t and "«%s»" % sa["prodotto"] in t, vid
         if vid in adottabili:
             ctx = LIB.CONTESTO[vid]
             assert ctx["misura_t0"] == sa["temperatura_misurata_su"], vid
@@ -108,19 +108,20 @@ def test_voce_fuori_ambito_mai_legge_sul_punto(amb, lid, tipo, voce):
     assert r.status_code == 400 and r.get_json()["codice"] == "riferimento_non_applicabile", r.get_json()
     lib = _get("/v1/locali/%d/haccp/libreria" % lid, tit).get_json()
     v = [x for x in lib["tipi"][tipo]["adottabili"] if x["id"] == voce][0]
-    assert v["applicabile"] is False and v["fonte"].startswith("riferimento non applicabile al tuo tipo di attività")
-    assert not v["fonte"].startswith("LEGGE") and v["misura"] == "prodotto" and v["alimento"]
+    t = v["riferimento"]["testo"]
+    assert v["applicabile"] is False and "non si applica da sola al tuo tipo di attività" in t
+    assert v["misura"] == "prodotto" and "vale per: «" in t and "obbligato: " in t
     r = _post(url, tit, {"tipo": tipo, "nome": "Prova", "soglia": {"origine": "riferimento_osa", "voce": voce,
                                                                   "motivazione": "riferimento del piano, da convalidare"}})
     assert r.status_code == 201, r.get_json()
     s = r.get_json()["punto"]["soglia"]
     assert s["origine"] == "riferimento_osa" and s["voce"] == voce and s["misura"] == "prodotto"
-    assert s["fonte"].startswith("riferimento non applicabile") and "non si applica da sola" in s["contesto"]
+    assert "non si applica da sola" in s["riferimento"]["testo"]
     pid = r.get_json()["punto"]["id"]
     # il PDF non la chiama mai «LEGGE» da sola
     oggi = _oggi(amb)
     pdf = _pdf(_get("/v1/locali/%d/haccp/export.pdf?dal=%s&al=%s" % (lid, oggi, oggi), tit).data)
-    assert "%s come scelta dell'OSA" % voce in pdf and "riferimento non applicabile" in pdf
+    assert "Riferimento adottato come scelta dell'OSA" in pdf and voce in pdf and "non si applica da sola" in pdf
     # e senza motivazione, o su una voce che si applica da sola, la via «riferimento» non passa
     r = _post(url, tit, {"tipo": tipo, "nome": "Prova", "soglia": {"origine": "riferimento_osa", "voce": voce}})
     assert r.status_code == 400 and r.get_json()["codice"] == "soglia_senza_fonte"
@@ -137,9 +138,10 @@ def test_voce_nel_suo_ambito_dice_dove_si_applica(amb):
                                                            "soglia": {"origine": "libreria", "voce": "CF-05"}})
         assert r.status_code == 201, r.get_json()
         s = r.get_json()["punto"]["soglia"]
-        assert s["fonte"].startswith("LEGGE · vigenza verificata · si applica a: " + att)
+        t = s["riferimento"]["testo"]
+        assert "obbligo di legge · vigenza verificata" in t and "si applica da sola al tuo tipo di attività (%s)" % att in t
         assert s["applicabile"] is True and s["misura"] == "prodotto"
-        assert "Vale per: alimenti surgelati" in s["contesto"] and "Obbligato:" in s["contesto"]
+        assert "vale per: «alimenti surgelati" in t and "obbligato: " in t
 
 
 def test_soglia_porta_che_cosa_si_misura_in_json_pdf_e_csv(amb):
@@ -147,14 +149,15 @@ def test_soglia_porta_che_cosa_si_misura_in_json_pdf_e_csv(amb):
     frigo = [p for p in j["punti"] if p["id"] == FRIGO][0]["soglia"]
     assert frigo["misura"] == "prodotto" and "sonda nel prodotto" in frigo["testo_misura"]
     assert "non il display" in frigo["testo_misura"]
-    assert "Vale per: alimenti deperibili con copertura o farciti con panna" in frigo["contesto"]
-    assert "per tutta la conservazione (vendita e somministrazione)" in frigo["contesto"]
+    assert "vale per: «alimenti deperibili con copertura o farciti con panna" in frigo["riferimento"]["testo"]
+    assert "per tutta la conservazione (vendita e somministrazione)" in frigo["riferimento"]["testo"]
     r = reg(3, FRIGO, valore=3.5).get_json()["registrazione"]
-    assert r["soglia"]["misura"] == "prodotto" and r["soglia"]["contesto"] == frigo["contesto"]
+    assert r["soglia"]["misura"] == "prodotto" and r["soglia"]["riferimento"] == frigo["riferimento"]
     oggi = _oggi(amb)
     pdf = _pdf(_get("/v1/locali/1/haccp/export.pdf?dal=%s&al=%s" % (oggi, oggi), 1).data)
-    assert "max 4,0 °C (prodotto, con sonda) · CF-03" in pdf
-    assert "Vale per: alimenti deperibili" in pdf and "Obbligato:" in pdf
+    assert "max 4,0 °C (prodotto, con sonda) · voce della libreria (fonte [1])" in pdf
+    assert "[1] Voce della libreria CF-03" in pdf
+    assert "vale per: «alimenti deperibili" in pdf and "obbligato: " in pdf
     csv = _get("/v1/locali/1/haccp/export.csv?dal=%s&al=%s" % (oggi, oggi), 1).data.decode("utf-8-sig")
     import csv as csvmod
     import io
@@ -162,7 +165,7 @@ def test_soglia_porta_che_cosa_si_misura_in_json_pdf_e_csv(amb):
     intest = [x for x in righe if x[0] == "n"][0]
     dato = [x for x in righe if x[0] == str(r["id"])][0]
     assert "sonda nel prodotto" in dato[intest.index("misura")]
-    assert "Vale per: alimenti deperibili" in dato[intest.index("fonte_e_condizioni_soglia")]
+    assert "vale per: «alimenti deperibili" in dato[intest.index("fonte_e_condizioni_soglia")]
 
 
 def test_scelta_osa_dichiara_che_cosa_si_misura(amb):
@@ -322,30 +325,61 @@ def test_rilascio_dopo_valutazione_vincolato_nel_database(amb):
 
 # ═══════════════════ P2-6: limite di frequenza e tetto degli export ═══════════════════
 
-def _riempi_contatore(nuova, locale_id, conteggio):
+def _riempi_contatore(nuova, ident, conteggio, nome="esporta"):
     sql(nuova, "INSERT INTO locale_limiti (chiave, finestra, conteggio) VALUES (%s, to_timestamp(floor(extract(epoch "
-               "FROM now()) / %s) * %s), %s)", ("esporta:%d" % locale_id, PL.LIMITI["esporta"][1],
-                                                PL.LIMITI["esporta"][1], conteggio))
+               "FROM now()) / %s) * %s), %s)", ("%s:%d" % (nome, ident), PL.LIMITI[nome][1],
+                                                PL.LIMITI[nome][1], conteggio))
+
+
+def _contatore(nuova, chiave):
+    r = sql(nuova, "SELECT conteggio FROM locale_limiti WHERE chiave = %s", (chiave,))
+    return r[0][0] if r else 0
 
 
 def test_export_limite_di_frequenza_per_locale(amb):
+    """Tetto del LOCALE (30/ora): conta solo i ruoli senza quota riservata (operatore, verificatore,
+    consulente). Oltre: 429 senza incremento, e nemmeno il contatore della persona si muove (stessa
+    transazione annullata). Titolare e responsabile HACCP non lo consumano e non ne sono bloccati."""
     oggi = _oggi(amb)
     limite = PL.LIMITI["esporta"][0]
     _riempi_contatore(amb, A, limite - 1)
     url = "/v1/locali/1/haccp/export.csv?dal=%s&al=%s" % (oggi, oggi)
     assert _get(url, 5).status_code == 200                                     # l'ultimo ammesso (29 → 30)
-    r = _get(url, 1)
+    r = _get(url, 3)
     assert r.status_code == 429 and r.get_json()["codice"] == "troppi_tentativi"
-    assert _get(url.replace("csv", "pdf"), 2).status_code == 429               # per locale, non per persona
-    assert sql(amb, "SELECT conteggio FROM locale_limiti WHERE chiave = 'esporta:1'") == [(limite,)]   # niente oltre
+    assert _get(url.replace("csv", "pdf"), 4).status_code == 429
+    assert _contatore(amb, "esporta:1") == limite                               # niente oltre
+    assert _contatore(amb, "espersona:3") == 0 and _contatore(amb, "espersona:4") == 0   # atomico: annullato
+    assert _get(url, 1).status_code == 200 and _get(url.replace("csv", "pdf"), 2).status_code == 200   # quota riservata
+    assert _contatore(amb, "esporta:1") == limite and _contatore(amb, "espersona:1") == 1
     assert _get("/v1/locali/2/haccp/export.csv?dal=%s&al=%s" % (oggi, oggi), 6).status_code == 200    # B non c'entra
-    # chi non è del locale non consuma il limite di quel locale
+    # chi non è del locale non consuma il limite di quel locale (né il suo personale)
     assert _get("/v1/locali/2/haccp/export.csv?dal=%s&al=%s" % (oggi, oggi), 1).status_code == 404
-    assert sql(amb, "SELECT conteggio FROM locale_limiti WHERE chiave = 'esporta:2'") == [(1,)]
+    assert _contatore(amb, "esporta:2") == 0 and _contatore(amb, "espersona:1") == 1
+
+
+def test_export_limite_per_persona_il_consulente_non_blocca_il_titolare(amb):
+    """Secondo giro #876 (P2): un consulente che esporta di continuo si ferma al SUO tetto (10/ora) e
+    il titolare continua a esportare. Il tetto personale vale anche per titolare e responsabile."""
+    oggi = _oggi(amb)
+    url = "/v1/locali/1/haccp/export.csv?dal=%s&al=%s" % (oggi, oggi)
+    per_persona = PL.LIMITI["espersona"][0]
+    assert per_persona < PL.LIMITI["esporta"][0]
+    for _ in range(per_persona):
+        assert _get(url, 5).status_code == 200
+    r = _get(url, 5)
+    assert r.status_code == 429 and r.get_json()["codice"] == "troppi_tentativi"
+    assert _contatore(amb, "espersona:5") == per_persona and _contatore(amb, "esporta:1") == per_persona
+    assert _get(url, 3).status_code == 200                                     # un operatore non è bloccato
+    _riempi_contatore(amb, 1, per_persona - 1, "espersona")                    # il titolare: 9 export già fatti
+    assert _get(url, 1).status_code == 200                                     # non bloccato dal consulente (9 → 10)
+    assert _get(url, 1).status_code == 429                                     # ma ha anche lui il suo tetto
+    assert _contatore(amb, "espersona:1") == per_persona and _contatore(amb, "esporta:1") == per_persona + 1
 
 
 def test_export_limite_sul_confine_sotto_concorrenza(amb):
-    """TEST-3: due export simultanei sull'ultimo posto della finestra → uno passa, l'altro 429."""
+    """TEST-3: due export simultanei sull'ultimo posto del locale → uno passa, l'altro 429 (e il suo
+    contatore personale non si muove)."""
     oggi = _oggi(amb)
     _riempi_contatore(amb, A, PL.LIMITI["esporta"][0] - 1)
     blocco = amb()
@@ -353,7 +387,7 @@ def test_export_limite_sul_confine_sotto_concorrenza(amb):
     cur.execute("SELECT conteggio FROM locale_limiti WHERE chiave = 'esporta:1' FOR UPDATE")
     esiti = {}
     url = "/v1/locali/1/haccp/export.csv?dal=%s&al=%s" % (oggi, oggi)
-    fili = [threading.Thread(target=lambda n=n: esiti.setdefault(n, _get(url, n))) for n in (1, 5)]
+    fili = [threading.Thread(target=lambda n=n: esiti.setdefault(n, _get(url, n))) for n in (3, 5)]
     for f in fili:
         f.start()
     try:
@@ -364,7 +398,8 @@ def test_export_limite_sul_confine_sotto_concorrenza(amb):
     for f in fili:
         f.join(30)
     assert sorted(e.status_code for e in esiti.values()) == [200, 429]
-    assert sql(amb, "SELECT conteggio FROM locale_limiti WHERE chiave = 'esporta:1'") == [(PL.LIMITI["esporta"][0],)]
+    assert _contatore(amb, "esporta:1") == PL.LIMITI["esporta"][0]
+    assert sorted((_contatore(amb, "espersona:3"), _contatore(amb, "espersona:5"))) == [0, 1]
 
 
 def test_export_tetto_di_righe_dichiarato(amb, monkeypatch):

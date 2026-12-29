@@ -96,7 +96,12 @@ LIMITI = {
     "crea": (10, 86400),      # locali creati, per account
     "invita": (30, 86400),    # inviti, per locale (consumato solo dopo il controllo di ruolo)
     "accetta": (10, 900),     # tentativi di accettare un invito, per account (anche quelli falliti)
-    "esporta": (30, 3600),    # HACCP T2: PDF/CSV del registro, per LOCALE (revisione interna #876, P2-6)
+    # HACCP T2, PDF/CSV del registro (revisione interna #876, P2-6 e secondo giro): ogni persona ha il
+    # suo tetto (10/ora, per account); il tetto del locale (30/ora) conta solo i ruoli SENZA quota
+    # riservata, così operatori, verificatori e consulenti insieme non bloccano mai titolare e
+    # responsabile HACCP (routes/registri_haccp.QUOTA_RISERVATA_EXPORT)
+    "espersona": (10, 3600),  # per account
+    "esporta": (30, 3600),    # per locale, solo ruoli senza quota riservata
 }
 
 ATTIVA_EMAIL_INVITI = "HACCP_INVITI_EMAIL"   # interruttore: invio vero solo con valore "1" (spento di default)

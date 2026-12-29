@@ -123,9 +123,8 @@ window.I18N_DICT = {
     mis_aria:{it:"Misura la temperatura dell'aria dell'apparecchio (termometro o display), come ha scelto l'OSA.", en:"Measure the air temperature of the appliance (thermometer or display), as the operator chose.", es:"Mide la temperatura del aire del aparato (termómetro o pantalla), como eligió el operador."},
     mis_bagno:{it:"Composti polari del bagno d'olio.", en:"Polar compounds of the oil bath.", es:"Compuestos polares del baño de aceite."},
     mis_ignota:{it:"Che cosa misurare: da stabilire dall'OSA con la soglia.", en:"What to measure: to be set by the operator with the threshold.", es:"Qué medir: a fijar por el operador con el umbral."},
-    vale_per:{it:"Vale per: ", en:"Applies to: ", es:"Se aplica a: "},
     rif_osa:{it:"Riferimento adottato come scelta dell'OSA (da convalidare): ", en:"Reference adopted as the operator's choice (to be validated): ", es:"Referencia adoptada como elección del operador (por validar): "},
-    non_applicabile:{it:"Riferimento non applicabile al tuo tipo di attività: non è la soglia di legge del tuo locale.", en:"Reference not applicable to your type of business: it is not your business's legal threshold.", es:"Referencia no aplicable a tu tipo de actividad: no es el umbral legal de tu local."},
+    non_applicabile:{it:"Riferimento che non si applica da solo al tuo tipo di attività: non è una soglia del tuo locale finché l'OSA non lo adotta, con la motivazione.", en:"Reference that does not apply on its own to your type of business: it is not a threshold of your business until the operator adopts it, with the reason.", es:"Referencia que no se aplica sola a tu tipo de actividad: no es un umbral de tu local hasta que el operador la adopte, con el motivo."},
     nc_corretta:{it:"La non conformità della registrazione corretta resta aperta: chiudila scrivendo che cosa è successo (es. errore di battitura).", en:"The non-conformity of the corrected record stays open: close it saying what happened (e.g. typing error).", es:"La no conformidad del registro corregido sigue abierta: ciérrala indicando qué pasó (p. ej. error al escribir)."},
     numero_err:{it:"Scrivi un numero con al massimo un decimale (es. 3,5).", en:"Type a number with at most one decimal (e.g. 3.5).", es:"Escribe un número con como máximo un decimal (p. ej. 3,5)."},
     fatto_b:{it:"Fatto", en:"Done", es:"Hecho"}, non_fatto_b:{it:"Non fatto", en:"Not done", es:"No hecho"},
@@ -173,7 +172,6 @@ window.I18N_DICT = {
     fatto_ok:{it:"Fatto.", en:"Done.", es:"Hecho."}, gia:{it:"Già registrato (stesso invio).", en:"Already recorded (same submission).", es:"Ya registrado (mismo envío)."},
     sola_lettura:{it:"Il tuo ruolo è in sola lettura: vedi i controlli ma non li registri.", en:"Your role is read only: you see the checks but do not record them.", es:"Tu rol es de solo lectura: ves los controles pero no los registras."},
     da_libreria_no:{it:"Riferimento da adottare come scelta dell'OSA: ", en:"Reference to adopt as the operator's choice: ", es:"Referencia a adoptar como elección del operador: "},
-    rif_spiega:{it:"Non si applica da sola al tuo tipo di attività (chi è obbligato: ", en:"It does not apply on its own to your type of business (who is bound: ", es:"No se aplica sola a tu tipo de actividad (quién está obligado: "},
     misura_cosa:{it:"Che cosa si misura", en:"What is measured", es:"Qué se mide"},
     m_prodotto:{it:"Il prodotto, con la sonda", en:"The product, with the probe", es:"El producto, con la sonda"},
     m_cuore:{it:"Il cuore del prodotto, con la sonda", en:"The core of the product, with the probe", es:"El centro del producto, con la sonda"},
@@ -196,8 +194,14 @@ window.I18N_DICT = {
   var stato = {csrf:"", locali:null, chiusi:[], lid:null, d:null, lib:null, chiavi:{}, aperti:{}, ncGuidata:null, correggi:null, config:null};
   try{ stato.lid = +(localStorage.getItem("matter_haccp_locale") || 0) || null; }catch(e){}
 
+  // UNICA uscita in pagina di una voce della libreria T0 (P1 #876, secondo giro): il testo lo compone il
+  // server (funzione riferimento() di haccp_libreria) con valore, natura, vigenza, alimento, misura, obbligato, ambito e
+  // fonte, nella lingua della pagina. Nessun pezzo della voce si stampa da solo (test che scorre i template).
+  function rif(o){ return (o && o.riferimento && o.riferimento.testo) || ""; }
+
   function chiama(metodo, url, corpo){
     var h = {"Authorization": "Bearer " + tok()};
+    if(metodo === "GET") url += (url.indexOf("?") >= 0 ? "&" : "?") + "lang=" + encodeURIComponent(window._lang || "it");
     var o = {method: metodo, headers: h};
     if(metodo === "POST"){ h["Content-Type"] = "application/json"; h["X-CSRF-Token"] = stato.csrf;
       o.body = JSON.stringify(Object.assign({lang: window._lang || "it"}, corpo || {})); }
@@ -308,10 +312,9 @@ window.I18N_DICT = {
       c.appendChild(el("p", "ho-riga", (pt.soglia.origine === "non_applicabile" ? "" : LL(T.limite)) + ts));
       var so = pt.soglia, fonte = el("div"); fonte.id = "ho-fonte-" + pt.id;
       if(so.origine === "libreria" && so.applicabile === false) fonte.appendChild(el("p", "ho-avviso", LL(T.non_applicabile)));
-      if(so.origine === "libreria") fonte.appendChild(el("p", "ho-fonte", so.voce + " · " + so.fonte));
-      if(so.origine === "riferimento_osa") fonte.appendChild(el("p", "ho-fonte", LL(T.rif_osa) + so.motivazione + " — " + so.voce + " · " + so.fonte));
+      if(so.origine === "libreria") fonte.appendChild(el("p", "ho-fonte", LL(T.da_libreria) + rif(so)));
+      if(so.origine === "riferimento_osa") fonte.appendChild(el("p", "ho-fonte", LL(T.rif_osa) + so.motivazione + " — " + rif(so)));
       if(so.origine === "scelta_osa") fonte.appendChild(el("p", "ho-fonte", LL(T.scelta_osa) + so.motivazione));
-      if(so.contesto) fonte.appendChild(el("p", "ho-fonte", so.contesto));
       c.appendChild(fonte);
     }
     pt.registrazioni.forEach(function(r){ c.appendChild(rigaRegistrazione(r, pt, p)); });
@@ -461,7 +464,7 @@ window.I18N_DICT = {
       var r = el("div", "ho-reg");
       r.appendChild(el("p", "ho-riga", "n. " + n.id + " · " + n.punto + " · " + (n.azione_correttiva || "") + " · " + (DECISIONI[n.decisione_prodotto] ? LL(DECISIONI[n.decisione_prodotto]) : "") + (n.quantita ? " · " + n.quantita : "")));
       r.appendChild(el("p", "ho-fonte", LL(T.chiusa_da) + chi(n.chiusa_da) + " · " + (n.chiusa_ora_locale || "")));
-      if(n.chiusa_da_membro === stato.d.mio_membro_id){ r.appendChild(el("p", "ho-avviso", LL(T.ver_tua))); c.appendChild(r); return; }
+      if(n.chiusa_da_te){ r.appendChild(el("p", "ho-avviso", LL(T.ver_tua))); c.appendChild(r); return; }   // la PERSONA, non la riga di appartenenza
       var nota = input("", ""); nota.maxLength = 300;
       r.appendChild(campo("ho-ver-nota-" + n.id, LL(T.ver_nota), nota));
       var az = el("div", "ho-az");
@@ -507,7 +510,7 @@ window.I18N_DICT = {
   function cardControfirma(p){
     var d = stato.d, c = el("div", "ho-card"); c.id = "ho-controfirma";
     d.controfirme.forEach(function(f){ c.appendChild(el("p", "ho-riga", LL(T.controfirmato) + chi(f.chi) + " · " + f.ora_locale.slice(11) + (f.copre_il_registro_attuale ? "" : LL(T.vecchia_firma)))); });
-    var giaMia = d.controfirme.some(function(f){ return f.membro_id === d.mio_membro_id && f.copre_il_registro_attuale; });
+    var giaMia = d.controfirme.some(function(f){ return f.mia && f.copre_il_registro_attuale; });
     if(p.controfirma && d.registrazioni_del_giorno > 0 && !giaMia){
       var az = el("div", "ho-az");
       var b = bottone(LL(T.controfirma) + " (" + d.registrazioni_del_giorno + ")", "", function(){
@@ -582,9 +585,8 @@ window.I18N_DICT = {
       // P1 #876: una voce si applica da sola solo se il suo ambito comprende l'attività del locale;
       // le altre sono riferimenti, adottabili solo come scelta dell'OSA con la motivazione
       info.adottabili.forEach(function(v){
-        var s = testoSoglia({min: v.soglia_min, max: v.soglia_max}, info.unita);
-        if(v.applicabile) c.appendChild(scelta(v.id, LL(T.da_libreria) + v.id + " · " + s + " · " + v.titolo, v.fonte + " — " + v.contesto));
-        else c.appendChild(scelta("rif-" + v.id, LL(T.da_libreria_no) + v.id + " · " + s + " · " + v.titolo, LL(T.rif_spiega) + (v.obbligato_t0 || "—") + "). " + v.fonte));
+        if(v.applicabile) c.appendChild(scelta(v.id, LL(T.da_libreria) + rif(v)));
+        else c.appendChild(scelta("rif-" + v.id, LL(T.da_libreria_no) + rif(v)));
       });
       c.appendChild(scelta("osa", LL(T.scelta_mia)));
       var smin = input("", "", "decimal"), smax = input("", "", "decimal"), tmax = input("", "", "numeric"), mot = input("", ""); mot.maxLength = 300;
@@ -597,7 +599,10 @@ window.I18N_DICT = {
       c.appendChild(motBox);
       c.appendChild(scelta("da_stabilire", LL(T.lascia)));
       if(info.riferimenti.length){
-        c.appendChild(el("p", "ho-fonte", LL(T.riferimenti) + info.riferimenti.map(function(v){ return v.id + " (" + v.valore + "; " + v.etichetta + ")"; }).join(" · ")));
+        var rb = el("div"); rb.id = "ho-cfg-riferimenti";
+        rb.appendChild(el("p", "ho-fonte", LL(T.riferimenti)));
+        info.riferimenti.forEach(function(v){ rb.appendChild(el("p", "ho-fonte", "• " + rif(v))); });
+        c.appendChild(rb);
       }
       var so0 = punto && punto.soglia;
       var iniziale = so0 ? ({libreria: so0.voce, riferimento_osa: "rif-" + so0.voce, scelta_osa: "osa"}[so0.origine] || "da_stabilire")
@@ -650,7 +655,12 @@ window.I18N_DICT = {
     box.appendChild(si);
   }
 
-  window.onI18nApply = function(){ render(); };
+  // i riferimenti della libreria arrivano già tradotti dal server: cambiando lingua si ricaricano
+  var linguaDati = window._lang || "it";
+  window.onI18nApply = function(){
+    if((window._lang || "it") !== linguaDati && stato.lid){ linguaDati = window._lang || "it"; stato.lib = null; ricarica(); return; }
+    render();
+  };
   carica();
 })();
 </script>
