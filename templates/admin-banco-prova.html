@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Banco di prova dei modelli — Matter Bench</title>
+<style>
+  :root{--bg:#f6f5f0;--fg:#1c211e;--soft:#5d655f;--line:#d9d8cf;--verde:#0e5a4f;--rosso:#a3341f;--panel:#fff}
+  @media (prefers-color-scheme:dark){:root{--bg:#141614;--fg:#eceee9;--soft:#a5ada6;--line:#2f3430;--verde:#6fcfb9;--rosso:#ef8a73;--panel:#1c1f1c}}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:22px;margin:0 0 4px} .sub{color:var(--soft);margin:0 0 18px;font-size:13.5px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  label{font-weight:600;font-size:13px} .blocco{display:block;margin-bottom:6px}
+  input[type=password],textarea{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+  textarea{min-height:180px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
+  select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  button{font:inherit;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid var(--verde);background:var(--verde);color:#fff;cursor:pointer}
+  button.sec{background:transparent;color:var(--verde)} button:disabled{opacity:.45;cursor:default}
+  .stato{font-size:13.5px;color:var(--soft);margin-top:10px;white-space:pre-wrap}
+  .tab{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+  .ok{color:var(--verde);font-weight:600} .ko{color:var(--rosso);font-weight:600}
+  details pre{white-space:pre-wrap;word-break:break-word;max-height:360px;overflow:auto;font-size:12px;margin:6px 0 0}
+  small{color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Banco di prova dei modelli</h1>
+  <p class="sub">Stesso compito, stesso codice, stesso contesto del prodotto: cambia solo il modello · database in sola lettura, nessun registro costi, nessun salvataggio · il costo è una stima per eccesso · lo strumento non dà punteggi: la valutazione si fa con le chiavi, fuori da qui.</p>
+  <div class="box">
+    <label class="blocco" for="sec">Chiave admin (resta solo in questa scheda, non viene salvata)</label>
+    <input type="password" id="sec" autocomplete="off" spellcheck="false">
+    <label class="blocco" for="casi" style="margin-top:12px">Casi (JSON: un elenco, oppure un oggetto con «casi»). Compiti: {{ compiti | join(', ') }}</label>
+    <textarea id="casi" spellcheck="false" placeholder='[{"id":"D1","compito":"diagnosi","domanda":"…"}]'></textarea>
+    <div class="row">
+      <label for="mod">Modello</label>
+      <select id="mod">{% for m in modelli %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select>
+      <label for="passo">Casi per chiamata (massimo {{ max_per_chiamata }}, regola AI-7)</label>
+      <select id="passo">{% for n in range(1, max_per_chiamata + 1) %}<option value="{{ n }}"{% if n == 2 %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+      <small>tempo massimo per caso: {{ tempo_per_caso }} s</small>
+    </div>
+    <div class="row">
+      <button id="go" type="button">Esegui</button>
+      <button id="stop" type="button" class="sec" disabled>Ferma</button>
+      <button id="scarica" type="button" class="sec" disabled>Scarica i risultati (JSON)</button>
+    </div>
+    <div class="stato" id="stato">Pronto.</div>
+  </div>
+  <div class="box tab"><table><thead><tr><th>id</th><th>compito</th><th>modello</th><th>esito</th><th>HTTP</th><th>token in/out</th><th>costo $</th><th>s</th><th>uscita</th></tr></thead><tbody id="righe"></tbody></table></div>
+</main>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  let fermo = false, raccolta = null;
+  function cella(tr, v, cls){ const td = document.createElement('td'); td.textContent = v; if (cls) td.className = cls; tr.appendChild(td); return td; }
+  function leggiCasi(){
+    const t = $('casi').value.trim();
+    if (!t) throw new Error('incolla i casi');
+    const j = JSON.parse(t);
+    const lista = Array.isArray(j) ? j : (j && Array.isArray(j.casi) ? j.casi : null);
+    if (!lista || !lista.length) throw new Error('serve un elenco di casi');
+    return lista;
+  }
+  function riga(res){
+    const tr = document.createElement('tr');
+    const ok = res.esito === 'ok';
+    cella(tr, res.id); cella(tr, res.compito);
+    cella(tr, (res.modelli_effettivi || []).join(', ') || res.modello_richiesto || '');
+    const err = res.errore ? (res.errore.tipo + (res.errore.http ? ' HTTP ' + res.errore.http : '') + (res.errore.tipo_fornitore ? ' ' + res.errore.tipo_fornitore : '') + ' — ' + res.errore.messaggio) : (res.errore_prodotto || '');
+    cella(tr, ok ? 'ok' : (res.esito + (err ? ': ' + err : '')), ok ? 'ok' : 'ko');
+    // codice HTTP di ogni chiamata al modello, per tutti i compiti (revisione interna #878, P1-2)
+    const http = (res.registro || []).filter(v => v.funzione !== '_log_db').map(v => v.http == null ? (v.esito === 'ok' ? '?' : (v.esito || '—')) : String(v.http));
+    cella(tr, http.length ? http.join(', ') : '—', ok ? '' : 'ko');
+    cella(tr, (res.token_in || 0) + ' / ' + (res.token_out || 0));
+    cella(tr, res.costo_stimato_usd == null ? '—' : String(res.costo_stimato_usd));
+    cella(tr, String(res.secondi || ''));
+    const td = cella(tr, '');
+    const d = document.createElement('details'); const s = document.createElement('summary');
+    s.textContent = 'apri'; const pre = document.createElement('pre');
+    const u = res.uscita; pre.textContent = typeof u === 'string' ? u : JSON.stringify(u, null, 1);
+    d.appendChild(s); d.appendChild(pre); td.appendChild(d);
+    $('righe').appendChild(tr);
+  }
+  async function esegui(){
+    const chiave = $('sec').value.trim();
+    if (!chiave){ $('stato').textContent = 'Inserisci la chiave admin.'; return; }
+    let lista;
+    try { lista = leggiCasi(); } catch(e){ $('stato').textContent = 'Casi non leggibili: ' + e.message; return; }
+    const modello = $('mod').value, passo = Number($('passo').value);
+    fermo = false; $('righe').innerHTML = '';
+    raccolta = {modello, avvio: new Date().toISOString(), config: [], risultati: []};
+    ['go','scarica'].forEach(b => $(b).disabled = true); $('stop').disabled = false;
+    for (let i = 0; i < lista.length && !fermo; i += passo){
+      const blocco = lista.slice(i, i + passo);
+      $('stato').textContent = `${modello} · casi ${i + 1}-${i + blocco.length} di ${lista.length}…`;
+      let js;
+      try {
+        const r = await fetch('/admin/banco-prova/esegui', {method:'POST',
+          headers:{'Content-Type':'application/json','X-Admin-Secret':chiave},
+          body: JSON.stringify({modello, casi: blocco})});
+        if (r.status === 403){ $('stato').textContent = 'Chiave non valida o origine non ammessa (403).'; break; }
+        js = await r.json();
+        if (!r.ok){ $('stato').textContent = 'Errore ' + r.status + ': ' + (js.errore || '') + (js.caso ? ' — caso ' + js.caso + ': ' + js.motivo : ''); break; }
+      } catch(e){ $('stato').textContent = 'Errore di rete: ' + e; break; }
+      raccolta.config.push(js.config);
+      js.risultati.forEach(res => { raccolta.risultati.push(res); riga(res); });
+    }
+    raccolta.fine = new Date().toISOString();
+    $('stato').textContent += fermo ? '\nFermato.' : '\nFinito. Scarica i risultati.';
+    ['go','scarica'].forEach(b => $(b).disabled = false); $('stop').disabled = true;
+  }
+  $('go').onclick = esegui;
+  $('stop').onclick = () => { fermo = true; };
+  $('scarica').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(raccolta, null, 1)], {type:'application/json'}));
+    a.download = `banco-prova-${raccolta.modello}.json`; a.click();
+  };
+})();
+</script>
+</body>
+</html>
