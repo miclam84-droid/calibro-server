@@ -158,9 +158,10 @@ def test_regole_nuove_nella_mappa_di_parita(lang):
 def test_lunghezza_delle_istruzioni_sotto_controllo():
     """Misurata il 29/12: IT 12.862 → 15.037 caratteri, EN 9.011 → 11.148, ES 9.157 → 11.366. Dopo la
     revisione interna #875 (regole 12 e 14 riscritte, precedenza della nota HACCP): IT 16.291, EN 12.416,
-    ES 12.673. Tetto largo, per accorgersi di una crescita non voluta."""
-    assert len(_istruzioni("it")) < 17000
-    assert len(_istruzioni("en")) < 13000 and len(_istruzioni("es")) < 13000
+    ES 12.673. PR chat-mai-vuote (regola 15 tempo × temperatura, riga «nei riferimenti di Matter»): IT 17.900,
+    EN 13.927, ES 14.302. Tetto largo, per accorgersi di una crescita non voluta."""
+    assert len(_istruzioni("it")) < 18600
+    assert len(_istruzioni("en")) < 14600 and len(_istruzioni("es")) < 14900
 
 
 # ═════════════════════════ 3. correzioni di miti nelle guide di dominio ═════════════════════════

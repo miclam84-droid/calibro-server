@@ -25,11 +25,14 @@ import time
 import urllib.error
 import urllib.request
 
+from ai_gateway import _STOP_RIFIUTO, testo_senza_contenuto, togli_marcatori
+
 VARIANTI = ("attuale", "candidata")
 MODELLI = ("haiku", "sonnet")
 SEP_CONTESTO = "\n\nCONTESTO DAL GRAFO:\n"
 MAX_TOKENS = 8192            # come /chiedi/stream (prima chiamata)
 MAX_TOKENS_CALCOLA = 1400    # come /chiedi/stream (continuazione dopo «calcola»)
+TENTATIVI_PER_GIRO = 2       # come /chiedi/stream (ai_gateway.giro_mai_vuoto): un secondo tentativo
 
 # ── Intestazione dei valori del grounding ─────────────────────────────────────────────────────
 # Prima di #786 /chiedi/stream usava INTESTAZIONE_PRIMA_786. La PR #786 (correzione del revisore
@@ -230,7 +233,7 @@ CONTESTO_IMPRONTA = {
         {"nome": "Riga con nota di sicurezza", "ph_min": 10, "ph_max": 11, "ph_note": "soglia sicurezza segnaposto"},
     ],
 }
-ETICHETTE_CHAT = ("INTESTAZIONE_GROUNDING", "STATO_RICETTA", "STATO_MEMORIA", "STATO_GUIDA",
+ETICHETTE_CHAT = ("INTESTAZIONE_GROUNDING", "INTESTAZIONE_GROUNDING_SICUREZZA", "STATO_RICETTA", "STATO_MEMORIA", "STATO_GUIDA",
                   "STATO_SCHEDA_FENOMENO", "STATO_SCHEDA_INGREDIENTE", "MANIFEST_RICETTE")
 SCHEDE_IMPRONTA = (
     {"fenomeno": "Fenomeno segnaposto", "target": "12 unità. Sicurezza segnaposto 13 unità."},
@@ -332,7 +335,7 @@ def prepara(db, domanda, variante, estrai):
         from grounding_bar_bakery import grounding_per_richiesta
         gnd = list(grounding_per_richiesta(domanda, "") or [])[:6]
         if gnd:
-            prompt = prompt + ("\n\n" + INTESTAZIONE_GROUNDING[variante] + "\n" + "\n".join(f"- {g}" for g in gnd) + "\n")
+            prompt = prompt + RC.blocco_grounding(gnd, INTESTAZIONE_GROUNDING[variante])
     except Exception:
         gnd = []
     for fn in (lambda: RC._contesto_ricette_abbinamenti(db, domanda),
@@ -468,6 +471,14 @@ def controllo_numeri(risposta, domanda, prompt_completo, calcoli=()):
             "nota": "segnalazione automatica: ogni numero non trovato va riletto a mano (es. numeri scritti in lettere non sono contati)"}
 
 
+def testo_del_giro(r):
+    """Il testo di una risposta non in streaming come lo vedrebbe la pagina: niente testo dopo un rifiuto
+    (ai_gateway._STOP_RIFIUTO), marcatori del modello e file di «=» spurie tolti (ai_gateway.togli_marcatori)."""
+    if (r or {}).get("stop_reason") == _STOP_RIFIUTO:
+        return ""
+    return togli_marcatori("".join(b.get("text", "") for b in (r or {}).get("content", []) if b.get("type") == "text"))
+
+
 # ── Una domanda, un modello, una variante ─────────────────────────────────────────────────────
 def esegui_domanda(db, voce, modello, variante, chiama=None):
     chiama = chiama or _chiama_modello
@@ -492,10 +503,20 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
                    sistema_sha256_senza_data=_sha(senza_data(sistema)), prompt_sha256=_sha(messaggio),
                    strumenti_sha256=_sha(json.dumps(_TOOLS, ensure_ascii=False, sort_keys=True)))
         messages = [{"role": "user", "content": messaggio}]
-        r1 = chiama(rec["modello_richiesto"], messages, MAX_TOKENS, system=sistema, tools=_TOOLS)
-        rec["modelli_effettivi"].append(r1.get("model", ""))
-        testo = "".join(b.get("text", "") for b in r1.get("content", []) if b.get("type") == "text")
-        usi = [b for b in r1.get("content", []) if b.get("type") == "tool_use"]
+        # PR chat-mai-vuote: come /chiedi/stream (ai_gateway.giro_mai_vuoto), un giro senza contenuto
+        # (vuoto, solo marcatori, rifiuto) si ripete UNA volta, nel primo giro senza strumenti e nella
+        # continuazione dopo «calcola»; se resta senza contenuto l'esito è «risposta_vuota», come l'errore
+        # onesto della chat. Lo stop_reason di ogni chiamata si registra (primo giro e continuazione).
+        stop_giri = {"primo": [], "continuazione": []}
+        r1, testo, usi = None, "", []
+        for _n in range(TENTATIVI_PER_GIRO):
+            r1 = chiama(rec["modello_richiesto"], messages, MAX_TOKENS, system=sistema, tools=_TOOLS)
+            rec["modelli_effettivi"].append(r1.get("model", ""))
+            stop_giri["primo"].append(r1.get("stop_reason"))
+            testo = testo_del_giro(r1)
+            usi = [b for b in r1.get("content", []) if b.get("type") == "tool_use"]
+            if usi or not testo_senza_contenuto(testo):
+                break
         strumenti, calcoli = [], []
         if usi:
             tu = usi[-1]                     # come /chiedi/stream: si esegue l'ultima richiesta di strumento
@@ -509,15 +530,24 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tu.get("id"),
                                                   "content": json.dumps(ris, ensure_ascii=False)}]},
                 ]
-                r2 = chiama(rec["modello_richiesto"], messages2, MAX_TOKENS_CALCOLA, system=sistema)
-                rec["modelli_effettivi"].append(r2.get("model", ""))
-                testo += "".join(b.get("text", "") for b in r2.get("content", []) if b.get("type") == "text")
+                seguito = ""
+                for _n in range(TENTATIVI_PER_GIRO):
+                    r2 = chiama(rec["modello_richiesto"], messages2, MAX_TOKENS_CALCOLA, system=sistema)
+                    rec["modelli_effettivi"].append(r2.get("model", ""))
+                    stop_giri["continuazione"].append(r2.get("stop_reason"))
+                    seguito = testo_del_giro(r2)
+                    if not testo_senza_contenuto(seguito):
+                        break
+                testo = (testo + seguito) if not testo_senza_contenuto(seguito) else ""
             else:
                 # File, menu e food cost scrivono file o leggono altri archivi: nel collaudo non si eseguono.
                 strumenti.append({"nome": nome, "input": inp, "eseguito": False,
                                   "nota": "strumento non eseguito nel collaudo: risposta incompleta, da segnalare"})
-        rec.update(esito="ok", risposta=testo, strumenti=strumenti, stop_reason=r1.get("stop_reason"),
-                   controllo_numeri=controllo_numeri(testo, voce["q"], sistema + "\n\n" + messaggio, calcoli))
+        vuota = testo_senza_contenuto(testo) and not (usi and strumenti and not strumenti[-1]["eseguito"])
+        rec.update(esito="risposta_vuota" if vuota else "ok", risposta="" if vuota else testo,
+                   strumenti=strumenti, stop_reason=r1.get("stop_reason"), stop_reasons=stop_giri,
+                   controllo_numeri=controllo_numeri("" if vuota else testo, voce["q"],
+                                                     sistema + "\n\n" + messaggio, calcoli))
     except Exception as e:  # l'errore si riporta, non si nasconde
         # l'errore si riporta, non si nasconde: al registro il messaggio generico col codice
         # (dettaglio nel log del server) più il SOLO codice HTTP del fornitore, se c'è (es. 529)

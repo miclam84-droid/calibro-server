@@ -30,6 +30,34 @@ INTESTAZIONE_GROUNDING = (
     "con la fonte solo se è scritta accanto al valore; se per lo stesso caso non concordano con "
     "altri valori che ricevi, dillo e riporta i valori, non sceglierne uno in silenzio):"
 )
+# PR chat-mai-vuote (collaudo C1 bis, S4 pollo sottovuoto): la voce del grounding «SOTTOVUOTO CARNE» (gradi
+# di cottura della carne in sottovuoto, con «54°C rosato, 60°C più cotto») usciva sotto l'intestazione dei
+# valori ORIENTATIVI «da tarare al banco»: una temperatura di cottura sottovuoto letta come valore di
+# qualità, col colore come segno. Ora una voce del grounding che riguarda la sicurezza (ai.frase_di_sicurezza,
+# la stessa regola del contesto) esce sotto questa intestazione, non sotto quella degli orientativi. Le voci
+# senza sicurezza restano byte per byte come prima (blocco_grounding).
+INTESTAZIONE_GROUNDING_SICUREZZA = (
+    "VALORI DI RIFERIMENTO CHE RIGUARDANO LA SICUREZZA ALIMENTARE (riferimento di sicurezza non verificato — "
+    "vale il piano HACCP del locale: non sono valori orientativi né di qualità, non si tarano al banco, il "
+    "colore della carne non è un indicatore di sicurezza e non dicono che un alimento è sicuro):"
+)
+
+
+def blocco_grounding(voci, intestazione=None):
+    """Il testo del grounding da aggiungere al prompt (fino a 6 voci, come prima). Le voci di sicurezza
+    (ai.frase_di_sicurezza) vanno sotto INTESTAZIONE_GROUNDING_SICUREZZA, le altre sotto l'intestazione degli
+    orientativi (`intestazione`, di default INTESTAZIONE_GROUNDING: il collaudo passa quella della variante).
+    Senza voci di sicurezza il testo è identico a quello di prima. "" se non ci sono voci."""
+    from ai import frase_di_sicurezza
+    voci = list(voci or [])[:6]
+    sic = [g for g in voci if frase_di_sicurezza(g)]
+    ori = [g for g in voci if not frase_di_sicurezza(g)]
+    out = ""
+    if ori:
+        out += "\n\n" + (intestazione or INTESTAZIONE_GROUNDING) + "\n" + "\n".join(f"- {g}" for g in ori) + "\n"
+    if sic:
+        out += "\n\n" + INTESTAZIONE_GROUNDING_SICUREZZA + "\n" + "\n".join(f"- {g}" for g in sic) + "\n"
+    return out
 
 # C2 — stato dei numeri negli altri blocchi che la chat aggiunge al prompt (ricetta, Quaderno,
 # guide di dominio, scheda aperta). Nessun blocco si presenta come «certificato» o «verificato»:
@@ -748,24 +776,38 @@ _RISPOSTA_VUOTA = {
 }
 _CODICE_DI_RIFERIMENTO = {"it": "Codice di riferimento: ", "en": "Reference code: ",
                           "es": "Código de referencia: "}
+# PR chat-mai-vuote (collaudo C1 bis, Sonnet D5): la continuazione dopo uno strumento è tornata senza testo
+# due volte. Il risultato dello strumento (calcolatore, file, anteprima, food cost) resta sulla pagina, ma
+# non è una risposta: lo si dice, con lo stesso codice di riferimento e lo stesso rimborso.
+_RISPOSTA_VUOTA_DOPO_STRUMENTO = {
+    "it": "Il risultato dello strumento è qui sopra, ma la spiegazione non è arrivata, nemmeno al secondo "
+          "tentativo: non usarlo da solo come risposta. Riprova o riformula la domanda.",
+    "en": "The tool result is above, but the explanation did not arrive, not even on the second attempt: "
+          "do not rely on it alone as an answer. Try again or rephrase the question.",
+    "es": "El resultado de la herramienta está arriba, pero la explicación no ha llegado, ni siquiera en el "
+          "segundo intento: no lo uses solo como respuesta. Inténtalo de nuevo o reformula la pregunta.",
+}
 
 
-# Lettere o cifre vere (marcatori esclusi) che il primo testo dello streaming deve avere prima di
-# cominciare a scorrere: sotto questa soglia una risposta «<reasoning>» o vuota non arriva mai alla pagina.
-_CARATTERI_PRIMA_DI_MOSTRARE = 40
+# Lettere o cifre vere (marcatori esclusi) che il testo dello streaming deve avere prima di cominciare a
+# scorrere: sotto questa soglia una risposta «<reasoning>» o vuota non arriva mai alla pagina. Il valore è
+# quello unico di ai_gateway (giro_mai_vuoto), qui solo come riferimento per i test.
+_CARATTERI_PRIMA_DI_MOSTRARE = GW.CARATTERI_PRIMA_DI_MOSTRARE
 
 
-def _errore_risposta_vuota(trial_info, lang, dettaglio):
+def _errore_risposta_vuota(trial_info, lang, dettaglio, dopo_strumento=False):
     """Corpo dell'errore per una risposta rimasta senza contenuto dopo il secondo tentativo: messaggio
     onesto con codice di riferimento, quota della richiesta rimborsata. `dettaglio` (motivo tecnico,
-    mai la domanda né dati dell'utente) va nel log con lo stesso codice."""
+    mai la domanda né dati dell'utente) va nel log con lo stesso codice. `dopo_strumento`: la risposta
+    mancante è la continuazione dopo uno strumento, il cui risultato è già sulla pagina."""
     from errori_interni import nuovo_rif, registra
     lang = lang if lang in _RISPOSTA_VUOTA else "it"
     row_id = (trial_info or {}).get("trial_row_id")
     rimborsata = _rimborsa_trial(row_id) if row_id else False
     rif = nuovo_rif()
     registra(dettaglio, rif, "chat: risposta senza contenuto dopo due tentativi")
-    msg = _RISPOSTA_VUOTA[lang] + " " + _CODICE_DI_RIFERIMENTO[lang] + rif
+    testo = (_RISPOSTA_VUOTA_DOPO_STRUMENTO if dopo_strumento else _RISPOSTA_VUOTA)[lang]
+    msg = testo + " " + _CODICE_DI_RIFERIMENTO[lang] + rif
     if rimborsata:
         msg += " " + _QUOTA_NON_SCALATA[lang]
     return {"errore": "risposta_vuota", "codice": "risposta_vuota", "messaggio": msg, "rif": rif,
@@ -1143,8 +1185,7 @@ def chiedi():
         from grounding_bar_bakery import grounding_per_richiesta
         _gnd = grounding_per_richiesta(domanda, "")
         if _gnd:
-            prompt = prompt + ("\n\n" + INTESTAZIONE_GROUNDING + "\n"
-                               + "\n".join(f"- {g}" for g in _gnd[:6]) + "\n")
+            prompt = prompt + blocco_grounding(_gnd)
     except Exception:
         pass
     # SPRINT 1 — retrieval allargato: aggiungo al prompt le ricette e gli abbinamenti pertinenti,
@@ -1197,6 +1238,15 @@ def chiedi():
     # la riprova è solo di Claude (ripiego=False: nemmeno un errore di rete la porta su GPT), come lo stream.
     _senza = bool(risposta) and _GWc.testo_senza_contenuto(risposta) or (
         not risposta and _esito_m.get("senza_contenuto"))
+    if _senza and _esito_m.get("continuazione"):
+        # PR chat-mai-vuote: la continuazione dopo lo strumento ha già avuto il suo secondo tentativo nel
+        # gateway (route_chat): errore onesto con codice e quota rimborsata, senza altre chiamate.
+        log_evento("risposta", domanda, fenomeni=[f["name"] for f in contesto["fenomeni"]],
+                   esito="risposta_vuota")
+        return jsonify(_errore_risposta_vuota(
+            trial_info, lang, f"/chiedi: continuazione dopo lo strumento senza contenuto due volte, "
+                              f"modello={_mod_chiedi}, stop_reason="
+                              + "/".join(str(x) for x in _esito_m.get("stop_continuazione") or []))), 503
     if _senza:
         _esito_m = {}
         risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m,
@@ -1378,15 +1428,15 @@ def chiedi_stream():
     _e_pro = (_tinfo or {}).get("piano") == "pro"
     _mod_banco = GW._MODEL_SONNET if _e_pro else GW._MODEL_HAIKU
 
-    # PR onesta-utente: è arrivata una risposta VERA (testo del modello o risultato di uno
-    # strumento)? Se no, niente «done» muto: errore chiaro e quota rimborsata.
+    # PR onesta-utente: è arrivata una risposta VERA? Se no, niente «done» muto: errore chiaro e quota
+    # rimborsata. PR chat-mai-vuote (collaudo C1 bis, Sonnet D5): conta solo il TESTO. Un widget (calcolatore,
+    # file, anteprima del menu, food cost) resta visibile ma non è una risposta: prima il widget del
+    # calcolatore bastava e una continuazione senza testo si chiudeva muta.
     _risposta = {"vera": False}
-    _WIDGET_RISPOSTA = ("download", "menu_anteprima", "costo_voce", "calcolatore")
 
     def sse(d):
         import json as _j
-        if (d.get("tipo") == "token" and (d.get("delta") or "").strip()) or (
-                d.get("tipo") == "widget" and d.get("widget") in _WIDGET_RISPOSTA):
+        if d.get("tipo") == "token" and (d.get("delta") or "").strip():
             _risposta["vera"] = True
         return "data: " + _j.dumps(d, ensure_ascii=False) + "\n\n"
 
@@ -1453,7 +1503,7 @@ def chiedi_stream():
                 from grounding_bar_bakery import grounding_per_richiesta
                 _gnd = grounding_per_richiesta(domanda, "")
                 if _gnd:
-                    prompt = prompt + ("\n\n" + INTESTAZIONE_GROUNDING + "\n" + "\n".join(f"- {g}" for g in _gnd[:6]) + "\n")
+                    prompt = prompt + blocco_grounding(_gnd)
             except Exception:
                 pass
             for _fn in (lambda: _contesto_ricette_abbinamenti(db, domanda, lang),
@@ -1521,87 +1571,86 @@ def chiedi_stream():
                 pass
             tool_da_eseguire = None
             yield sse({"tipo": "status", "testo": _st("Elaboro la risposta…", "Working on the answer…", "Elaboro la respuesta…")})
-            # Collaudo C1 (correzione 2): il testo del primo giro si TRATTIENE finché non contiene
-            # abbastanza lettere o cifre vere (marcatori come «<reasoning>» esclusi); solo allora
-            # comincia a scorrere, senza i marcatori iniziali. Se il giro finisce senza contenuto
-            # (rifiuto, testo vuoto, solo marcatori) e senza strumenti, non si mostra niente e si
-            # riprova UNA volta; se anche il secondo giro è senza contenuto, errore onesto con codice
-            # di riferimento e quota rimborsata (anche in collaudo, che registra l'esito).
-            import re as _re_c1
-            _giro = {"mostrato": False, "stop": None}
+            # PR chat-mai-vuote (collaudo C1 bis del 29/12): OGNI giro (questo primo e la continuazione dopo
+            # qualunque strumento, sotto) passa da una sola funzione, ai_gateway.giro_mai_vuoto: il testo si
+            # trattiene finché ha abbastanza lettere o cifre vere (marcatori esclusi), un giro senza contenuto
+            # si ripete UNA volta, e se resta senza contenuto _chiusura_senza_testo manda l'errore onesto con
+            # codice di riferimento e quota rimborsata (anche in collaudo, che registra l'esito). Il primo giro
+            # che chiede uno strumento non si ripete: il testo lo deve dare la continuazione.
+            _giro = {}
+            _stop_giri = {"primo": [], "continuazione": []}
 
-            def _giro_modello():
-                trattenuto = []
-                try:
-                    yield from _eventi_del_giro(trattenuto)
-                except Exception:
-                    # il giro si interrompe (rete, errore): il testo vero già arrivato non si perde
-                    if not _giro["mostrato"] and not GW.testo_senza_contenuto("".join(trattenuto)):
-                        _giro["mostrato"] = True
-                        yield sse({"tipo": "token", "delta": GW.togli_marcatori("".join(trattenuto)).strip()})
-                    raise
-                resto = "".join(trattenuto)
-                if (not _giro["mostrato"] and _giro["stop"] != GW._STOP_RIFIUTO
-                        and not GW.testo_senza_contenuto(resto)):
-                    _giro["mostrato"] = True        # risposta breve ma vera: si mostra intera
-                    yield sse({"tipo": "token", "delta": GW.togli_marcatori(resto).strip()})
-
-            def _eventi_del_giro(trattenuto):
+            def _inoltra(eventi, quale):
+                """Eventi di giro_mai_vuoto → SSE della pagina (testo e stato degli strumenti)."""
                 nonlocal tool_da_eseguire
-                # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella
-                # come JSON del tool-call; con un tetto basso veniva troncato a meta' JSON, il
-                # content_block_stop non arrivava e il file non veniva mai generato (output vuoto).
-                for ev in _gs(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
+                for ev in eventi:
                     if ev["tipo"] == "testo":
-                        if _giro["mostrato"]:
-                            yield sse({"tipo": "token", "delta": ev["delta"]})
-                            continue
-                        trattenuto.append(ev.get("delta") or "")
-                        pulito = GW.togli_marcatori("".join(trattenuto)).lstrip()
-                        if len(_re_c1.findall(r"[^\W_]", pulito)) >= _CARATTERI_PRIMA_DI_MOSTRARE:
-                            _giro["mostrato"] = True
-                            trattenuto.clear()
-                            yield sse({"tipo": "token", "delta": pulito})
-                    elif ev["tipo"] == "tool_use" and _collaudo:
+                        yield sse({"tipo": "token", "delta": ev["delta"]})
+                    elif ev["tipo"] == "tool_use" and quale == "primo":
                         tool_da_eseguire = ev
-                        yield sse({"tipo": "collaudo_tool", "name": ev.get("name"), "input": ev.get("input")})
-                    elif ev["tipo"] == "tool_inizio":
+                        if _collaudo:
+                            yield sse({"tipo": "collaudo_tool", "name": ev.get("name"), "input": ev.get("input")})
+                    elif ev["tipo"] == "tool_inizio" and quale == "primo":
                         yield sse({"tipo": "status", "testo": _status_tool(ev.get("name"))})
-                    elif ev["tipo"] == "tool_use":
-                        tool_da_eseguire = ev
-                    elif ev["tipo"] == "stop":
-                        _giro["stop"] = ev.get("stop_reason")
-                        break
 
-            yield from _giro_modello()
-            if not _giro["mostrato"] and not tool_da_eseguire:
-                print(f"[CHAT] risposta senza contenuto (stop_reason={_giro['stop']}): secondo tentativo",
-                      flush=True)
-                _stop_primo = _giro["stop"]
-                _giro["stop"] = None
-                yield from _giro_modello()
-                if not _giro["mostrato"] and not tool_da_eseguire:
+            def _chiusura_senza_testo(stato, quale):
+                """Il giro è finito senza testo vero (anche dopo il secondo tentativo) o con un rifiuto dopo i
+                primi token: evento finale onesto, mai una chiusura muta. Ritorna gli SSE da mandare (vuoto
+                se il giro è a posto)."""
+                _stop_giri[quale] = list(stato.get("stop_reasons") or [])
+                if stato.get("vuoto"):
                     _d = _errore_risposta_vuota(
-                        _tinfo, lang, f"/chiedi/stream: risposta senza contenuto due volte, modello={_min}, "
-                                      f"stop_reason={_stop_primo}/{_giro['stop']}")
-                    if _collaudo:
-                        yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
-                                   "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
-                                   "esito_server": "risposta_vuota"})
-                    yield sse({"tipo": "error", "codice": _d["codice"], "messaggio": _d["messaggio"],
-                               "rif": _d["rif"], "quota_rimborsata": _d["quota_rimborsata"]})
-                    return
-            if _giro["mostrato"] and _giro["stop"] == GW._STOP_RIFIUTO:
-                # Revisione interna #875 (P2): il rifiuto è arrivato dopo che il testo era già scorso.
-                # Niente riprova (il testo è già sulla pagina) e niente chiusura muta: avviso finale.
-                _d = _avviso_risposta_interrotta(
-                    _tinfo, lang, f"/chiedi/stream: rifiuto dopo i primi token, modello={_min}")
+                        _tinfo, lang,
+                        f"/chiedi/stream: {quale} giro senza contenuto due volte, modello={_min}, "
+                        f"stop_reason={'/'.join(str(x) for x in _stop_giri[quale])}"
+                        + (f", strumento={tool_da_eseguire.get('name')}" if tool_da_eseguire else ""),
+                        dopo_strumento=bool(tool_da_eseguire))
+                    # se il primo giro aveva già fatto scorrere del testo prima dello strumento, la pagina
+                    # ha un testo a metà: evento «avviso» (come la risposta interrotta), non «error», così il
+                    # messaggio si vede e quel testo non va nella storia
+                    _tipo = "avviso" if (quale == "continuazione" and _giro.get("mostrato")) else "error"
+                    esito, evento = "risposta_vuota", {"tipo": _tipo, "codice": _d["codice"],
+                                                       "messaggio": _d["messaggio"], "rif": _d["rif"],
+                                                       "quota_rimborsata": _d["quota_rimborsata"]}
+                elif stato.get("interrotto"):
+                    # Revisione interna #875 (P2): il rifiuto è arrivato dopo che il testo era già scorso.
+                    # Niente riprova (il testo è già sulla pagina) e niente chiusura muta: avviso finale.
+                    _d = _avviso_risposta_interrotta(
+                        _tinfo, lang, f"/chiedi/stream: rifiuto dopo i primi token ({quale} giro), modello={_min}")
+                    esito, evento = "risposta_interrotta", {"tipo": "avviso", "codice": _d["codice"],
+                                                            "messaggio": _d["messaggio"], "rif": _d["rif"],
+                                                            "quota_rimborsata": _d["quota_rimborsata"]}
+                else:
+                    return []
+                out = []
                 if _collaudo:
-                    yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
-                               "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
-                               "esito_server": "risposta_interrotta"})
-                yield sse({"tipo": "avviso", "codice": _d["codice"], "messaggio": _d["messaggio"],
-                           "rif": _d["rif"], "quota_rimborsata": _d["quota_rimborsata"]})
+                    out.append(sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
+                                    "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
+                                    "stop_reasons": _stop_giri, "esito_server": esito}))
+                out.append(sse(evento))
+                return out
+
+            def _continuazione(messages2, max_tokens):
+                """Continuazione dopo uno strumento, SENZA tools (niente ricorsione), con la stessa regola del
+                primo giro. Ritorna True se il giro è chiuso con un errore o un avviso già mandati."""
+                _cont = {}
+                yield from _inoltra(GW.giro_mai_vuoto(
+                    lambda: _gs(_min, messages2, max_tokens=max_tokens, system=sistema_cache), _cont),
+                    "continuazione")
+                _fine = _chiusura_senza_testo(_cont, "continuazione")
+                for _x in _fine:
+                    yield _x
+                return bool(_fine)
+
+            # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella come JSON del
+            # tool-call; con un tetto basso veniva troncato a meta' JSON, il content_block_stop non arrivava e
+            # il file non veniva mai generato (output vuoto).
+            yield from _inoltra(GW.giro_mai_vuoto(
+                lambda: _gs(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache), _giro), "primo")
+            _fine_primo = _chiusura_senza_testo(_giro, "primo")
+            if _fine_primo:
+                for _x in _fine_primo:
+                    yield _x
                 return
             if tool_da_eseguire:
                 _tname = tool_da_eseguire.get("name") or "calcola"
@@ -1630,11 +1679,8 @@ def chiedi_stream():
                             "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
                     ]
                     # continuazione SENZA tools: niente ricorsione, solo una riga di chiusura
-                    for ev in _gs(_min, messages2, max_tokens=500, system=sistema_cache):
-                        if ev["tipo"] == "testo":
-                            yield sse({"tipo": "token", "delta": ev["delta"]})
-                        elif ev["tipo"] == "stop":
-                            break
+                    if (yield from _continuazione(messages2, 500)):
+                        return
                 elif _tname == "componi_menu":
                     # La chat propone una carta come ANTEPRIMA editabile (non genera il file).
                     _voci_in = _inp.get("voci") or []
@@ -1674,11 +1720,8 @@ def chiedi_stream():
                             "tool_use_id": tool_da_eseguire["id"],
                             "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
                     ]
-                    for ev in _gs(_min, messages2, max_tokens=400, system=sistema_cache):
-                        if ev["tipo"] == "testo":
-                            yield sse({"tipo": "token", "delta": ev["delta"]})
-                        elif ev["tipo"] == "stop":
-                            break
+                    if (yield from _continuazione(messages2, 400)):
+                        return
                 elif _tname == "costo_voce":
                     # FOOD COST REALE: grammature -> peso crudo (calo+scarto) -> prezzi (listino tuo
                     # > grafo > ISMEA) -> costo/porzione + food cost % + margine. Onesto sulla fonte.
@@ -1756,11 +1799,8 @@ def chiedi_stream():
                             "tool_use_id": tool_da_eseguire["id"],
                             "content": _j.dumps(ris_tool, ensure_ascii=False)}]},
                     ]
-                    for ev in _gs(_min, messages2, max_tokens=500, system=sistema_cache):
-                        if ev["tipo"] == "testo":
-                            yield sse({"tipo": "token", "delta": ev["delta"]})
-                        elif ev["tipo"] == "stop":
-                            break
+                    if (yield from _continuazione(messages2, 500)):
+                        return
                 else:
                     calc = _inp.get("calcolo", "")
                     parm = _inp.get("parametri", {})
@@ -1773,11 +1813,8 @@ def chiedi_stream():
                             "tool_use_id": tool_da_eseguire["id"],
                             "content": _j.dumps(risultato, ensure_ascii=False)}]},
                     ]
-                    for ev in _gs(_min, messages2, max_tokens=1400, system=sistema_cache):
-                        if ev["tipo"] == "testo":
-                            yield sse({"tipo": "token", "delta": ev["delta"]})
-                        elif ev["tipo"] == "stop":
-                            break
+                    if (yield from _continuazione(messages2, 1400)):
+                        return
             if not _risposta["vera"] and not _collaudo:
                 # il modello non ha scritto nulla: niente card di contorno, niente «done» muto
                 yield _fine_senza_risposta()
@@ -1786,7 +1823,8 @@ def chiedi_stream():
                 yield sse({"tipo": "widget", "widget": "fenomeno", "id": fen_ids[0]})
             if _collaudo:
                 yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
-                           "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff), "esito_server": "ok"})
+                           "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
+                           "stop_reasons": _stop_giri, "esito_server": "ok"})
             yield sse({"tipo": "done"})
         except Exception as e:
             if _collaudo:

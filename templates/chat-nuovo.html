@@ -906,11 +906,12 @@ window.I18N_DICT = {
     function finalizza(){
       stopIdle();
       if(chiuso || fallbackFatto) return;
-      if(!acc && !fileFatto && erroreMsg){
+      if(!acc && erroreMsg){
         // revisione interna #870 (P3, UI-6): il server ha detto cosa è successo (servizio giù,
         // quota rimborsata, codice di riferimento). Si mostra quel messaggio, con «Riprova»;
         // niente ripiego silenzioso su /chiedi, che sarebbe un secondo tentativo AI e perderebbe
-        // il codice.
+        // il codice. PR chat-mai-vuote: anche dopo un file, un'anteprima o un food cost già mostrati
+        // (restano sulla pagina): senza testo non è una risposta e non va nella storia.
         chiuso = true;
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
         aggiungiErrore(erroreMsg, function(){ inviaDomanda(domanda, false); });

@@ -466,7 +466,9 @@ def test_nessun_blocco_si_dichiara_verificato_e_il_motivo_e_scritto():
 # correzioni di miti delle guide nell'impronta (era 02ed6a94…).
 # 29/12, revisione interna #875: regole 12 e 14 riscritte, precedenza della nota HACCP, mito dello shake
 # «1–2 minuti» (era 39e737ae…).
-IMPRONTA = "532773d40db3365484355eea12eda843872369c0fa98721194294280dfb7f049"
+# 29/12, PR chat-mai-vuote: regola 15 (tempo × temperatura su alimento a rischio, colore della carne), riga
+# «nei riferimenti di Matter», intestazione dei riferimenti di sicurezza del grounding (era 532773d4…).
+IMPRONTA = "d3aec1698c74382a3a431b68c40f715c4859c1a6bf507b87bee870b8693b760b"
 
 
 def test_impronta_fissata():

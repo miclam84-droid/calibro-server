@@ -85,8 +85,14 @@ def test_gateway_dopo_rifiuto_o_risposta_vuota_niente_gpt(monkeypatch, gpt_attiv
     esito = {}
     assert GW.route_chat(PROMPT_OPERATIVO, modello=GW._MODEL_HAIKU, esito=esito) is None
     assert gpt_attivo == []                      # GPT pronto a rispondere, ma mai chiamato
-    assert esito == {"senza_contenuto": True}
-    assert len(claude) == len(risposte)
+    assert esito.get("senza_contenuto") is True
+    # PR chat-mai-vuote: la continuazione dopo lo strumento ha il suo secondo tentativo (come lo stream), e
+    # l'esito lo dice a /chiedi («continuazione», con gli stop_reason) perché non rifaccia tutto da capo
+    assert set(esito) <= {"senza_contenuto", "continuazione", "stop_continuazione"}
+    dopo_strumento = risposte[0] is TOOL_USE
+    assert len(claude) == len(risposte) + (1 if dopo_strumento else 0)
+    if dopo_strumento:
+        assert esito["continuazione"] is True and esito["stop_continuazione"] == ["refusal", "refusal"]
 
 
 def test_gateway_errore_di_rete_resta_il_ripiego_gpt_come_su_master(monkeypatch, gpt_attivo):

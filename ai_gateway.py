@@ -135,10 +135,17 @@ _MARCATORE = re.compile(r"</?\s*(?:" + "|".join(MARCATORI_DEL_MODELLO) + r")\b[^
 _STOP_RIFIUTO = "refusal"
 
 
+# PR chat-mai-vuote (collaudo C1 bis del 29/12, Sonnet Q4: «continua ad======= arrivare»): una fila di
+# cinque o più «=» attaccata a una lettera, in mezzo al testo, è un residuo del modello e si toglie. Non
+# tocca le righe fatte solo di «=» (sotto un titolo o come separatore: non sono attaccate a una lettera),
+# né formule e confronti («a = b», «==»: meno di cinque), né le tabelle (che usano «|» e «-»).
+_UGUALI_SPURI = re.compile(r"(?<=[^\W\d_])={5,}")
+
+
 def togli_marcatori(testo):
-    """Il testo senza i marcatori del modello (elenco chiuso MARCATORI_DEL_MODELLO); il resto, compresi
-    «<pH>» o «<4,6», resta com'è."""
-    return _MARCATORE.sub("", testo) if isinstance(testo, str) else testo
+    """Il testo senza i marcatori del modello (elenco chiuso MARCATORI_DEL_MODELLO) e senza le file di
+    «=» spurie (_UGUALI_SPURI); il resto, compresi «<pH>» o «<4,6», resta com'è."""
+    return _UGUALI_SPURI.sub("", _MARCATORE.sub("", testo)) if isinstance(testo, str) else testo
 
 
 def testo_senza_contenuto(testo):
@@ -146,6 +153,119 @@ def testo_senza_contenuto(testo):
     if not isinstance(testo, str):
         return True
     return not re.search(r"[^\W_]", togli_marcatori(testo))
+
+
+# ── Nessun giro della chat senza testo vero (PR chat-mai-vuote, collaudo C1 bis del 29/12) ─────────
+# Sonnet D5: il primo giro ha chiamato «calcola», la continuazione dopo il risultato è tornata senza testo e
+# l'utente avrebbe visto solo il widget del calcolatore. La #875 tratteneva il testo e riprovava solo nel
+# primo giro senza strumenti. Ora OGNI giro dello stream (primo giro e continuazione dopo qualunque
+# strumento) passa da giro_mai_vuoto: il testo si trattiene finché ha CARATTERI_PRIMA_DI_MOSTRARE lettere o
+# cifre vere (marcatori esclusi); un giro che finisce senza contenuto (vuoto, solo marcatori, rifiuto) non
+# mostra niente e si ripete UNA volta; se resta senza contenuto, lo stato lo dice e chi chiama manda
+# l'errore onesto (codice di riferimento, quota rimborsata). Un widget non è una risposta.
+CARATTERI_PRIMA_DI_MOSTRARE = 40
+_CONTENUTO = re.compile(r"[^\W_]")
+
+
+class _FiltroUguali:
+    """Toglie le file di «=» spurie anche quando arrivano spezzate fra due pezzi dello stream: una coda di
+    «=» in fondo a un pezzo si trattiene finché arriva il pezzo dopo (o la fine del giro)."""
+
+    def __init__(self):
+        self.coda = ""
+        self.prec = ""
+
+    def passa(self, pezzo, fine=False):
+        testo = self.coda + (pezzo or "")
+        self.coda = ""
+        if not fine:
+            m = re.search(r"=+$", testo)
+            if m:
+                self.coda, testo = testo[m.start():], testo[:m.start()]
+        out = _UGUALI_SPURI.sub("", self.prec + testo)[len(self.prec):]
+        if out:
+            self.prec = out[-1]
+        return out
+
+
+def giro_trattenuto(eventi, stato, soglia=CARATTERI_PRIMA_DI_MOSTRARE):
+    """Un giro del modello. `eventi`: gli eventi di _anthropic_stream (testo, tool_inizio, tool_use, stop).
+    Restituisce gli stessi eventi, ma il testo come {"tipo": "testo", "delta"} solo quando è vero: trattenuto
+    finché ha `soglia` lettere o cifre (marcatori esclusi), poi scorre; una risposta breve ma vera si mostra
+    intera alla fine; senza contenuto, o con un rifiuto prima della soglia, non si mostra niente. L'evento
+    «stop» non si restituisce: lo stop_reason va in stato["stop"]. stato["mostrato"]: è uscito testo vero;
+    stato["tool"]: il modello ha chiesto uno strumento. Se il giro si interrompe con un'eccezione, il testo
+    vero già arrivato si mostra e l'eccezione prosegue."""
+    stato["mostrato"] = False
+    stato["stop"] = None
+    stato.setdefault("tool", False)
+    filtro = _FiltroUguali()
+    trattenuto = []
+    try:
+        for ev in eventi:
+            tipo = ev.get("tipo")
+            if tipo == "testo":
+                if stato["mostrato"]:
+                    out = filtro.passa(ev.get("delta") or "")
+                    if out:
+                        yield {"tipo": "testo", "delta": out}
+                    continue
+                trattenuto.append(ev.get("delta") or "")
+                pulito = togli_marcatori("".join(trattenuto)).lstrip()
+                if len(_CONTENUTO.findall(pulito)) >= soglia:
+                    stato["mostrato"] = True
+                    trattenuto.clear()
+                    out = filtro.passa(pulito)
+                    if out:
+                        yield {"tipo": "testo", "delta": out}
+            elif tipo == "stop":
+                stato["stop"] = ev.get("stop_reason")
+                break
+            else:
+                if tipo == "tool_use":
+                    stato["tool"] = True
+                yield ev
+    except Exception:
+        resto = "".join(trattenuto)
+        if not stato["mostrato"] and not testo_senza_contenuto(resto):
+            stato["mostrato"] = True
+            yield {"tipo": "testo", "delta": filtro.passa(togli_marcatori(resto).strip(), fine=True)}
+        elif stato["mostrato"]:
+            coda = filtro.passa("", fine=True)
+            if coda:
+                yield {"tipo": "testo", "delta": coda}
+        raise
+    resto = "".join(trattenuto)
+    if not stato["mostrato"] and stato["stop"] != _STOP_RIFIUTO and not testo_senza_contenuto(resto):
+        stato["mostrato"] = True                       # risposta breve ma vera: si mostra intera
+        yield {"tipo": "testo", "delta": filtro.passa(togli_marcatori(resto).strip(), fine=True)}
+    elif stato["mostrato"]:
+        coda = filtro.passa("", fine=True)
+        if coda:
+            yield {"tipo": "testo", "delta": coda}
+
+
+def giro_mai_vuoto(apri_giro, stato, tentativi=2, soglia=CARATTERI_PRIMA_DI_MOSTRARE):
+    """Funzione UNICA per ogni giro della chat in streaming (primo giro e continuazione dopo uno
+    strumento). `apri_giro()` apre una nuova chiamata al modello e ne restituisce gli eventi. Si ripete
+    finché arriva testo vero o uno strumento, al massimo `tentativi` volte (2 = un secondo tentativo).
+    Alla fine: stato["mostrato"] (testo vero uscito), stato["tool"], stato["stop"] (ultimo stop_reason),
+    stato["stop_reasons"] (uno per tentativo), stato["tentativi"], stato["vuoto"] (nessun testo vero e
+    nessuno strumento: chi chiama manda l'errore onesto) e stato["interrotto"] (testo uscito e poi un
+    rifiuto: chi chiama manda l'avviso di risposta interrotta)."""
+    stato["stop_reasons"] = []
+    stato["tool"] = False
+    n = 0
+    for n in range(1, max(1, tentativi) + 1):
+        yield from giro_trattenuto(apri_giro(), stato, soglia)
+        stato["stop_reasons"].append(stato["stop"])
+        if stato["mostrato"] or stato["tool"]:
+            break
+        if n < tentativi:
+            print(f"[CHAT] giro senza contenuto (stop_reason={stato['stop']}): secondo tentativo", flush=True)
+    stato["tentativi"] = n
+    stato["vuoto"] = not stato["mostrato"] and not stato["tool"]
+    stato["interrotto"] = stato["mostrato"] and stato["stop"] == _STOP_RIFIUTO
 
 
 def _sanitize(text):
@@ -642,14 +762,26 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
                 {"role": "assistant", "content": data.get("content", [])},
                 {"role": "user", "content": tool_results}
             ]
-            data2, _ = _anthropic_call(
-                _mod, messages2,
-                max_tokens=1500, temperature=0, system=_system_cache
-            )
-            out = "" if data2.get("stop_reason") == _STOP_RIFIUTO else "".join(
-                b.get("text", "") for b in data2.get("content", [])
-                if b.get("type") == "text"
-            )
+            # PR chat-mai-vuote: come lo stream (giro_mai_vuoto), una continuazione senza contenuto dopo lo
+            # strumento si ripete UNA volta; esito["continuazione"] dice a /chiedi che il secondo tentativo
+            # c'è già stato (niente terza e quarta chiamata), esito["stop_continuazione"] gli stop_reason.
+            out = ""
+            for _n in range(2):
+                data2, _ = _anthropic_call(
+                    _mod, messages2,
+                    max_tokens=1500, temperature=0, system=_system_cache
+                )
+                out = "" if data2.get("stop_reason") == _STOP_RIFIUTO else "".join(
+                    b.get("text", "") for b in data2.get("content", [])
+                    if b.get("type") == "text"
+                )
+                if isinstance(esito, dict):
+                    esito["continuazione"] = True
+                    esito.setdefault("stop_continuazione", []).append(data2.get("stop_reason"))
+                if out and not testo_senza_contenuto(out):
+                    break
+                print(f"[GW] {_mod}: continuazione dopo lo strumento senza contenuto (tentativo {_n + 1})",
+                      flush=True)
         else:
             out = "".join(testo)
 

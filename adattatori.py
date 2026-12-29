@@ -72,9 +72,8 @@ def assembla_contesto_scienza(db, domanda, lingua="it", device_id=""):
         _gnd = grounding_per_richiesta(domanda, "")
         if _gnd:
             grounding_note = list(_gnd[:6])
-            # Stessa intestazione della chat (PR #786): una sola costante, in routes/chat.py.
-            prompt = prompt + ("\n\n" + RC.INTESTAZIONE_GROUNDING + "\n"
-                               + "\n".join(f"- {g}" for g in grounding_note) + "\n")
+            # Stesso blocco della chat (PR #786; PR chat-mai-vuote: voci di sicurezza a parte), in routes/chat.py.
+            prompt = prompt + RC.blocco_grounding(grounding_note)
     except Exception:
         pass
 
@@ -178,17 +177,41 @@ def flusso_scienza(ctx):
 
         yield {"tipo": "status", "testo": _st("Elaboro la risposta…", "Working on the answer…", "Elaboro la respuesta…")}
         tool_da_eseguire = None
+
+        # PR chat-mai-vuote: stessa funzione unica della pagina (ai_gateway.giro_mai_vuoto) per il primo
+        # giro e per ogni continuazione dopo uno strumento: testo trattenuto finché è vero, un secondo
+        # tentativo, poi l'errore onesto (codice di riferimento; il rimborso lo fa la rotta, che vede che
+        # non è arrivato testo). Un widget non è una risposta.
+        def _giro(apri, quale):
+            nonlocal tool_da_eseguire
+            stato = {}
+            for ev in GW.giro_mai_vuoto(apri, stato):
+                if ev["tipo"] == "testo":
+                    yield {"tipo": "token", "delta": ev["delta"]}
+                elif ev["tipo"] == "tool_inizio" and quale == "primo":
+                    yield {"tipo": "status", "testo": _status_tool(ev.get("name"))}
+                elif ev["tipo"] == "tool_use" and quale == "primo":
+                    tool_da_eseguire = ev
+            if stato.get("vuoto"):
+                from routes.chat import _errore_risposta_vuota
+                _d = _errore_risposta_vuota(
+                    None, lingua, f"orchestratore: {quale} giro senza contenuto due volte, modello={_min}, "
+                                  f"stop_reason={'/'.join(str(x) for x in stato.get('stop_reasons') or [])}",
+                    dopo_strumento=(quale != "primo"))
+                yield {"tipo": "error", "codice": _d["codice"], "messaggio": _d["messaggio"], "rif": _d["rif"],
+                       "quota_rimborsata": _d["quota_rimborsata"]}
+                return True
+            return False
+
+        def _continuazione(messages2, max_tokens):
+            return (yield from _giro(
+                lambda: stream_fn(_min, messages2, max_tokens=max_tokens, system=sistema_cache), "continuazione"))
+
         # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la
         # tabella come JSON del tool-call (altrimenti troncato, output vuoto).
-        for ev in stream_fn(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
-            if ev["tipo"] == "testo":
-                yield {"tipo": "token", "delta": ev["delta"]}
-            elif ev["tipo"] == "tool_inizio":
-                yield {"tipo": "status", "testo": _status_tool(ev.get("name"))}
-            elif ev["tipo"] == "tool_use":
-                tool_da_eseguire = ev
-            elif ev["tipo"] == "stop":
-                break
+        if (yield from _giro(lambda: stream_fn(_min, messages, max_tokens=8192, tools=_TOOLS,
+                                               system=sistema_cache), "primo")):
+            return
 
         if tool_da_eseguire:
             _tname = tool_da_eseguire.get("name") or "calcola"
@@ -215,11 +238,8 @@ def flusso_scienza(ctx):
                         "tool_use_id": tool_da_eseguire["id"],
                         "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
                 ]
-                for ev in stream_fn(_min, messages2, max_tokens=500, system=sistema_cache):
-                    if ev["tipo"] == "testo":
-                        yield {"tipo": "token", "delta": ev["delta"]}
-                    elif ev["tipo"] == "stop":
-                        break
+                if (yield from _continuazione(messages2, 500)):
+                    return
             elif _tname == "componi_menu":
                 # Carta come ANTEPRIMA editabile (non genera il file). Mirror della pagina.
                 _voci_in = _inp.get("voci") or []
@@ -252,11 +272,8 @@ def flusso_scienza(ctx):
                         "tool_use_id": tool_da_eseguire["id"],
                         "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
                 ]
-                for ev in stream_fn(_min, messages2, max_tokens=400, system=sistema_cache):
-                    if ev["tipo"] == "testo":
-                        yield {"tipo": "token", "delta": ev["delta"]}
-                    elif ev["tipo"] == "stop":
-                        break
+                if (yield from _continuazione(messages2, 400)):
+                    return
             elif _tname == "costo_voce":
                 # FOOD COST REALE (peso crudo: calo+scarto -> prezzi tuo>grafo>ISMEA). Mirror pagina.
                 try:
@@ -330,11 +347,8 @@ def flusso_scienza(ctx):
                         "tool_use_id": tool_da_eseguire["id"],
                         "content": _json.dumps(ris_tool, ensure_ascii=False)}]},
                 ]
-                for ev in stream_fn(_min, messages2, max_tokens=500, system=sistema_cache):
-                    if ev["tipo"] == "testo":
-                        yield {"tipo": "token", "delta": ev["delta"]}
-                    elif ev["tipo"] == "stop":
-                        break
+                if (yield from _continuazione(messages2, 500)):
+                    return
             else:
                 calc = _inp.get("calcolo", "")
                 parm = _inp.get("parametri", {})
@@ -347,11 +361,8 @@ def flusso_scienza(ctx):
                         "tool_use_id": tool_da_eseguire["id"],
                         "content": _json.dumps(risultato, ensure_ascii=False)}]},
                 ]
-                for ev in stream_fn(_min, messages2, max_tokens=1400, system=sistema_cache):
-                    if ev["tipo"] == "testo":
-                        yield {"tipo": "token", "delta": ev["delta"]}
-                    elif ev["tipo"] == "stop":
-                        break
+                if (yield from _continuazione(messages2, 1400)):
+                    return
 
         if fen_ids:
             yield {"tipo": "widget", "widget": "fenomeno", "id": fen_ids[0]}
