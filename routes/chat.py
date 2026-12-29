@@ -1442,7 +1442,11 @@ def chiedi():
         "connessi": connessi,
         "log_id": log_id,
         "trial": trial_info,
-        "numero_bersaglio": numero_bersaglio_agg
+        "numero_bersaglio": numero_bersaglio_agg,
+        # revisione #877 (titolare 29/12): se la spiegazione dopo lo strumento è arrivata dall'altro modello
+        # Anthropic collaudato, il passaggio si dichiara nei metadati della risposta
+        **({"modelli_effettivi": _esito_m["modelli_effettivi"]}
+           if len(set(_esito_m.get("modelli_effettivi") or [])) > 1 else {}),
     })
 
 @bp.route("/admin/collaudo-chat")

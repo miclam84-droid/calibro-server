@@ -254,6 +254,19 @@ def test_d5_chiedi_istruzione_esplicita(a, monkeypatch):
     assert st == 200 and d["risposta"] == VERA and len(chiamate) == 3
 
 
+def test_d5_chiedi_altro_modello_nei_metadati(a, monkeypatch):
+    monkeypatch.setattr("motore.esegui", lambda *x, **k: {"ok": True})
+
+    def call(model, messages, **k):
+        if k.get("tools"):
+            return TOOL_USE_CALL, {}
+        return (_call(VERA) if model == GW._MODEL_SONNET else _call("")), {}
+    monkeypatch.setattr(GW, "_anthropic_call", call)
+    st, d = _chiedi(a)
+    assert st == 200 and d["risposta"] == VERA
+    assert d["modelli_effettivi"] == [GW._MODEL_HAIKU, GW._MODEL_HAIKU, GW._MODEL_SONNET]
+
+
 def test_d5_collaudo_esteso_catena_e_testo_prima(monkeypatch):
     rec, chiama = _esegui(monkeypatch, [TOOL_USE_CALL, _call(""), _call(""), _call(VERA)])
     assert rec["esito"] == "ok" and rec["risposta"] == VERA and chiama.n == 4
