@@ -277,6 +277,8 @@ def impronta_testo(variante="attuale"):
         *[RC._testo_contesto_scheda(sc) for sc in SCHEDE_IMPRONTA],
         RC._APP_MANIFEST,
         *[RC._KNOWLEDGE_MODULES[k] for k in sorted(RC._KNOWLEDGE_MODULES)],
+        # collaudo C1 (29/12): le correzioni di miti delle guide, tutte, nell'ordine fisso della chat
+        RC._testo_miti([m for k in sorted(RC._MITI_CORRETTI) for m in RC._MITI_CORRETTI[k]]),
         json.dumps(_TOOLS, ensure_ascii=False, sort_keys=True),
     ]
     return senza_data(p + "\n\n" + "\n".join(f"{k}={etichette[k]}" for k in ETICHETTE_CHAT)

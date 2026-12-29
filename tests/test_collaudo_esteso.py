@@ -41,7 +41,9 @@ DOMANDE_SHA256 = "676f9ab9cb98ac74a6493b76272dcdf91ea030ce106c005b1207f8f9fe6679
 # 28/12, secondo giro: + testo dei costruttori dei blocchi di routes/chat.py, manifest, guide, strumenti.
 # 28/12, quarto giro: regola 5 (i valori non si tacciono, nota «fonte da verificare»), regola B col suo stato,
 # etichetta del blocco senza fonte, schede con identificatori interi.
-IMPRONTA_Q3Q4 = "02ed6a949db5cdf99c64f0b7b068a60ae99d57050ca88af335c62a0ae0e5221a"
+# 29/12 (correzioni del collaudo C1): regole 12-14, nota HACCP solo dove serve, leva con stima dichiarata,
+# correzioni di miti delle guide nell'impronta (era 02ed6a94…).
+IMPRONTA_Q3Q4 = "39e737aea0a63043b270c61bfaa9576ee94f27e40a7ecc1f67e3fa5b2e9df909"
 DOMANDA_IMPRONTA = "Domanda fissa per l'impronta del testo candidato."
 
 ESTRATTI = "Maillard, carne, diluizione."      # risposta finta dell'estrattore di termini (stessa per chat e strumento)

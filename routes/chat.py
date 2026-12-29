@@ -383,12 +383,89 @@ def _dominio_domanda(domanda, contesto):
     return ""
 
 
+# ── CORREZIONI DI MITI delle guide di dominio (collaudo C1 del 29/12, correzione 3) ─────────────────
+# Meccanismi falsi già noti che la chat ha presentato come fatti. Ogni voce: le parole che la fanno
+# entrare (TUTTE le espressioni devono trovare qualcosa nella domanda, in minuscolo), il testo della
+# correzione e la fonte. Una voce entra quando la domanda tocca il suo tema, anche se la guida del suo
+# dominio non entra (le parole della domanda non sempre scelgono il dominio giusto, AI-5). Una voce senza
+# fonte verificata NON si aggiunge: si scrive «da verificare» nel registro, fuori da qui.
+import re as _re_miti
+
+TITOLO_MITI = ("CORREZIONI DI MITI (premesse false o dubbie già note: se la domanda ne dà una per vera, "
+               "correggila nella prima frase; i numeri di queste righe hanno la fonte scritta accanto):")
+_MITI_CORRETTI = {
+    "caffetteria": [{
+        "id": "lattosio_non_caramella",
+        "parole": (_re_miti.compile(r"\b(?:latt[ei]|lattosio|cappuccin\w*|flat white|milk|lactose|leche|lactosa)\b"),
+                   _re_miti.compile(r"mont\w*|vapor\w*|scald\w*|caramel\w*|cott[oa]\b|steam\w*|froth\w*|"
+                                    r"espum\w*|calent\w*|\d\s*°")),
+        "testo": ("MITO: «il lattosio del latte caramella a 60-70 °C» è falso. A quelle temperature lo "
+                  "zucchero del latte non caramella: la caramellizzazione richiede temperature molto più alte "
+                  "(il saccarosio intorno a 170 °C) e nel latte l'imbrunimento arriva solo con una bollitura "
+                  "prolungata, per reazione di Maillard fra lattosio e proteine. Scaldando il latte col "
+                  "vapore, intorno a 70 °C le proteine del siero si srotolano e stabilizzano la schiuma; "
+                  "sopra 76 °C compaiono i composti del gusto di cotto (fra cui l'idrogeno solforato)."),
+        "fonte": ("H. McGee, On Food and Cooking (2004): «Milk Foams» e «Flavors from Cooking» (cap. 1, "
+                  "latte); saccarosio intorno a 170 °C nel cap. 12 (zuccheri)"),
+    }],
+    "cucina": [{
+        "id": "riposo_carne_succhi",
+        "parole": (_re_miti.compile(r"\b(?:carn[ei]|bistecc\w*|arrost\w*|manzo|maiale|agnello|pollo|anatra|"
+                                    r"costat\w*|tagliat\w*|filett\w*|meat|steak|roast|chicken|pork|beef)\b"),
+                   _re_miti.compile(r"ripos\w*|resting|\brest\b|repos\w*|succh\w*|juic\w*|jugos?\b")),
+        "testo": ("MITO: «nel riposo i succhi spinti al centro dalla cottura tornano verso l'esterno» non è il "
+                  "meccanismo descritto dai testi di riferimento. Il riposo lascia finire la cottura al "
+                  "centro col calore residuo e fa scendere la temperatura: la carne diventa più soda e "
+                  "trattiene meglio l'acqua, e i succhi, raffreddandosi, si addensano (gelatina e grassi "
+                  "disciolti), così al taglio se ne perde meno. Quanto conti davvero è discusso: a parità "
+                  "di temperatura finale Serious Eats misura perdite simili con e senza riposo."),
+        "fonte": ("H. McGee, On Food and Cooking (2004), cap. 3, «After the Cooking: Resting, Carving, and "
+                  "Serving»; America's Test Kitchen, «Resting Meat Is Worth It, and We've Got the Data to "
+                  "Prove It» (succhi più viscosi a temperatura più bassa); Serious Eats, «meat cooking "
+                  "myths» (seriouseats.com/meat-cooking-myths-11843596, senza autore indicato)"),
+    }],
+    "bar": [{
+        "id": "shake_diluisce_sempre",
+        "parole": (_re_miti.compile(r"shak\w*|agitad\w*|agitar\w*"),
+                   _re_miti.compile(r"dilui\w*|diluizion\w*|dilut\w*|diluci\w*|annacqu\w*|acquos\w*|watery|"
+                                    r"aguad\w*|mescolat\w*|\bstir\w*|removid\w*")),
+        "testo": ("PREMESSA DA VERIFICARE: «lo shake diluisce sempre più del mescolato» non è una regola. "
+                  "Nelle prove di Dave Arnold lo shake porta il drink all'equilibrio di freddo e diluizione "
+                  "in circa 15 secondi, mentre il mescolato di solito si ferma prima dell'equilibrio e resta "
+                  "più caldo e meno diluito; ma un mescolato lungo (oltre 2 minuti nelle sue prove) si "
+                  "avvicina allo stesso punto, e l'acqua sulla superficie del ghiaccio aggiunge diluizione. "
+                  "Non c'è freddo senza diluizione. Quanta acqua entra si misura col peso."),
+        "fonte": ("D. Arnold, «Cocktail Science in General: Part 1 of 2», Cooking Issues, 2 settembre 2010 "
+                  "(cookingissues.com/?p=4585)"),
+    }],
+}
+
+
+def _miti_pertinenti(domanda):
+    """Le voci di _MITI_CORRETTI le cui parole trovano tutte qualcosa nella domanda (ordine fisso)."""
+    d = (domanda or "").lower()
+    return [m for dom in sorted(_MITI_CORRETTI) for m in _MITI_CORRETTI[dom]
+            if all(rx.search(d) for rx in m["parole"])]
+
+
+def _testo_miti(miti):
+    """Blocco delle correzioni di miti (titolo + una riga per voce, con la fonte), o "" se non ce ne sono."""
+    if not miti:
+        return ""
+    return "\n".join([TITOLO_MITI] + [f"- {m['testo']} Fonte: {m['fonte']}." for m in miti])
+
+
 def _contesto_knowledge_module(domanda, contesto, lang="it"):
-    """Restituisce il knowledge module del dominio pertinente, se c'è."""
+    """Restituisce il knowledge module del dominio pertinente, se c'è, più le correzioni di miti che la
+    domanda tocca (collaudo C1)."""
+    out = ""
     dom = _dominio_domanda(domanda, contesto)
     if dom and dom in _KNOWLEDGE_MODULES:
-        return "\n\n" + _KNOWLEDGE_MODULES[dom] + "\n" + _con_stato(STATO_GUIDA, lang)
-    return ""
+        out = "\n\n" + _KNOWLEDGE_MODULES[dom] + "\n" + _con_stato(STATO_GUIDA, lang)
+    miti = _testo_miti(_miti_pertinenti(domanda))
+    if miti:
+        out += "\n\n" + miti
+    return out
 
 
 # MANIFEST dell'app: la chat conosce sé stessa. Indice compatto delle funzioni reali,
@@ -653,6 +730,45 @@ def _errore_ai_non_disponibile(trial_info, lang):
     if rimborsata:
         msg += " " + _QUOTA_NON_SCALATA[lang]
     return {"errore": "ai_non_disponibile", "codice": "ai_non_disponibile", "messaggio": msg,
+            "quota_rimborsata": bool(rimborsata)}
+
+
+# Collaudo C1 del 29/12, correzione 2: su una domanda innocua il modello ha restituito solo «<reasoning>»
+# (stop_reason «refusal») e la chat lo mostrava come risposta. Ora una risposta senza contenuto (vuota,
+# solo marcatori, rifiuto: ai_gateway.testo_senza_contenuto) non si mostra mai: si riprova UNA volta e,
+# se resta senza contenuto, si dice cosa è successo, con un codice di riferimento (il dettaglio va solo
+# nel log protetto, senza la domanda), e la quota di questa richiesta si rimborsa (come la #870).
+_RISPOSTA_VUOTA = {
+    "it": "Non è arrivata una risposta utilizzabile a questa domanda, nemmeno al secondo tentativo. "
+          "Riprova o riformula la domanda.",
+    "en": "No usable answer arrived for this question, not even on the second attempt. "
+          "Try again or rephrase the question.",
+    "es": "No ha llegado una respuesta utilizable a esta pregunta, ni siquiera en el segundo intento. "
+          "Inténtalo de nuevo o reformula la pregunta.",
+}
+_CODICE_DI_RIFERIMENTO = {"it": "Codice di riferimento: ", "en": "Reference code: ",
+                          "es": "Código de referencia: "}
+
+
+# Lettere o cifre vere (marcatori esclusi) che il primo testo dello streaming deve avere prima di
+# cominciare a scorrere: sotto questa soglia una risposta «<reasoning>» o vuota non arriva mai alla pagina.
+_CARATTERI_PRIMA_DI_MOSTRARE = 40
+
+
+def _errore_risposta_vuota(trial_info, lang, dettaglio):
+    """Corpo dell'errore per una risposta rimasta senza contenuto dopo il secondo tentativo: messaggio
+    onesto con codice di riferimento, quota della richiesta rimborsata. `dettaglio` (motivo tecnico,
+    mai la domanda né dati dell'utente) va nel log con lo stesso codice."""
+    from errori_interni import nuovo_rif, registra
+    lang = lang if lang in _RISPOSTA_VUOTA else "it"
+    row_id = (trial_info or {}).get("trial_row_id")
+    rimborsata = _rimborsa_trial(row_id) if row_id else False
+    rif = nuovo_rif()
+    registra(dettaglio, rif, "chat: risposta senza contenuto dopo due tentativi")
+    msg = _RISPOSTA_VUOTA[lang] + " " + _CODICE_DI_RIFERIMENTO[lang] + rif
+    if rimborsata:
+        msg += " " + _QUOTA_NON_SCALATA[lang]
+    return {"errore": "risposta_vuota", "codice": "risposta_vuota", "messaggio": msg, "rif": rif,
             "quota_rimborsata": bool(rimborsata)}
 
 
@@ -1048,7 +1164,21 @@ def chiedi():
     # della pagina Chiedi quando lo streaming non parte) usava Sonnet per chiunque.
     import ai_gateway as _GWc
     _mod_chiedi = _GWc._MODEL_SONNET if (trial_info or {}).get("piano") == "pro" else _GWc._MODEL_HAIKU
-    risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi)
+    _esito_m = {}
+    risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m)
+    # Collaudo C1 (correzione 2): risposta senza contenuto (rifiuto, vuota, solo marcatori) → UN altro
+    # tentativo; se resta senza contenuto, errore onesto con codice e quota rimborsata. Un servizio giù
+    # (nessuna risposta e nessun «senza_contenuto») resta com'era: errore ai_non_disponibile.
+    _senza = bool(risposta) and _GWc.testo_senza_contenuto(risposta) or (
+        not risposta and _esito_m.get("senza_contenuto"))
+    if _senza:
+        _esito_m = {}
+        risposta = chiedi_mistral(prompt, history=history_msgs, modello=_mod_chiedi, esito=_esito_m)
+        if _GWc.testo_senza_contenuto(risposta) and (risposta or _esito_m.get("senza_contenuto")):
+            log_evento("risposta", domanda, fenomeni=[f["name"] for f in contesto["fenomeni"]],
+                       esito="risposta_vuota")
+            return jsonify(_errore_risposta_vuota(
+                trial_info, lang, f"/chiedi: risposta senza contenuto due volte, modello={_mod_chiedi}")), 503
     # log_evento ritorna l'id della riga inserita (RETURNING id) — fix log_id bug
     log_id = log_evento("risposta", domanda,
                fenomeni=[f["name"] for f in contesto["fenomeni"]],
@@ -1075,6 +1205,8 @@ def chiedi():
     # il problema reale è i caratteri \x00-\x08 \x0b \x0c \x0e-\x1f che non sono mai validi
     import re as _re
     if risposta:
+        # collaudo C1: i marcatori del modello («<reasoning>»…) non arrivano mai alla pagina
+        risposta = _GWc.togli_marcatori(risposta)
         risposta = _re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', risposta)
         # normalizza newline multipli in uno solo
         risposta = _re.sub(r'\n{3,}', '\n\n', risposta).strip()
@@ -1362,21 +1494,76 @@ def chiedi_stream():
                 pass
             tool_da_eseguire = None
             yield sse({"tipo": "status", "testo": _st("Elaboro la risposta…", "Working on the answer…", "Elaboro la respuesta…")})
-            # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella
-            # come JSON del tool-call; con un tetto basso veniva troncato a meta' JSON, il
-            # content_block_stop non arrivava e il file non veniva mai generato (output vuoto).
-            for ev in _gs(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
-                if ev["tipo"] == "testo":
-                    yield sse({"tipo": "token", "delta": ev["delta"]})
-                elif ev["tipo"] == "tool_use" and _collaudo:
-                    tool_da_eseguire = ev
-                    yield sse({"tipo": "collaudo_tool", "name": ev.get("name"), "input": ev.get("input")})
-                elif ev["tipo"] == "tool_inizio":
-                    yield sse({"tipo": "status", "testo": _status_tool(ev.get("name"))})
-                elif ev["tipo"] == "tool_use":
-                    tool_da_eseguire = ev
-                elif ev["tipo"] == "stop":
-                    break
+            # Collaudo C1 (correzione 2): il testo del primo giro si TRATTIENE finché non contiene
+            # abbastanza lettere o cifre vere (marcatori come «<reasoning>» esclusi); solo allora
+            # comincia a scorrere, senza i marcatori iniziali. Se il giro finisce senza contenuto
+            # (rifiuto, testo vuoto, solo marcatori) e senza strumenti, non si mostra niente e si
+            # riprova UNA volta; se anche il secondo giro è senza contenuto, errore onesto con codice
+            # di riferimento e quota rimborsata (anche in collaudo, che registra l'esito).
+            import re as _re_c1
+            _giro = {"mostrato": False, "stop": None}
+
+            def _giro_modello():
+                trattenuto = []
+                try:
+                    yield from _eventi_del_giro(trattenuto)
+                except Exception:
+                    # il giro si interrompe (rete, errore): il testo vero già arrivato non si perde
+                    if not _giro["mostrato"] and not GW.testo_senza_contenuto("".join(trattenuto)):
+                        _giro["mostrato"] = True
+                        yield sse({"tipo": "token", "delta": GW.togli_marcatori("".join(trattenuto)).strip()})
+                    raise
+                resto = "".join(trattenuto)
+                if (not _giro["mostrato"] and _giro["stop"] != GW._STOP_RIFIUTO
+                        and not GW.testo_senza_contenuto(resto)):
+                    _giro["mostrato"] = True        # risposta breve ma vera: si mostra intera
+                    yield sse({"tipo": "token", "delta": GW.togli_marcatori(resto).strip()})
+
+            def _eventi_del_giro(trattenuto):
+                nonlocal tool_da_eseguire
+                # max_tokens alto: se il modello chiama genera_file deve emettere TUTTA la tabella
+                # come JSON del tool-call; con un tetto basso veniva troncato a meta' JSON, il
+                # content_block_stop non arrivava e il file non veniva mai generato (output vuoto).
+                for ev in _gs(_min, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache):
+                    if ev["tipo"] == "testo":
+                        if _giro["mostrato"]:
+                            yield sse({"tipo": "token", "delta": ev["delta"]})
+                            continue
+                        trattenuto.append(ev.get("delta") or "")
+                        pulito = GW.togli_marcatori("".join(trattenuto)).lstrip()
+                        if len(_re_c1.findall(r"[^\W_]", pulito)) >= _CARATTERI_PRIMA_DI_MOSTRARE:
+                            _giro["mostrato"] = True
+                            trattenuto.clear()
+                            yield sse({"tipo": "token", "delta": pulito})
+                    elif ev["tipo"] == "tool_use" and _collaudo:
+                        tool_da_eseguire = ev
+                        yield sse({"tipo": "collaudo_tool", "name": ev.get("name"), "input": ev.get("input")})
+                    elif ev["tipo"] == "tool_inizio":
+                        yield sse({"tipo": "status", "testo": _status_tool(ev.get("name"))})
+                    elif ev["tipo"] == "tool_use":
+                        tool_da_eseguire = ev
+                    elif ev["tipo"] == "stop":
+                        _giro["stop"] = ev.get("stop_reason")
+                        break
+
+            yield from _giro_modello()
+            if not _giro["mostrato"] and not tool_da_eseguire:
+                print(f"[CHAT] risposta senza contenuto (stop_reason={_giro['stop']}): secondo tentativo",
+                      flush=True)
+                _stop_primo = _giro["stop"]
+                _giro["stop"] = None
+                yield from _giro_modello()
+                if not _giro["mostrato"] and not tool_da_eseguire:
+                    _d = _errore_risposta_vuota(
+                        _tinfo, lang, f"/chiedi/stream: risposta senza contenuto due volte, modello={_min}, "
+                                      f"stop_reason={_stop_primo}/{_giro['stop']}")
+                    if _collaudo:
+                        yield sse({"tipo": "collaudo_fine", "modello_richiesto": _mod_banco,
+                                   "modelli_effettivi": _modelli_eff, "chiamate": len(_modelli_eff),
+                                   "esito_server": "risposta_vuota"})
+                    yield sse({"tipo": "error", "codice": _d["codice"], "messaggio": _d["messaggio"],
+                               "rif": _d["rif"], "quota_rimborsata": _d["quota_rimborsata"]})
+                    return
             if tool_da_eseguire:
                 _tname = tool_da_eseguire.get("name") or "calcola"
                 _inp = tool_da_eseguire.get("input") or {}

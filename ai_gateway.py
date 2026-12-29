@@ -121,6 +121,27 @@ def _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd,
 
 
 # ── Sanitize output ──────────────────────────────────────────────────────────
+# ── Risposte senza contenuto (collaudo C1 del 29/12, correzione 2) ──────────────────────────────
+# Su una domanda innocua il modello ha restituito solo «<reasoning>» con stop_reason «refusal», e la
+# chat lo mostrava come risposta. Una risposta è «senza contenuto» se, tolti i marcatori fra parentesi
+# angolari («<reasoning>», «</thinking>», «<answer/>»…), i segni di formattazione e gli spazi, non resta
+# nessuna lettera o cifra. Il rifiuto (stop_reason «refusal») si tratta come risposta senza contenuto.
+_MARCATORE = re.compile(r"</?\s*[A-Za-z_][\w:.-]*\s*/?>")
+_STOP_RIFIUTO = "refusal"
+
+
+def togli_marcatori(testo):
+    """Il testo senza i marcatori fra parentesi angolari (non tocca il resto)."""
+    return _MARCATORE.sub("", testo) if isinstance(testo, str) else testo
+
+
+def testo_senza_contenuto(testo):
+    """True se il testo è None, vuoto o fatto solo di marcatori, segni e spazi (nessuna lettera o cifra)."""
+    if not isinstance(testo, str):
+        return True
+    return not re.search(r"[^\W_]", togli_marcatori(testo))
+
+
 def _sanitize(text):
     """Rimuove caratteri di controllo non validi in JSON."""
     if not text:
@@ -517,7 +538,7 @@ def _serve_tool(prompt):
     return any(s in p for s in segnali)
 
 
-def route_chat(prompt, tools=None, history=None, modello=None, sistema=None):
+def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esito=None):
     """
     Route principale per la chat F&B.
     Provider: Claude Sonnet 4.6 con tool-calling → fallback Mistral.
@@ -531,6 +552,9 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None):
         history: lista di dict {"role","content"} per mini-history
         sistema: istruzioni di sistema esplicite (adattatori.ad_generale, revisione #786 del 28/12),
             per un prompt che non contiene «CONTESTO DAL GRAFO:». None = come prima.
+        esito: dizionario facoltativo (collaudo C1, correzione 2). Se il modello ha risposto ma senza
+            contenuto (rifiuto, testo vuoto o solo marcatori) ci scrive esito["senza_contenuto"] = True,
+            così chi chiama distingue «il modello non ha dato una risposta» da «servizio giù».
 
     Returns:
         str: testo della risposta, sanitizzato
@@ -573,6 +597,12 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None):
             tools=tools, system=_system_cache
         )
 
+        # Rifiuto del modello (collaudo C1, correzione 2): il testo che l'accompagna («<reasoning>»…)
+        # non è una risposta e non si restituisce; si passa al ripiego come per una risposta vuota.
+        if data.get("stop_reason") == _STOP_RIFIUTO:
+            print(f"[GW] {_mod}: stop_reason={_STOP_RIFIUTO}, testo scartato", flush=True)
+            data = {"content": []}
+
         # gestione tool_use
         testo = []
         tool_results = []
@@ -602,15 +632,17 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None):
                 _mod, messages2,
                 max_tokens=1500, temperature=0, system=_system_cache
             )
-            out = "".join(
+            out = "" if data2.get("stop_reason") == _STOP_RIFIUTO else "".join(
                 b.get("text", "") for b in data2.get("content", [])
                 if b.get("type") == "text"
             )
         else:
             out = "".join(testo)
 
-        if out:
+        if out and not testo_senza_contenuto(out):
             return _sanitize(out)
+        if isinstance(esito, dict):
+            esito["senza_contenuto"] = True
 
     except Exception as e:
         import traceback
