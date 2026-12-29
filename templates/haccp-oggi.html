@@ -191,7 +191,7 @@ window.I18N_DICT = {
   };
   var MIS_PH = {prodotto: T.ph_prodotto, cuore: T.ph_cuore, aria: T.ph_aria};
   var MIS_TESTO = {prodotto: T.mis_prodotto, cuore: T.mis_cuore, aria: T.mis_aria, bagno: T.mis_bagno};
-  var MIS_SCELTA = {prodotto: T.m_prodotto, cuore: T.m_cuore, aria: T.m_aria, bagno: T.m_bagno};
+  var MIS_SCELTA = {"": {it:"— scegli —", en:"— choose —", es:"— elige —"}, prodotto: T.m_prodotto, cuore: T.m_cuore, aria: T.m_aria, bagno: T.m_bagno};
 
   var stato = {csrf:"", locali:null, chiusi:[], lid:null, d:null, lib:null, chiavi:{}, aperti:{}, ncGuidata:null, correggi:null, config:null};
   try{ stato.lid = +(localStorage.getItem("matter_haccp_locale") || 0) || null; }catch(e){}

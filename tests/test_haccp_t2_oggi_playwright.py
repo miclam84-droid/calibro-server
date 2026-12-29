@@ -154,13 +154,87 @@ def test_titolare_configura_un_punto_con_voce_della_libreria(browser, srv):
     p.goto(url + "/haccp/oggi")
     p.wait_for_selector("#ho-cfg-s-CF-03")
     _controlli_telefono(p)
+    # P1 #876: CF-09 (obbligo del produttore) e CF-04 (obbligato non indicato) sono riferimenti, non «LEGGE»
+    assert p.query_selector("#ho-cfg-s-CF-09") is None and p.query_selector("#ho-cfg-s-rif-CF-09") is not None
+    assert "Riferimento da adottare come scelta dell'OSA" in p.text_content("label[for]:has(#ho-cfg-s-rif-CF-09), "
+                                                                           "#ho-config")
     p.fill("#ho-cfg-nome", "Frigo creme")
-    p.check("#ho-cfg-s-CF-04")
+    p.check("#ho-cfg-s-CF-03")
     p.tap("#ho-cfg-salva")
     p.wait_for_function("document.querySelector('#ho-msg').textContent === 'Fatto.'")
-    assert sql(nuova, "SELECT nome, libreria_voce, soglia_max::text, soglia_da FROM haccp_punto WHERE id = 9") == \
-        [("Frigo creme", "CF-04", "10.0", 1)]
+    assert sql(nuova, "SELECT nome, libreria_voce, soglia_max::text, soglia_da, misura FROM haccp_punto WHERE id = 9") == \
+        [("Frigo creme", "CF-03", "4.0", 1, "prodotto")]
+    p.wait_for_selector("#ho-cfg-s-rif-CF-04")
+    p.fill("#ho-cfg-nome", "Frigo arrosti")
+    p.check("#ho-cfg-s-rif-CF-04")
+    p.fill("#ho-cfg-mot", "arrosti freddi, riferimento del piano")
+    p.evaluate("document.querySelector('#ho-msg').textContent = ''")
+    p.tap("#ho-cfg-salva")
+    p.wait_for_function("document.querySelector('#ho-msg').textContent === 'Fatto.'")
+    assert sql(nuova, "SELECT soglia_origine, libreria_voce, soglia_max::text FROM haccp_punto WHERE id = 10") == \
+        [("riferimento_osa", "CF-04", "10.0")]
     assert reg["errori"] == []
+    ctx.close()
+
+
+def test_a1_dalla_home_con_due_locali_in_tre_tocchi(browser, srv):
+    """A1 misurato dalla home /haccp/oggi (nessun locale ricordato, l'operatore è in due locali):
+    1 «Apri» il locale, 2 il campo, 3 Registra. La schermata chiede la temperatura del PRODOTTO."""
+    url, nuova = srv
+    sql(nuova, "INSERT INTO locale_membro (locale_id, user_id, ruolo) VALUES (2, 3, 'operatore')")
+    ctx, p, reg = _telefono(browser, url, "it", SESS[3])
+    p.goto(url + "/haccp/oggi")
+    p.wait_for_selector("#ho-apri-1")
+    _controlli_telefono(p)
+    tocchi = 0
+    p.tap("#ho-apri-1"); tocchi += 1                          # 1: il locale
+    p.wait_for_selector("#ho-v-%d" % FRIGO)
+    assert "PRODOTTO" in p.text_content("#ho-misura-%d" % FRIGO) and "non il display" in p.text_content("#ho-misura-%d" % FRIGO)
+    assert "PRODOTTO" in p.get_attribute("#ho-v-%d" % FRIGO, "placeholder")
+    assert "Vale per:" in p.text_content("#ho-fonte-%d" % FRIGO)
+    p.tap("#ho-v-%d" % FRIGO); tocchi += 1                    # 2: il campo
+    p.keyboard.type("3,5")
+    p.tap("#ho-reg-%d" % FRIGO); tocchi += 1                  # 3: Registra
+    p.wait_for_function("document.querySelector('#ho-msg') && !document.querySelector('#ho-msg').hidden "
+                        "&& document.querySelector('#ho-msg').textContent.length > 0")
+    assert tocchi <= 3 and "entro il limite del piano" in p.text_content("#ho-msg")
+    assert sql(nuova, "SELECT valore::text, misura FROM haccp_registrazione") == [("3.5", "prodotto")]
+    _controlli_telefono(p)
+    assert reg["errori"] == []
+    ctx.close()
+
+
+def test_verificatore_verifica_la_chiusura_di_una_nc(browser, srv):
+    url, nuova = srv
+    from test_haccp_t2_registri import _post, reg as registra
+    nc = registra(3, FRIGO, valore=9.0).get_json()["nc"]["id"]
+    _post("/v1/locali/1/haccp/nc/%d/chiudi" % nc, 3, {"azione_correttiva": "spostato", "decisione_prodotto": "nessun_prodotto"})
+    ctx, p, reg = _telefono(browser, url, "it", SESS[4])
+    p.goto(url + "/haccp/oggi")
+    p.wait_for_selector("#ho-ver-%d" % nc)
+    _controlli_telefono(p)
+    p.fill("#ho-ver-nota-%d" % nc, "controllato il frigo 2")
+    p.tap("#ho-ver-%d" % nc)
+    p.wait_for_function("document.querySelector('#ho-msg').textContent.indexOf('verificata') >= 0")
+    assert sql(nuova, "SELECT membro_id, nota FROM haccp_nc_verifica") == [(4, "controllato il frigo 2")]
+    assert reg["errori"] == []
+    ctx.close()
+
+
+def test_locale_chiuso_l_ex_titolare_scarica_il_pdf(browser, srv):
+    url, nuova = srv
+    from test_haccp_t2_registri import _post, reg as registra
+    registra(3, FRIGO, valore=3.0)
+    assert _post("/v1/locali/1/chiudi", 1, {"conferma_nome": "Forno A"}).status_code == 200
+    ctx, p, reg = _telefono(browser, url, "it", SESS[1])
+    p.goto(url + "/haccp/oggi")
+    p.wait_for_selector("#ho-chiusi #ho-pdf-c1")
+    _controlli_telefono(p)
+    assert "5 anni" in p.text_content("#ho-chiusi")
+    with p.expect_download() as dl:
+        p.tap("#ho-pdf-c1")
+    assert open(dl.value.path(), "rb").read()[:5] == b"%PDF-"
+    assert reg["errori"] == [] and reg["post"] == []
     ctx.close()
 
 
