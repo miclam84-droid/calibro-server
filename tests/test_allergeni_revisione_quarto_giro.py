@@ -101,8 +101,12 @@ def test_carta_preesistente_chiedere_al_personale_non_e_l_unica_informazione(men
     vecchio = _semina_menu_vecchio(fdb, lingua=lingua)
     html = _carta(cli, vecchio)
     assert AVVISO_CARTA[lingua] in html
-    # la legenda dei presenti (numeri accanto al piatto) resta: l'avviso non la sostituisce
-    assert PRESENTI[lingua] in html and "<b>7</b>" in html and '<sup class="al">1,3,7</sup>' in html
+    # PR onesta-utente (cambia rispetto al quarto giro): i numeri di un menu di prima del 19/12
+    # vengono da un'analisi vecchia mai confermata dal ristoratore, quindi non escono più come
+    # «Allergeni presenti». Il cliente non resta senza informazione: avviso in alto + segno
+    # «allergeni non analizzati» accanto al piatto, con l'invito a chiedere al personale.
+    assert PRESENTI[lingua] not in html and '<sup class="al">' not in html
+    assert html.count('class="non-analizzata"') == 1
 
 
 @pytest.mark.parametrize("lingua", ["it", "en", "es"])

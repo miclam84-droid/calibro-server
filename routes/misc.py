@@ -245,7 +245,7 @@ def supporto():
         "a fenomeni e tecniche, un flavor network di 1.530 ingredienti per gli abbinamenti (per analogia "
         "e per contrasto), e una feature foto che riconosce ingredienti e bottiglie suggerendo abbinamenti. "
         "SEZIONI: Scopri (fenomeni), Lezione (percorso guidato), Mappa (atlante), Chiedi (assistente AI). "
-        "Piano Pro a 19,99€/mese, con prova gratuita. "
+        "Il piano Pro è in arrivo e non è ancora attivabile: non indicare prezzi né prove gratuite. "
         "Aiuta l'utente a usare l'app. NON inventare funzioni inesistenti. Se non sai o è un problema "
         "tecnico, dillo con semplicità: cosa succede al messaggio lo scrive il sistema sotto la tua "
         "risposta. Non promettere tempi di risposta e non promettere risposte via email. "

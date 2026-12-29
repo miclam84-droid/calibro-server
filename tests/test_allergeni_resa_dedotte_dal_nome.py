@@ -19,6 +19,7 @@ import pytest
 import routes.menu_builder as mb
 from test_allergeni_revisione_terzo_giro import _pdf, _semina_menu_vecchio, menu  # noqa: F401
 from test_g1_menu_proprietario import DISP_A
+from conferma_carta_aiuto import conferma_tutte
 
 TEMPLATE = ["essenziale", "osteria", "rivista", "griglia", "scena"]
 LINGUE = ["it", "en", "es"]
@@ -73,7 +74,16 @@ def _crea(cli, fdb, voci, lingua):
     r = cli.post("/v1/menu/crea", json={"titolo": "Carta", "voci": [dict(v) for v in voci],
                                         "lingua": lingua}, headers=DISP_A)
     assert r.status_code == 200, r.get_json()
+    # PR onesta-utente: qui si prova la resa di una carta CONFERMATA dal ristoratore
+    conferma_tutte(cli, r.get_json()["id"], DISP_A)
     return r.get_json()["id"]
+
+
+def _confermata(v):
+    """Voce seminata nel db con la conferma del ristoratore (PR onesta-utente)."""
+    v["allergeni_conferma"] = {"da": "d:" + DISP_A["X-Device-Id"], "il": "2026-12-27T10:00:00+00:00",
+                               "firma": mb._firma_allergeni(v)}
+    return v
 
 
 def _carta(cli, mid, template="essenziale"):
@@ -163,9 +173,9 @@ def test_carta_menu_preesistente_con_voce_dedotta(menu, lingua):
     chiusura) + frase sulla deduzione, la chiusura non si ripete."""
     cli, _c, fdb = menu
     mid = _semina_menu_vecchio(fdb, lingua=lingua)
-    fdb.righe[mid]["voci"].append({"nome": "Pizza margherita", "allergeni": [1, 7],
-                                   "allergeni_fonte": "dedotti",
-                                   "allergeni_stato": "dedotta_dal_nome"})
+    fdb.righe[mid]["voci"].append(_confermata({"nome": "Pizza margherita", "allergeni": [1, 7],
+                                               "allergeni_fonte": "dedotti",
+                                               "allergeni_stato": "dedotta_dal_nome"}))
     html, r = _carta(cli, mid)
     testo, _i = _avviso(html)
     assert testo.startswith(AVVISO_797[lingua])
@@ -270,9 +280,9 @@ def test_pdf_riserva_menu_misto(menu, monkeypatch, lingua):
 def test_pdf_riserva_menu_preesistente_con_voce_dedotta(menu, monkeypatch, lingua):
     cli, _c, fdb = menu
     mid = _semina_menu_vecchio(fdb, lingua=lingua)
-    fdb.righe[mid]["voci"].append({"nome": "Pizza margherita", "allergeni": [1, 7],
-                                   "allergeni_fonte": "dedotti",
-                                   "allergeni_stato": "dedotta_dal_nome"})
+    fdb.righe[mid]["voci"].append(_confermata({"nome": "Pizza margherita", "allergeni": [1, 7],
+                                               "allergeni_fonte": "dedotti",
+                                               "allergeni_stato": "dedotta_dal_nome"}))
     testi, r = _testi_pdf(monkeypatch, cli, mid)
     avviso = _avviso_pdf(testi, lingua)
     assert avviso.startswith(AVVISO_797[lingua]) and avviso.endswith(FRASE_DEDOTTE[lingua])

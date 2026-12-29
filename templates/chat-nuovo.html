@@ -771,6 +771,7 @@ window.I18N_DICT = {
   // bloccante /chiedi, così la chat non è MAI peggio di prima.
   function provaStreaming(domanda, payload, pensa){
     var acc = "", bolla = null, errore = false, chiuso = false, fallbackFatto = false, fileFatto = false;
+    var erroreMsg = "";   // messaggio dell'evento error del server (con codice di riferimento)
     var ctrl = (window.AbortController ? new AbortController() : null), idle = null;
     // ── MOTORE DI COMPOSE ──────────────────────────────────────────────────────
     // acc = testo autoritativo dal server. mostrati = quanti caratteri ho già rivelato.
@@ -873,6 +874,7 @@ window.I18N_DICT = {
         if(bolla && fonteCorrente === "web") marcaFonte(bolla, "web");
       } else if(ev.tipo === "error"){
         errore = true;
+        if(typeof ev.messaggio === "string" && ev.messaggio.trim()) erroreMsg = ev.messaggio.trim();
       } else if(ev.tipo === "widget" && ev.widget === "download" && ev.id){
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
         fileFatto = true;
@@ -901,6 +903,18 @@ window.I18N_DICT = {
     function finalizza(){
       stopIdle();
       if(chiuso || fallbackFatto) return;
+      if(!acc && !fileFatto && erroreMsg){
+        // revisione interna #870 (P3, UI-6): il server ha detto cosa è successo (servizio giù,
+        // quota rimborsata, codice di riferimento). Si mostra quel messaggio, con «Riprova»;
+        // niente ripiego silenzioso su /chiedi, che sarebbe un secondo tentativo AI e perderebbe
+        // il codice.
+        chiuso = true;
+        if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
+        aggiungiErrore(erroreMsg, function(){ inviaDomanda(domanda, false); });
+        bloccaInvio(false);
+        try{ input.focus(); }catch(_e){}
+        return;
+      }
       if(!acc && !fileFatto){ fallback(); return; }   // niente testo né file → fallback onesto
       chiuso = true;
       streamFinito = true; tickCompose();             // lascio finire la rivelazione, poi render pulito
@@ -950,12 +964,15 @@ window.I18N_DICT = {
         // mostraPaywall vive nell'altro blocco <script> (con le sue dipendenze):
         // è esposta su window, qui la chiamo da lì. Fallback onesto se mancasse.
         if(typeof window.mostraPaywall === "function"){ window.mostraPaywall(d.paywall || {}, d.motivo); }
-        else { aggiungiErrore(_L({it:"Hai usato le tue prove gratuite. Accedi per continuare con Matter Pro.", en:"You've used your free trials. Sign in to continue with Matter Pro.", es:"Has usado tus pruebas gratuitas. Inicia sesión para continuar con Matter Pro."})); }
+        else { aggiungiErrore(_L({it:"Hai usato le domande gratuite di oggi. Torna domani. Matter Pro: in arrivo.", en:"You've used today's free questions. Come back tomorrow. Matter Pro: coming soon.", es:"Has usado las preguntas gratuitas de hoy. Vuelve mañana. Matter Pro: próximamente."})); }
         bloccaInvio(false); return;
       }
       if(!res.ok || !d || d.errore){
         if(d && d.errore === "domanda_vuota"){ bloccaInvio(false); input.focus(); return; }
-        aggiungiErrore(_L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}), function(){ inviaDomanda(domanda, false); });
+        // PR onesta-utente: servizio AI giù → il server dice cosa è successo e se la domanda
+        // è stata rimborsata dalla quota (testo già nella lingua della pagina)
+        aggiungiErrore((d && d.codice === "ai_non_disponibile" && d.messaggio) ? String(d.messaggio)
+          : _L({it:"Il servizio di risposta non è disponibile in questo momento.", en:"The answering service is not available right now.", es:"El servicio de respuesta no está disponible en este momento."}), function(){ inviaDomanda(domanda, false); });
         bloccaInvio(false); input.focus(); return;
       }
       var risposta = (d.risposta || "").trim();
@@ -1158,10 +1175,11 @@ window.I18N_DICT = {
   function showMsgHtml(html, kind){ if(!msgEl) return; msgEl.hidden=false; msgEl.className="media-msg"+(kind?(" "+kind):""); msgEl.innerHTML=html; }
   function clearMsg(){ if(msgEl){ msgEl.hidden=true; msgEl.textContent=""; msgEl.className="media-msg"; } }
 
+  // PR onesta-utente: il piano Pro non è ancora attivabile (pagina Account): niente invito ad
+  // «accedere» per averlo, solo lo stato vero.
   function proMsg(){
     showMsgHtml(
-      LL({it:"Questa funzione è disponibile nel piano <b>Pro</b>. ", en:"This feature is available on the <b>Pro</b> plan. ", es:"Esta función está disponible en el plan <b>Pro</b>. "})
-      + '<a href="'+ACCOUNT_URL+'">'+LL({it:"Accedi o registrati", en:"Sign in or register", es:"Inicia sesión o regístrate"})+'</a>.',
+      LL({it:"<b>Matter Pro: in arrivo.</b> Voce e foto arriveranno con il piano Pro, che non è ancora attivabile.", en:"<b>Matter Pro: coming soon.</b> Voice and photo will arrive with the Pro plan, which can't be activated yet.", es:"<b>Matter Pro: próximamente.</b> La voz y la foto llegarán con el plan Pro, que todavía no se puede activar."}),
       "err"
     );
   }
@@ -1186,28 +1204,36 @@ window.I18N_DICT = {
       pwScrim.addEventListener("click", function(e){ if(e.target===pwScrim) pwScrim.hidden=true; });
       document.body.appendChild(pwScrim);
     }
-    var titolo = pw.titolo || LL({it:"Hai visto cosa può fare Matter.", en:"You've seen what Matter can do.", es:"Has visto lo que Matter puede hacer."});
+    var titolo = pw.titolo || LL({it:"Hai usato le domande gratuite di oggi.", en:"You've used today's free questions.", es:"Has usado las preguntas gratuitas de hoy."});
     var sub = pw.sottotitolo || "";
-    var prezzo = pw.prezzo || "";
-    var cta = pw.cta || LL({it:"Continua con Matter →", en:"Continue with Matter →", es:"Continúa con Matter →"});
     var nota = pw.nota || "";
-    var vant = Array.isArray(pw.vantaggi) ? pw.vantaggi : [];
+    // PR onesta-utente (audit FE-05): finché il piano non è attivabile il server manda
+    // pro_attivabile=false e nessun prezzo: niente prezzo, niente vantaggi promessi, niente
+    // pulsante di acquisto. Solo «Matter Pro: in arrivo», come la pagina Account.
+    var attivabile = (pw.pro_attivabile === true) && !!pw.cta;
+    var proTxt = pw.pro || LL({it:"Matter Pro: in arrivo. Non è ancora attivabile.", en:"Matter Pro: coming soon. It can't be activated yet.", es:"Matter Pro: próximamente. Todavía no se puede activar."});
+    var prezzo = attivabile ? (pw.prezzo || "") : "";
+    var vant = (attivabile && Array.isArray(pw.vantaggi)) ? pw.vantaggi : [];
     var li = vant.map(function(v){ return '<li>'+_esc(v)+'</li>'; }).join("");
     pwScrim.innerHTML =
       '<div class="ms-card" role="document">'
       + '<h2 class="ms-title">'+_esc(titolo)+'</h2>'
       + (sub ? '<p class="ms-sub">'+_esc(sub)+'</p>' : '')
       + ((motivo && motivo !== "rete") ? '<p class="ms-sub pw-quota">'+_esc(LL(QUOTA_CONDIVISA))+'</p>' : '')
+      + (attivabile ? '' : '<p class="ms-sub pw-pro" style="font-weight:600">'+_esc(proTxt)+'</p>')
       + (li ? '<ul style="margin:10px 0;padding-left:18px;line-height:1.6">'+li+'</ul>' : '')
       + (prezzo ? '<p style="font-weight:700;font-size:1.12em;margin:8px 0 2px">'+_esc(prezzo)+'</p>' : '')
       + '<div class="ms-actions">'
-      +   '<button type="button" class="btn btn--ghost pw-chiudi" style="flex:1">'+LL({it:"Più tardi", en:"Later", es:"Más tarde"})+'</button>'
-      +   '<button type="button" class="btn pw-cta" style="flex:1">'+_esc(cta)+'</button>'
+      +   (attivabile
+            ? '<button type="button" class="btn btn--ghost pw-chiudi" style="flex:1">'+LL({it:"Più tardi", en:"Later", es:"Más tarde"})+'</button>'
+              + '<button type="button" class="btn pw-cta" style="flex:1">'+_esc(pw.cta)+'</button>'
+            : '<button type="button" class="btn pw-chiudi" style="flex:1">'+LL({it:"Ho capito", en:"Got it", es:"Entendido"})+'</button>')
       + '</div>'
       + (nota ? '<p class="ms-note">'+_esc(nota)+'</p>' : '')
       + '</div>';
     pwScrim.querySelector(".pw-chiudi").addEventListener("click", function(){ pwScrim.hidden=true; });
-    pwScrim.querySelector(".pw-cta").addEventListener("click", vaiAlCheckout);
+    var ctaBtn = pwScrim.querySelector(".pw-cta");
+    if(ctaBtn) ctaBtn.addEventListener("click", vaiAlCheckout);
     pwScrim.hidden=false;
   }
   // esposta su window: il ramo 402 vive in un altro blocco <script> e la chiama da lì.

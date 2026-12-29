@@ -838,6 +838,9 @@ def test_scrittori_generici_di_archi_rivisti_e_nessun_wrapper_riceve_contiene_co
 COSTANTI_RIVISTE = {
     ("routes/admin.py", "a.get('contiene_composto', 0) nel punteggio knowledge_density (lettura)"),
     ("routes/admin.py", "chiave di _ARCO_CONFIDENZA (lettura)"),
+    # #786 (28/12): DB segnaposto dell'impronta del collaudo esteso; riconosce la query dei blocchi di chat.py
+    # dal testo SQL e restituisce righe finte. Nessuna scrittura, nessun accesso al database vero (lettura).
+    ("collaudo_esteso.py", "testo SQL riconosciuto dal DB segnaposto _DbImpronta (lettura, nessun DB vero)"),
 }
 
 
