@@ -435,15 +435,19 @@ def test_rotta_nell_app_vera_solo_get_e_fuori_dal_perimetro_cifra():
 
 
 def test_nessun_link_visibile_aggiunto_altrove():
-    """UI-2: nessun collegamento alla pagina da home o menu senza l'ok del titolare."""
+    """UI-2: nessun collegamento alla pagina senza l'ok del titolare. Il 28/12 il titolare ha
+    autorizzato il link dalla home (riga «Altri strumenti», tests/test_termini_norme.py): solo lì."""
     import glob
     import os
     radice = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    autorizzati = {"home-nuova.html"}
     for f in glob.glob(os.path.join(radice, "templates", "*.html")) + glob.glob(os.path.join(radice, "static", "*.js")):
-        if os.path.basename(f).startswith("norme"):
+        nome = os.path.basename(f)
+        if nome.startswith("norme"):
             continue
         with open(f, encoding="utf-8") as h:
-            assert 'href="/norme' not in h.read(), f
+            n = len(re.findall(r"""href=["']/norme|['"]/norme\?lang=""", h.read()))
+        assert n == (2 if nome in autorizzati else 0), (f, n)
 
 
 # ── nel browser vero ───────────────────────────────────────────────────────────

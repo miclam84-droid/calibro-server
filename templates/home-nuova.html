@@ -100,7 +100,7 @@
   .c4-d{font-size:12px; color:var(--soft); line-height:1.3}
   .porta3 .srch input{padding:12px 14px}
   .h3p-sec{display:flex; gap:18px; flex-wrap:wrap; margin:26px 0 0; padding-top:16px; border-top:1px solid var(--rule)}
-  .h3p-sec a{font-weight:600; font-size:14px; color:var(--soft); text-decoration:none}
+  .h3p-sec a{display:inline-flex; align-items:center; min-height:44px; font-weight:600; font-size:14px; color:var(--soft); text-decoration:none}  /* bersaglio di tocco >= 44px */
   .h3p-sec a:hover{color:var(--verde-testo)}
   @media(min-width:860px){ .calc4{grid-template-columns:repeat(4,1fr)} }
   .calc4 .c4-largo{grid-column:1/-1}
@@ -336,6 +336,9 @@
        Fino ad allora link diretti, per non lasciarli irraggiungibili (il Menu è salito in «Progetta»). -->
   <nav class="h3p-sec" aria-label="Altri strumenti" data-i18n-aria="altri_aria">
     <a href="/protocolli-nuovo" data-i18n="n_protocolli">Protocolli</a>
+    <!-- 28/12, decisione del titolare: la pagina pubblica /norme (HACCP) si apre da qui, nella lingua
+         dell'app (?lang= aggiunto da onI18nApply; senza JS resta /norme in italiano). -->
+    <a href="/norme" id="h-norme" data-i18n="n_norme">Norme HACCP</a>
     <a href="/help" data-i18n="guida">Guida</a>
   </nav>
 
@@ -368,6 +371,7 @@ window.I18N_DICT = {
   ingr_aria: {it:"Cerca un ingrediente", en:"Search an ingredient", es:"Busca un ingrediente"},
   p_foto: {it:"Fotografa gli ingredienti →", en:"Photograph the ingredients →", es:"Fotografía los ingredientes →"},
   altri_aria: {it:"Altri strumenti", en:"Other tools", es:"Otras herramientas"},
+  n_norme: {it:"Norme HACCP", en:"Food safety rules", es:"Normativa APPCC"},
   guida: {it:"Guida", en:"Guide", es:"Guía"},
   tagline:    {it:"la scienza del mestiere", en:"the science behind the craft", es:"la ciencia del oficio"},
   hero_eyebrow: {it:"Per chi sta dietro al banco", en:"For the people behind the bench", es:"Para quien está detrás del banco"},
@@ -473,6 +477,13 @@ window.I18N_DICT = {
   pwa_ios_titolo: {it:"Installa sull'iPhone", en:"Install on iPhone", es:"Instalar en iPhone"},
   pwa_ios_txt: {it:"Apri questa pagina in <b>Safari</b>, tocca <b>Condividi</b> (il quadrato con la freccia) in basso, poi <b>«Aggiungi a Home»</b>.", en:"Open this page in <b>Safari</b>, tap <b>Share</b> (the square with an arrow) at the bottom, then <b>“Add to Home Screen”</b>.", es:"Abre esta página en <b>Safari</b>, toca <b>Compartir</b> (el cuadrado con la flecha) abajo, y luego <b>«Añadir a inicio»</b>."},
   pwa_chiudi:  {it:"Chiudi", en:"Close", es:"Cerrar"}
+};
+</script>
+<script>
+// Il link alle Norme apre la pagina nella lingua dell'app (anche dopo il cambio lingua).
+window.onI18nApply = function(lang){
+  var a = document.getElementById('h-norme');
+  if(a) a.setAttribute('href', '/norme?lang=' + ((lang==='en'||lang==='es') ? lang : 'it'));
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>

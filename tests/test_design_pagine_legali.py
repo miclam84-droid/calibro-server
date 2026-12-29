@@ -88,10 +88,32 @@ def _solo_nome_uniformato(testo):
 
 # ── contenuto invariato ────────────────────────────────────────────────────────
 
+# Modifiche al testo decise dopo l'istantanea, una per una (testo di prima -> testo di dopo).
+# 28/12, decisione del titolare: niente prezzo del piano Pro nei Termini finché non è attivabile
+# (test dedicato: tests/test_termini_norme.py). L'istantanea resta il testo di PRIMA.
+MODIFICHE_DECISE = {
+    "termini": [
+        ("Ultimo aggiornamento: luglio 2026", "Ultimo aggiornamento: dicembre 2026"),
+        ("Il piano Pro è a pagamento (€19,99/mese) e include l'accesso completo al grafo, alla chat AI e "
+         "al flavor network. L'abbonamento è rinnovabile mensilmente e cancellabile in qualsiasi momento.",
+         "Il piano Pro è in arrivo e al momento non è attivabile. Il suo prezzo, i contenuti "
+         "e le condizioni dell'abbonamento saranno comunicati prima dell'attivazione."),
+    ],
+}
+
+
+def _con_modifiche_decise(pagina, testo):
+    for prima, dopo in MODIFICHE_DECISE.get(pagina, []):
+        assert testo.count(prima) == 1, (pagina, prima)
+        testo = testo.replace(prima, dopo)
+    return testo
+
+
 @pytest.mark.parametrize("pagina", PAGINE)
 def test_testo_giuridico_invariato(risposte, pagina):
     testo, _ = _main(risposte[pagina].get_data(as_text=True))
-    assert testo == _solo_nome_uniformato(PRIMA[pagina]["testo"]), pagina
+    atteso = _con_modifiche_decise(pagina, _solo_nome_uniformato(PRIMA[pagina]["testo"]))
+    assert testo == atteso, pagina
 
 
 @pytest.mark.parametrize("pagina", PAGINE)
