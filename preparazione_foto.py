@@ -4,9 +4,10 @@ Prima /v1/vision (e la lettura delle schede con LETTURA_FOTO_SCHEDE=claude) mand
 una foto del telefono da 8-15 MB, un HEIC o un file vuoto finivano all'API Anthropic, che rispondeva 400 a Sonnet e
 a Haiku; l'utente leggeva «servizio non disponibile» e il titolare riceveva un avviso (ed un evento Sentry) a ogni
 foto. Ora la foto si controlla e si prepara PRIMA della chiamata:
-- il tipo si riconosce dai BYTE (Pillow), non dal Content-Type del browser: JPEG, PNG, WebP e GIF vanno bene così;
-  un altro formato che Pillow apre (BMP, TIFF…) si converte; HEIC/HEIF che Pillow non apre → errore onesto
-  «formato non supportato: usa JPEG o PNG»;
+- il tipo si riconosce dai BYTE, non dal Content-Type del browser: si accettano SOLO JPEG, PNG, WebP e GIF (i
+  formati dell'API, quelli delle foto del telefono e delle schermate); un altro formato d'immagine (HEIC/HEIF, TIFF,
+  BMP, ICO, PSD…) → errore onesto «formato non supportato: usa JPEG o PNG» PRIMA di Pillow e del limite giornaliero
+  (quarto giro: il TIFF costava 28 s di CPU e 2,9 GB all'apertura);
 - l'orientamento EXIF si applica ai pixel (la foto arriva dritta) e il lato lungo si riduce a LATO_LUNGO_MAX;
 - se pesa troppo si ricomprime sotto LIMITE_BYTE_FOTO (metà del limite dell'API, margine dichiarato);
 - file vuoto, non immagine, danneggiato o enorme → FotoNonValida con un messaggio onesto nella lingua dell'utente.
@@ -32,7 +33,12 @@ FORMATI_API = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp", "
 # Revisione interna #879, secondo giro (P1, classe «risorse illimitate da un input dell'utente»): Pillow apre SOLO
 # questi formati (le foto e le immagini comuni; JPEG comprende l'MPO di alcuni telefoni). Gli altri decoder di Pillow (EPS con Ghostscript, PSD, ICO…) non
 # girano mai su un file dell'utente.
-FORMATI_APERTI = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF")      # JPEG comprende MPO (foto con più immagini)
+# Quarto giro (P1 della verifica, classe «formati che Pillow apre con costo illimitato PRIMA della decodifica»): TIFF
+# e BMP tolti. Un TIFF di 24 MB con 12 M StripOffsets costava 28 s di CPU e 2,9 GB in TiffImagePlugin._setup (una
+# tessera Python per offset, senza letture: il lettore a tempo non scattava); le foto del telefono sono JPEG, HEIC
+# (rifiutato con messaggio onesto), PNG o WebP, e BMP/TIFF non servono. Restano i quattro formati dell'API, ciascuno con
+# la sua struttura controllata in controlla_byte prima di Pillow (vedi MAX_CHUNK_PNG, MAX_BLOCCHI_GIF, MAX_CHUNK_WEBP).
+FORMATI_APERTI = ("JPEG", "PNG", "WEBP", "GIF")      # JPEG comprende MPO (foto con più immagini)
 LATO_LUNGO_MAX = 1568
 LIMITE_API_BASE64 = 10_000_000                 # 10 MB in base64 (documentazione Anthropic, API Claude)
 # Margine: metà del limite dell'API in base64 (5 MB = anche il limite più stretto, Bedrock). In byte del file:
@@ -51,7 +57,7 @@ MAX_CORPO_PIU_FILE = 50 * 1024 * 1024
 #   24 MP default resolution»), con margine; i 12 MP predefiniti degli altri telefoni passano. Le modalità ad alta
 #   risoluzione (48/50/108/200 MP) ricevono il 400 onesto «troppo grande». Un JPEG progressivo tiene comunque in
 #   memoria i coefficienti dell'immagine intera: misurato ~95 MB a 29,6 Mpx.
-# - PNG, WebP, GIF, BMP, TIFF fino a 16 Mpx: si decodificano interi (fino a 4 byte a pixel): misurato ~160 MB di picco
+# - PNG, WebP, GIF fino a 16 Mpx: si decodificano interi (fino a 4 byte a pixel): misurato ~160 MB di picco
 #   per un PNG RGBA di 16 Mpx. Le schermate dei telefoni sono 3-4 Mpx.
 MAX_PIXEL_FOTO = 30_000_000
 MAX_PIXEL_NON_JPEG = 16_000_000
@@ -72,12 +78,30 @@ _PREPARAZIONI = threading.BoundedSemaphore(PREPARAZIONI_SIMULTANEE)
 #   progressivo con 64 scansioni (54 duplicate) 0,25 s; il JPEG rumoroso da 13 MB, 10 scansioni, 0,7 s.
 # - TEMPO_MAX_DECODIFICA: difesa in profondità, 10 s dall'inizio della decodifica. Pillow decodifica in C senza
 #   punti di interruzione: il tempo si controlla a ogni blocco che Pillow legge dal file (64 KiB alla volta per JPEG,
-#   PNG, GIF, BMP), quindi lo sforamento massimo è il costo di un blocco. WebP e TIFF si decodificano in una sola
-#   chiamata C: per loro il tempo lo limitano solo il tetto in pixel e il peso del file (dichiarato).
+#   PNG, GIF), quindi lo sforamento massimo è il costo di un blocco. WebP si decodifica in una sola chiamata C: per
+#   lui il tempo lo limitano il tetto in pixel, il peso del file e MAX_CHUNK_WEBP (dichiarato).
 ATTESA_MAX_PREPARAZIONE = 20
 MAX_SCANSIONI_JPEG = 64
 MAX_SEGMENTI_JPEG = 1000
 TEMPO_MAX_DECODIFICA = 10.0
+# Quarto giro: la struttura di PNG, GIF e WebP si conta PRIMA di Pillow, come gli SOS del JPEG (nessun pixel, al più
+# un tetto di passi Python sui byte). Pillow legge i chunk del PNG, i blocchi del GIF prima del primo fotogramma e i
+# chunk del WebP uno per uno; misurato su db4fac0 con file da 25 MiB: PNG con 2,2 M chunk vuoti 7,5 s e 253 MB
+# all'apertura (9,5 s se stanno dopo i dati), 2,2 M IDAT vuoti 5,6 s, 25 000 iCCP compressi 4,4 s; GIF con 3,3 M
+# estensioni 7,8 s, con un commento in 13 M sottoblocchi oltre 120 s (Pillow concatena il commento: costo quadratico);
+# WebP con 3,3 M chunk sconosciuti 131 MB. Scelte dello sviluppo, dichiarate:
+# - MAX_CHUNK_PNG: un PNG di libpng ha IDAT da 8 KiB (25 MiB → ~3200 chunk), Pillow li scrive da 64 KiB; 10 000 chunk
+#   in tutto costano a Pillow ~0,03 s. MAX_CHUNK_COMPRESSI_PNG: iCCP/zTXt/iTXt (Pillow ne decomprime fino a 1 MB
+#   l'uno) al più 64; una foto ne ha 0-3.
+# - MAX_BLOCCHI_GIF: sottoblocchi (e byte estranei, che Pillow salta uno per uno) prima del primo fotogramma, che è
+#   l'unico che si legge (seek(0): l'API legge solo quello; i fotogrammi dopo non si leggono mai, quindi il tetto sui
+#   fotogrammi letti è 1). MAX_SOTTOBLOCCHI_COMMENTO_GIF: sottoblocchi di commento (≤ 64 KB in tutto).
+# - MAX_CHUNK_WEBP: chunk di primo livello (in un WebP animato uno per fotogramma); un adesivo animato ne ha decine.
+MAX_CHUNK_PNG = 10_000
+MAX_CHUNK_COMPRESSI_PNG = 64
+MAX_BLOCCHI_GIF = 4096
+MAX_SOTTOBLOCCHI_COMMENTO_GIF = 256
+MAX_CHUNK_WEBP = 10_000
 CODICE_OCCUPATO = "occupato"
 # prossimo marcatore vero di un JPEG: 0xFF seguito da un byte che non sia 0x00 (byte di riempimento dei dati
 # compressi), RST0-RST7 (dentro i dati compressi) o un altro 0xFF (riempimento fra segmenti). Come next_marker di libjpeg.
@@ -150,15 +174,130 @@ def _salva(img, formato, **k):
     return buf.getvalue()
 
 
+def formato_dai_byte(dati):
+    """Il formato ammesso riconosciuto dalla firma (le stesse prove di Pillow, _accept di ciascun plugin), o None."""
+    if dati[:3] == b"\xff\xd8\xff":
+        return "JPEG"
+    if dati[:8] == b"\x89PNG\r\n\x1a\n":
+        return "PNG"
+    if dati[:6] in (b"GIF87a", b"GIF89a"):
+        return "GIF"
+    if dati[:4] == b"RIFF" and dati[8:12] == b"WEBP":
+        return "WEBP"
+    return None
+
+
+def e_altro_formato_immagine(dati):
+    """Un formato d'immagine riconoscibile ma non ammesso: HEIC/HEIF/AVIF, TIFF (anche BigTIFF), BMP, ICO/CUR, PSD,
+    JPEG 2000, JPEG XL. Serve solo a scegliere il messaggio («formato» invece di «non_immagine»)."""
+    return (e_heic(dati)
+            or dati[:4] in (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")                     # TIFF, BigTIFF
+            or (dati[:2] == b"BM" and len(dati) >= 18
+                and struct.unpack_from("<I", dati, 14)[0] in (12, 16, 40, 52, 56, 64, 108, 124))  # BMP
+            or (dati[:4] in (b"\x00\x00\x01\x00", b"\x00\x00\x02\x00") and len(dati) >= 6
+                and dati[4:6] != b"\x00\x00")                                                  # ICO, CUR
+            or dati[:4] == b"8BPS"                                                               # PSD
+            or dati[:12] == b"\x00\x00\x00\x0cjP  \r\n\x87\n" or dati[:4] == b"\xff\x4f\xff\x51"   # JPEG 2000
+            or dati[:2] == b"\xff\x0a" or dati[:12] == b"\x00\x00\x00\x0cJXL \r\n\x87\n")         # JPEG XL
+
+
 def controlla_byte(dati):
     """Controlli che non decodificano nulla (si fanno PRIMA del limite giornaliero): vuota, troppo pesante, JPEG con
-    troppe scansioni o troppi segmenti (terzo giro)."""
+    troppe scansioni o troppi segmenti (terzo giro). Quarto giro: formato dalla firma (solo JPEG, PNG, GIF, WebP; un
+    altro formato d'immagine → «formato», il resto → «non_immagine») e struttura di PNG, GIF e WebP contata prima di
+    Pillow."""
     if not dati:
         raise FotoNonValida("vuota")
     if len(dati) > MAX_BYTE_CARICATI:
         raise FotoNonValida("troppo_grande", peso=True)
-    if dati[:2] == b"\xff\xd8":
-        controlla_struttura_jpeg(dati)
+    formato = formato_dai_byte(dati)
+    if formato is None:
+        raise FotoNonValida("formato" if e_altro_formato_immagine(dati) else "non_immagine")
+    {"JPEG": controlla_struttura_jpeg, "PNG": controlla_struttura_png, "GIF": controlla_struttura_gif,
+     "WEBP": controlla_struttura_webp}[formato](dati)
+
+
+def controlla_struttura_png(dati):
+    """Quarto giro: scorre i chunk di un PNG (lunghezza, tipo; si salta il contenuto) fino a IEND o alla fine dei
+    byte, come li legge Pillow (all'apertura fino al primo IDAT, poi gli IDAT nella decodifica, poi gli altri fino a
+    IEND). Oltre MAX_CHUNK_PNG chunk o MAX_CHUNK_COMPRESSI_PNG chunk compressi (iCCP, zTXt, iTXt) →
+    FotoNonValida("non_supportata"). Costo: al più MAX_CHUNK_PNG passi, nessuna decompressione."""
+    pos, chunk, compressi, n = 8, 0, 0, len(dati)
+    while pos + 8 <= n:
+        lunghezza, tipo = struct.unpack_from(">I4s", dati, pos)
+        chunk += 1
+        if chunk > MAX_CHUNK_PNG:
+            raise FotoNonValida("non_supportata")
+        if tipo in (b"iCCP", b"zTXt", b"iTXt"):
+            compressi += 1
+            if compressi > MAX_CHUNK_COMPRESSI_PNG:
+                raise FotoNonValida("non_supportata")
+        if tipo == b"IEND":
+            return
+        pos += 12 + lunghezza
+
+
+def controlla_struttura_gif(dati):
+    """Quarto giro: ripete il percorso di GifImageFile._seek(0) di Pillow (12.3) fino al primo fotogramma, l'unico che
+    si legge: estensioni lette per sottoblocchi (data(): un byte di lunghezza, 0 = fine), commento concatenato,
+    byte che non sono «!», «,» o «;» saltati uno per uno. Conta ogni sottoblocco letto e ogni byte saltato: oltre
+    MAX_BLOCCHI_GIF, o oltre MAX_SOTTOBLOCCHI_COMMENTO_GIF sottoblocchi di commento → FotoNonValida("non_supportata").
+    Come Pillow: dopo il primo sottoblocco di un'estensione (non commento) si leggono sottoblocchi finché uno è vuoto,
+    anche se il primo era già il terminatore."""
+    n = len(dati)
+    if n < 13:
+        return
+    pos = 13 + ((3 << ((dati[10] & 7) + 1)) if dati[10] & 0x80 else 0)
+    conto = {"blocchi": 0, "commento": 0}
+
+    def passo(commento=False):
+        conto["blocchi"] += 1
+        conto["commento"] += commento
+        if conto["blocchi"] > MAX_BLOCCHI_GIF or conto["commento"] > MAX_SOTTOBLOCCHI_COMMENTO_GIF:
+            raise FotoNonValida("non_supportata")
+
+    def sottoblocco(p, commento=False):
+        """(contenuto del blocco o None se vuoto, posizione dopo): come GifImageFile.data()."""
+        passo(commento)
+        if p >= n or dati[p] == 0:
+            return None, p + 1
+        return dati[p + 1:p + 1 + dati[p]], p + 1 + dati[p]
+
+    while pos < n:
+        s = dati[pos]
+        pos += 1
+        if s in (0x3B, 0x2C):                  # fine, o il primo fotogramma: Pillow si ferma qui
+            return
+        if s != 0x21:                          # byte estraneo: Pillow lo salta e legge il successivo
+            passo()
+            continue
+        if pos >= n:
+            return
+        etichetta = dati[pos]
+        pos += 1
+        blocco, pos = sottoblocco(pos, etichetta == 0xFE)
+        if etichetta == 0xFE:                  # commento: sottoblocchi finché uno è vuoto
+            while blocco:
+                blocco, pos = sottoblocco(pos, True)
+            continue
+        if etichetta == 0xFF and blocco is not None and blocco.startswith(b"NETSCAPE2.0"):
+            _, pos = sottoblocco(pos)          # Pillow legge il blocco del ciclo (loop)
+        while pos < n:                         # «while self.data(): pass»
+            blocco, pos = sottoblocco(pos)
+            if not blocco:
+                break
+
+
+def controlla_struttura_webp(dati):
+    """Quarto giro: conta i chunk di primo livello del contenitore RIFF (libwebp li registra tutti all'apertura,
+    WebPAnimDecoder). Oltre MAX_CHUNK_WEBP → FotoNonValida("non_supportata")."""
+    pos, chunk, n = 12, 0, len(dati)
+    while pos + 8 <= n:
+        chunk += 1
+        if chunk > MAX_CHUNK_WEBP:
+            raise FotoNonValida("non_supportata")
+        dimensione = struct.unpack_from("<I", dati, pos + 4)[0]
+        pos += 8 + dimensione + (dimensione & 1)
 
 
 def controlla_struttura_jpeg(dati):

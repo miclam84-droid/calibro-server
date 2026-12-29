@@ -119,9 +119,13 @@ def test_orientamento_exif_applicato():
     assert mt == "image/jpeg" and _apri(out).size == (100, 200)
 
 
-def test_formato_non_ammesso_ma_leggibile_si_converte():
-    out, mt = PF.prepara_foto(_img("BMP"))
-    assert mt == "image/jpeg" and _apri(out).format == "JPEG"
+def test_formato_non_ammesso_rifiutato_anche_se_pillow_lo_leggerebbe():
+    """Cambiato di proposito (revisione #879, quarto giro): BMP e TIFF non si convertono più, si rifiutano con
+    «formato non supportato» prima di Pillow (il TIFF costava 28 s di CPU e 2,9 GB all'apertura)."""
+    for fmt in ("BMP", "TIFF"):
+        with pytest.raises(PF.FotoNonValida) as e:
+            PF.prepara_foto(_img(fmt))
+        assert e.value.codice == "formato"
 
 
 @pytest.mark.parametrize("dati, codice", [(b"", "vuota"), (HEIC_FINTO, "formato"), (NON_IMMAGINE, "non_immagine"),
