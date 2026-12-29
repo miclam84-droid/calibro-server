@@ -46,8 +46,8 @@
 --   - un solo blocco DO: o va per intero o non cambia niente.
 -- IDEMPOTENTE: se le 5 tabelle ci sono già con la struttura attesa, si ferma con un NOTICE e non
 -- cambia niente.
--- LIMITE DICHIARATO: il proprietario delle tabelle può disattivare i trigger (ALTER TABLE … DISABLE
--- TRIGGER) o usare session_replication_role: il «solo in aggiunta» vale per chi scrive con
+-- LIMITE DICHIARATO: il proprietario delle tabelle può spegnere i trigger con i comandi di
+-- amministrazione di Postgres: il «solo in aggiunta» vale per chi scrive con
 -- INSERT/UPDATE/DELETE/TRUNCATE, non contro chi amministra il database.
 -- ============================================================================
 
