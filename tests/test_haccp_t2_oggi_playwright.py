@@ -164,6 +164,7 @@ def test_titolare_configura_un_punto_con_voce_della_libreria(browser, srv):
     p.wait_for_function("document.querySelector('#ho-msg').textContent === 'Fatto.'")
     assert sql(nuova, "SELECT nome, libreria_voce, soglia_max::text, soglia_da, misura FROM haccp_punto WHERE id = 9") == \
         [("Frigo creme", "CF-03", "4.0", 1, "prodotto")]
+    p.wait_for_selector("#ho-p-9")            # la pagina si è ridisegnata dopo il salvataggio (niente corsa col modulo)
     p.wait_for_selector("#ho-cfg-s-rif-CF-04")
     p.fill("#ho-cfg-nome", "Frigo arrosti")
     p.check("#ho-cfg-s-rif-CF-04")
@@ -308,3 +309,23 @@ def test_configurazione_riferimenti_con_vigenza_alimento_misura_obbligato_e_font
     _controlli_telefono(p)
     assert reg["errori"] == []
     ctx.close()
+
+
+def test_chi_ha_chiuso_vede_che_verifica_un_altro_anche_dopo_cambio_di_ruolo(browser, srv):
+    """Secondo giro #876, P2: in pagina «Hai chiuso tu…» si decide sulla PERSONA, non sulla riga di
+    appartenenza (cambio di ruolo = riga nuova): niente pulsante di verifica per chi ha chiuso."""
+    from test_haccp_t2_registri import _post, reg
+    url, nuova = srv
+    nc = reg(3, FRIGO, valore=9.0).get_json()["nc"]["id"]
+    assert _post("/v1/locali/1/haccp/nc/%d/chiudi" % nc, 3, {"azione_correttiva": "spostato", "decisione_prodotto": "smaltito",
+                                                             "quantita": "1 kg"}).status_code == 200
+    mid = sql(nuova, "SELECT id FROM locale_membro WHERE locale_id = 1 AND user_id = 3 AND stato = 'attivo'")[0][0]
+    assert _post("/v1/locali/1/membri/%d/ruolo" % mid, 1, {"ruolo": "verificatore"}).status_code == 200
+    for sess, propria in ((SESS[3], True), (SESS[4], False)):
+        ctx, p, reg_ = _telefono(browser, url, "it", sess)
+        p.goto(url + "/haccp/oggi")
+        p.wait_for_selector("#ho-nc-verifica")
+        assert ("Hai chiuso tu questa non conformità" in p.text_content("#ho-nc-verifica")) is propria
+        assert (p.query_selector("#ho-ver-%d" % nc) is None) is propria
+        assert reg_["errori"] == []
+        ctx.close()

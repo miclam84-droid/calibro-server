@@ -198,10 +198,23 @@ def test_le_rotte_non_leggono_campi_della_t0_fuori_dalla_funzione_unica():
 
 # ═══════════════════ P1: tutte le uscite vere (JSON, PDF, CSV), in tre lingue ═══════════════════
 
+CAMPI_SCIOLTI = {"fonte", "contesto", "etichetta", "titolo", "alimento", "fonte_testo", "contesto_testo",
+                 "obbligato_t0", "misura_t0", "fonti", "vigenza_t0"}
+
+
+def _atti():
+    """Gli atti citati dalle voci mostrate (es. «DPR 26.3.1980 n. 327»): non devono uscire da soli."""
+    voci = _voci()
+    return {f["atto"].strip() for vid in MOSTRATE for f in voci[vid]["fonti"]}
+
+
 def _cammina(x, dentro=None):
-    """Percorre il JSON: ogni stringa che contiene un codice della T0 o «LEGGE» deve stare dentro un
-    oggetto «riferimento» completo, oppure essere esattamente il codice nei campi «voce»/«id»."""
+    """Percorre il JSON: ogni stringa che contiene un codice della T0, un atto citato da una voce o
+    «LEGGE» deve stare dentro un oggetto «riferimento» completo (uguale a quello della funzione
+    unica), oppure essere esattamente il codice nei campi «voce»/«id»; nessun campo sciolto di una
+    voce (fonte, contesto, etichetta, titolo…) fuori dal riferimento."""
     errori = []
+    atti = _atti()
 
     def giro(o, chiave, rif):
         if isinstance(o, dict):
@@ -211,6 +224,8 @@ def _cammina(x, dentro=None):
                 if r != atteso:
                     errori.append(("riferimento diverso dalla funzione unica", r["id"]))
             for k, v in o.items():
+                if not rif and k in CAMPI_SCIOLTI:
+                    errori.append(("campo sciolto", k))
                 giro(v, k, rif or k == "riferimento")
         elif isinstance(o, list):
             for v in o:
@@ -220,7 +235,7 @@ def _cammina(x, dentro=None):
                 return
             if chiave in ("voce", "id") and CODICE_T0.fullmatch(o):
                 return
-            if CODICE_T0.search(o) or "LEGGE" in o:
+            if CODICE_T0.search(o) or "LEGGE" in o or any(atto in o for atto in atti):
                 errori.append((chiave, o[:100]))
     giro(x, None, False)
     return errori
