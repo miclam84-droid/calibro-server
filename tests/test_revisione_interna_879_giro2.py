@@ -517,3 +517,301 @@ def test_mantenimento_guarda_la_durata_non_la_temperatura():
         assert ai.coppia_tempo_temperatura_a_rischio(f"Latte per il cappuccino a {t} °C per 30 minuti.")
         assert not ai.coppia_tempo_temperatura_a_rischio(f"Latte per il cappuccino a {t} °C per 30 secondi.")
     assert "°" not in ai._MINUTI_NELLA_FRASE.pattern
+
+
+# ═══════════════════════ TERZO GIRO — P1 della verifica finale: TEMPO di CPU di una foto ═══════════════════════
+# Il caso del verificatore (tmp/ver879b/crea_ostili.py), ricreato in memoria: JPEG progressivo 6000×5000 (30 Mpx,
+# al tetto) con la scansione più piccola (20 byte) duplicata migliaia di volte prima dell'EOI. Prima: 1 MB → 41 s di
+# CPU, decodificato scansione per scansione; il semaforo senza timeout faceva coda.
+
+import functools  # noqa: E402
+import re  # noqa: E402
+
+_MARCATORE = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
+
+
+def _scansioni_e_eoi(d):
+    """[(inizio, fine)] delle scansioni (SOS + dati compressi) e posizione dell'EOI di un JPEG vero."""
+    pos, out = 2, []
+    while True:
+        m = _MARCATORE.search(d, pos)
+        if d[m.end() - 1] == 0xD9:
+            return out, m.start()
+        lung = struct.unpack(">H", d[m.end():m.end() + 2])[0]
+        if d[m.end() - 1] == 0xDA:
+            fine = _MARCATORE.search(d, m.end() + lung).start()
+            out.append((m.start(), fine))
+            pos = fine
+        else:
+            pos = m.end() + lung
+
+
+@functools.lru_cache(maxsize=None)
+def _progressivo_30mpx():
+    return _salva(Image.new("RGB", (6000, 5000), (120, 130, 140)), "JPEG", progressive=True, quality=50)
+
+
+def _bomba_di_scansioni(extra):
+    """JPEG progressivo da 30 Mpx con `extra` copie della sua scansione più piccola (come crea_ostili.py)."""
+    base = _progressivo_30mpx()
+    sc, eoi = _scansioni_e_eoi(base)
+    a, z = min(sc, key=lambda t: t[1] - t[0])
+    return base[:eoi] + base[a:z] * extra + base[eoi:]
+
+
+def _n_scansioni(d):
+    return len(_scansioni_e_eoi(d)[0])
+
+
+def _nessuna_decodifica(monkeypatch):
+    from PIL import ImageFile
+    monkeypatch.setattr(ImageFile.ImageFile, "load", lambda self: pytest.fail("decodificata: andava fermata prima"))
+
+
+def test_bomba_di_scansioni_rifiutata_prima_di_decodificare(monkeypatch):
+    bomba = _bomba_di_scansioni(3000)                          # ~150 KB; prima ~2,5 s di CPU (41 s a 1 MB)
+    assert _n_scansioni(bomba) == 3010
+    _nessuna_decodifica(monkeypatch)
+    t0 = time.monotonic()
+    with pytest.raises(PF.FotoNonValida) as e:
+        PF.prepara_foto(bomba)
+    assert e.value.codice == "non_supportata" and e.value.stato is None and time.monotonic() - t0 < 1
+    with pytest.raises(PF.FotoNonValida) as e:                 # già nei controlli senza decodifica
+        PF.controlla_byte(bomba)
+    assert e.value.codice == "non_supportata"
+
+
+def test_bomba_del_verificatore_da_1_mb_fermata_in_millisecondi(monkeypatch):
+    bomba = _bomba_di_scansioni(50_000)                        # = scanbomb1m.jpg (1,18 MB, 50 010 scansioni)
+    _nessuna_decodifica(monkeypatch)
+    t0 = time.monotonic()
+    with pytest.raises(PF.FotoNonValida) as e:
+        PF.prepara_foto(bomba)
+    assert e.value.codice == "non_supportata" and time.monotonic() - t0 < 1
+
+
+def test_confine_64_scansioni():
+    """64 scansioni passano (un progressivo comune ne ha 6-10), 65 no."""
+    assert _n_scansioni(_progressivo_30mpx()) == 10
+    out, mt = PF.prepara_foto(_bomba_di_scansioni(54))
+    assert mt == "image/jpeg" and max(Image.open(io.BytesIO(out)).size) == 1568
+    with pytest.raises(PF.FotoNonValida) as e:
+        PF.prepara_foto(_bomba_di_scansioni(55))
+    assert e.value.codice == "non_supportata"
+
+
+def test_bomba_troncata_o_con_byte_estranei_fermata_lo_stesso(monkeypatch):
+    """Senza EOI (troncata) o con byte estranei fra i segmenti (libjpeg li salta) le scansioni si contano lo stesso."""
+    bomba = _bomba_di_scansioni(3000)
+    _nessuna_decodifica(monkeypatch)
+    sc, eoi = _scansioni_e_eoi(bomba)
+    sporca = bomba[:sc[-1][0]] + b"\x00\x11garbage" + bomba[sc[-1][0]:]
+    for d in (bomba[:-30], sporca):
+        with pytest.raises(PF.FotoNonValida) as e:
+            PF.prepara_foto(d)
+        assert e.value.codice == "non_supportata"
+
+
+def test_troppi_segmenti_rifiutati_prima_di_aprire(monkeypatch):
+    """Migliaia di segmenti prima del primo SOS: Pillow li leggerebbe uno per uno in Python all'apertura."""
+    d = _salva(Image.new("RGB", (64, 64), (1, 2, 3)), "JPEG")
+    com = b"\xff\xfe\x00\x04ab"
+    assert PF.prepara_foto(d[:2] + com * 900 + d[2:])[1] == "image/jpeg"           # entro il tetto: passa
+    monkeypatch.setattr(Image, "open", lambda *a, **k: pytest.fail("aperta: andava fermata prima"))
+    with pytest.raises(PF.FotoNonValida) as e:
+        PF.prepara_foto(d[:2] + com * (PF.MAX_SEGMENTI_JPEG + 1) + d[2:])
+    assert e.value.codice == "non_supportata"
+
+
+def test_foto_normale_da_12_mpx_passa_anche_con_marcatori_di_riavvio():
+    """Guardia: 4000×3000 col rumore del sensore (molti 0xFF00 nei dati compressi) e un RST ogni blocco (migliaia di
+    0xFFD0-D7): non sono segmenti. Baseline e progressiva passano."""
+    img = Image.frombytes("RGB", (4000, 3000), os.urandom(36_000_000))
+    for k in ({"restart_marker_blocks": 1}, {"progressive": True}):
+        d = _salva(img, "JPEG", quality=90, **k)
+        assert d.count(b"\xff\x00") > 1000
+        PF.controlla_byte(d)
+        out, mt = PF.prepara_foto(d)
+        assert mt == "image/jpeg" and max(Image.open(io.BytesIO(out)).size) == 1568
+
+
+@pytest.mark.parametrize("lang", LINGUE)
+def test_vision_bomba_400_onesto_senza_consumare_il_limite(manda_con_db, monkeypatch, avvisi, registri, lang):
+    ordine = _ordine(monkeypatch)
+    ch = _claude_pieno(monkeypatch, [_call(VERA)])
+    t0 = time.monotonic()
+    st, d = manda_con_db(_bomba_di_scansioni(3000), lang=lang)
+    assert st == 400 and d["codice"] == "foto_non_supportata" and d["errore"] == PF.MESSAGGI["non_supportata"][lang]
+    assert ordine == [] and ch == [] and avvisi == [] and registri == [] and time.monotonic() - t0 < 2
+
+
+def test_decodifica_oltre_il_tempo_interrotta(monkeypatch):
+    """Difesa in profondità: il tempo si controlla a ogni blocco letto da Pillow. Scadenza già passata → nessuna
+    decodifica; scadenza breve su una bomba ammessa a forza (tetto di scansioni tolto) → interrotta DURANTE load()."""
+    monkeypatch.setattr(PF, "TEMPO_MAX_DECODIFICA", -1.0, raising=False)
+    with pytest.raises(PF.FotoNonValida) as e:
+        PF.prepara_foto(_salva(Image.new("RGB", (3000, 2000), (5, 6, 7)), "JPEG"))
+    assert e.value.codice == "non_supportata"
+    from PIL import ImageFile
+    entrate, vero = [], ImageFile.ImageFile.load
+    monkeypatch.setattr(ImageFile.ImageFile, "load", lambda self: entrate.append(1) or vero(self))
+    monkeypatch.setattr(PF, "MAX_SCANSIONI_JPEG", 10 ** 9, raising=False)
+    monkeypatch.setattr(PF, "MAX_SEGMENTI_JPEG", 10 ** 9, raising=False)
+    monkeypatch.setattr(PF, "TEMPO_MAX_DECODIFICA", 0.3, raising=False)
+    with pytest.raises(PF.FotoNonValida) as e:
+        PF.prepara_foto(_bomba_di_scansioni(6000))              # senza tetto: ~5 s di CPU
+    assert e.value.codice == "non_supportata" and entrate
+
+
+def _semaforo_pieno():
+    """Occupa le PREPARAZIONI_SIMULTANEE decodifiche del processo; restituisce la funzione che le libera."""
+    prese = [PF._PREPARAZIONI.acquire(timeout=5) for _ in range(PF.PREPARAZIONI_SIMULTANEE)]
+    assert all(prese)
+    return lambda: [PF._PREPARAZIONI.release() for _ in prese]
+
+
+def _in_un_filo(f, attesa=5):
+    """Esegue f in un filo e aspetta al massimo `attesa` s: [risultato] o [eccezione]; [] = ancora bloccato."""
+    esito = []
+
+    def corri():
+        try:
+            esito.append(f())
+        except BaseException as e:        # noqa: BLE001
+            esito.append(e)
+    t = threading.Thread(target=corri, daemon=True)
+    t.start()
+    t.join(attesa)
+    return esito, t
+
+
+def test_semaforo_con_timeout_503_onesto(monkeypatch):
+    monkeypatch.setattr(PF, "ATTESA_MAX_PREPARAZIONE", 0.2, raising=False)
+    libera = _semaforo_pieno()
+    try:
+        t0 = time.monotonic()
+        esito, t = _in_un_filo(lambda: PF.prepara_foto(_img("PNG")))
+        assert esito, "la preparazione aspetta senza fine il semaforo"
+        e = esito[0]
+        assert isinstance(e, PF.FotoNonValida) and e.codice == PF.CODICE_OCCUPATO and e.stato == 503
+        assert time.monotonic() - t0 < 2
+    finally:
+        libera()
+        t.join(10)
+    assert PF.prepara_foto(_img("PNG"))[1] == "image/png"          # il semaforo è tornato libero
+
+
+@pytest.mark.parametrize("lang", LINGUE)
+def test_vision_semaforo_pieno_503_rimborsata_senza_avviso(manda_con_db, monkeypatch, avvisi, registri, lang):
+    import routes.api as API
+    monkeypatch.setattr(PF, "ATTESA_MAX_PREPARAZIONE", 0.2, raising=False)
+    ordine = _ordine(monkeypatch)
+    ch = _claude_pieno(monkeypatch, [_call(VERA)])
+    libera = _semaforo_pieno()
+    try:
+        esito, t = _in_un_filo(lambda: manda_con_db(_img("PNG"), lang=lang))
+        assert esito, "la richiesta aspetta senza fine il semaforo"
+    finally:
+        libera()
+        t.join(10)
+    st, d = esito[0]
+    assert st == 503 and d["codice"] == "foto_occupato" and d["foto_rimborsata"] is True
+    assert d["errore"] == PF.MESSAGGI["occupato"][lang] + " " + API._FOTO_NON_CONTEGGIATA[lang]
+    assert ("rimborso", 7, "FIN") in ordine and ch == [] and avvisi == [] and registri == []
+
+
+def test_foto_analisi_semaforo_pieno_503(api_client, monkeypatch, pro, registri):
+    monkeypatch.setattr(PF, "ATTESA_MAX_PREPARAZIONE", 0.2, raising=False)
+    ch = _claude_pieno(monkeypatch, [_call(VERA)])
+    libera = _semaforo_pieno()
+    try:
+        esito, t = _in_un_filo(lambda: api_client.post(
+            "/v1/foto-analisi?lang=en", headers={"X-Token": "t"},
+            data={"immagine": (io.BytesIO(_img("PNG")), "f.png", "image/png")}, content_type="multipart/form-data"))
+        assert esito, "la richiesta aspetta senza fine il semaforo"
+    finally:
+        libera()
+        t.join(10)
+    r = esito[0]
+    assert r.status_code == 503 and r.get_json()["codice"] == "foto_occupato" and ch == [] and registri == []
+    assert r.get_json()["errore"] == PF.MESSAGGI["occupato"]["en"]
+
+
+# ═══════════════════════ TERZO GIRO — P2 della verifica finale ═══════════════════════
+
+def _chunked(path, corpo, query, headers=None):
+    import app as A
+    import json
+    from werkzeug.test import EnvironBuilder
+    from werkzeug.wrappers import Response
+    env = EnvironBuilder(path=path, query_string=query, method="POST", headers=headers or {},
+                         input_stream=io.BytesIO(corpo), content_type="multipart/form-data; boundary=zz").get_environ()
+    env.pop("CONTENT_LENGTH", None)                 # chunked: nessun Content-Length
+    env["wsgi.input_terminated"] = True             # come gunicorn per un corpo chunked
+    r = Response.from_app(A.app, env)
+    return r.status_code, json.loads(r.get_data())
+
+
+@pytest.mark.parametrize("lang, inizio", [("it", "Il file inviato è troppo grande"),
+                                          ("es", "El archivo enviado es demasiado grande")])
+def test_chat_multimodale_chunked_oltre_50_mib_413_json_senza_registro(monkeypatch, pro, registri, lang, inizio):
+    """P2-1: prima 500 «problema interno» + registro errori + Sentry per un errore dell'utente."""
+    corpo = (b"--zz\r\nContent-Disposition: form-data; name=\"foto\"; filename=\"f.jpg\"\r\n"
+             b"Content-Type: image/jpeg\r\n\r\n" + b"\x00" * (PF.MAX_CORPO_PIU_FILE + 10) + b"\r\n--zz--\r\n")
+    st, d = _chunked("/v1/chat-multimodale", corpo, f"lang={lang}", {"X-Token": "t"})
+    assert st == 413 and d["codice"] == "richiesta_troppo_grande" and d["errore"].startswith(inizio), d
+    assert registri == []
+
+
+def test_logo_letto_solo_fino_al_tetto(monkeypatch):
+    """Mutante F3 (logo letto intero)."""
+    import app as A
+    import routes.menu_builder as MB
+    from werkzeug.datastructures import FileStorage
+    monkeypatch.setattr(MB, "_identita_menu", lambda: ("d:x", None))
+    letti = []
+    monkeypatch.setattr(FileStorage, "read", lambda self, *a: letti.append(a) or self.stream.read(*a), raising=False)
+    r = A.app.test_client().post("/v1/menu/upload-logo",
+                                 data={"file": (io.BytesIO(b"\x89PNG" + b"\x00" * MB._MAX_BYTE_LOGO), "l.png")},
+                                 content_type="multipart/form-data")
+    assert r.status_code == 400 and "troppo grande" in r.get_json()["errore"]
+    assert (MB._MAX_BYTE_LOGO + 1,) in letti and () not in letti and (-1,) not in letti      # mai «leggi tutto»
+
+
+def test_riconosci_ingredienti_legge_al_massimo_6_file(api_client, monkeypatch, pro):
+    """Mutante F4 (più di 6 file letti)."""
+    letti = []
+    vero = PF.leggi_file_limitato
+    monkeypatch.setattr(PF, "leggi_file_limitato", lambda f, *a: letti.append(f.filename) or vero(f, *a))
+    monkeypatch.setattr(GW, "route_vision", lambda *a, **k: '{"ingredienti": []}')
+    r = api_client.post("/v1/menu/riconosci-ingredienti?lang=it",
+                        data={"immagini": [(io.BytesIO(_img("PNG")), f"f{i}.png", "image/png") for i in range(8)]},
+                        content_type="multipart/form-data")
+    assert r.status_code == 200, r.get_json()
+    assert letti == [f"f{i}.png" for i in range(6)]
+
+
+def test_chat_multimodale_audio_letto_solo_fino_al_tetto(api_client, monkeypatch, pro):
+    """Mutante F5 (audio della multimodale letto intero)."""
+    import routes.api as API
+    from werkzeug.datastructures import FileStorage
+    monkeypatch.setattr(GW, "route_stt", lambda *a, **k: pytest.fail("audio troppo grande mandato al fornitore"))
+    letti = []
+    monkeypatch.setattr(FileStorage, "read", lambda self, *a: letti.append(a) or self.stream.read(*a), raising=False)
+    r = api_client.post("/v1/chat-multimodale?lang=en", headers={"X-Token": "t"},
+                        data={"audio": (io.BytesIO(b"\x1a\x45" + b"\x00" * API.MAX_BYTE_AUDIO), "a.webm")},
+                        content_type="multipart/form-data")
+    assert r.status_code == 413 and r.get_json()["codice"] == "audio_troppo_grande"
+    assert (API.MAX_BYTE_AUDIO + 1,) in letti and () not in letti and (-1,) not in letti    # mai «leggi tutto»
+
+
+def test_rimborso_fallito_niente_frase_non_conteggiata(manda_con_db, monkeypatch):
+    """Mutante F9: la frase «non è stata conteggiata» solo se il rimborso è riuscito."""
+    import routes.api as API
+    _ordine(monkeypatch)
+    monkeypatch.setattr(API, "rimborsa_foto_del_giorno", lambda uid, fin: False)
+    _claude_pieno(monkeypatch, [RETE, RETE])
+    st, d = manda_con_db(_img("PNG"), lang="en")
+    assert st == 503 and d["foto_rimborsata"] is False and API._FOTO_NON_CONTEGGIATA["en"] not in d["errore"]
+    st, d = manda_con_db(HEIC_FINTO, lang="es")
+    assert st == 400 and d["foto_rimborsata"] is False and d["errore"] == PF.MESSAGGI["formato"]["es"]

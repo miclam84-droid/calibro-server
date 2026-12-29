@@ -1415,7 +1415,8 @@ def _risposta_foto_non_valida(fe, lang, non_conteggiata=None):
     msg, rimb = fe.messaggio(lang), False
     if non_conteggiata is not None:
         msg, rimb = non_conteggiata(msg)
-    stato = 413 if fe.codice == "troppo_grande" and getattr(fe, "peso", False) else 400
+    # terzo giro (P1, tempo di CPU): decodifiche occupate oltre l'attesa massima → 503 (fe.stato), foto rimborsata
+    stato = getattr(fe, "stato", None) or (413 if fe.codice == "troppo_grande" and getattr(fe, "peso", False) else 400)
     return jsonify({"errore": msg, "codice": "foto_" + fe.codice, "foto_rimborsata": rimb, "lang": lang}), stato
 
 
@@ -2445,7 +2446,9 @@ def foto_analisi():
         # foto non valida (preparazione_foto, con LETTURA_FOTO_SCHEDE=claude): errore dell'UTENTE = 400 onesto,
         # come dichiarato nella PR (prima usciva con 200)
         if isinstance(risultato, dict) and str(risultato.get("codice") or "").startswith("foto_"):
-            return jsonify(risultato), 400
+            # terzo giro: decodifiche occupate oltre l'attesa massima = 503 «riprova tra poco», non 400
+            from preparazione_foto import CODICE_OCCUPATO
+            return jsonify(risultato), (503 if risultato["codice"] == "foto_" + CODICE_OCCUPATO else 400)
         return jsonify(risultato)
     except Exception as e:
         import traceback
@@ -6739,6 +6742,7 @@ def chat_multimodale():
     # Revisione interna #879, secondo giro (P1): corpo controllato dall'intestazione PRIMA di leggerlo; audio e foto
     # letti al massimo fino ai loro tetti; una foto non valida = errore onesto (prima si scartava in silenzio).
     from preparazione_foto import FotoNonValida, MAX_CORPO_PIU_FILE, corpo_troppo_grande, leggi_file_limitato
+    from werkzeug.exceptions import HTTPException
     _lang_mm = request.args.get("lang", "it")
     _lang_mm = _lang_mm if _lang_mm in ("it", "en", "es") else "it"
     if corpo_troppo_grande(MAX_CORPO_PIU_FILE):
@@ -6819,6 +6823,11 @@ def chat_multimodale():
             return jsonify({"errore": _d["codice"], **_d, "domanda_ricostruita": domanda,
                             "foto_lette": n_foto}), 503
         return jsonify({"risposta": risposta, "domanda_ricostruita": domanda, "foto_lette": n_foto})
+    except HTTPException:
+        # Terzo giro (P2-1 della verifica finale): un corpo chunked oltre MAX_CORPO_PIU_FILE si ferma durante la
+        # lettura di request.form/files con 413 (RequestEntityTooLarge): errore dell'UTENTE, va al gestore 413 di
+        # app.py (JSON nella lingua, come le altre 5 rotte), non al 500 con registro errori e Sentry.
+        raise
     except Exception as e:
         return jsonify({"errore":_testo_errore(e)}), 500
 

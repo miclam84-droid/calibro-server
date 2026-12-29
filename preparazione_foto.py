@@ -20,7 +20,10 @@ Una foto che non ha bisogno di nulla (formato ammesso, orientamento normale, lat
 con i suoi byte originali, senza ricompressione."""
 import io
 import math
+import re
+import struct
 import threading
+import time
 import warnings
 
 from PIL import Image, ImageFile, ImageOps, UnidentifiedImageError
@@ -52,11 +55,35 @@ MAX_CORPO_PIU_FILE = 50 * 1024 * 1024
 #   per un PNG RGBA di 16 Mpx. Le schermate dei telefoni sono 3-4 Mpx.
 MAX_PIXEL_FOTO = 30_000_000
 MAX_PIXEL_NON_JPEG = 16_000_000
-# Al massimo PREPARAZIONI_SIMULTANEE decodifiche per processo (gunicorn: 8 thread per processo): il picco di memoria
-# resta ~PREPARAZIONI_SIMULTANEE × (MAX_PIXEL_NON_JPEG × 4 byte) anche con molte foto insieme. Le altre aspettano (una
-# preparazione dura meno di un secondo o due).
+# Al massimo PREPARAZIONI_SIMULTANEE decodifiche per processo (gunicorn: 8 thread per processo); le altre aspettano.
+# MEMORIA MISURATA (verifica finale #879, gunicorn gthread vero 2×8, 16 WebP lossless 16 Mpx RGBA inviate insieme):
+# picco ~1,1 GB per processo, poi resta 0,6-0,9 GB (memoria che l'allocatore trattiene fra un thread e l'altro).
+# Limitata e non cresce con il numero di richieste, ma NON è il «~2 × 64 MB» dei soli pixel: va dichiarata così.
 PREPARAZIONI_SIMULTANEE = 2
 _PREPARAZIONI = threading.BoundedSemaphore(PREPARAZIONI_SIMULTANEE)
+# Terzo giro (P1 della verifica finale, TEMPO di CPU): la memoria era limitata, il tempo no (JPEG progressivo da
+# 30 Mpx con 50 000 scansioni duplicate da 20 byte: 1 MB → 41 s di CPU, 5 MB → 168 s). Tre tetti, scelte dello
+# sviluppo dichiarate:
+# - ATTESA_MAX_PREPARAZIONE: chi trova le decodifiche occupate aspetta al massimo 20 s, poi 503 onesto «troppe foto in
+#   elaborazione, riprova tra poco» (la foto non conta nel limite giornaliero). Prima la coda era senza fine.
+# - MAX_SCANSIONI_JPEG / MAX_SEGMENTI_JPEG: i marcatori di un JPEG si contano PRIMA di decodificare (nessun pixel,
+#   una ricerca per segmento). Un JPEG progressivo comune ha 6-10 scansioni (libjpeg/Pillow: 10 a colori) e una
+#   ventina di segmenti; oltre 64 scansioni o 1000 segmenti → 400 onesto «foto non supportata». Misurato: 30 Mpx
+#   progressivo con 64 scansioni (54 duplicate) 0,25 s; il JPEG rumoroso da 13 MB, 10 scansioni, 0,7 s.
+# - TEMPO_MAX_DECODIFICA: difesa in profondità, 10 s dall'inizio della decodifica. Pillow decodifica in C senza
+#   punti di interruzione: il tempo si controlla a ogni blocco che Pillow legge dal file (64 KiB alla volta per JPEG,
+#   PNG, GIF, BMP), quindi lo sforamento massimo è il costo di un blocco. WebP e TIFF si decodificano in una sola
+#   chiamata C: per loro il tempo lo limitano solo il tetto in pixel e il peso del file (dichiarato).
+ATTESA_MAX_PREPARAZIONE = 20
+MAX_SCANSIONI_JPEG = 64
+MAX_SEGMENTI_JPEG = 1000
+TEMPO_MAX_DECODIFICA = 10.0
+CODICE_OCCUPATO = "occupato"
+# prossimo marcatore vero di un JPEG: 0xFF seguito da un byte che non sia 0x00 (byte di riempimento dei dati
+# compressi), RST0-RST7 (dentro i dati compressi) o un altro 0xFF (riempimento fra segmenti). Come next_marker di libjpeg.
+_MARCATORE_JPEG = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
+_occupato = {"n": 0, "ultimo_log": 0.0}
+_occupato_lock = threading.Lock()
 
 # Difesa in profondità per QUALSIASI apertura con Pillow nel processo (oggi solo qui): oltre MAX_PIXEL_FOTO Pillow
 # avvisa, oltre il doppio rifiuta già all'apertura (DecompressionBombError). E un file troncato non si «completa» mai
@@ -81,17 +108,26 @@ MESSAGGI = {
     "troppo_grande": {"it": "La foto è troppo grande: usane una più piccola, in JPEG o PNG.",
                       "en": "The photo is too large: use a smaller one, in JPEG or PNG.",
                       "es": "La foto es demasiado grande: usa una más pequeña, en JPEG o PNG."},
+    "non_supportata": {"it": "Questa foto non è supportata: riprova con un'altra foto in JPEG o PNG.",
+                       "en": "This photo is not supported: try again with another photo in JPEG or PNG.",
+                       "es": "Esta foto no es compatible: inténtalo con otra foto en JPEG o PNG."},
+    CODICE_OCCUPATO: {"it": "Troppe foto in elaborazione in questo momento: riprova tra poco.",
+                      "en": "Too many photos are being processed right now: try again shortly.",
+                      "es": "Hay demasiadas fotos en proceso en este momento: inténtalo de nuevo en un momento."},
 }
 
 
 class FotoNonValida(ValueError):
     """Errore dell'UTENTE (foto vuota, non immagine, formato non supportato, troppo grande): niente avviso al
-    titolare, niente Sentry. `codice` è una chiave di MESSAGGI."""
+    titolare, niente Sentry. `codice` è una chiave di MESSAGGI. Terzo giro: `stato` impone lo stato HTTP (503 per
+    CODICE_OCCUPATO, «troppe foto in elaborazione»: non è colpa dell'utente, ma nemmeno un guasto da segnalare a ogni
+    caso)."""
 
-    def __init__(self, codice, peso=False):
+    def __init__(self, codice, peso=False, stato=None):
         super().__init__(codice)
         self.codice = codice
         self.peso = peso               # True: il FILE (o il corpo della richiesta) pesa troppo → 413, non 400
+        self.stato = stato             # None: 400 (413 se peso)
 
     def messaggio(self, lang="it"):
         m = MESSAGGI.get(self.codice, MESSAGGI["non_immagine"])
@@ -115,11 +151,77 @@ def _salva(img, formato, **k):
 
 
 def controlla_byte(dati):
-    """Controlli che non decodificano nulla (si fanno PRIMA del limite giornaliero): vuota o troppo pesante."""
+    """Controlli che non decodificano nulla (si fanno PRIMA del limite giornaliero): vuota, troppo pesante, JPEG con
+    troppe scansioni o troppi segmenti (terzo giro)."""
     if not dati:
         raise FotoNonValida("vuota")
     if len(dati) > MAX_BYTE_CARICATI:
         raise FotoNonValida("troppo_grande", peso=True)
+    if dati[:2] == b"\xff\xd8":
+        controlla_struttura_jpeg(dati)
+
+
+def controlla_struttura_jpeg(dati):
+    """Terzo giro (P1, tempo di CPU): scorre i marcatori di un JPEG (SOI … EOI) SENZA decodificare e conta le
+    scansioni (SOS) e i segmenti. Ogni scansione di un JPEG progressivo ripassa i coefficienti dell'immagine intera:
+    oltre MAX_SCANSIONI_JPEG scansioni o MAX_SEGMENTI_JPEG segmenti → FotoNonValida("non_supportata") (400).
+    Come libjpeg: i byte estranei fra un segmento e l'altro si saltano fino al prossimo marcatore, i dati compressi
+    dopo un SOS si attraversano con una ricerca sola (0xFF00 e RST0-7 non sono marcatori), un segmento con lunghezza
+    si salta per la sua lunghezza. Ci si ferma al primo EOI (l'immagine che si decodifica; in un MPO le altre stanno
+    dopo) o alla fine dei byte. Costo: al più MAX_SEGMENTI_JPEG ricerche in C sui byte, nessun pixel."""
+    pos, scansioni, segmenti, n = 2, 0, 0, len(dati)
+    while True:
+        m = _MARCATORE_JPEG.search(dati, pos)
+        if m is None:
+            return
+        segmenti += 1
+        if segmenti > MAX_SEGMENTI_JPEG:
+            raise FotoNonValida("non_supportata")
+        marcatore = dati[m.end() - 1]
+        if marcatore == 0xD9:                                  # EOI
+            return
+        if marcatore in (0x01, 0xD8):                          # TEM, SOI: senza lunghezza
+            pos = m.end()
+            continue
+        if m.end() + 2 > n:
+            return
+        lunghezza = struct.unpack(">H", dati[m.end():m.end() + 2])[0]
+        if marcatore == 0xDA:                                  # SOS
+            scansioni += 1
+            if scansioni > MAX_SCANSIONI_JPEG:
+                raise FotoNonValida("non_supportata")
+        pos = m.end() + max(lunghezza, 2)
+
+
+class _TempoScaduto(Exception):
+    """La decodifica ha superato TEMPO_MAX_DECODIFICA (controllato a ogni blocco letto da Pillow)."""
+
+
+class _LettoreATempo(io.BytesIO):
+    """I byte della foto per Pillow: ogni lettura (Pillow legge il file a blocchi durante l'apertura e la
+    decodifica) controlla l'orologio e oltre la scadenza interrompe con _TempoScaduto."""
+
+    def __init__(self, dati, scadenza):
+        super().__init__(dati)
+        self._scadenza = scadenza
+
+    def read(self, *a):
+        if time.monotonic() > self._scadenza:
+            raise _TempoScaduto()
+        return super().read(*a)
+
+
+def _segna_occupato():
+    """Semaforo pieno oltre ATTESA_MAX_PREPARAZIONE: nessun avviso al titolare per ogni caso; nel log al più una riga
+    al minuto per processo, col conteggio dall'avvio (segnale aggregato)."""
+    with _occupato_lock:
+        _occupato["n"] += 1
+        ora = time.monotonic()
+        if ora - _occupato["ultimo_log"] < 60:
+            return
+        _occupato["ultimo_log"] = ora
+        n = _occupato["n"]
+    print(f"[FOTO] decodifiche occupate oltre {ATTESA_MAX_PREPARAZIONE} s: 503 (totale dall'avvio: {n})", flush=True)
 
 
 def leggi_file_limitato(file_caricato, massimo=MAX_BYTE_CARICATI):
@@ -145,17 +247,31 @@ def prepara_foto(dati):
     """(byte, media_type) pronti per il blocco «image» dell'API Anthropic, o FotoNonValida.
     Revisione interna #879, secondo giro (P1): dimensioni lette dall'INTESTAZIONE e controllate prima di decodificare
     (MAX_PIXEL_FOTO, MAX_PIXEL_NON_JPEG); JPEG decodificato già ridotto (draft); riduzione prima della rotazione EXIF; al massimo
-    PREPARAZIONI_SIMULTANEE decodifiche per processo."""
+    PREPARAZIONI_SIMULTANEE decodifiche per processo.
+    Terzo giro (P1, tempo di CPU): struttura del JPEG controllata prima (controlla_byte); attesa del semaforo al
+    massimo ATTESA_MAX_PREPARAZIONE secondi (poi FotoNonValida(CODICE_OCCUPATO, stato=503)); decodifica interrotta
+    oltre TEMPO_MAX_DECODIFICA (FotoNonValida("non_supportata"))."""
     controlla_byte(dati)
-    with _PREPARAZIONI:
+    if not _PREPARAZIONI.acquire(timeout=ATTESA_MAX_PREPARAZIONE):
+        _segna_occupato()
+        raise FotoNonValida(CODICE_OCCUPATO, stato=503)
+    try:
         return _prepara(dati)
+    finally:
+        _PREPARAZIONI.release()
 
 
 def _prepara(dati):
+    scadenza = time.monotonic() + TEMPO_MAX_DECODIFICA
+
+    def apri():
+        return Image.open(_LettoreATempo(dati, scadenza), formats=FORMATI_APERTI)
     try:
-        img = Image.open(io.BytesIO(dati), formats=FORMATI_APERTI)    # solo l'intestazione, niente pixel
+        img = apri()    # solo l'intestazione, niente pixel
         formato = img.format
         larg, alt = img.size
+    except _TempoScaduto:
+        raise FotoNonValida("non_supportata")
     except Image.DecompressionBombError:
         raise FotoNonValida("troppo_grande")
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
@@ -172,8 +288,10 @@ def _prepara(dati):
         # dati di un JPEG; load() completo (LOAD_TRUNCATED_IMAGES=False) trova il file troncato o danneggiato.
         # Piccola per costruzione (lato ≤ LATO_LUNGO_MAX): la decodifica intera costa al massimo ~10 MB.
         try:
-            Image.open(io.BytesIO(dati), formats=FORMATI_APERTI).verify()   # verify() vuole un'immagine nuova
-            Image.open(io.BytesIO(dati), formats=FORMATI_APERTI).load()
+            apri().verify()   # verify() vuole un'immagine nuova
+            apri().load()
+        except _TempoScaduto:
+            raise FotoNonValida("non_supportata")
         except Exception:
             raise FotoNonValida("non_immagine")
         return dati, FORMATI_API[formato]
@@ -186,6 +304,8 @@ def _prepara(dati):
         img.load()
         img.thumbnail((LATO_LUNGO_MAX, LATO_LUNGO_MAX), Image.LANCZOS)       # riduci PRIMA di ruotare
         img = ImageOps.exif_transpose(img)
+    except _TempoScaduto:
+        raise FotoNonValida("non_supportata")
     except Image.DecompressionBombError:
         raise FotoNonValida("troppo_grande")
     except Exception:
