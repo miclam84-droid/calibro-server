@@ -347,7 +347,8 @@ def _info_non_analizzate(voci, lingua):
 #     nessun bollino (dal nome si deduce cosa c'è, non cosa manca). Un allergene della voce
 #     (anche dichiarato a mano) spegne il bollino che lo contraddice.
 _CAMPI_ANALISI = ("allergeni_nomi", "allergeni_warning", "allergeni_da_verificare",
-                  "allergeni_fonte", "allergeni_impronta", "allergeni_stato", "dieta")
+                  "allergeni_fonte", "allergeni_impronta", "allergeni_stato", "dieta",
+                  "allergeni_conferma")   # la conferma la scrive solo la rotta di conferma
 _DIETA_NESSUNA = {"vegano": False, "vegetariano": False, "senza_glutine": False,
                   "senza_lattosio": False}
 _ALLERGENI_ANIMALI = {2, 3, 4, 7, 14}     # crostacei, uova, pesce, latte, molluschi
@@ -425,11 +426,13 @@ def _analizza_voci_allergeni(voci, lingua, salvate=None):
     """Analizza IN PLACE le voci (dict) per /crea e /salva. `salvate` = voci già nel menu (solo
     /salva). Ritorna i nomi delle voci con allergeni dichiarati a mano non riportati perché il
     piatto è cambiato (da riconfermare)."""
-    manuali, vecchie, nomi_manuali = {}, {}, set()
+    manuali, vecchie, nomi_manuali, conferme = {}, {}, set(), {}
     for s in salvate or []:
         if not isinstance(s, dict):
             continue
         imp = _impronta_voce(s)     # ricalcolata, non quella scritta: vale anche per i dati di prima
+        if conferma_valida(s):      # PR onesta-utente: la conferma resta solo se il piatto è identico
+            conferme.setdefault(imp, s["allergeni_conferma"])
         if s.get("allergeni_fonte") == "ristoratore" and s.get("allergeni"):
             manuali.setdefault(imp, list(s["allergeni"]))
             nomi_manuali.add(_testo_norm(s.get("nome")))
@@ -529,7 +532,130 @@ def _analizza_voci_allergeni(voci, lingua, salvate=None):
             if 7 in presenti:
                 d["senza_lattosio"] = False
             v["dieta"] = d
+        # CONFERMA (PR onesta-utente): si riporta solo se il piatto e il risultato dell'analisi
+        # sono identici a quelli confermati; altrimenti il ristoratore deve confermare di nuovo.
+        _c = conferme.get(imp)
+        if _c is not None:
+            v["allergeni_conferma"] = _c
+            if not conferma_valida(v):
+                v.pop("allergeni_conferma", None)
     return da_riconfermare
+
+
+# ── CONFERMA DEL RISTORATORE (PR onesta-utente, audit FE-02/FE-03, 27/12) ──────────────────
+# Gli allergeni e i bollini dedotti dall'app sono PROPOSTE (ALL-1). Sulla carta pubblica (e sul
+# PDF) compaiono come dichiarati solo dopo che il ristoratore ha confermato quel piatto, con il
+# pulsante «Confermo» nell'editor (POST /v1/menu/<mid>/allergeni/conferma). La responsabilità
+# dell'informazione è dell'operatore (D.Lgs 231/2017, art. 19).
+# La conferma sta DENTRO la voce (colonna voci, JSONB già esistente): nessuna colonna nuova,
+# nessuna migrazione. Registra chi (il proprietario del menu), quando (UTC) e la FIRMA di ciò che
+# è stato confermato: impronta del piatto, stato, allergeni certi, possibili e bollini.
+# Fail-safe: conferma assente, malformata o diversa dal piatto di adesso = nessuna dichiarazione,
+# e la carta dice «allergeni in verifica: chiedere al personale», senza bollini.
+_STATI_CONFERMABILI = ("analizzata", "dedotta_dal_nome", "dichiarata")
+
+
+def _ids_possibili(v):
+    try:
+        return sorted({int(p["id"]) for p in v.get("allergeni_da_verificare") or []
+                       if isinstance(p, dict) and p.get("id") is not None})
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
+def _firma_allergeni(v):
+    """Ciò che il ristoratore conferma. Se cambia anche una sola parte, la conferma decade."""
+    dieta = v.get("dieta") if isinstance(v.get("dieta"), dict) else {}
+    return {"impronta": _impronta_voce(v), "stato": v.get("allergeni_stato"),
+            "allergeni": _ids_allergeni(v.get("allergeni")),
+            "possibili": _ids_possibili(v),
+            "dieta": {k: bool(dieta.get(k)) for k in sorted(_DIETA_NESSUNA)}}
+
+
+def voce_confermabile(v):
+    """Si conferma solo un piatto che l'analisi ha davvero esaminato (o con allergeni scritti a
+    mano). Una voce «non analizzata» no: zero allergeni trovati non è «nessun allergene» (ALL-2);
+    per lei servono ingredienti o allergeni scritti a mano."""
+    return (isinstance(v, dict) and v.get("allergeni_stato") in _STATI_CONFERMABILI
+            and v.get("allergeni_fonte") in ("dedotti", "ristoratore")
+            and _ids_allergeni(v.get("allergeni")) is not None
+            and _ids_possibili(v) is not None)
+
+
+def conferma_valida(v):
+    """True solo se il ristoratore ha confermato QUESTO piatto così com'è adesso."""
+    try:
+        c = v.get("allergeni_conferma") if isinstance(v, dict) else None
+        if not isinstance(c, dict) or not c.get("da") or not c.get("il"):
+            return False
+        return voce_confermabile(v) and c.get("firma") == _firma_allergeni(v)
+    except Exception:
+        _log.warning("conferma allergeni illeggibile: trattata come assente", exc_info=True)
+        return False
+
+
+# campi che sulla carta pubblica valgono come dichiarazione: senza conferma non escono
+_CAMPI_DICHIARAZIONE = ("allergeni", "allergeni_nomi", "allergeni_da_verificare", "dieta",
+                        "allergeni_warning")
+
+
+def voci_per_il_pubblico(voci):
+    """Le voci come le vede il CLIENTE (carta /carta/<mid>, /render, PDF). Unico punto di
+    passaggio: una voce senza conferma valida perde allergeni, possibili e bollini. Se era stata
+    analizzata (o scritta a mano) prende `allergeni_in_verifica` («allergeni in verifica: chiedere
+    al personale»); se non era analizzata (menu di prima del 19/12, dati insufficienti) tiene il
+    segno già approvato «allergeni non analizzati», che non si può confermare (ALL-2).
+    Le voci originali non si modificano."""
+    from routes.menu_grafica import voce_non_analizzata
+    out = []
+    for v in voci or []:
+        if not isinstance(v, dict):
+            continue
+        if conferma_valida(v):
+            out.append(v)
+            continue
+        w = {k: x for k, x in v.items() if k not in _CAMPI_DICHIARAZIONE}
+        if not (voce_non_analizzata(v) or v.get("allergeni_stato") == "non_analizzata"):
+            w["allergeni_in_verifica"] = True
+        out.append(w)
+    return out
+
+
+def _nomi_allergeni(ids, lingua):
+    try:
+        from routes.allergeni import ALLERGENI_UE
+        m = {a["id"]: a for a in ALLERGENI_UE}
+    except Exception:
+        _log.error("nomi allergeni non disponibili", exc_info=True)
+        m = {}
+    return [{"id": i, "nome": (m[i][lingua] if i in m else str(i))} for i in ids or []]
+
+
+def stato_allergeni_voci(voci, lingua):
+    """Per l'editor del ristoratore: per ogni voce gli allergeni dedotti (certi, possibili, da
+    verificare), i bollini proposti e lo stato della conferma. Non va mai al cliente."""
+    lingua = lingua if lingua in ("it", "en", "es") else "it"
+    out = []
+    for i, v in enumerate(voci or []):
+        if not isinstance(v, dict):
+            continue
+        valida = conferma_valida(v)
+        c = v.get("allergeni_conferma") if valida else None
+        out.append({
+            "indice": i, "nome": str(v.get("nome") or ""),
+            "stato": v.get("allergeni_stato") or "non_analizzata",
+            "fonte": v.get("allergeni_fonte"),
+            "certi": _nomi_allergeni(_ids_allergeni(v.get("allergeni")) or [], lingua),
+            "possibili": [{"id": p.get("id"), "nome": p.get("nome"), "motivo": p.get("motivo")}
+                          for p in v.get("allergeni_da_verificare") or [] if isinstance(p, dict)],
+            "avvertenza": str(v.get("allergeni_warning") or ""),   # testo dell'analisi
+            "dieta": {k: bool((v.get("dieta") or {}).get(k)) for k in sorted(_DIETA_NESSUNA)},
+            "impronta": v.get("allergeni_impronta") or "",
+            "confermabile": voce_confermabile(v),
+            "confermata": valida,
+            "confermata_il": (c or {}).get("il"),
+        })
+    return out
 
 
 AVVISO_MANUALI_DA_RICONFERMARE = {
@@ -593,6 +719,8 @@ def menu_crea():
         out = {"id": mid, "titolo": titolo, "voci": len(voci),
                "tipo_menu": tipo_menu, "tema_grafico": tema}
         out.update(_info_non_analizzate(voci, _lingua_all))
+        if isinstance(voci, list):
+            out["allergeni_voci"] = stato_allergeni_voci(voci, _lingua_all)   # PR onesta-utente
         return jsonify(out)
     except Exception as e:
         c.rollback()
@@ -628,6 +756,7 @@ def menu_get(mid):
         if _menu_di_prima(voci):     # non per le voci che questa versione ha segnato «non analizzate»
             out["avviso_allergeni"] = AVVISO_MENU_PREESISTENTE.get(r[3], AVVISO_MENU_PREESISTENTE["it"])
         out.update(_info_non_analizzate(voci, r[3]))
+        out["allergeni_voci"] = stato_allergeni_voci(voci, r[3])   # PR onesta-utente
         return jsonify(out)
     finally:
         _release(c)
@@ -644,15 +773,22 @@ def menu_salva(mid):
     negato = _nega_se_non_proprietario(mid, chi)
     if negato is not None:
         return negato
-    body = request.get_json(force=True, silent=True) or {}
+    body = _corpo_oggetto()
+    if body is None:
+        return _risposta_corpo_non_valido()
     c = _conn(); cur = c.cursor()
     try:
         da_riconfermare = []
         _lingua_s = body.get("lingua")
         if isinstance(body.get("voci"), list):
             # RICALCOLO LATO SERVER (revisore 19/12): stessa analisi di /crea, sugli ingredienti
-            # che arrivano adesso; il menu salvato serve solo per le dichiarazioni a mano.
-            cur.execute("SELECT lingua, voci FROM menu WHERE id=%s", (mid,))
+            # che arrivano adesso; il menu salvato serve per le dichiarazioni a mano e le conferme.
+            # FOR UPDATE (revisione interna #870, P2): la riga resta bloccata fino al commit, così
+            # una conferma o una revoca concorrente non si perde (prima: lettura senza lock, e una
+            # revoca committata fra questa lettura e l'UPDATE veniva sovrascritta dalla conferma
+            # vecchia). Stesso filtro sul proprietario dell'UPDATE.
+            cur.execute("SELECT lingua, voci FROM menu WHERE id=%s AND proprietario=%s FOR UPDATE",
+                        (mid, chi))
             _rs = cur.fetchone()
             _salvate = (_rs[1] if _rs and isinstance(_rs[1], list)
                         else (json.loads(_rs[1]) if _rs and _rs[1] else []))
@@ -679,6 +815,7 @@ def menu_salva(mid):
         if isinstance(body.get("voci"), list):
             # voci rimaste senza analisi: il ristoratore deve saperlo (revisore 19/12, quarto giro)
             out.update(_info_non_analizzate(body["voci"], _lingua_s))
+            out["allergeni_voci"] = stato_allergeni_voci(body["voci"], _lingua_s)   # PR onesta-utente
             out["voci_manuali_da_riconfermare"] = da_riconfermare
             if da_riconfermare:
                 out["avviso_voci_manuali_da_riconfermare"] = AVVISO_MANUALI_DA_RICONFERMARE[
@@ -689,6 +826,187 @@ def menu_salva(mid):
         c.rollback()
         if _colonna_mancante(e):
             return _risposta_503()
+        return jsonify({"errore": _testo_errore(e)}), 500
+    finally:
+        _release(c)
+
+
+_ERR_CORPO = {"it": "Richiesta non valida: il corpo deve essere un oggetto JSON.",
+              "en": "Invalid request: the body must be a JSON object.",
+              "es": "Solicitud no válida: el cuerpo debe ser un objeto JSON."}
+
+
+def _corpo_oggetto():
+    """Revisione interna #870 (P2, SEC-11): il corpo JSON delle rotte che scrivono deve essere un
+    oggetto. Lista, stringa, numero, null o testo non JSON = None, e la rotta risponde 400 (prima
+    `[1,2]` dava 500 per un AttributeError fuori dal try)."""
+    body = request.get_json(force=True, silent=True)
+    return body if isinstance(body, dict) else None
+
+
+def _risposta_corpo_non_valido():
+    lingua = request.args.get("lang")
+    lingua = lingua if lingua in _ERR_CORPO else "it"
+    return jsonify({"errore": _ERR_CORPO[lingua], "codice": "dati_non_validi"}), 400
+
+
+def _impronta_chi(chi):
+    """Chi ha confermato, come si salva in `allergeni_conferma.da` (revisione interna #870, P3).
+    Per l'anonimo il proprietario è «d:<uuid del dispositivo>», e quell'uuid è la sua credenziale:
+    nel JSON della voce va solo un'impronta (SHA-256, 16 cifre esadecimali), che basta a dire che
+    la conferma viene da quel dispositivo senza conservarne il valore. L'id dell'account («u:<id>»)
+    non è una credenziale e resta com'è."""
+    chi = str(chi or "")
+    if chi.startswith("d:"):
+        return "d:sha256:" + hashlib.sha256(chi.encode("utf-8")).hexdigest()[:16]
+    return chi
+
+
+_CHIAVI_MOSTRATO = ("allergeni", "possibili", "dieta")
+
+
+def _firma_mostrata(m):
+    """Ciò che l'editor ha MOSTRATO al ristoratore per il piatto che conferma (revisione interna
+    #870, P1): {allergeni: [id certi], possibili: [id], dieta: {vegano, vegetariano, senza_glutine,
+    senza_lattosio: bool}}. Ritorna la forma normalizzata (id ordinati e senza doppioni), oppure
+    None se manca o è malformata. Niente coercizioni: «1» non è 1, 1 non è True."""
+    if not isinstance(m, dict) or set(m) != set(_CHIAVI_MOSTRATO):
+        return None
+    out = {}
+    for k in ("allergeni", "possibili"):
+        lista = m.get(k)
+        if not isinstance(lista, list) or len(lista) > 64:
+            return None
+        if any(isinstance(x, bool) or not isinstance(x, int) or abs(x) > 10**6 for x in lista):
+            return None
+        out[k] = sorted(set(lista))
+    d = m.get("dieta")
+    if (not isinstance(d, dict) or set(d) != set(_DIETA_NESSUNA)
+            or any(not isinstance(x, bool) for x in d.values())):
+        return None
+    out["dieta"] = {k: d[k] for k in sorted(_DIETA_NESSUNA)}
+    return out
+
+
+def _parte_mostrabile(firma):
+    """Dalla firma del server, le parti che l'editor mostra (stesso formato di _firma_mostrata)."""
+    return {k: firma.get(k) for k in _CHIAVI_MOSTRATO}
+
+
+_ERR_CONFERMA = {
+    "dati": {"it": "Richiesta non valida: servono il numero della voce, la sua impronta e, per "
+                   "confermare, gli allergeni e i bollini mostrati.",
+             "en": "Invalid request: the item number, its fingerprint and, to confirm, the allergens "
+                   "and labels shown are needed.",
+             "es": "Solicitud no válida: hacen falta el número del elemento, su huella y, para "
+                   "confirmar, los alérgenos y distintivos mostrados."},
+    "mostrato_diverso": {
+        "it": "Gli allergeni o i bollini di questo piatto sono cambiati da quando li hai visti (forse "
+              "da un'altra scheda o da un altro dispositivo): la conferma NON è stata salvata. Qui "
+              "sotto trovi lo stato aggiornato: ricontrollalo e conferma di nuovo.",
+        "en": "This dish's allergens or labels changed since you saw them (perhaps from another tab "
+              "or device): the confirmation was NOT saved. The updated state is shown below: check "
+              "it and confirm again.",
+        "es": "Los alérgenos o los distintivos de este plato han cambiado desde que los viste (quizá "
+              "desde otra pestaña u otro dispositivo): la confirmación NO se ha guardado. Abajo "
+              "tienes el estado actualizado: revísalo y vuelve a confirmar."},
+    "cambiata": {"it": "Questo piatto è cambiato dopo l'ultimo salvataggio: salva di nuovo la carta e "
+                       "ricontrolla gli allergeni prima di confermare.",
+                 "en": "This dish changed after the last save: save the menu again and check the "
+                       "allergens again before confirming.",
+                 "es": "Este plato ha cambiado desde el último guardado: vuelve a guardar la carta y "
+                       "revisa los alérgenos antes de confirmar."},
+    "non_confermabile": {"it": "Gli allergeni di questo piatto non sono stati analizzati: scrivi gli "
+                               "ingredienti (o gli allergeni a mano) e salva di nuovo. Non si può "
+                               "confermare «nessun allergene» per un piatto non analizzato.",
+                         "en": "The allergens of this dish have not been analysed: add the ingredients "
+                               "(or the allergens by hand) and save again. You cannot confirm «no "
+                               "allergens» for a dish that has not been analysed.",
+                         "es": "Los alérgenos de este plato no se han analizado: escribe los "
+                               "ingredientes (o los alérgenos a mano) y vuelve a guardar. No se puede "
+                               "confirmar «ningún alérgeno» para un plato no analizado."},
+}
+
+
+@bp_menu.route("/v1/menu/<mid>/allergeni/conferma", methods=["POST"])
+def menu_conferma_allergeni(mid):
+    """Il ristoratore conferma (o ritira la conferma de) gli allergeni e i bollini di UN piatto.
+    Body: {indice: int, impronta: "sha256:…", conferma: true|false, lingua?}. Solo il proprietario
+    (a chiunque altro 404). Si salva chi (proprietario del menu) e quando (UTC), con la firma di
+    ciò che è stato confermato. 409 se il piatto è cambiato o non è stato analizzato."""
+    _ensure_menu_table()
+    chi, errore = _identita_menu()
+    if errore:
+        return errore
+    negato = _nega_se_non_proprietario(mid, chi)
+    if negato is not None:
+        return negato
+    body = _corpo_oggetto()
+    if body is None:
+        return _risposta_corpo_non_valido()
+    lingua = body.get("lingua") if body.get("lingua") in ("it", "en", "es") else "it"
+    indice, impronta = body.get("indice"), body.get("impronta")
+    conferma = body.get("conferma", True)
+    # P1 (revisione interna #870): per confermare il client manda ciò che l'editor ha MOSTRATO
+    # (allergeni certi, possibili, bollini). Il ritiro non lo richiede: togliere una conferma è
+    # sempre il lato prudente.
+    mostrato = _firma_mostrata(body.get("mostrato")) if conferma is True else None
+    if (isinstance(indice, bool) or not isinstance(indice, int) or indice < 0
+            or not isinstance(impronta, str) or not impronta or not isinstance(conferma, bool)
+            or (conferma and mostrato is None)):
+        return jsonify({"errore": _ERR_CONFERMA["dati"][lingua], "codice": "dati_non_validi"}), 400
+    c = _conn(); cur = c.cursor()
+    try:
+        # riga bloccata fino al commit: due conferme insieme non si sovrascrivono a vicenda
+        cur.execute("SELECT lingua, voci FROM menu WHERE id=%s AND proprietario=%s FOR UPDATE",
+                    (mid, chi))
+        r = cur.fetchone()
+        if not r:
+            c.rollback()
+            return jsonify({"errore": "menu non trovato"}), 404
+        voci = r[1] if isinstance(r[1], list) else (json.loads(r[1]) if r[1] else [])
+        if indice >= len(voci) or not isinstance(voci[indice], dict):
+            c.rollback()
+            return jsonify({"errore": _ERR_CONFERMA["dati"][lingua], "codice": "dati_non_validi"}), 400
+        v = voci[indice]
+        if conferma and not voce_confermabile(v):
+            c.rollback()
+            return jsonify({"errore": _ERR_CONFERMA["non_confermabile"][lingua],
+                            "codice": "non_confermabile"}), 409
+        if v.get("allergeni_impronta") != impronta or _impronta_voce(v) != impronta:
+            c.rollback()
+            return jsonify({"errore": _ERR_CONFERMA["cambiata"][lingua],
+                            "codice": "piatto_cambiato"}), 409
+        firma = _firma_allergeni(v)          # ricalcolata qui, sulla riga bloccata
+        if conferma and _parte_mostrabile(firma) != mostrato:
+            # stesso piatto, ma allergeni o bollini diversi da quelli che il ristoratore ha visto
+            # (allergeni a mano cambiati da un'altra scheda, motore diete cambiato): non si
+            # conferma alla cieca, niente si salva (ALL-1, UI-5)
+            c.rollback()
+            return jsonify({"errore": _ERR_CONFERMA["mostrato_diverso"][lingua],
+                            "codice": "allergeni_cambiati"}), 409
+        if conferma:
+            from datetime import datetime, timezone
+            v["allergeni_conferma"] = {
+                "da": _impronta_chi(chi),
+                "il": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+                "firma": firma,
+            }
+        else:
+            v.pop("allergeni_conferma", None)
+        cur.execute("UPDATE menu SET voci=%s::jsonb, aggiornato_il=NOW() WHERE id=%s AND proprietario=%s",
+                    (json.dumps(voci, ensure_ascii=False), mid, chi))
+        if getattr(cur, "rowcount", 1) == 0:
+            c.rollback()
+            return jsonify({"errore": "menu non trovato"}), 404
+        c.commit()
+        return jsonify({"ok": True, "id": mid,
+                        "allergeni_voci": stato_allergeni_voci(voci, lingua)})
+    except Exception as e:
+        c.rollback()
+        if _colonna_mancante(e):
+            return _risposta_503()
+        _log.error("conferma allergeni non salvata", exc_info=True)
         return jsonify({"errore": _testo_errore(e)}), 500
     finally:
         _release(c)
@@ -1025,9 +1343,12 @@ def menu_render(mid):
         if not r:
             return "<h1>Menu non trovato</h1>", 404
         titolo, locale, voci_raw, note = r[0], r[1], r[2], r[3]
-        voci = voci_raw if isinstance(voci_raw, list) else (json.loads(voci_raw) if voci_raw else [])
+        voci_salvate = voci_raw if isinstance(voci_raw, list) else (json.loads(voci_raw) if voci_raw else [])
     finally:
         _release(c)
+    # CARTA PUBBLICA (PR onesta-utente): il cliente vede come dichiarati solo gli allergeni e i
+    # bollini dei piatti confermati dal ristoratore; gli altri piatti «allergeni in verifica».
+    voci = voci_per_il_pubblico(voci_salvate)
 
     _tema_richiesto = request.args.get("template", "").strip()
     if not _tema_richiesto:
@@ -1140,8 +1461,10 @@ def menu_render(mid):
             legenda = []
 
     # GRAFICA DETERMINISTICA: layout disegnati a mano (routes/menu_grafica), non temi ricolorati.
-    from routes.menu_grafica import casi_avviso_allergeni, render_carta, valore_header_avviso
-    _casi = casi_avviso_allergeni(voci)
+    from routes.menu_grafica import (casi_avviso_allergeni, render_carta, valore_header_avviso,
+                                     voce_in_verifica)
+    # avvisi al cliente: calcolati sui piatti confermati (gli altri hanno già «in verifica»)
+    _casi = casi_avviso_allergeni([v for v in voci if not voce_in_verifica(v)])
     dati = {
         "titolo": titolo, "locale": locale, "note": note,
         "logo": logo_url, "footer": footer_custom,
@@ -1157,13 +1480,15 @@ def menu_render(mid):
         "avviso_preesistente": _casi["preesistente"],
         "avviso_informazioni_insufficienti": _casi["insufficienti"],
         "avviso_dedotte_dal_nome": _casi["dedotte"],
+        "avviso_in_verifica": any(voce_in_verifica(v) for v in voci),
         "segna_non_analizzate": True,
         "segna_dedotte_dal_nome": True,
     }
     html = render_carta(_tema_richiesto, dati)
     from flask import Response
     resp = Response(html, mimetype="text/html")
-    _valore_avviso = valore_header_avviso(_casi)
+    # header per le pagine del ristoratore: come prima, su tutte le voci salvate
+    _valore_avviso = valore_header_avviso(casi_avviso_allergeni(voci_salvate))
     if _valore_avviso:
         resp.headers[_HEADER_AVVISO] = _valore_avviso
     return resp
@@ -1351,9 +1676,11 @@ def menu_pdf(mid):
         if not r:
             return jsonify({"errore": "menu non trovato"}), 404
         titolo, locale, voci_raw, note = r[0], r[1], r[2], r[3]
-        voci = voci_raw if isinstance(voci_raw, list) else (json.loads(voci_raw) if voci_raw else [])
+        voci_salvate = voci_raw if isinstance(voci_raw, list) else (json.loads(voci_raw) if voci_raw else [])
     finally:
         _release(c)
+    # il PDF va ai clienti come la carta: stesse regole (PR onesta-utente)
+    voci = voci_per_il_pubblico(voci_salvate)
 
     try:
         from reportlab.lib.pagesizes import A4
@@ -1464,7 +1791,8 @@ def menu_pdf(mid):
     # prima dei piatti, come sulla carta web; le voci non analizzate sono segnate una per una.
     from routes.menu_grafica import (AVVISO_CARTA_TESTI, casi_avviso_allergeni,
                                      testo_avviso_allergeni, valore_header_avviso,
-                                     voce_dedotta_dal_nome, voce_non_analizzata)
+                                     voce_dedotta_dal_nome, voce_in_verifica,
+                                     voce_non_analizzata)
     _lingua_avv = "it"
     try:
         _cl = _conn(); _clc = _cl.cursor()
@@ -1474,7 +1802,8 @@ def menu_pdf(mid):
     except Exception:
         _log.debug("menu %s: lingua non determinata, fallback 'it'", mid, exc_info=True)
     _t_avv = AVVISO_CARTA_TESTI[_lingua_avv]
-    _casi_avv = casi_avviso_allergeni(voci)       # revisore 19/12 notte: tre casi, come la carta
+    _casi_avv = casi_avviso_allergeni([v for v in voci if not voce_in_verifica(v)])  # come la carta
+    _casi_avv["in_verifica"] = any(voce_in_verifica(v) for v in voci)
     _testo_avv = testo_avviso_allergeni(_casi_avv, _lingua_avv)
     if _testo_avv:
         st_avv = ParagraphStyle("Avv", parent=styles["Normal"], fontName=font_body, fontSize=9,
@@ -1491,7 +1820,9 @@ def menu_pdf(mid):
         if _all:
             _allergeni_usati.update(_all)
             nome = nome + ' <font size="7" color="#888888">(' + ", ".join(str(a) for a in sorted(_all)) + ')</font>'
-        if voce_non_analizzata(v):
+        if voce_in_verifica(v):
+            nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno_in_verifica"]) + ')</i></font>'
+        elif voce_non_analizzata(v):
             nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno"]) + ')</i></font>'
         elif voce_dedotta_dal_nome(v):
             nome = nome + ' <font size="7" color="#666666"><i>(' + esc(_t_avv["segno_dedotta"]) + ')</i></font>'
@@ -1644,7 +1975,7 @@ def menu_pdf(mid):
     from flask import send_file
     _resp_pdf = send_file(buf, mimetype="application/pdf", as_attachment=True,
                           download_name=f"menu-{esc(titolo or mid)[:30].replace(' ','-')}.pdf")
-    _valore_avviso = valore_header_avviso(_casi_avv)
+    _valore_avviso = valore_header_avviso(casi_avviso_allergeni(voci_salvate))   # come /carta
     if _valore_avviso:
         _resp_pdf.headers[_HEADER_AVVISO] = _valore_avviso
     return _resp_pdf

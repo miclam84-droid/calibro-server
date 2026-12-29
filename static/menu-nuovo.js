@@ -474,6 +474,180 @@
     if (stato.mid && design3) {
       design3.classList.add("is-stale");
     }
+    // le conferme mostrate valgono per la carta salvata: dopo una modifica si risalva
+    if (confAll && !confAll.hidden) {
+      confAll.classList.add("is-stale");
+      var av = confAll.querySelector(".conf-stale");
+      if (av) av.hidden = false;
+    }
+  }
+
+  /* ─── CONFERMA DEGLI ALLERGENI (PR onesta-utente, audit FE-02/FE-03) ───
+     Gli allergeni e i bollini dedotti dall'app sono proposte. La carta pubblica li mostra come
+     dichiarati solo dopo che il ristoratore ha confermato quel piatto (D.Lgs 231/2017 art. 19:
+     la responsabilità dell'informazione è dell'operatore). Qui, piatto per piatto: allergeni
+     certi, possibili (da verificare), avvertenze, bollini proposti e il pulsante «Confermo». */
+  var confAll = null;
+  var NOMI_DIETA = {
+    vegano: { it: "vegano", en: "vegan", es: "vegano" },
+    vegetariano: { it: "vegetariano", en: "vegetarian", es: "vegetariano" },
+    senza_glutine: { it: "senza glutine", en: "gluten-free", es: "sin gluten" },
+    senza_lattosio: { it: "senza lattosio", en: "lactose-free", es: "sin lactosa" }
+  };
+  function dataBreve(iso) {
+    try { var d = new Date(iso); if (!isNaN(d.getTime())) return d.toLocaleString(lang() === "en" ? "en-GB" : (lang() === "es" ? "es-ES" : "it-IT"), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); } catch (e) {}
+    return String(iso || "");
+  }
+  function rigaConf(etichetta, testo, classe) {
+    var p = document.createElement("p");
+    p.className = "conf-riga" + (classe ? " " + classe : "");
+    var b = document.createElement("span"); b.className = "conf-lab"; b.textContent = etichetta;
+    p.appendChild(b);
+    p.appendChild(document.createTextNode(" " + testo));
+    return p;
+  }
+  function renderConferme(voci) {
+    if (!confAll) return;
+    confAll.classList.remove("is-stale");
+    confAll.innerHTML = "";
+    if (!Array.isArray(voci) || !voci.length) { confAll.hidden = true; return; }
+    var h = document.createElement("h3"); h.className = "conf-tit";
+    h.textContent = L({ it: "Allergeni da confermare", en: "Allergens to confirm", es: "Alérgenos por confirmar" });
+    confAll.appendChild(h);
+    var intro = document.createElement("p"); intro.className = "conf-intro";
+    intro.textContent = L({
+      it: "Questi allergeni li ha dedotti l'app dagli ingredienti: sono proposte, non certezze. L'informazione al cliente è responsabilità tua (D.Lgs 231/2017). Controlla ogni piatto e premi «Confermo»: solo allora la carta pubblica li mostra. Finché non confermi, il cliente legge «allergeni in verifica: chiedere al personale» e nessun bollino dieta.",
+      en: "These allergens were deduced by the app from the ingredients: they are proposals, not certainties. The information given to customers is your responsibility (Italian Legislative Decree 231/2017). Check each dish and press «I confirm»: only then does the public menu show them. Until you confirm, customers read «allergens being checked: ask the staff» and no diet labels.",
+      es: "Estos alérgenos los ha deducido la app de los ingredientes: son propuestas, no certezas. La información al cliente es responsabilidad tuya (D.Lgs 231/2017). Revisa cada plato y pulsa «Confirmo»: solo entonces la carta pública los muestra. Mientras no confirmes, el cliente lee «alérgenos en verificación: preguntar al personal» y ningún distintivo de dieta."
+    });
+    confAll.appendChild(intro);
+    var stale = document.createElement("p"); stale.className = "conf-stale"; stale.hidden = true;
+    stale.textContent = L({ it: "Hai modificato la carta: salvala di nuovo prima di confermare.", en: "You changed the menu: save it again before confirming.", es: "Has modificado la carta: guárdala de nuevo antes de confirmar." });
+    confAll.appendChild(stale);
+    var ul = document.createElement("ul"); ul.className = "conf-lista";
+    voci.forEach(function (v) {
+      var li = document.createElement("li");
+      li.className = "conf-voce" + (v.confermata ? " is-ok" : "");
+      var top = document.createElement("div"); top.className = "conf-top";
+      var nm = document.createElement("span"); nm.className = "conf-nome"; nm.textContent = v.nome || "—";
+      var st = document.createElement("span"); st.className = "conf-stato";
+      if (v.confermata) { st.className += " ok"; st.textContent = L({ it: "Confermato il ", en: "Confirmed on ", es: "Confirmado el " }) + dataBreve(v.confermata_il); }
+      else if (v.confermabile) { st.textContent = L({ it: "Da confermare", en: "To confirm", es: "Por confirmar" }); }
+      else { st.className += " no"; st.textContent = L({ it: "Non analizzato", en: "Not analysed", es: "No analizado" }); }
+      top.appendChild(nm); top.appendChild(st); li.appendChild(top);
+      if (v.confermabile || v.confermata) {
+        var certi = (v.certi || []).map(function (a) { return a.nome; });
+        li.appendChild(rigaConf(L({ it: "Certi:", en: "Certain:", es: "Seguros:" }),
+          certi.length ? certi.join(", ") : L({ it: "nessuno trovato negli ingredienti scritti (non è una garanzia di assenza)", en: "none found in the ingredients written (not a guarantee of absence)", es: "ninguno encontrado en los ingredientes escritos (no es una garantía de ausencia)" })));
+        if ((v.possibili || []).length) {
+          li.appendChild(rigaConf(L({ it: "Possibili, da verificare:", en: "Possible, to be checked:", es: "Posibles, por verificar:" }),
+            v.possibili.map(function (p) { return p.nome + (p.motivo ? " (" + p.motivo + ")" : ""); }).join("; "), "poss"));
+        }
+        if (v.avvertenza) li.appendChild(rigaConf(L({ it: "Attenzione:", en: "Note:", es: "Atención:" }), v.avvertenza, "poss"));
+        var bol = Object.keys(NOMI_DIETA).filter(function (k) { return v.dieta && v.dieta[k]; })
+          .filter(function (k) { return !(k === "vegetariano" && v.dieta.vegano); })
+          .map(function (k) { return L(NOMI_DIETA[k]); });
+        li.appendChild(rigaConf(L({ it: "Bollini proposti:", en: "Proposed labels:", es: "Distintivos propuestos:" }),
+          bol.length ? bol.join(" · ") : L({ it: "nessuno", en: "none", es: "ninguno" })));
+        if (v.fonte === "ristoratore") li.appendChild(rigaConf(L({ it: "Fonte:", en: "Source:", es: "Fuente:" }), L({ it: "allergeni scritti a mano da te", en: "allergens entered by hand by you", es: "alérgenos escritos a mano por ti" })));
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn btn--block conf-btn" + (v.confermata ? " btn--ghost" : "");
+        b.textContent = v.confermata
+          ? L({ it: "Ritira la conferma", en: "Withdraw confirmation", es: "Retirar la confirmación" })
+          : L({ it: "Confermo allergeni e bollini di questo piatto", en: "I confirm this dish's allergens and labels", es: "Confirmo alérgenos y distintivos de este plato" });
+        b.setAttribute("data-indice", String(v.indice));
+        b.addEventListener("click", function () { inviaConferma(v, !v.confermata, b, li); });
+        li.appendChild(b);
+      } else {
+        li.appendChild(rigaConf("", L({ it: "Non si può confermare: l'app non ha abbastanza dati. Scrivi gli ingredienti (o gli allergeni a mano) e salva di nuovo. Sulla carta il piatto resta segnato «allergeni non analizzati».", en: "It can't be confirmed: the app doesn't have enough data. Add the ingredients (or the allergens by hand) and save again. On the menu the dish stays marked «allergens not analysed».", es: "No se puede confirmar: la app no tiene datos suficientes. Escribe los ingredientes (o los alérgenos a mano) y vuelve a guardar. En la carta el plato sigue marcado «alérgenos no analizados»." }), "no"));
+      }
+      var err = document.createElement("p"); err.className = "conf-err"; err.hidden = true; err.setAttribute("role", "alert");
+      li.appendChild(err);
+      ul.appendChild(li);
+    });
+    confAll.appendChild(ul);
+    confAll.hidden = false;
+  }
+  /* Ciò che il pannello ha MOSTRATO per questo piatto (revisione interna #870, P1): allergeni
+     certi, possibili e bollini. Il server lo confronta con lo stato salvato adesso: se nel
+     frattempo sono cambiati (altra scheda, altro dispositivo) risponde 409 e non salva nulla. */
+  function firmaMostrata(v) {
+    var dieta = {};
+    Object.keys(NOMI_DIETA).forEach(function (k) { dieta[k] = !!(v.dieta && v.dieta[k]); });
+    return {
+      allergeni: (v.certi || []).map(function (a) { return a.id; }),
+      possibili: (v.possibili || []).map(function (p) { return p.id; }),
+      dieta: dieta
+    };
+  }
+  function avvisoConf(testo) {
+    if (!confAll) return;
+    var p = document.createElement("p");
+    p.className = "conf-err conf-err--alto"; p.setAttribute("role", "alert");
+    p.textContent = testo;
+    var intro = confAll.querySelector(".conf-intro");
+    if (intro && intro.nextSibling) confAll.insertBefore(p, intro.nextSibling);
+    else confAll.insertBefore(p, confAll.firstChild);
+  }
+  /* 409: lo stato mostrato non è più quello salvato. Si ricarica dal server e si mostra il nuovo
+     stato, con il motivo in alto; la conferma vecchia non è stata salvata. */
+  function ricaricaConferme(motivo) {
+    var eraStale = confAll.classList.contains("is-stale");
+    fetch("/v1/menu/" + encodeURIComponent(stato.mid), { headers: hdrId({ "Accept": "application/json" }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, body: d }; }); })
+      .then(function (res) {
+        if (res.ok && res.body && Array.isArray(res.body.allergeni_voci)) {
+          renderConferme(res.body.allergeni_voci);
+          if (eraStale) invalidaSalvataggio();
+          aggiornaAnteprimaSoft();
+        }
+        avvisoConf(motivo);
+      })
+      .catch(function () { avvisoConf(motivo); });
+  }
+  function inviaConferma(v, conferma, btn, li) {
+    if (!stato.mid || confAll.classList.contains("is-stale")) {
+      var e0 = li.querySelector(".conf-err");
+      if (e0) { e0.hidden = false; e0.textContent = L({ it: "Hai modificato la carta: salvala di nuovo prima di confermare.", en: "You changed the menu: save it again before confirming.", es: "Has modificado la carta: guárdala de nuevo antes de confirmar." }); }
+      return;
+    }
+    btn.disabled = true;
+    var orig = btn.textContent;
+    btn.textContent = L({ it: "Salvo…", en: "Saving…", es: "Guardando…" });
+    fetch("/v1/menu/" + encodeURIComponent(stato.mid) + "/allergeni/conferma", {
+      method: "POST",
+      headers: hdrId({ "Content-Type": "application/json", "Accept": "application/json" }),
+      body: JSON.stringify(conferma
+        ? { indice: v.indice, impronta: v.impronta, conferma: true, mostrato: firmaMostrata(v), lingua: lang() }
+        : { indice: v.indice, impronta: v.impronta, conferma: false, lingua: lang() })
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { status: r.status, body: d }; }); })
+      .then(function (res) {
+        var d = res.body || {};
+        if (res.status === 200 && d.ok && Array.isArray(d.allergeni_voci)) {
+          // «fatta» solo dopo la risposta del server (UI-5)
+          renderConferme(d.allergeni_voci);
+          aggiornaAnteprimaSoft();
+          return;
+        }
+        if (res.status === 409) {
+          // il piatto o i suoi allergeni sono cambiati: niente salvato, si mostra lo stato nuovo
+          ricaricaConferme((d && d.errore) ? String(d.errore) : L({ it: "Il piatto è cambiato: la conferma non è stata salvata. Ricontrolla lo stato aggiornato.", en: "The dish changed: the confirmation was not saved. Check the updated state.", es: "El plato ha cambiado: la confirmación no se ha guardado. Revisa el estado actualizado." }));
+          return;
+        }
+        btn.disabled = false; btn.textContent = orig;
+        var e = li.querySelector(".conf-err");
+        if (!e) return;
+        e.hidden = false;
+        if (sessioneScaduta(res.status, d)) e.innerHTML = htmlSessioneScaduta();
+        else e.textContent = (d && d.errore) ? String(d.errore) : L({ it: "Conferma non salvata (errore " + res.status + "). Riprova.", en: "Confirmation not saved (error " + res.status + "). Try again.", es: "Confirmación no guardada (error " + res.status + "). Inténtalo de nuevo." });
+      })
+      .catch(function () {
+        btn.disabled = false; btn.textContent = orig;
+        var e = li.querySelector(".conf-err");
+        if (e) { e.hidden = false; e.textContent = L({ it: "Conferma non salvata: il server non è raggiungibile ora.", en: "Confirmation not saved: the server is unreachable now.", es: "Confirmación no guardada: el servidor no está disponible ahora." }); }
+      });
   }
 
   /* ─── FETCH preparazioni profilate (funzione="composer") ─── */
@@ -616,7 +790,8 @@
             h += '<p class="esito-d">' + L({ it: "“%T” è salvata — %N voci. Allergeni non analizzati per: %V. Sulla carta e sul PDF queste voci sono segnate «allergeni non analizzati», con un avviso ai clienti. Per analizzarle, scrivi ingredienti o descrizione e salva di nuovo.", en: "“%T” is saved — %N items. Allergens not analysed for: %V. On the menu and the PDF these items are marked «allergens not analysed», with a notice for customers. To analyse them, add ingredients or a description and save again.", es: "“%T” está guardada — %N elementos. Alérgenos no analizados para: %V. En la carta y en el PDF estos elementos aparecen como «alérgenos no analizados», con un aviso para los clientes. Para analizarlos, escribe ingredientes o una descripción y vuelve a guardar." })
               .replace("%T", esc(titolo)).replace("%N", voci.length).replace("%V", esc(nonAn.join(", "))) + "</p>";
           } else {
-            h += '<p class="esito-d">' + L({ it: "“%T” è pronta — %N voci. Allergeni dedotti dal backend (Reg. UE 1169/2011).", en: "“%T” is ready — %N items. Allergens deduced by the backend (EU Reg. 1169/2011).", es: "“%T” está lista — %N elementos. Alérgenos deducidos por el backend (Reg. UE 1169/2011)." })
+            // PR onesta-utente: dedotti non vuol dire dichiarati; la conferma è qui sotto
+            h += '<p class="esito-d">' + L({ it: "“%T” è salvata — %N voci. Gli allergeni sono dedotti dall'app: confermali piatto per piatto qui sotto prima che compaiano sulla carta pubblica.", en: "“%T” is saved — %N items. The allergens are deduced by the app: confirm them dish by dish below before they appear on the public menu.", es: "“%T” está guardada — %N elementos. Los alérgenos los deduce la app: confírmalos plato por plato aquí abajo antes de que aparezcan en la carta pública." })
               .replace("%T", esc(titolo)).replace("%N", voci.length) + "</p>";
           }
           // allergeni dedotti dal SOLO nome (revisore 19/12 notte): deduzione limitata, non verifica
@@ -627,6 +802,7 @@
           }
           h += '<p class="esito-id">' + esc(stato.mid) + "</p>";
           mostraEsito(h, "ok");
+          renderConferme(d.allergeni_voci);
           apriDesign();
         } else {
           var msg;
@@ -1087,7 +1263,7 @@
     dispStato = $("disp-stato"); dispBox = $("disp");
     dispToggle = $("disp-toggle"); dispWrap = $("disp-wrap");
     vuoto = $("mio-vuoto"); lista = $("voci");
-    btnSalva = $("btn-salva"); salvaEsito = $("salva-esito");
+    btnSalva = $("btn-salva"); salvaEsito = $("salva-esito"); confAll = $("conf-all");
     design3 = $("design"); dsTemplate = $("ds-template"); dsAccent = $("ds-accent");
     dsVariante = $("ds-variante");
     dsFooter = $("ds-footer"); dsFont = $("ds-font");
