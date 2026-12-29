@@ -21,6 +21,7 @@ menu, ricette, cache delle traduzioni o registro costi.
 """
 import hashlib
 import json
+import sys
 import threading
 import time
 import urllib.error
@@ -37,8 +38,8 @@ PREZZO_FABLE = {"in": 8.00, "out": 40.00}
 COMPITI = ("diagnosi", "ricetta", "variante", "carta", "traduzione", "domanda_lunga")
 COMPITI_CHAT = ("diagnosi", "domanda_lunga", "carta")
 DISCIPLINE = ("cucina", "bar", "pasticceria", "panificazione", "caffetteria", "gelateria")
-MAX_PER_CHIAMATA = 3          # blocchi da 2-3 casi per chiamata (la pagina manda 2 per default)
-TEMPO_PER_CASO = 180          # secondi per caso: oltre, le chiamate successive non partono
+MAX_PER_CHIAMATA = 2          # regola AI-7: al massimo 2 casi per chiamata (revisione interna #878, P1-1)
+TEMPO_PER_CASO = 180          # secondi per caso: alla scadenza il caso si interrompe (nessuna chiamata nuova)
 TEMPO_MAX_CHIAMATA = 150      # secondi per una singola chiamata al modello
 MAX_DOMANDA = 4000            # caratteri
 MAX_RICHIESTA = 500
@@ -153,6 +154,16 @@ class TempoEsaurito(TimeoutError):
     pass
 
 
+class CasoInterrotto(BaseException):
+    """Interrompe il caso alla prima chiamata fallita, alla scadenza del tempo per caso o a una
+    chiamata non prevista (revisione interna #878, P1-2 e P2-1). Deriva da BaseException di proposito:
+    il gateway e builder.py catturano solo Exception, quindi non possono ingoiarla, non dormono i 2 s
+    del nuovo tentativo e non proseguono voce per voce. La cattura solo esegui_caso."""
+    def __init__(self, errore):
+        super().__init__(errore.get("tipo", "errore"))
+        self.errore = errore
+
+
 def _sessione():
     return getattr(_LOCALE, "sessione", None)
 
@@ -162,7 +173,8 @@ def _avvolgi(nome, originale):
         s = _sessione()
         if s is None:
             return originale(*a, **k)
-        return s.intercetta(nome, a, k)
+        f = sys._getframe(1)                      # chi chiama nel gateway (route_chat, route_fast, …)
+        return s.intercetta(nome, a, k, chiamante=f.f_code.co_name, frame=f)
     setattr(involucro, _MARCA, True)
     involucro.__wrapped__ = originale
     involucro.__name__ = getattr(originale, "__name__", nome)
@@ -209,16 +221,23 @@ def _urlopen(req, timeout):
 
 
 class Sessione:
-    """Una per caso. Raccoglie ogni chiamata (ruolo, modello chiesto ed effettivo, token, tempi,
-    errore) e i ripieghi bloccati. Attiva solo nel thread che la apre."""
+    """Una per caso. REGISTRO di ogni chiamata intercettata o fatta dal banco (funzione, esito, codice
+    HTTP, modello) e dettaglio delle chiamate al modello (ruolo, modello chiesto ed effettivo, token,
+    tempi, prompt, risposta, errore). L'esito del caso si decide dal registro, non dal valore che la
+    funzione del prodotto restituisce (revisione interna #878, P1-2). Attiva solo nel thread che la apre.
+    Alla prima chiamata fallita, alla scadenza o a una chiamata non prevista il caso si interrompe
+    (CasoInterrotto) e ogni chiamata successiva è rifiutata subito."""
 
     def __init__(self, nome_modello, tempo=None):
         self.nome_modello = nome_modello
         self.modello = modello_id(nome_modello)
         self.tempo = TEMPO_PER_CASO if tempo is None else tempo
         self.scadenza = time.monotonic() + self.tempo
-        self.chiamate = []
+        self.chiamate = []            # solo le chiamate al modello (token, costi, tempi)
+        self.registro = []            # ogni chiamata intercettata o fatta dal banco
         self.ripieghi_bloccati = []
+        self.interruzione = None      # errore che ha interrotto il caso
+        self._frame_claude = []       # frame del gateway che hanno già chiamato Claude (vedi _gpt_chat)
 
     def __enter__(self):
         installa()
@@ -229,14 +248,34 @@ class Sessione:
 
     def __exit__(self, *exc):
         _LOCALE.sessione = None
+        self._frame_claude = []
         return False
+
+    def _interrompi(self, errore):
+        if self.interruzione is None:
+            self.interruzione = errore
+        raise CasoInterrotto(self.interruzione)
+
+    def _rifiuta_se_interrotta(self, funzione):
+        if self.interruzione is not None:
+            self.registro.append({"funzione": funzione, "esito": "rifiutata: caso già interrotto",
+                                  "http": None, "modello": None})
+            raise CasoInterrotto(self.interruzione)
 
     # chiamata diretta all'API: stessa richiesta del gateway, senza registro costi
     def chiama(self, model, messages, max_tokens, system=None, tools=None, timeout=TEMPO_MAX_CHIAMATA,
-               temperature=0, cache_strumenti=False, ruolo="compito"):
+               temperature=0, cache_strumenti=False, ruolo="compito", funzione="chat (chiamata diretta)",
+               registra_testi=True, registra_sistema=True):
         import os
-        voce = {"ruolo": ruolo, "modello_richiesto": model, "max_tokens": max_tokens}
+        self._rifiuta_se_interrotta(funzione)
+        voce = {"funzione": funzione, "ruolo": ruolo, "modello_richiesto": model, "max_tokens": max_tokens,
+                "esito": None, "http": None}
+        if registra_testi:            # regola AI-7: si registra il prompt (P2-3)
+            voce["prompt"] = _testo_messaggi(messages)
+            if system and registra_sistema:
+                voce["sistema"] = system if isinstance(system, str) else json.dumps(system, ensure_ascii=False)
         self.chiamate.append(voce)
+        self.registro.append(voce)
         t0 = time.monotonic()
         try:
             resto = self.scadenza - t0
@@ -261,6 +300,7 @@ class Sessione:
                                                   "Content-Type": "application/json"})
             try:
                 with _urlopen(req, timeout=max(1, min(timeout or TEMPO_MAX_CHIAMATA, TEMPO_MAX_CHIAMATA, resto))) as r:
+                    voce["http"] = getattr(r, "status", None)
                     data = json.loads(r.read().decode("utf-8"))
             except urllib.error.HTTPError as he:
                 tipo = ""
@@ -275,11 +315,16 @@ class Sessione:
             voce.update(modello_effettivo=data.get("model", ""), stop_reason=data.get("stop_reason"),
                         token_in=int(u.get("input_tokens") or 0) + cache_w + cache_r,
                         token_out=int(u.get("output_tokens") or 0),
-                        token_cache_scritti=cache_w, token_cache_letti=cache_r)
+                        token_cache_scritti=cache_w, token_cache_letti=cache_r, esito="ok")
+            if registra_testi:
+                voce["risposta"] = _testi(data)
             return data
         except Exception as e:
-            voce["errore"] = descrivi_errore(e)
-            raise
+            scaduto = isinstance(e, TempoEsaurito) or (
+                isinstance(e, TimeoutError) and time.monotonic() >= self.scadenza - 1)
+            errore = errore_scadenza(self.tempo) if scaduto else descrivi_errore(e)
+            voce.update(esito="errore", errore=errore, http=errore.get("http"))
+            self._interrompi(errore)
         finally:
             voce["secondi"] = round(time.monotonic() - t0, 2)
 
@@ -287,16 +332,44 @@ class Sessione:
         """Estrazione dei termini-chiave della chat: resta sul modello del prodotto (Haiku)."""
         return self.chiama(model, messages, max_tokens, ruolo="estrazione termini (modello del prodotto)")
 
-    def intercetta(self, nome, a, k):
-        if nome == "_anthropic_call":
-            return self._anthropic_call(*a, **k)
-        if nome == "_log_db":
-            return None                                   # nessun registro costi nella sessione
-        if nome == "_gpt_chat":
-            self.ripieghi_bloccati.append({"funzione": nome, "nota": "il prodotto qui avrebbe chiamato GPT-4o-mini"})
+    def intercetta(self, nome, a, k, chiamante="", frame=None):
+        if nome == "_log_db":                             # nessun registro costi nella sessione
+            self.registro.append({"funzione": nome, "esito": "non scritto", "http": None, "modello": None})
             return None
-        self.ripieghi_bloccati.append({"funzione": nome, "nota": "chiamata non prevista nel banco: bloccata"})
-        raise RuntimeError(f"{nome} bloccata nella sessione del banco")
+        self._rifiuta_se_interrotta(nome)
+        if nome == "_anthropic_call":
+            if frame is not None and not any(f is frame for f in self._frame_claude):
+                self._frame_claude.append(frame)
+            return self._anthropic_call(*a, **k)
+        if nome == "_gpt_chat":
+            if not any(f is frame for f in self._frame_claude):
+                # GPT prima di qualsiasi chiamata a Claude nello stesso giro del gateway: è il PRIMO
+                # percorso (route_chat manda a GPT-4o-mini i prompt «semplici» prima di Claude, P2-5),
+                # non un ripiego. Nel banco si blocca e la chiamata prosegue sul modello in prova.
+                voce = {"funzione": nome, "esito": "bloccato: primo percorso GPT", "http": None,
+                        "modello": "GPT-4o-mini", "chiamante": chiamante,
+                        "nota": ("nel prodotto questo prompt va prima a GPT-4o-mini (nessuna unità di misura): "
+                                 "l'utente riceverebbe la risposta di GPT; il banco misura il modello in prova")}
+                self.registro.append(voce)
+                self.ripieghi_bloccati.append(voce)
+                return None
+            # GPT dopo Claude nello stesso giro del gateway: il prodotto risponderebbe con GPT al posto
+            # del modello in prova (risposte vuote, o un errore ingoiato dal gateway). Il caso non misura
+            # il modello: esito «errore», mai «ok».
+            errore = {"tipo": "RipiegoBloccato",
+                      "messaggio": (f"il prodotto qui avrebbe risposto con GPT-4o-mini ({chiamante or 'gateway'}, "
+                                    "dopo una risposta vuota o un errore di Claude): bloccato, il caso non misura il modello")}
+            voce = {"funzione": nome, "esito": "errore", "http": None, "modello": "GPT-4o-mini",
+                    "chiamante": chiamante, "errore": errore}
+            self.registro.append(voce)
+            self.ripieghi_bloccati.append(voce)
+            self._interrompi(errore)
+        errore = {"tipo": "ChiamataBloccata", "messaggio": f"{nome}: chiamata non prevista nel banco, bloccata"}
+        voce = {"funzione": nome, "esito": "errore", "http": None, "modello": None, "chiamante": chiamante,
+                "errore": errore}
+        self.registro.append(voce)
+        self.ripieghi_bloccati.append(voce)
+        self._interrompi(errore)
 
     def _anthropic_call(self, model, messages, max_tokens=800, temperature=0, tools=None, system=None, timeout=45):
         """Stessa firma di ai_gateway._anthropic_call. Il modello diventa quello in prova, salvo
@@ -307,13 +380,38 @@ class Sessione:
             m, ruolo = self.modello, f"compito (il prodotto chiede {model})"
         t0 = time.monotonic()
         data = self.chiama(m, messages, max_tokens, system=system, tools=tools, timeout=timeout,
-                           temperature=temperature, ruolo=ruolo)
+                           temperature=temperature, ruolo=ruolo, funzione="_anthropic_call")
         return data, (time.monotonic() - t0) * 1000
+
+
+def _testo_messaggi(messages):
+    """Il testo dell'ultimo messaggio inviato (stringa, blocchi di testo o risultati di strumento)."""
+    if not messages:
+        return ""
+    c = messages[-1].get("content") if isinstance(messages[-1], dict) else None
+    if isinstance(c, str):
+        return c
+    parti = []
+    for b in c or []:
+        if isinstance(b, dict):
+            if b.get("type") == "text":
+                parti.append(b.get("text") or "")
+            elif b.get("type") == "tool_result":
+                parti.append(str(b.get("content") or ""))
+    return "\n".join(parti)
+
+
+def errore_scadenza(tempo):
+    """Scadenza del tempo per caso: un esito atteso, non un guasto. Nessun evento Sentry, nessun
+    codice di riferimento (P2-1)."""
+    return {"tipo": "TempoEsaurito", "messaggio": f"tempo per caso ({tempo} s) esaurito: caso interrotto",
+            "nota": "tempo scaduto"}
 
 
 def descrivi_errore(e):
     """Errore riportato, non nascosto: tipo, codice HTTP e tipo del fornitore se ci sono, messaggio
-    generico col codice di riferimento (il dettaglio ripulito va nel log del server)."""
+    generico col codice di riferimento (il dettaglio ripulito va nel log del server e a Sentry: un solo
+    evento per caso, perché il caso si interrompe al primo errore)."""
     d = {"tipo": type(e).__name__, "messaggio": _testo_errore(e)}
     if isinstance(e, ErroreFornitore):
         d["http"] = e.codice
@@ -322,6 +420,14 @@ def descrivi_errore(e):
     elif isinstance(e, (TempoEsaurito, TimeoutError)):
         d["nota"] = "tempo scaduto"
     return d
+
+
+def esito_dal_registro(registro, esito_compito):
+    """L'esito del caso: «errore» se una qualsiasi chiamata del registro è fallita o è stata bloccata
+    come ripiego; altrimenti l'esito del compito. Mai «ok» con un errore nel registro."""
+    if any(v.get("esito") == "errore" for v in registro):
+        return "errore"
+    return esito_compito or "errore"
 
 
 # ── Esecuzione dei compiti ─────────────────────────────────────────────────────────────────────
@@ -375,9 +481,11 @@ def _esegui_chat(s, db, caso):
         return out
     sistema, messaggio = p["sistema"], p["messaggio"]
     out.update(fenomeni_grafo=p["fenomeni_grafo"], grounding=p["grounding"], sistema_sha256=_sha(sistema),
-               prompt_sha256=_sha(messaggio), sistema_caratteri=len(sistema), prompt_caratteri=len(messaggio))
+               prompt_sha256=_sha(messaggio), sistema_caratteri=len(sistema), prompt_caratteri=len(messaggio),
+               sistema=sistema, prompt=messaggio)          # regola AI-7: prompt registrato per intero
     messages = [{"role": "user", "content": messaggio}]
-    r1 = s.chiama(s.modello, messages, C.MAX_TOKENS, system=sistema, tools=_TOOLS, cache_strumenti=True)
+    r1 = s.chiama(s.modello, messages, C.MAX_TOKENS, system=sistema, tools=_TOOLS, cache_strumenti=True,
+                  registra_sistema=False)
     testo = _testi(r1)
     usi = [b for b in r1.get("content", []) if b.get("type") == "tool_use"]
     strumenti, calcoli = [], []
@@ -409,7 +517,7 @@ def _esegui_chat(s, db, caso):
                                               "content": json.dumps(ris, ensure_ascii=False)}]},
             ]
             testo += _testi(s.chiama(s.modello, messages2, seguito, system=sistema, cache_strumenti=True,
-                                     ruolo="compito (continuazione dopo lo strumento)"))
+                                     ruolo="compito (continuazione dopo lo strumento)", registra_sistema=False))
     if caso["compito"] == "carta" and "carta" not in out:
         out["carta"] = None
         out["nota_carta"] = "il modello non ha usato lo strumento della carta (componi_menu)"
@@ -434,12 +542,13 @@ def _esegui_gateway(db, caso):
         percorso = "builder.genera_twist (come /v1/ricetta/<id>/twist, senza salvataggio)"
     else:
         r = builder.traduci_campi_ricetta(caso["ricetta"], caso["lingua"])
-        percorso = "builder.traduci_campi_ricetta (traduzione dei campi di una ricetta, nessuna cache)"
+        percorso = ("builder.traduci_campi_ricetta (traduzione dei campi di una ricetta, nessuna cache; "
+                    "NON usata da nessuna rotta del prodotto)")
     out = {"percorso": percorso, "uscita": r}
     if isinstance(r, dict) and r.get("errore"):
         out.update(esito="errore_prodotto", errore_prodotto=str(r.get("errore"))[:300])
     else:
-        out["esito"] = "ok"
+        out["esito"] = "ok"          # provvisorio: l'esito vero lo decide il registro (esegui_caso)
     return out
 
 
@@ -456,15 +565,26 @@ def esegui_caso(db, caso, nome_modello, tempo=None):
                 rec.update(_esegui_chat(s, db, caso))
             else:
                 rec.update(_esegui_gateway(db, caso))
+    except CasoInterrotto as ci:
+        rec.update(esito="errore", errore=ci.errore)
     except Exception as e:
         rec.update(esito="errore", errore=descrivi_errore(e))
+    # l'esito si decide dal REGISTRO, non dal valore restituito dal prodotto (P1-2)
+    rec["esito"] = esito_dal_registro(s.registro, rec.get("esito"))
+    if rec["esito"] == "errore" and "errore" not in rec:
+        rec["errore"] = s.interruzione or next(v["errore"] for v in s.registro if v.get("errore"))
     rec["chiamate"] = s.chiamate
+    rec["registro"] = [{"funzione": v.get("funzione"), "esito": v.get("esito"), "http": v.get("http"),
+                        "modello": v.get("modello_effettivo") or v.get("modello_richiesto") or v.get("modello")}
+                       for v in s.registro]
+    rec["http"] = [v["http"] for v in s.registro if v.get("http") is not None]
     rec["ripieghi_bloccati"] = s.ripieghi_bloccati
-    errori = [c["errore"] for c in s.chiamate if c.get("errore")]
+    if any(v.get("esito") == "bloccato: primo percorso GPT" for v in s.registro):
+        rec["nota_fedelta"] = ("nel prodotto almeno un prompt di questo caso va prima a GPT-4o-mini: l'utente "
+                               "riceverebbe GPT, il banco mostra il modello in prova")
+    errori = [c["errore"] for c in s.registro if c.get("errore")]
     if errori:
         rec["errori_chiamate"] = errori
-        if rec.get("esito") == "ok" and caso["compito"] not in COMPITI_CHAT:
-            rec["nota_errori"] = "il prodotto ha risposto dopo un errore (nuovo tentativo del gateway)"
     rec["modelli_effettivi"] = [c.get("modello_effettivo", "") for c in s.chiamate if c.get("modello_effettivo")]
     tin = sum(c.get("token_in", 0) for c in s.chiamate)
     tout = sum(c.get("token_out", 0) for c in s.chiamate)

@@ -39,7 +39,7 @@
     <div class="row">
       <label for="mod">Modello</label>
       <select id="mod">{% for m in modelli %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select>
-      <label for="passo">Casi per chiamata</label>
+      <label for="passo">Casi per chiamata (massimo {{ max_per_chiamata }}, regola AI-7)</label>
       <select id="passo">{% for n in range(1, max_per_chiamata + 1) %}<option value="{{ n }}"{% if n == 2 %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
       <small>tempo massimo per caso: {{ tempo_per_caso }} s</small>
     </div>
@@ -50,7 +50,7 @@
     </div>
     <div class="stato" id="stato">Pronto.</div>
   </div>
-  <div class="box tab"><table><thead><tr><th>id</th><th>compito</th><th>modello</th><th>esito</th><th>token in/out</th><th>costo $</th><th>s</th><th>uscita</th></tr></thead><tbody id="righe"></tbody></table></div>
+  <div class="box tab"><table><thead><tr><th>id</th><th>compito</th><th>modello</th><th>esito</th><th>HTTP</th><th>token in/out</th><th>costo $</th><th>s</th><th>uscita</th></tr></thead><tbody id="righe"></tbody></table></div>
 </main>
 <script>
 (function(){
@@ -72,6 +72,9 @@
     cella(tr, (res.modelli_effettivi || []).join(', ') || res.modello_richiesto || '');
     const err = res.errore ? (res.errore.tipo + (res.errore.http ? ' HTTP ' + res.errore.http : '') + (res.errore.tipo_fornitore ? ' ' + res.errore.tipo_fornitore : '') + ' — ' + res.errore.messaggio) : (res.errore_prodotto || '');
     cella(tr, ok ? 'ok' : (res.esito + (err ? ': ' + err : '')), ok ? 'ok' : 'ko');
+    // codice HTTP di ogni chiamata al modello, per tutti i compiti (revisione interna #878, P1-2)
+    const http = (res.registro || []).filter(v => v.funzione !== '_log_db').map(v => v.http == null ? (v.esito === 'ok' ? '?' : (v.esito || '—')) : String(v.http));
+    cella(tr, http.length ? http.join(', ') : '—', ok ? '' : 'ko');
     cella(tr, (res.token_in || 0) + ' / ' + (res.token_out || 0));
     cella(tr, res.costo_stimato_usd == null ? '—' : String(res.costo_stimato_usd));
     cella(tr, String(res.secondi || ''));

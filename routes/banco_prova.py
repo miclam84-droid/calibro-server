@@ -53,7 +53,9 @@ def esegui():
         return jsonify({"errore": "non autorizzato"}), 403
     if not _origine_ammessa(request):
         return jsonify({"errore": "origine non ammessa"}), 403
-    body = request.get_json(silent=True) or {}
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):                # JSON malformato, lista, numero, testo: 400 (P2-2)
+        return jsonify({"errore": "il corpo deve essere un oggetto JSON con «modello» e «casi»"}), 400
     modello = body.get("modello")
     casi = body.get("casi")
     if modello not in B.NOMI_MODELLI:
