@@ -996,6 +996,8 @@ def _disattiva_punto(cur, uid, d, locale_id, punto_id):
     p = _punto(cur, locale_id, punto_id, blocca="update")
     if p[13] is not None:
         raise R("punto_disattivato")
+    if p[18] is not None:
+        raise R("punto_del_piano")             # R6: nemmeno la disattivazione a mano di un punto del piano
     cur.execute("UPDATE haccp_punto SET disattivato_il = now(), disattivato_da = %s WHERE id = %s AND locale_id = %s",
                 (mid, int(punto_id), int(locale_id)))
     return {"ok": True}

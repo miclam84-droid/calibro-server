@@ -223,9 +223,13 @@ def test_punto_del_piano_non_si_cambia_a_mano(amb):
     r = _soglia(FRIGO, {"origine": "scelta_osa", "max": 3.0, "misura": "prodotto", "motivazione": MOT})
     assert r.status_code == 409 and r.get_json()["codice"] == "punto_del_piano"
     assert sql(amb, "SELECT soglia_max FROM haccp_punto WHERE id = %s", (FRIGO,))[0][0] == 4
-    # la registrazione prende la versione dal punto (assegnata dal DB), non dal client
+    r = _post("/v1/locali/%d/haccp/punti/%d/disattiva" % (A, FRIGO), 1, {})
+    assert r.status_code == 409 and r.get_json()["codice"] == "punto_del_piano"
+    assert sql(amb, "SELECT disattivato_il FROM haccp_punto WHERE id = %s", (FRIGO,))[0][0] is None
+    # la registrazione prende la versione dal punto (assegnata dal DB): il campo del client non conta
     j = reg(3, FRIGO, valore=3.0, piano_versione_id=99).get_json()
-    assert j.get("codice") == "dati_non_validi" or j["registrazione"]["piano_versione_id"] == 5
+    assert j["registrazione"]["piano_versione_id"] == 5
+    assert sql(amb, "SELECT piano_versione_id FROM haccp_registrazione")[-1][0] == 5
 
 
 # ═══════════════════ 4. correzione ═══════════════════
