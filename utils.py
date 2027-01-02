@@ -55,6 +55,11 @@ def _err(codice, lang="it"):
             "en": "Account not yet active. Check your email.",
             "es": "Cuenta aún no activa. Revisa tu email."
         },
+        "troppi_tentativi_accesso": {
+            "it": "Troppi tentativi di accesso. Riprova tra qualche minuto.",
+            "en": "Too many sign-in attempts. Try again in a few minutes.",
+            "es": "Demasiados intentos de acceso. Inténtalo de nuevo en unos minutos."
+        },
         "troppi_tentativi": {
             "it": "Troppi tentativi. Aspetta un minuto e riprova.",
             "en": "Too many attempts. Wait a minute and try again.",
@@ -114,6 +119,60 @@ def _check_rate_limit_login(ip):
             return False
         _rate_store_login[ip].append(now)
         return True
+
+# ── Limite dei login SBAGLIATI per EMAIL (PR sicurezza-admin, audit R9/§3) ──
+# Il limite per IP non ferma chi prova password su UN account cambiando IP. Qui si contano i login
+# falliti per email (anche per email che non esistono: così il rifiuto non dice se l'account c'è),
+# al massimo 10 ogni 15 minuti; oltre, quell'email non può entrare finché i fallimenti più vecchi
+# non escono dalla finestra, anche con la password giusta (il controllo viene PRIMA della password,
+# altrimenti resterebbe un oracolo). Un login riuscito azzera il conto.
+# Compromesso noto: chi conosce l'email di qualcuno può tenerlo fuori per 15 minuti alla volta
+# sbagliando apposta (blocco per account). In memoria, per processo (2 processi gunicorn = fino a
+# 20 fallimenti): da spostare in Postgres insieme agli altri limiti. La chiave è l'impronta SHA-256
+# dell'email, non l'email.
+_rate_store_login_email = {}      # {sha256(email): [istanti dei fallimenti]}
+_LIMITE_LOGIN_EMAIL = 10
+_FINESTRA_LOGIN_EMAIL = 15 * 60
+_MAX_CHIAVI_LOGIN_EMAIL = 20000
+
+
+def _chiave_email(email):
+    import hashlib as _hl
+    return _hl.sha256(("matter-login|" + (email or "").strip().lower()).encode("utf-8")).hexdigest()
+
+
+def login_email_bloccata(email):
+    """True se questa email ha già troppi login sbagliati nella finestra (non conta un tentativo)."""
+    with _RATE_LOCK:
+        now = _time.time()
+        k = _chiave_email(email)
+        t = [x for x in _rate_store_login_email.get(k, ()) if now - x < _FINESTRA_LOGIN_EMAIL]
+        if t:
+            _rate_store_login_email[k] = t
+        else:
+            _rate_store_login_email.pop(k, None)
+        return len(t) >= _LIMITE_LOGIN_EMAIL
+
+
+def login_email_fallito(email):
+    with _RATE_LOCK:
+        now = _time.time()
+        if len(_rate_store_login_email) >= _MAX_CHIAVI_LOGIN_EMAIL:   # memoria con un tetto
+            for kk in [kk for kk, v in _rate_store_login_email.items()
+                       if not v or now - v[-1] >= _FINESTRA_LOGIN_EMAIL]:
+                _rate_store_login_email.pop(kk, None)
+            if len(_rate_store_login_email) >= _MAX_CHIAVI_LOGIN_EMAIL:
+                _rate_store_login_email.pop(next(iter(_rate_store_login_email)))
+        k = _chiave_email(email)
+        t = [x for x in _rate_store_login_email.get(k, ()) if now - x < _FINESTRA_LOGIN_EMAIL]
+        t.append(now)
+        _rate_store_login_email[k] = t[-_LIMITE_LOGIN_EMAIL:]
+
+
+def login_email_riuscito(email):
+    with _RATE_LOCK:
+        _rate_store_login_email.pop(_chiave_email(email), None)
+
 
 def _e_richiesta_login():
     """True se la richiesta corrente è il login. Robusto fuori da un request context."""

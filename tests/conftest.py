@@ -9,4 +9,6 @@ def _azzera_limitatore_ai(monkeypatch):
     import utils
     if hasattr(utils, "_rate_store_ai"):
         monkeypatch.setattr(utils, "_rate_store_ai", {})
+    if hasattr(utils, "_rate_store_login_email"):    # limite dei login sbagliati per email (in memoria)
+        monkeypatch.setattr(utils, "_rate_store_login_email", {})
     yield

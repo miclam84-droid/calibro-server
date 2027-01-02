@@ -118,6 +118,7 @@ GET_SOLA_LETTURA = frozenset({
     "admin.admin_worker_log",
     "admin.atlas_studio",
     "admin.hq_panel",
+    "csp_report.riepilogo",          # conteggi in memoria dei report CSP (PR sicurezza-admin)
     "api.admin_coverage",
     "api.admin_diag_profilo",
     "api.admin_kpi",

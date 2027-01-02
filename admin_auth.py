@@ -23,11 +23,27 @@
 # il CSRF non serve: un sito terzo non può far mandare quell'header al browser.
 #
 # Nessuna funzione di questo modulo scrive la chiave nei log.
+#
+# PR sicurezza-admin (02/01/2027, audit sicurezza §10): attivazione GRADUALE, nulla cambia al deploy.
+#   - CRON_SECRET (variabile nuova): se impostata, le rotte /cron/* accettano SOLO l'header
+#     X-Cron-Secret con quel valore; ADMIN_SECRET smette di valere per i cron. Finché non è
+#     impostata (transizione) i cron accettano ancora ADMIN_SECRET come prima. CRON_SECRET non apre
+#     nessun'altra rotta. Vedi cron_ok().
+#   - ADMIN_TOTP_SEGRETO (variabile nuova): se impostata, la sessione admin del browser richiede
+#     chiave + codice a 6 cifre (TOTP, RFC 6238: SHA-1, 30 s, finestra ±1 passo, un codice vale una
+#     volta sola, limite tentativi). L'header X-Admin-Secret da solo resta valido SOLO per le rotte
+#     di ROTTE_SOLO_CHIAVE (strumenti che mandano la chiave da sé): tutte le altre si usano con la
+#     sessione. Senza la variabile: tutto come prima. Togliere la variabile = tornare alla sola chiave
+#     (via d'uscita se si perde il telefono).
 # ============================================================
+import base64
 import hashlib
 import hmac
 import os
+import re
 import secrets
+import struct
+import time
 
 NOME_COOKIE = "matter_admin"
 NOME_COOKIE_CSRF = "matter_admin_csrf"
@@ -73,25 +89,287 @@ def segreto_giusto(dato):
     return hmac.compare_digest(dato.encode("utf-8"), atteso.encode("utf-8"))
 
 
-def _serializzatore():
+# ── Chiave separata per i cron (CRON_SECRET) ─────────────────────────────────────────────────
+HEADER_CRON = "X-Cron-Secret"
+CRON_MIN_CARATTERI = 32
+
+
+def _segreto_cron():
+    return os.environ.get("CRON_SECRET") or ""
+
+
+def cron_configurato():
+    return bool(_segreto_cron())
+
+
+def cron_ok(req=None):
+    """Controllo delle rotte /cron/*.
+    - CRON_SECRET impostata: passa SOLO l'header X-Cron-Secret con quel valore (tempo costante).
+      ADMIN_SECRET (header o sessione) NON vale più per i cron. Fail-closed se CRON_SECRET è più
+      corta di 32 caratteri o uguale ad ADMIN_SECRET (sarebbe di nuovo la chiave admin presso terzi).
+    - CRON_SECRET non impostata (transizione): come prima, header X-Admin-Secret con ADMIN_SECRET o
+      sessione admin. L'header vale anche col secondo fattore attivo, altrimenti all'attivazione
+      del TOTP i cron si fermerebbero prima del passaggio a CRON_SECRET.
+    Non legge mai l'indirizzo né il corpo. Non scrive chiavi nei log."""
+    if req is None:
+        from flask import request as req
+    atteso = _segreto_cron()
+    if atteso:
+        if len(atteso) < CRON_MIN_CARATTERI:
+            print("[cron] CRON_SECRET troppo corta (meno di 32 caratteri): cron rifiutati", flush=True)
+            return False
+        admin = _segreto()
+        if admin and hmac.compare_digest(atteso.encode("utf-8"), admin.encode("utf-8")):
+            print("[cron] CRON_SECRET uguale ad ADMIN_SECRET: cron rifiutati, serve una chiave diversa",
+                  flush=True)
+            return False
+        dato = req.headers.get(HEADER_CRON, "")
+        if not dato:
+            return False
+        return hmac.compare_digest(dato.encode("utf-8"), atteso.encode("utf-8"))
+    if totp_attivo() and req.headers.get(HEADER_SEGRETO):
+        return segreto_giusto(req.headers.get(HEADER_SEGRETO, ""))
+    return admin_ok(req)          # senza TOTP: identico a prima della PR
+
+
+# ── Secondo fattore per l'admin: TOTP (RFC 6238 sopra HOTP RFC 4226), solo libreria standard ──
+ENV_TOTP = "ADMIN_TOTP_SEGRETO"
+TOTP_PASSO = 30          # secondi per codice
+TOTP_CIFRE = 6
+TOTP_FINESTRA = 1        # passi accettati prima e dopo quello corrente (orologio del telefono)
+TOTP_MIN_CARATTERI = 16  # base32: 16 caratteri = 80 bit (minimo); consigliati 32 (160 bit, RFC 4226)
+LIMITE_CODICI_GLOBALE = 10     # codici provati (giusti o sbagliati) con la chiave giusta, da TUTTI gli IP, in 15 minuti
+CHIAVE_LIMITE_TOTP = "totp-globale"
+EMITTENTE_TOTP = "Matter"
+
+# Con il secondo fattore attivo, l'header X-Admin-Secret DA SOLO vale SOLO qui. Sono gli strumenti
+# che mandano la chiave da sé e che per scelta (CSRF) NON accettano la sessione del browser:
+#   /admin/ip-client                       verifica dell'IP dietro l'edge, sola lettura (curl,
+#                                          docs/sprint2/VERIFICA-PROXY-PRODUZIONE.md)
+#   /admin/verifica-selezione/esegui       strumento Q1: DB in sola lettura + chiamate al modello
+#   /admin/collaudo-esteso/esegui          collaudo: DB in sola lettura + chiamate al modello
+#   /admin/banco-prova/esegui              banco di prova dei modelli: chiamate al modello
+# Compromesso: chi ha SOLO la chiave può ancora far spendere chiamate AI con questi tre strumenti e
+# leggere l'IP calcolato; non può scrivere nel grafo, né leggere dati degli utenti, né toccare il
+# resto dell'admin. I /cron/* sono a parte (cron_ok): ADMIN_SECRET vale lì solo finché manca CRON_SECRET.
+ROTTE_SOLO_CHIAVE = frozenset({
+    "/admin/ip-client",
+    "/admin/verifica-selezione/esegui",
+    "/admin/collaudo-esteso/esegui",
+    "/admin/banco-prova/esegui",
+})
+
+MSG_SERVE_MFA = (
+    "Il secondo fattore admin è attivo: la chiave da sola nell'header X-Admin-Secret vale solo per "
+    "pochi strumenti (ip-client, verifica-selezione, collaudo-esteso, banco-prova). Per il resto entra "
+    "da /admin/accesso con chiave + codice dell'app Authenticator e usa la sessione."
+)
+
+
+def _totp_grezzo():
+    return os.environ.get(ENV_TOTP) or ""
+
+
+def totp_attivo():
+    """True se ADMIN_TOTP_SEGRETO è impostata (anche se non valida: in quel caso si nega tutto,
+    mai si ripiega sulla sola chiave)."""
+    return bool(_totp_grezzo().strip())
+
+
+def _totp_normalizzato():
+    return re.sub(r"[\s\-]", "", _totp_grezzo()).upper().rstrip("=")
+
+
+def _totp_chiave():
+    """Byte del segreto TOTP (base32), o None se non valido."""
+    s = _totp_normalizzato()
+    if len(s) < TOTP_MIN_CARATTERI or not re.fullmatch(r"[A-Z2-7]+", s):
+        return None
+    try:
+        return base64.b32decode(s + "=" * (-len(s) % 8))
+    except Exception:
+        return None
+
+
+def totp_valido():
+    return _totp_chiave() is not None
+
+
+def codice_totp(chiave, passo):
+    """HOTP (RFC 4226 §5.3) sul contatore `passo`: 6 cifre, HMAC-SHA-1, troncamento dinamico."""
+    h = hmac.new(chiave, struct.pack(">Q", int(passo)), hashlib.sha1).digest()
+    o = h[-1] & 0x0F
+    n = struct.unpack(">I", h[o:o + 4])[0] & 0x7FFFFFFF
+    return str(n % (10 ** TOTP_CIFRE)).zfill(TOTP_CIFRE)
+
+
+def verifica_totp(codice, ora=None):
+    """Passo (contatore) del codice se è giusto entro ±TOTP_FINESTRA passi, altrimenti None.
+    Confronta tutti i passi della finestra (niente uscita anticipata)."""
+    chiave = _totp_chiave()
+    c = re.sub(r"\s", "", str(codice or ""))
+    if chiave is None or not re.fullmatch(r"\d{%d}" % TOTP_CIFRE, c):
+        return None
+    t = int((time.time() if ora is None else ora) // TOTP_PASSO)
+    trovato = None
+    for p in range(t - TOTP_FINESTRA, t + TOTP_FINESTRA + 1):
+        if hmac.compare_digest(codice_totp(chiave, p).encode(), c.encode()) and trovato is None:
+            trovato = p
+    return trovato
+
+
+def impronta_totp():
+    """Impronta (SHA-256) del segreto TOTP: identifica il segreto in tabella senza salvarlo."""
+    k = _totp_chiave()
+    if k is None:
+        return None
+    return hashlib.sha256(b"matter-admin-totp-impronta-v1|" + k).hexdigest()
+
+
+def uri_totp():
+    """otpauth:// per Google Authenticator (solo per la pagina del primo avvio, mai nei log)."""
+    from urllib.parse import quote, urlencode
+    s = _totp_normalizzato()
+    etichetta = quote(f"{EMITTENTE_TOTP} admin:admin")
+    q = urlencode({"secret": s, "issuer": EMITTENTE_TOTP, "algorithm": "SHA1",
+                   "digits": TOTP_CIFRE, "period": TOTP_PASSO})
+    return f"otpauth://totp/{etichetta}?{q}"
+
+
+def segreto_totp_a_gruppi():
+    s = _totp_normalizzato()
+    return " ".join(s[i:i + 4] for i in range(0, len(s), 4))
+
+
+_SQL_TABELLA_TOTP = """
+    CREATE TABLE IF NOT EXISTS admin_totp_stato (
+        impronta      TEXT PRIMARY KEY,           -- SHA-256 del segreto TOTP, mai il segreto
+        confermato_il TIMESTAMPTZ,                -- primo codice giusto: da lì il QR non si mostra più
+        ultimo_passo  BIGINT NOT NULL DEFAULT -1  -- anti-riuso: si accetta solo un passo successivo
+    )"""
+# Un'unica istruzione atomica: accetta il passo solo se è successivo all'ultimo usato (anche fra i
+# due processi di gunicorn). RETURNING vuoto = codice già usato (o più vecchio di uno già usato).
+_SQL_CONSUMA_PASSO = """
+    INSERT INTO admin_totp_stato AS s (impronta, confermato_il, ultimo_passo)
+    VALUES (%s, NOW(), %s)
+    ON CONFLICT (impronta) DO UPDATE SET
+        ultimo_passo  = EXCLUDED.ultimo_passo,
+        confermato_il = COALESCE(s.confermato_il, NOW())
+    WHERE s.ultimo_passo < EXCLUDED.ultimo_passo
+    RETURNING 1"""
+_SQL_STATO_TOTP = "SELECT confermato_il FROM admin_totp_stato WHERE impronta = %s"
+_TABELLA_TOTP_PRONTA = False
+
+
+def stato_totp():
+    """'confermato' | 'da_confermare' (nessun codice mai accettato per QUESTO segreto) | None
+    (database che non risponde o segreto non valido: il chiamante nega)."""
+    global _TABELLA_TOTP_PRONTA
+    imp = impronta_totp()
+    if imp is None:
+        return None
+    try:
+        from db import connessione
+        with connessione() as conn:
+            cur = conn.cursor()
+            if not _TABELLA_TOTP_PRONTA:
+                cur.execute(_SQL_TABELLA_TOTP)
+            cur.execute(_SQL_STATO_TOTP, (imp,))
+            riga = cur.fetchone()
+            conn.commit()
+        _TABELLA_TOTP_PRONTA = True
+        return "confermato" if (riga and riga[0] is not None) else "da_confermare"
+    except Exception as e:
+        print(f"[admin-accesso] stato TOTP non verificabile ({type(e).__name__}): accesso negato", flush=True)
+        return None
+
+
+def consuma_passo_totp(passo):
+    """True se il passo è nuovo (e segna il segreto come confermato); False se già usato;
+    None se il database non risponde (il chiamante nega: fail-closed)."""
+    global _TABELLA_TOTP_PRONTA
+    imp = impronta_totp()
+    if imp is None:
+        return None
+    try:
+        from db import connessione
+        with connessione() as conn:
+            cur = conn.cursor()
+            if not _TABELLA_TOTP_PRONTA:
+                cur.execute(_SQL_TABELLA_TOTP)
+            cur.execute(_SQL_CONSUMA_PASSO, (imp, int(passo)))
+            riga = cur.fetchone()
+            conn.commit()
+        _TABELLA_TOTP_PRONTA = True
+        return riga is not None
+    except Exception as e:
+        print(f"[admin-accesso] anti-riuso TOTP non verificabile ({type(e).__name__}): accesso negato",
+              flush=True)
+        return None
+
+
+DURATA_PRE_ACCESSO = 10 * 60   # la pagina del QR vale 10 minuti dopo la chiave giusta
+
+
+def crea_pre_accesso():
+    """Gettone firmato «chiave già verificata, manca il codice» per la pagina del QR (primo avvio),
+    così la chiave non torna nella pagina. Vale 10 minuti e solo per il segreto TOTP corrente."""
+    ser = _serializzatore(salt="matter-admin-pre-accesso")
+    if ser is None:
+        return None
+    return ser.dumps({"v": 1, "pre": 1})   # legato al segreto TOTP dalla chiave di firma
+
+
+def pre_accesso_ok(valore):
+    ser = _serializzatore(salt="matter-admin-pre-accesso")
+    if ser is None or not valore:
+        return False
+    try:
+        dati = ser.loads(valore, max_age=DURATA_PRE_ACCESSO)
+    except Exception:
+        return False
+    return isinstance(dati, dict) and dati.get("v") == 1 and dati.get("pre") == 1
+
+
+def _segna_serve_mfa():
+    try:
+        from flask import g
+        g.admin_serve_mfa = True
+    except Exception:
+        pass
+
+
+def _serializzatore(salt="matter-admin-sessione"):
     """Firma della sessione. La chiave di firma è DERIVATA da ADMIN_SECRET (HMAC con un'etichetta
-    fissa), quindi: niente variabile d'ambiente nuova, e se la chiave admin cambia tutte le
-    sessioni aperte decadono da sole."""
+    fissa), quindi se la chiave admin cambia tutte le sessioni aperte decadono da sole.
+    Con il secondo fattore attivo la chiave di firma dipende ANCHE dal segreto TOTP: chi conosce
+    solo ADMIN_SECRET non può fabbricarsi un cookie «già verificato col codice», e all'attivazione
+    (o al cambio del segreto TOTP) le sessioni aperte con la sola chiave decadono.
+    None se ADMIN_SECRET manca o se ADMIN_TOTP_SEGRETO è impostata ma non valida (fail-closed)."""
     s = _segreto()
     if not s:
         return None
     from itsdangerous import URLSafeTimedSerializer
-    chiave = hmac.new(s.encode("utf-8"), b"matter-admin-sessione-v1", hashlib.sha256).digest()
-    return URLSafeTimedSerializer(chiave, salt="matter-admin-sessione")
+    if totp_attivo():
+        k = _totp_chiave()
+        if k is None:
+            return None
+        chiave = hmac.new(s.encode("utf-8"), b"matter-admin-sessione-v2-totp|" + k, hashlib.sha256).digest()
+    else:
+        chiave = hmac.new(s.encode("utf-8"), b"matter-admin-sessione-v1", hashlib.sha256).digest()
+    return URLSafeTimedSerializer(chiave, salt=salt)
 
 
 def crea_sessione():
-    """(valore del cookie firmato, token CSRF). None se ADMIN_SECRET manca."""
+    """(valore del cookie firmato, token CSRF). None se ADMIN_SECRET manca (o TOTP non valido)."""
     ser = _serializzatore()
     if ser is None:
         return None
     csrf = secrets.token_urlsafe(32)
-    return ser.dumps({"v": 1, "csrf": csrf}), csrf
+    dati = {"v": 1, "csrf": csrf}
+    if totp_attivo():
+        dati["mfa"] = 1
+    return ser.dumps(dati), csrf
 
 
 def leggi_sessione(req):
@@ -105,6 +383,8 @@ def leggi_sessione(req):
     except Exception:
         return None
     if not isinstance(dati, dict) or dati.get("v") != 1 or not isinstance(dati.get("csrf"), str):
+        return None
+    if totp_attivo() and dati.get("mfa") != 1:
         return None
     return dati
 
@@ -120,7 +400,14 @@ def csrf_ok(req, sessione):
 
 
 def header_ok(req):
-    return segreto_giusto(req.headers.get(HEADER_SEGRETO, ""))
+    """Chiave giusta nell'header X-Admin-Secret. Con il secondo fattore attivo vale SOLO sulle
+    rotte di ROTTE_SOLO_CHIAVE: altrove nega (e la risposta spiega di entrare da /admin/accesso)."""
+    if not segreto_giusto(req.headers.get(HEADER_SEGRETO, "")):
+        return False
+    if totp_attivo() and (getattr(req, "path", "") or "") not in ROTTE_SOLO_CHIAVE:
+        _segna_serve_mfa()
+        return False
+    return True
 
 
 def get_sola_lettura(req):
@@ -140,7 +427,8 @@ def _segna_serve_post():
 
 def admin_ok(req=None):
     """IL controllo admin. True se la richiesta porta:
-    - l'header X-Admin-Secret giusto (qualunque metodo, come prima), oppure
+    - l'header X-Admin-Secret giusto (qualunque metodo, come prima; col secondo fattore attivo solo
+      sulle rotte di ROTTE_SOLO_CHIAVE, vedi header_ok), oppure
     - (senza header) una sessione admin valida, e inoltre:
         GET/HEAD/OPTIONS -> solo se la rotta è in sola lettura (admin_get_sola_lettura.py);
         POST/PUT/PATCH/DELETE -> solo con il token CSRF giusto.
@@ -280,7 +568,25 @@ def spiega_serve_post(resp):
     nuova.headers["Allow"] = "POST" if accetta_post else "GET"   # GET solo con l'header
     nuova.headers["Cache-Control"] = "no-store"
     for h, v in resp.headers.items():     # tiene le intestazioni di sicurezza già messe dall'app
-        if h.startswith(("X-", "Strict-", "Referrer-", "Permissions-")) and h not in nuova.headers:
+        if h.startswith(("X-", "Strict-", "Referrer-", "Permissions-", "Content-Security-Policy")) \
+                and h not in nuova.headers:
+            nuova.headers[h] = v
+    return nuova
+
+
+def spiega_serve_mfa(resp):
+    """after_request: se il controllo ha negato SOLO perché, col secondo fattore attivo, è arrivata la
+    chiave nell'header su una rotta fuori da ROTTE_SOLO_CHIAVE, il rifiuto della rotta (401/403)
+    diventa un 403 JSON che spiega cosa fare. Non cambia l'esito: nega comunque."""
+    from flask import g, jsonify, make_response
+    if not getattr(g, "admin_serve_mfa", False) or resp.status_code not in (401, 403):
+        return resp
+    nuova = make_response(jsonify({"errore": "serve_secondo_fattore", "messaggio": MSG_SERVE_MFA,
+                                   "accesso": PAGINA_ACCESSO}), 403)
+    nuova.headers["Cache-Control"] = "no-store"
+    for h, v in resp.headers.items():
+        if h.startswith(("X-", "Strict-", "Referrer-", "Permissions-", "Content-Security-Policy")) \
+                and h not in nuova.headers:
             nuova.headers[h] = v
     return nuova
 
@@ -313,8 +619,8 @@ def chiave_tentativi(chiave_ip):
     return hmac.new(k, str(chiave_ip).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def conta_tentativo_accesso(chiave_ip):
-    """Registra un tentativo di accesso e dice se è ammesso.
+def conta_tentativo_accesso(chiave_ip, limite=LIMITE_TENTATIVI):
+    """Registra un tentativo di accesso e dice se è ammesso (al massimo `limite` nella finestra).
     Ritorna (ammesso, secondi_di_attesa). FAIL-CLOSED: se il database non risponde (o non è
     configurato) ritorna (False, None) e l'accesso col modulo è negato; l'header resta usabile."""
     global _TABELLA_TENTATIVI_PRONTA
@@ -330,7 +636,7 @@ def conta_tentativo_accesso(chiave_ip):
             cur.execute(_SQL_PULISCI_TENTATIVI)
             conn.commit()
         _TABELLA_TENTATIVI_PRONTA = True
-        return int(tentativi) <= LIMITE_TENTATIVI, int(attesa)
+        return int(tentativi) <= int(limite), int(attesa)
     except Exception as e:
         # niente testo dell'eccezione nel log (può contenere dettagli della connessione)
         print(f"[admin-accesso] limite tentativi non verificabile ({type(e).__name__}): accesso negato",

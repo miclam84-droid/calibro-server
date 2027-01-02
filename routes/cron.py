@@ -1,6 +1,7 @@
 """
 Endpoint CRON — task schedulati chiamati da cron-job.org (Railway Hobby non ha cron nativo).
-Protetti da ADMIN_SECRET: solo chi ha il segreto (il cron configurato da Michele) li chiama.
+Protetti da CRON_SECRET (header X-Cron-Secret) se impostata; finché non lo è, da ADMIN_SECRET come
+prima (transizione). CRON_SECRET vale SOLO qui: vedi admin_auth.cron_ok.
 - /cron/ricarica-free   : ogni lunedì, +1 domanda gratis a chi ha esaurito (il "gancio")
 - /cron/diario-settimanale : ogni domenica, email riepilogo "questa settimana hai misurato X"
 """
@@ -12,11 +13,11 @@ bp_cron = Blueprint("cron", __name__)
 
 
 def _auth():
-    # Solo header X-Admin-Secret (cron-job.org lo manda come "header personalizzato") o sessione
-    # admin: mai ?s= nell'indirizzo (criterio C7). Prima il confronto con ADMIN_SECRET vuoto
-    # dava True se anche ?s= era vuoto: ora fail-closed.
+    # cron-job.org manda la chiave come "header personalizzato": X-Cron-Secret (CRON_SECRET) se
+    # impostata, altrimenti X-Admin-Secret (transizione). Mai ?s= nell'indirizzo (criterio C7).
+    # Fail-closed: chiave assente, vuota, corta o uguale ad ADMIN_SECRET -> 403.
     import admin_auth
-    return admin_auth.admin_ok(request)
+    return admin_auth.cron_ok(request)
 
 
 @bp_cron.route("/cron/ricarica-free")
