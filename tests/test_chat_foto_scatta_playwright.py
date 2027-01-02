@@ -181,6 +181,7 @@ def test_galleria_senza_capture_e_il_testo_scritto_resta_nel_campo(browser, s, m
     p.on("request", lambda r: corpi.append(r.post_data) if r.url.split("?")[0].endswith("/chiedi/stream") else None)
     p.click("#invia")
     p.wait_for_function("document.querySelectorAll('.bolla--matter').length >= 2")
+    assert p.is_hidden("#media-msg")                          # l'avviso sul testo se ne va quando il testo parte
     storia = json.loads(corpi[0])["history"]
     assert storia == [{"q": "[Foto mandata all'Analisi foto]", "r": ANALISI}]
     assert errori == []

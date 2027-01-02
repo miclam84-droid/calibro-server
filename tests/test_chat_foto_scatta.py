@@ -148,7 +148,8 @@ function el(id, extra){
   return e;
 }
 const E = {"media-msg": el("media-msg"), "btn-foto": el("btn-foto"), "btn-galleria": el("btn-galleria"),
-           "foto-input": el("foto-input"), "foto-galleria": el("foto-galleria")};
+           "foto-input": el("foto-input"), "foto-galleria": el("foto-galleria"),
+           "btn-mic": el("btn-mic", {classList: {contains: c => (scenario.mic || []).includes(c)}})};
 global.window = {_lang: scenario.lang || "it"};
 global.document = {getElementById: id => E[id] || null,
                    createElement: t => el(null, {tag: t}), createTextNode: s => ({testo: s})};
@@ -169,7 +170,7 @@ global.fetch = (url, opz) => {
 };
 window.MatterMedia = {apriAccesso(){ out.accesso++; }};
 let inVolo = false;
-const lista = el("lista"), input = el("domanda", {value: scenario.testo || ""}), history = [];
+const lista = el("lista"), form = el("form"), input = el("domanda", {value: scenario.testo || ""}), history = [];
 function _L(o){ return o[window._lang] || o.it; }
 function getTok(){ return mem.matter_token || ""; }
 function entraInConversazione(){}
@@ -269,6 +270,12 @@ def test_js_non_abbonato_messaggio_e_nessuna_richiesta(token, piano, link, lang,
     assert o["picker"] == 0 and o["fetch"] == [] and o["bolle"] == [] and o["errori"] == []
     assert o["avvisoDopoClick"] == atteso
     assert bool(o["linkAccedi"]) is link
+
+
+@pytest.mark.parametrize("stato", ["rec", "busy"])
+def test_js_microfono_occupato_la_foto_aspetta(stato):
+    o = _esegui(_abbonato(mic=[stato]))
+    assert o["picker"] == 0 and o["fetch"] == []
 
 
 def test_js_heic_fermato_prima_dell_invio():

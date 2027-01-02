@@ -1111,6 +1111,19 @@ window.I18N_DICT = {
     var m = document.getElementById("media-msg");
     if(m){ m.hidden = true; m.textContent = ""; m.className = "media-msg"; }
   }
+  // revisione interna: l'avviso «il testo resta nel campo» si toglie quando quel testo parte con «Chiedi»
+  // (solo se nell'area c'è ancora quell'avviso: un messaggio della voce arrivato dopo resta)
+  var avvisoTestoFoto = "";
+  form.addEventListener("submit", function(){
+    var m = document.getElementById("media-msg");
+    if(avvisoTestoFoto && m && !m.hidden && m.textContent === avvisoTestoFoto) togliAvvisoBarra();
+    avvisoTestoFoto = "";
+  });
+  // revisione interna: mentre il microfono registra o trascrive, il suo stato nell'area resta com'è
+  function micOccupato(){
+    var mic = document.getElementById("btn-mic");
+    return !!(mic && (mic.classList.contains("rec") || mic.classList.contains("busy")));
+  }
   function fotoNonAbbonato(){
     var m = avvisoBarra(_L(FOTO_SOLO_ABBONATI), "err");
     // senza accesso può essere un abbonato su un telefono nuovo: il foglio di accesso della voce
@@ -1154,9 +1167,10 @@ window.I18N_DICT = {
       try{ url = URL.createObjectURL(file); }catch(e){}
       bollaFoto(url);
       if((input.value || "").trim()){
-        avvisoBarra(_L({it:"La foto viene analizzata da sola: il testo che hai scritto resta nel campo. Mandalo con «Chiedi» quando arriva l'analisi, che resta nella conversazione.",
+        var nota = avvisoBarra(_L({it:"La foto viene analizzata da sola: il testo che hai scritto resta nel campo. Mandalo con «Chiedi» quando arriva l'analisi, che resta nella conversazione.",
                         en:"The photo is analysed on its own: the text you wrote stays in the field. Send it with «Ask» once the analysis arrives; the analysis stays in the conversation.",
                         es:"La foto se analiza sola: el texto que has escrito se queda en el campo. Envíalo con «Preguntar» cuando llegue el análisis, que se queda en la conversación."}), "");
+        avvisoTestoFoto = nota ? nota.textContent : "";
       }
     }
     bloccaInvio(true);
@@ -1228,8 +1242,8 @@ window.I18N_DICT = {
     var inp = document.getElementById(coppia[1]);
     if(!btn || !inp) return;
     btn.addEventListener("click", function(){
+      if(inVolo || micOccupato()) return;
       togliAvvisoBarra();
-      if(inVolo) return;
       if(!fotoAbbonato()){ fotoNonAbbonato(); return; }
       try{ inp.click(); }catch(e){}
     });
