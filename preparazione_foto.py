@@ -465,7 +465,9 @@ def _ricostruisci_webp(dati):
     senza un tetto proprio oltre MAX_BYTE_CARICATI. Un WebP con un ALPH da 24 MB (tela 64×48) costa +97 MB nel processo,
     +101 MB all'endpoint (200, 0,11 s): il file sta tre volte in memoria (corpo della richiesta, buffer ricostruito,
     lettura intera di Pillow per libwebp). Il tetto dell'ALPH NON si abbassa: un VP8 da 24 MB costa uguale (+97 MB
-    misurato), quindi non toglierebbe il caso peggiore; gli ALPH delle foto vere misurate pesano 0,7-5 KB."""
+    misurato), quindi non toglierebbe il caso peggiore; gli ALPH delle foto vere misurate pesano 0,7-5 KB.
+    Con Pillow 13.0 (PR sicurezza-dipendenze, 02/01/2027) lo stesso file costa una copia in più dentro Pillow: +120 MB
+    nel processo, +123 MB all'endpoint (200, 0,15 s). Limitato come prima da MAX_BYTE_CARICATI e PREPARAZIONI_SIMULTANEE."""
     n = len(dati)
     fine_riff = 8 + struct.unpack_from("<I", dati, 4)[0]
     if fine_riff > n:

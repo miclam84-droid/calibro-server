@@ -1,0 +1,31 @@
+# Aggiornamenti automatici (PR, mai merge automatico): ogni PR passa dai test e da pip-audit in CI.
+version: 2
+updates:
+  # Python: requirements.in (dirette) -> requirements.txt (tutte le versioni, con hash), generato da pip-compile.
+  # Dependabot aggiorna requirements.in e rigenera requirements.txt con gli hash.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:17"
+      timezone: "Europe/Rome"
+    # Una versione nuova si propone solo dopo 14 giorni dalla pubblicazione (se la ritirano per un difetto, non arriva).
+    # Gli aggiornamenti di SICUREZZA di Dependabot (se attivati nelle impostazioni) non aspettano.
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "dipendenze"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:17"
+      timezone: "Europe/Rome"
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci"

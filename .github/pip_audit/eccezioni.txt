@@ -1,0 +1,11 @@
+# Eccezioni di pip-audit: vulnerabilita' note ACCETTATE, una per riga, con motivo e scadenza.
+# Formato:  ID | AAAA-MM-GG (scadenza) | motivo
+#   - ID: CVE-..., GHSA-... o PYSEC-... (basta uno degli identificativi che pip-audit mostra).
+#   - Scadenza: dopo quella data il controllo FALLISCE finche' l'eccezione non viene rivista (al massimo 3 mesi).
+#   - Motivo: perche' il codice vulnerabile non e' raggiungibile in Matter, verificato sul codice (non "per ora va bene").
+# Un'eccezione che pip-audit non trova piu' (corretta da un aggiornamento) viene segnalata: toglierla.
+
+# Pillow 13.0.0: divisione/modulo di ImageMath con INT32_MIN / -1 (crash del processo). Nessuna versione corretta
+# pubblicata al 02/01/2027. Matter non usa ImageMath (nessun import nel repository) e apre solo JPEG/PNG/WEBP/GIF
+# (preparazione_foto.FORMATI_APERTI): il modo "I" a 32 bit con INT32_MIN arriva da un TIFF, che non apriamo.
+CVE-2026-137940 | 2027-04-01 | Pillow ImageMath non usato; TIFF non aperto (FORMATI_APERTI). Aggiornare Pillow appena esce la correzione.
