@@ -529,6 +529,8 @@ ACCETTA = "image/jpeg,image/png,image/webp"
 # (pagina, id dell'input, con capture): «Scatta» ha capture="environment", «Dalla galleria» no.
 INPUT_FOTO = [
     ("causa-nuovo.html", "foto-input", True), ("causa-nuovo.html", "foto-galleria", False),
+    # PR chat-foto-scatta (decisione del titolare 30/12): «Scatta» e «Galleria» nella chat nuova
+    ("chat-nuovo.html", "foto-input", True), ("chat-nuovo.html", "foto-galleria", False),
     ("foto-nuovo.html", "fp-input", True), ("foto-nuovo.html", "fp-galleria", False),
     ("index.html", "foto-input", True), ("index.html", "foto-galleria", False),
     ("index.html", "mf-file", True), ("index.html", "mf-file-galleria", False),
@@ -574,7 +576,8 @@ def test_ogni_input_d_immagine_dei_template_e_censito():
     assert trovati == {(p, i) for p, i, _ in INPUT_FOTO} | FUORI
 
 
-@pytest.mark.parametrize("pagina", ["causa-nuovo.html", "foto-nuovo.html", "menu-nuovo.html", "index.html"])
+@pytest.mark.parametrize("pagina", ["causa-nuovo.html", "chat-nuovo.html", "foto-nuovo.html", "menu-nuovo.html",
+                                    "index.html"])
 def test_pagine_con_foto_caricano_il_controllo_dell_heic(pagina):
     with open(os.path.join(RADICE, "templates", pagina), encoding="utf-8") as f:
         assert '<script src="/static/foto-formato.js?v=1"' in f.read()
@@ -583,6 +586,7 @@ def test_pagine_con_foto_caricano_il_controllo_dell_heic(pagina):
 @pytest.mark.parametrize("file, inizio, invio", [
     ("templates/causa-nuovo.html", "function sendFoto(", 'fetch("/v1/vision'),
     ("templates/chat-nuovo.html", "function sendFoto(", 'fetch("/v1/vision'),
+    ("templates/chat-nuovo.html", "function inviaFoto(", 'fetch("/v1/vision'),   # PR chat-foto-scatta
     ("templates/foto-nuovo.html", "function scegli(", "files.push(f)"),
     ("static/menu-nuovo.js", "function riconosciFoto(", 'fetch("/v1/menu/riconosci-ingredienti"'),
     ("static/matter.js", "async function inviaFoto(", "fetch('/v1/foto-analisi"),

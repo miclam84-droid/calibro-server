@@ -161,6 +161,15 @@
   .chat-mic svg{width:19px; height:19px}
   .chat-mic.rec{background:var(--err); border-color:var(--err); color:#fff}
   .chat-mic.busy{opacity:.55; cursor:progress}
+  /* FOTO (decisione del titolare 30/12): «Scatta» e «Galleria» sono i bottoni del microfono con l'etichetta
+     scritta, in una riga sopra il campo (nella riga del campo non c'è posto su un telefono: 4 bottoni
+     lascerebbero al testo 60 px). Area di tocco 44 px. */
+  .chat-foto-riga{display:flex; gap:8px; margin:0 0 8px}
+  .chat-mic.chat-foto{width:auto; height:44px; min-width:44px; padding:0 14px; gap:7px;
+    font-family:var(--sans); font-size:14px; font-weight:600}
+  .chat-mic.chat-foto:disabled{opacity:.5; cursor:not-allowed}
+  .bolla-foto{display:block; max-width:100%; max-height:220px; border-radius:10px; object-fit:cover}
+  .bolla-foto[hidden]{display:none}
 
   /* stato vocale / media */
   .media-msg{margin:0 0 8px; font-size:13px; line-height:1.45; color:var(--soft);
@@ -264,6 +273,22 @@
     <p class="chat-ctx" id="ctx-free" hidden data-i18n="ctx_piano">Piano gratuito: 3 domande al giorno, una sola quota per account e per telefono: un altro account gratuito sullo stesso telefono non ne aggiunge.</p>
     <script>(function(){var tok="",pi="";try{tok=localStorage.getItem("matter_token")||"";pi=localStorage.getItem("matter_piano")||"";}catch(e){}
       if(!tok) document.getElementById("ctx-anon").hidden=false; else if(pi!=="pro") document.getElementById("ctx-free").hidden=false;})();</script>
+    <!-- FOTO (decisione del titolare 30/12): la foto va all'Analisi foto (/v1/vision, solo abbonati) e l'analisi
+         arriva come risposta di Matter. «Scatta» apre direttamente la fotocamera (capture): lo scatto arriva in
+         JPEG anche da iPhone, nessun formato da scegliere. «Galleria» sceglie una foto già fatta. Su computer il
+         browser ignora capture e «Scatta» apre la scelta del file. -->
+    <div class="chat-foto-riga" role="group" aria-label="Analisi foto" data-i18n-aria="foto_gruppo_aria">
+      <button class="chat-mic chat-foto" id="btn-foto" type="button" aria-label="Scatta una foto da analizzare" data-i18n-aria="foto_scatta_aria">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span data-i18n="foto_scatta">Scatta</span>
+      </button>
+      <input type="file" id="foto-input" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
+      <button class="chat-mic chat-foto" id="btn-galleria" type="button" aria-label="Scegli dalla galleria una foto da analizzare" data-i18n-aria="foto_galleria_aria">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        <span data-i18n="foto_galleria">Galleria</span>
+      </button>
+      <input type="file" id="foto-galleria" accept="image/jpeg,image/png,image/webp" hidden>
+    </div>
     <form class="chat-form" id="form" autocomplete="off">
       <textarea id="domanda" name="domanda" rows="1" placeholder="Scrivi la tua domanda…" aria-label="La tua domanda" enterkeyhint="send" data-i18n-ph="domanda_ph" data-i18n-aria="domanda_aria"></textarea>
       <button class="chat-mic" id="btn-mic" type="button" aria-label="Parla al banco" title="Parla al banco" data-i18n-aria="mic_aria" data-i18n-title="mic_title">
@@ -299,6 +324,12 @@ window.I18N_DICT = {
   invia: {it:"Chiedi", en:"Ask", es:"Preguntar"},
   mic_aria: {it:"Parla: detta la domanda", en:"Speak: dictate your question", es:"Habla: dicta tu pregunta"},
   mic_title: {it:"Parla al banco", en:"Speak to the bench", es:"Habla al banco"},
+  // FOTO (30/12): l'etichetta scritta sta dentro il nome accessibile (stessa parola all'inizio o dentro)
+  foto_gruppo_aria: {it:"Analisi foto", en:"Photo analysis", es:"Análisis de foto"},
+  foto_scatta: {it:"Scatta", en:"Take photo", es:"Hacer foto"},
+  foto_scatta_aria: {it:"Scatta una foto da analizzare", en:"Take photo to analyse", es:"Hacer foto para analizar"},
+  foto_galleria: {it:"Galleria", en:"Gallery", es:"Galería"},
+  foto_galleria_aria: {it:"Scegli dalla galleria una foto da analizzare", en:"Choose from the gallery a photo to analyse", es:"Elegir de la galería una foto para analizar"},
   esempi_aria: {it:"Domande di esempio", en:"Example questions", es:"Preguntas de ejemplo"},
   chip1: {it:"Perché il mio sour è troppo dolce?", en:"Why is my sour too sweet?", es:"¿Por qué mi sour está demasiado dulce?"},
   chip2: {it:"Perché la carne non rosola?", en:"Why won't my meat brown?", es:"¿Por qué no se dora la carne?"},
@@ -307,6 +338,7 @@ window.I18N_DICT = {
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
 <script src="/static/chiedi-ponte.js?v=1"></script>
+<script src="/static/foto-formato.js?v=1"></script>
 
 <script>
 (function(){
@@ -722,6 +754,8 @@ window.I18N_DICT = {
     inVolo = b;
     invia.disabled = b;
     input.disabled = b;
+    // FOTO (30/12): mentre Matter risponde (a una domanda o a una foto) niente seconda richiesta in parallelo
+    ["btn-foto", "btn-galleria"].forEach(function(id){ var x = document.getElementById(id); if(x) x.disabled = b; });
   }
 
   // chip di esempio: al tap precompilano l'input (non inviano). Spariscono al primo messaggio.
@@ -1050,6 +1084,233 @@ window.I18N_DICT = {
       bloccaInvio(false); input.focus();
     });
   }
+
+  // ── FOTO NELLA CHAT (decisione del titolare 30/12) ───────────────────────────────────────────────
+  // «Scatta» e «Galleria» mandano la foto all'Analisi foto che esiste già (POST /v1/vision, campo «immagine»,
+  // X-Token; solo Claude, foto ricostruita prima dell'analisi, 30 al giorno, solo abbonati; errori e rimborsi
+  // decisi dal server). La foto in anteprima nella bolla dell'utente, i puntini nella bolla di Matter, l'analisi
+  // come risposta di Matter. Chi non è abbonato legge un messaggio e nessuna richiesta parte.
+  // LIMITE DICHIARATO: /v1/vision non riceve una domanda scritta. Il testo nella barra NON parte con la foto:
+  // resta nel campo (lo si dice) e l'analisi entra nella storia della conversazione, così la domanda mandata
+  // dopo con «Chiedi» arriva a Matter insieme all'analisi.
+  var FOTO_SOLO_ABBONATI = {it:"L'analisi delle foto è per gli abbonati.", en:"Photo analysis is for subscribers.",
+                            es:"El análisis de fotos es para suscriptores."};
+  var FOTO_NELLA_STORIA = {it:"[Foto mandata all'Analisi foto]", en:"[Photo sent to Photo analysis]",
+                           es:"[Foto enviada al Análisis de foto]"};
+  var FOTO_TEMPO_MAX_MS = 150000;
+  var FOTO_TEMPO_SCADUTO = {it:"L'analisi della foto non è arrivata: la connessione sembra interrotta. Controlla la rete e tocca «Riprova».",
+                            en:"The photo analysis did not arrive: the connection seems to be down. Check your network and tap «Retry».",
+                            es:"El análisis de la foto no ha llegado: la conexión parece interrumpida. Comprueba la red y toca «Reintentar»."};
+  function fotoAbbonato(){
+    try{ return !!localStorage.getItem("matter_token") && localStorage.getItem("matter_piano") === "pro"; }
+    catch(e){ return false; }
+  }
+  // stessa area di stato della voce (#media-msg, sopra il campo)
+  function avvisoBarra(testo, tipo){
+    var m = document.getElementById("media-msg");
+    if(!m) return null;
+    m.hidden = false; m.className = "media-msg" + (tipo ? " " + tipo : ""); m.textContent = testo;
+    return m;
+  }
+  function togliAvvisoBarra(){
+    var m = document.getElementById("media-msg");
+    if(m){ m.hidden = true; m.textContent = ""; m.className = "media-msg"; }
+  }
+  // revisione interna: l'avviso «il testo resta nel campo» si toglie quando quel testo parte con «Chiedi»
+  // (solo se nell'area c'è ancora quell'avviso: un messaggio della voce arrivato dopo resta)
+  var avvisoTestoFoto = "";
+  form.addEventListener("submit", function(){
+    var m = document.getElementById("media-msg");
+    if(avvisoTestoFoto && m && !m.hidden && m.textContent === avvisoTestoFoto) togliAvvisoBarra();
+    avvisoTestoFoto = "";
+  });
+  // revisione interna: mentre il microfono registra o trascrive, il suo stato nell'area resta com'è
+  function micOccupato(){
+    var mic = document.getElementById("btn-mic");
+    return !!(mic && (mic.classList.contains("rec") || mic.classList.contains("busy")));
+  }
+  function fotoNonAbbonato(){
+    var m = avvisoBarra(_L(FOTO_SOLO_ABBONATI), "err");
+    // senza accesso può essere un abbonato su un telefono nuovo: il foglio di accesso della voce
+    if(m && !getTok() && window.MatterMedia && typeof window.MatterMedia.apriAccesso === "function"){
+      m.appendChild(document.createTextNode(" "));
+      var a = document.createElement("a");
+      a.href = "/account";
+      a.textContent = _L({it:"Sei abbonato? Accedi", en:"Subscribed? Sign in", es:"¿Tienes suscripción? Inicia sesión"});
+      a.addEventListener("click", function(e){ e.preventDefault(); window.MatterMedia.apriAccesso(); });
+      m.appendChild(a);
+    }
+  }
+  // Giro di correzione 02/01 (P2-2): l'anteprima nella bolla è una MINIATURA (lato lungo FOTO_ANTEPRIMA_LATO px,
+  // due volte i 220 px mostrati), non la foto intera: l'URL del file (createObjectURL) vive solo il tempo di
+  // disegnarla su un canvas e si revoca SEMPRE (caricata o no). Prima ogni foto teneva il suo blob e la sua
+  // decodifica a piena risoluzione (una 12 MP ≈ 48 MB) per tutta la vita della pagina. «Riprova» usa il File.
+  var FOTO_ANTEPRIMA_LATO = 440;
+  function bollaFoto(file){
+    entraInConversazione();
+    var el = document.createElement("div");
+    el.className = "bolla bolla--utente";
+    var testoFoto = _L({it:"Foto", en:"Photo", es:"Foto"});
+    var url = null;
+    try{ url = URL.createObjectURL(file); }catch(e){ url = null; }
+    if(!url){
+      el.textContent = testoFoto;
+    } else {
+      var img = document.createElement("img");
+      img.className = "bolla-foto"; img.hidden = true;
+      img.alt = _L({it:"La foto che hai mandato", en:"The photo you sent", es:"La foto que has enviado"});
+      el.appendChild(img);
+      var tmp = document.createElement("img");
+      var libera = function(){
+        tmp.onload = tmp.onerror = null;
+        if(url){ try{ URL.revokeObjectURL(url); }catch(_e){} url = null; }
+      };
+      tmp.onload = function(){
+        var w = tmp.naturalWidth || tmp.width || 0, h = tmp.naturalHeight || tmp.height || 0, dati = "";
+        if(w > 0 && h > 0){
+          var k = Math.min(1, FOTO_ANTEPRIMA_LATO / Math.max(w, h));
+          try{
+            var c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+            c.getContext("2d").drawImage(tmp, 0, 0, c.width, c.height);
+            dati = c.toDataURL("image/jpeg", 0.82);
+          }catch(_e){ dati = ""; }
+        }
+        libera();
+        try{ tmp.removeAttribute("src"); }catch(_e){}
+        if(dati.indexOf("data:image/") === 0){ img.src = dati; img.hidden = false; scrollGiu(); }
+        else el.textContent = testoFoto;                  // niente miniatura: la parola, mai la foto intera
+      };
+      tmp.onerror = function(){ libera(); el.textContent = testoFoto; };
+      tmp.src = url;
+    }
+    lista.appendChild(el);
+    scrollGiu();
+    return el;
+  }
+  // rifai=true: «Riprova» dopo un errore (la bolla con la foto c'è già)
+  function inviaFoto(file, rifai){
+    if(!file || inVolo) return;
+    // revisione interna #879, quinto giro (P1-2): un HEIC si ferma qui, prima dell'invio, col messaggio chiaro
+    if(window.FotoFormato && window.FotoFormato.eHeic(file)){
+      avvisoBarra(window.FotoFormato.messaggioHeic(window._lang || "it"), "err");
+      return;
+    }
+    if(!fotoAbbonato()){ fotoNonAbbonato(); return; }
+    nascondiEsempi();
+    if(!rifai){
+      bollaFoto(file);
+      if((input.value || "").trim()){
+        var nota = avvisoBarra(_L({it:"La foto viene analizzata da sola: il testo che hai scritto resta nel campo. Mandalo con «Chiedi» quando arriva l'analisi, che resta nella conversazione.",
+                        en:"The photo is analysed on its own: the text you wrote stays in the field. Send it with «Ask» once the analysis arrives; the analysis stays in the conversation.",
+                        es:"La foto se analiza sola: el texto que has escrito se queda en el campo. Envíalo con «Preguntar» cuando llegue el análisis, que se queda en la conversación."}), "");
+        avvisoTestoFoto = nota ? nota.textContent : "";
+      }
+    }
+    bloccaInvio(true);
+    var pensa = mostraPensa();
+    var pt = pensa.querySelector(".pensa-txt");
+    if(pt) pt.textContent = _L({it:"Analizzo la foto…", en:"Analysing the photo…", es:"Analizando la foto…"});
+    function riprova(){ inviaFoto(file, true); }
+    // Giro di correzione 02/01 (P2-1): tempo massimo. Una connessione morta senza errore (Wi-Fi senza internet,
+    // cambio di rete) lasciava puntini, campo e invio bloccati per sempre. FOTO_TEMPO_MAX_MS sta sopra il massimo
+    // del server (attesa preparazione 20 s + decodifica 10 s + 2 × 45 s di modello ≈ 120 s): scaduto, la richiesta
+    // si interrompe (AbortController), la chat torna libera e «Riprova» rimanda la STESSA foto (nessuna seconda
+    // bolla). «chiuso»: una sola uscita, una risposta arrivata dopo non fa più nulla.
+    var chiuso = false;
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer = setTimeout(function(){
+      if(chiuso) return;
+      fine();
+      try{ if(ctrl) ctrl.abort(); }catch(_e){}
+      aggiungiErrore(_L(FOTO_TEMPO_SCADUTO), riprova);
+    }, FOTO_TEMPO_MAX_MS);
+    function fine(){
+      chiuso = true;
+      clearTimeout(timer);
+      if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
+      bloccaInvio(false);
+    }
+    var fd = new FormData();
+    fd.append("immagine", file, file.name || "foto.jpg");
+    fetch("/v1/vision?lang=" + encodeURIComponent(window._lang || "it"), {
+      method: "POST", headers: { "X-Token": getTok() }, body: fd, signal: ctrl ? ctrl.signal : undefined
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){ return {status: r.status, ok: r.ok, j: j || {}}; });
+    }).then(function(res){
+      if(chiuso) return;
+      fine();
+      var j = res.j;
+      var err = (typeof j.errore === "string" && j.errore.trim()) ? j.errore.trim() : "";
+      var analisi = (typeof j.analisi === "string") ? j.analisi.trim() : "";
+      if(res.ok && analisi){
+        aggiungiBolla(analisi, "matter");
+        var q = _L(FOTO_NELLA_STORIA);
+        history.push({ q: q, r: analisi });
+        convSalva(q, analisi, null);                      // storico (solo se loggato)
+        return;
+      }
+      if(res.status === 401){
+        // sessione scaduta: il foglio di accesso, poi «Riprova» (una scelta dell'utente, niente invio da solo)
+        aggiungiErrore(_L({it:"La sessione è scaduta: accedi di nuovo, poi tocca «Riprova».",
+                           en:"Your session has expired: sign in again, then tap «Retry».",
+                           es:"La sesión ha caducado: vuelve a iniciar sesión y luego toca «Reintentar»."}), riprova);
+        if(window.MatterMedia && typeof window.MatterMedia.apriAccesso === "function") window.MatterMedia.apriAccesso();
+        return;
+      }
+      if(res.status === 403){
+        // Giro di correzione 02/01 (P2-4): il server dice che il piano non è (più) Pro. Il piano salvato
+        // all'accesso si aggiorna, così i bottoni mostrano subito il messaggio per gli abbonati invece di aprire
+        // la fotocamera e far arrivare di nuovo un 403 dopo lo scatto.
+        try{ localStorage.setItem("matter_piano", "free"); }catch(_e){}
+        aggiungiErrore(_L(FOTO_SOLO_ABBONATI));
+        return;
+      }
+      if(res.status === 429){
+        // limite giornaliero: il messaggio del server dice fra quanto si azzera; qui quante ne tornano
+        var msg = err || _L({it:"Hai usato le analisi foto di oggi.", en:"You have used today's photo analyses.",
+                             es:"Has usado los análisis de foto de hoy."});
+        if(j.codice === "limite_foto_giornaliero" && typeof j.limite === "number"){
+          msg += " " + _L({it:"Poi ne avrai di nuovo " + j.limite + ".", en:"Then you'll have " + j.limite + " again.",
+                           es:"Luego volverás a tener " + j.limite + "."});
+        }
+        aggiungiErrore(msg);
+        return;
+      }
+      if(res.status >= 500){
+        // servizio giù (503): il server dice cosa è successo e se la foto è stata rimborsata; «Riprova» più tardi
+        aggiungiErrore(err || _L({it:"L'Analisi foto non è disponibile in questo momento. Riprova più tardi.",
+                                  en:"Photo analysis is not available right now. Try again later.",
+                                  es:"El análisis de foto no está disponible en este momento. Inténtalo más tarde."}), riprova);
+        return;
+      }
+      // errore dell'utente (foto vuota, troppo pesante, non leggibile…): il messaggio del server com'è
+      aggiungiErrore(err || _L({it:"Analisi non riuscita.", en:"Analysis failed.", es:"Análisis fallido."}));
+    }).catch(function(){
+      if(chiuso) return;                                  // tempo scaduto: il messaggio c'è già
+      fine();
+      aggiungiErrore(_L({it:"Errore di rete durante l'analisi della foto. Riprova.",
+                         en:"Network error while analysing the photo. Try again.",
+                         es:"Error de red durante el análisis de la foto. Inténtalo de nuevo."}), riprova);
+    });
+  }
+  // cablaggio: il bottone apre la fotocamera o la galleria SOLO per gli abbonati (altrimenti il messaggio)
+  [["btn-foto", "foto-input"], ["btn-galleria", "foto-galleria"]].forEach(function(coppia){
+    var btn = document.getElementById(coppia[0]);
+    var inp = document.getElementById(coppia[1]);
+    if(!btn || !inp) return;
+    btn.addEventListener("click", function(){
+      if(inVolo || micOccupato()) return;
+      togliAvvisoBarra();
+      if(!fotoAbbonato()){ fotoNonAbbonato(); return; }
+      try{ inp.click(); }catch(e){}
+    });
+    inp.addEventListener("change", function(){
+      var f = (inp.files && inp.files[0]) || null;
+      inp.value = "";                                     // la stessa foto si può rimandare
+      if(f) inviaFoto(f, false);
+    });
+  });
 
   // genera/recupera il device id all'avvio
   devId();
@@ -1389,6 +1650,9 @@ window.I18N_DICT = {
     try{ sheetEls.email.focus(); }catch(e){}
   }
   function closeLogin(){ if(sheet){ sheet.hidden=true; } }
+  // FOTO nella chat (30/12): il blocco della chat apre questo stesso foglio di accesso (sessione scaduta, o chi
+  // non ha fatto l'accesso e dice di essere abbonato)
+  window.MatterMedia = { apriAccesso: function(){ openLogin(); } };
 
   function doLogin(){
     var email=(sheetEls.email.value||"").trim();
@@ -1584,11 +1848,13 @@ window.I18N_DICT = {
     }
 
     var visionOut= document.getElementById("vision-out");
-    // «Scatta» (btn-foto → foto-input con capture) e «Dalla galleria» (btn-galleria → foto-galleria): stesso invio
+    // «Scatta» (btn-foto → foto-input con capture) e «Dalla galleria» (btn-galleria → foto-galleria): stesso invio.
+    // Nella chat (30/12) i due bottoni li cabla il blocco della chat (inviaFoto: l'analisi arriva come bolla di
+    // Matter): qui non si cablano una seconda volta.
     [["btn-foto", "foto-input"], ["btn-galleria", "foto-galleria"]].forEach(function(coppia){
       var btn = document.getElementById(coppia[0]);
       var inp = document.getElementById(coppia[1]);
-      if(!btn || !inp) return;
+      if(!btn || !inp || isChat) return;
       btn.addEventListener("click", function(){ onFotoClick(inp); });
       inp.addEventListener("change", function(){
         if(inp.files && inp.files[0]){ sendFoto(inp.files[0], visionOut); }
