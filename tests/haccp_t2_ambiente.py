@@ -30,6 +30,10 @@ def db_t1(pg, prefisso="t2"):
 def db_t2(pg, prefisso="t2"):
     nuova = db_t1(pg, prefisso)
     esegui_file(nuova, SQL_COMANDO)
+    # prova di compatibilità (progetto T3 v2.1, §5.1): con MATTER_TEST_HACCP_T3A=1 le suite T2 girano su un
+    # database con la T3a già lanciata (così sarà la produzione fra il comando T3a e il deploy, e dopo)
+    if os.environ.get("MATTER_TEST_HACCP_T3A") == "1":
+        esegui_file(nuova, os.path.join(RADICE, "sql", "haccp_t3a_estende_t2.sql"))
     return nuova
 
 

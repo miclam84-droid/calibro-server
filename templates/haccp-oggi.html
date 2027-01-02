@@ -88,7 +88,8 @@ window.I18N_DICT = {
     frigo: {it:"Frigo", en:"Fridge", es:"Frigorífico"}, freezer: {it:"Freezer", en:"Freezer", es:"Congelador"},
     abbattitore: {it:"Abbattitore", en:"Blast chiller", es:"Abatidor"}, banco_caldo: {it:"Banco caldo", en:"Hot holding", es:"Mantenimiento en caliente"},
     friggitrice: {it:"Friggitrice (olio)", en:"Fryer (oil)", es:"Freidora (aceite)"}, sanificazione: {it:"Sanificazione", en:"Cleaning and sanitising", es:"Limpieza y desinfección"},
-    ricevimento_merci: {it:"Merci in entrata", en:"Goods in", es:"Recepción de mercancías"}
+    ricevimento_merci: {it:"Merci in entrata", en:"Goods in", es:"Recepción de mercancías"},
+    cottura: {it:"Cottura (al cuore)", en:"Cooking (core)", es:"Cocción (en el centro)"}
   };
   var RUOLI = {titolare_osa:{it:"Titolare (OSA)", en:"Owner (FBO)", es:"Titular (operador)"}, responsabile_haccp:{it:"Responsabile HACCP", en:"HACCP manager", es:"Responsable APPCC"},
     operatore:{it:"Operatore", en:"Operator", es:"Operario"}, verificatore:{it:"Verificatore", en:"Verifier", es:"Verificador"}, consulente_lettura:{it:"Consulente", en:"Consultant", es:"Consultor"}};
@@ -185,6 +186,16 @@ window.I18N_DICT = {
     chiusa_da:{it:"chiusa da ", en:"closed by ", es:"cerrada por "},
     chiusi_titolo:{it:"Registri dei locali chiusi (sola lettura)", en:"Records of closed businesses (read only)", es:"Registros de locales cerrados (solo lectura)"},
     chiusi_fino:{it:"Puoi esportarli fino al ", en:"You can export them until ", es:"Puedes exportarlos hasta el "},
+    // T3a (PR-A): cottura al cuore e partenza del raffreddamento
+    per_almeno:{it:"per almeno ", en:"for at least ", es:"durante al menos "}, partenza_da:{it:"partenza da ", en:"starting from ", es:"partida desde "},
+    temp_cuore:{it:"Temperatura al CUORE °C (sonda)", en:"CORE temperature °C (probe)", es:"Temperatura en el CENTRO °C (sonda)"},
+    temp_ingresso:{it:"°C al cuore all'INGRESSO nell'abbattitore", en:"Core °C when going INTO the blast chiller", es:"°C en el centro al ENTRAR en el abatidor"},
+    temp_uscita:{it:"°C al cuore all'USCITA", en:"Core °C when coming OUT", es:"°C en el centro a la SALIDA"},
+    minuti_cuore:{it:"Minuti al cuore ad almeno la temperatura minima", en:"Minutes at core at least at the minimum temperature", es:"Minutos en el centro al menos a la temperatura mínima"},
+    tmin_cottura:{it:"Temperatura minima al cuore °C", en:"Minimum core temperature °C", es:"Temperatura mínima en el centro °C"},
+    tempo_min:{it:"Tempo minimo a quella temperatura (minuti, facoltativo)", en:"Minimum time at that temperature (minutes, optional)", es:"Tiempo mínimo a esa temperatura (minutos, opcional)"},
+    inizio_cfg:{it:"Temperatura al cuore da cui parte il limite °C (facoltativa, es. la temperatura di fine cottura)", en:"Core temperature the limit starts from °C (optional, e.g. the end-of-cooking temperature)", es:"Temperatura en el centro desde la que empieza el límite °C (opcional, p. ej. la de fin de cocción)"},
+    da_a:{it:" → ", en:" → ", es:" → "},
     chiusi_spiega:{it:"Eri titolare o responsabile HACCP quando il locale è stato chiuso: puoi esportarne i registri (PDF o CSV) per 5 anni, senza modificarli.", en:"You were owner or HACCP manager when the business was closed: you can export its records (PDF or CSV) for 5 years, without changing them.", es:"Eras titular o responsable APPCC cuando se cerró el local: puedes exportar sus registros (PDF o CSV) durante 5 años, sin modificarlos."}
   };
   var MIS_PH = {prodotto: T.ph_prodotto, cuore: T.ph_cuore, aria: T.ph_aria};
@@ -229,6 +240,8 @@ window.I18N_DICT = {
     if(s.min != null) p.push(LL(T.min) + num(s.min) + " " + (unita || ""));
     if(s.max != null) p.push(LL(T.max) + num(s.max) + " " + (unita || ""));
     if(s.tempo_max_min != null) p.push(LL(T.entro_min) + s.tempo_max_min + " min");
+    if(s.tempo_min_min != null) p.push(LL(T.per_almeno) + s.tempo_min_min + " min");
+    if(s.inizio != null) p.push(LL(T.partenza_da) + num(s.inizio) + " " + (unita || ""));
     return p.join(", ");
   }
   function testoValore(r){
@@ -236,9 +249,9 @@ window.I18N_DICT = {
     var p = [];
     if(r.tipo === "merce") p.push(r.prodotto + " · " + r.fornitore + " · " + (r.merce_esito === "accettato" ? LL(T.accettata) : LL(T.respinta)));
     if(r.tipo === "olio") p.push(r.olio_azione === "sostituzione" ? LL(T.sostituzione) : LL(T.controllo));
-    if(r.tipo === "abbattimento") p.push(r.prodotto);
-    if(r.valore != null) p.push(num(r.valore) + " " + (r.unita || ""));
-    if(r.tipo === "abbattimento") p.push(r.durata_min + " min");
+    if(r.tipo === "abbattimento" || r.tipo === "cottura") p.push(r.prodotto);
+    if(r.valore != null) p.push((r.valore_inizio != null ? num(r.valore_inizio) + LL(T.da_a) : "") + num(r.valore) + " " + (r.unita || ""));
+    if(r.tipo === "abbattimento" || (r.tipo === "cottura" && r.durata_min != null)) p.push(r.durata_min + " min");
     return p.join(" · ");
   }
   function chi(c){ return c ? (RUOLI[c.ruolo] ? LL(RUOLI[c.ruolo]) : c.ruolo) + " · " + (c.email_mascherata || "—") : ""; }
@@ -317,6 +330,8 @@ window.I18N_DICT = {
       if(so.origine === "scelta_osa") fonte.appendChild(el("p", "ho-fonte", LL(T.scelta_osa) + so.motivazione));
       c.appendChild(fonte);
     }
+    // avvisi sempre visibili (T3a, R7: limite di raffreddamento senza partenza): testo del server
+    (pt.avvisi || []).forEach(function(a){ var av2 = el("p", "ho-avviso", a.testo); av2.id = "ho-avviso-" + a.codice + "-" + pt.id; c.appendChild(av2); });
     pt.registrazioni.forEach(function(r){ c.appendChild(rigaRegistrazione(r, pt, p)); });
     if(p.registra && pt.registrazione !== "sanificazione"){
       var mt = pt.soglia.misura ? MIS_TESTO[pt.soglia.misura] : T.mis_ignota;
@@ -337,6 +352,7 @@ window.I18N_DICT = {
     var w = el("div", "ho-reg" + (r.corretta_da ? " corretta" : ""));
     w.appendChild(el("p", "ho-riga", r.ora_locale.slice(11) + " · " + testoValore(r) + " · " + chi(r.chi)));
     w.appendChild(el("span", "ho-chip " + r.esito, LL(ESITI[r.esito])));
+    (r.avvisi || []).forEach(function(a){ var av = el("p", "ho-avviso", a.testo); av.id = "ho-ravviso-" + a.codice + "-" + r.id; w.appendChild(av); });
     if(r.corretta_da) w.appendChild(el("p", "ho-fonte", LL(T.corretta)));
     if(r.corregge_id) w.appendChild(el("p", "ho-fonte", LL(T.corregge) + r.motivo_correzione));
     if(p.registra && !r.corretta_da){
@@ -391,15 +407,32 @@ window.I18N_DICT = {
       var go2 = bottone(LL(T.registra), "", function(){ var n = numeroDa(pol, true); if(n !== undefined) invia({olio_azione: az.value, valore: n}, [go2]); }, "ho-reg-" + suff);
       f.appendChild(az); f.appendChild(pol); f.appendChild(go2);
     } else if(t === "abbattimento"){
+      // T3a: con la partenza nel limite (soglia della riga corretta, se è una correzione) due temperature
+      var conPartenza = (corretta ? corretta.soglia.inizio : pt.soglia.inizio) != null;
       var prep = input("", LL(T.preparazione)); prep.maxLength = 120; prep.id = "ho-prep-" + suff;
-      var tf = input("", LL(T.temp_fine), "decimal"); tf.id = "ho-v-" + suff;
+      var ti = conPartenza ? input("", LL(T.temp_ingresso), "decimal") : null; if(ti) ti.id = "ho-vi-" + suff;
+      var tf = input("", conPartenza ? LL(T.temp_uscita) : LL(T.temp_fine), "decimal"); tf.id = "ho-v-" + suff;
       var mi = input("", LL(T.minuti), "numeric"); mi.id = "ho-min-" + suff;
       var go3 = bottone(LL(T.registra), "", function(){
+        var ni = null; if(ti){ ni = numeroDa(ti); if(ni === undefined) return; }
         var n = numeroDa(tf); if(n === undefined) return;
         var m = /^\d{1,4}$/.test(mi.value.trim()) ? +mi.value.trim() : NaN; if(isNaN(m)){ msg(LL(T.numero_err), true); mi.focus(); return; }
-        invia({prodotto: prep.value, valore: n, durata_min: m}, [go3]);
+        var corpo = {prodotto: prep.value, valore: n, durata_min: m}; if(ti) corpo.valore_inizio = ni;
+        invia(corpo, [go3]);
       }, "ho-reg-" + suff);
-      [prep, tf, mi].forEach(function(x){ x.style.flex = "1 1 100%"; f.appendChild(x); }); f.appendChild(go3);
+      [prep, ti, tf, mi].forEach(function(x){ if(!x) return; x.style.flex = "1 1 100%"; f.appendChild(x); }); f.appendChild(go3);
+    } else if(t === "cottura"){
+      var conTempo = (corretta ? corretta.soglia.tempo_min_min : pt.soglia.tempo_min_min) != null;
+      var prc = input("", LL(T.preparazione)); prc.maxLength = 120; prc.id = "ho-prep-" + suff;
+      var tc = input("", LL(T.temp_cuore), "decimal"); tc.id = "ho-v-" + suff;
+      var mc = conTempo ? input("", LL(T.minuti_cuore), "numeric") : null; if(mc) mc.id = "ho-min-" + suff;
+      var go4 = bottone(LL(T.registra), "", function(){
+        var n = numeroDa(tc); if(n === undefined) return;
+        var corpo = {prodotto: prc.value, valore: n};
+        if(mc){ var m = /^\d{1,4}$/.test(mc.value.trim()) ? +mc.value.trim() : NaN; if(isNaN(m)){ msg(LL(T.numero_err), true); mc.focus(); return; } corpo.durata_min = m; }
+        invia(corpo, [go4]);
+      }, "ho-reg-" + suff);
+      [prc, tc, mc].forEach(function(x){ if(!x) return; x.style.flex = "1 1 100%"; f.appendChild(x); }); f.appendChild(go4);
     } else if(t === "merce"){
       var fo = input("", LL(T.fornitore)); fo.maxLength = 120; fo.id = "ho-forn-" + suff;
       var pr = input("", LL(T.prodotto)); pr.maxLength = 120; pr.id = "ho-prod-" + suff;
@@ -565,11 +598,13 @@ window.I18N_DICT = {
     }
     var tipo, nome, freq;
     if(!punto){
-      tipo = selezione(Object.keys(TIPI), TIPI, (stato.config && stato.config.tipo) || "frigo");
+      // solo i tipi attivi (interruttore della T3a: senza la migrazione niente cottura)
+      var attivi = Object.keys(TIPI).filter(function(k){ return !stato.lib.tipi_attivi || stato.lib.tipi_attivi.indexOf(k) >= 0; });
+      tipo = selezione(attivi, TIPI, (stato.config && stato.config.tipo) || "frigo");
       tipo.addEventListener("change", function(){ stato.config = {tipo: tipo.value}; render(); var f = $("ho-config"); if(f) f.scrollIntoView(); });
       nome = input("", ""); nome.maxLength = 80;
       freq = selezione(["ogni_giorno", "al_bisogno"], {ogni_giorno: T.ogni_giorno, al_bisogno: T.al_bisogno},
-                       ["abbattitore", "ricevimento_merci"].indexOf(tipo.value) >= 0 ? "al_bisogno" : "ogni_giorno");
+                       ["abbattitore", "ricevimento_merci", "cottura"].indexOf(tipo.value) >= 0 ? "al_bisogno" : "ogni_giorno");
       c.appendChild(campo("ho-cfg-tipo", LL(T.tipo), tipo)); c.appendChild(campo("ho-cfg-nome", LL(T.nome), nome)); c.appendChild(campo("ho-cfg-freq", LL(T.frequenza), freq));
     }
     var t = punto ? punto.tipo : tipo.value, info = stato.lib.tipi[t];
@@ -590,9 +625,12 @@ window.I18N_DICT = {
       });
       c.appendChild(scelta("osa", LL(T.scelta_mia)));
       var smin = input("", "", "decimal"), smax = input("", "", "decimal"), tmax = input("", "", "numeric"), mot = input("", ""); mot.maxLength = 300;
+      var tmin = input("", "", "numeric"), sini = input("", "", "decimal");
       var misura = info.misure.length > 1 ? selezione([""].concat(info.misure), MIS_SCELTA, "") : null;
       if(misura) osa.appendChild(campo("ho-cfg-misura", LL(T.misura_cosa), misura));
-      if(t === "abbattitore"){ osa.appendChild(campo("ho-cfg-max", LL(T.tfinale), smax)); osa.appendChild(campo("ho-cfg-tmax", LL(T.tmax), tmax)); }
+      if(t === "abbattitore"){ osa.appendChild(campo("ho-cfg-max", LL(T.tfinale), smax)); osa.appendChild(campo("ho-cfg-tmax", LL(T.tmax), tmax));
+        if(stato.lib.t3a) osa.appendChild(campo("ho-cfg-inizio", LL(T.inizio_cfg), sini)); }
+      else if(t === "cottura"){ osa.appendChild(campo("ho-cfg-min", LL(T.tmin_cottura), smin)); osa.appendChild(campo("ho-cfg-tmin", LL(T.tempo_min), tmin)); }
       else { osa.appendChild(campo("ho-cfg-min", LL(T.smin) + (info.unita ? " " + info.unita : ""), smin)); osa.appendChild(campo("ho-cfg-max", LL(T.smax) + (info.unita ? " " + info.unita : ""), smax)); }
       c.appendChild(osa);
       motBox.appendChild(campo("ho-cfg-mot", LL(T.motivazione), mot));
@@ -621,8 +659,12 @@ window.I18N_DICT = {
         else if(sel.value === "osa"){
           var a = leggiNumero(smin.value, true), b = leggiNumero(smax.value, true);
           var m = tmax.value.trim() ? (/^\d{1,4}$/.test(tmax.value.trim()) ? +tmax.value.trim() : undefined) : null;
-          if(a === undefined || b === undefined || m === undefined){ msg(LL(T.numero_err), true); return; }
+          var tm = tmin.value.trim() ? (/^\d{1,4}$/.test(tmin.value.trim()) ? +tmin.value.trim() : undefined) : null;
+          var si = leggiNumero(sini.value, true);
+          if(a === undefined || b === undefined || m === undefined || tm === undefined || si === undefined){ msg(LL(T.numero_err), true); return; }
           soglia = {origine: "scelta_osa", min: a, max: b, tempo_max_min: m, motivazione: mot.value};
+          if(tm != null) soglia.tempo_min_min = tm;
+          if(si != null) soglia.inizio = si;
           if(misura) soglia.misura = misura.value || null;
         } else if(sel.value.indexOf("rif-") === 0) soglia = {origine: "riferimento_osa", voce: sel.value.slice(4), motivazione: mot.value};
         else soglia = {origine: "libreria", voce: sel.value};
