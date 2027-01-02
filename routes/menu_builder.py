@@ -6,6 +6,7 @@ V2 (analisi equilibrio del menu-insieme) arriverà come endpoint separato.
 """
 from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
 import os, json, io, uuid, time, hmac, hashlib, logging, threading
+from html import escape as _html_esc
 from flask import Blueprint, request, jsonify, send_file
 
 bp_menu = Blueprint("menu_builder", __name__)
@@ -1383,7 +1384,8 @@ def menu_render(mid):
     variante = request.args.get("variante", "").strip()
 
     def esc(s):
-        return (str(s or "")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        # anche le virgolette: esc finisce in src="…" e alt="…" (revisione #880)
+        return _html_esc(str(s or ""), quote=True)
 
     def render_voce(v):
         nome = esc(v.get("nome", ""))
@@ -1567,7 +1569,8 @@ def menu_render_body():
     elif font_scelta == "sans": tpl["font"] = "'Helvetica Neue', Arial, sans-serif"
 
     def esc(s):
-        return (str(s or "")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        # anche le virgolette: esc finisce in src="…" e alt="…" (revisione #880)
+        return _html_esc(str(s or ""), quote=True)
 
     def render_voce(v):
         nome = esc(v.get("nome", "")); prezzo = esc(v.get("prezzo", "")); desc = esc(v.get("descrizione", ""))

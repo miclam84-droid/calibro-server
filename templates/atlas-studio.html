@@ -150,7 +150,8 @@ function carica(){
     document.getElementById('pipeline').innerHTML=html;
   }).catch(function(){ document.getElementById('pipeline').innerHTML='<div class="as-load">Errore nel caricamento coda.</div>'; });
 }
-function esc(s){ return (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+// anche le virgolette: esc finisce dentro attributi (data-strato="…") — revisione #880
+function esc(s){ return (s==null?'':String(s)).replace(/[&<>\x22\x27]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\x22":"&quot;","\x27":"&#39;"}[c];}); }
 window._asReg=[];
 function _asIdxGlobale(o){ window._asReg.push(o); return window._asReg.length-1; }
 window.apriGateIdx=function(i){ var o=(window._asReg||[])[i]; if(o) apriGate(JSON.stringify(o)); };

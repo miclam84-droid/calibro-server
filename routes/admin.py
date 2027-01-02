@@ -11527,22 +11527,24 @@ button{padding:18px;font-size:16px;font-weight:700;border:none;border-radius:4px
 <script src="/static/admin-sessione.js"></script>
 <script>
 let caso=null;
+// testo del grafo (anche generato dal modello) -> sempre escapato prima di innerHTML (revisione #880)
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 async function carica(){
   const r=await fetch('/admin/revisione/prossimo');
   const d=await r.json();
-  if(d.finito){document.getElementById('app').innerHTML='<div class=fine>Finito! '+d.fatti+' casi giudicati. Grazie.</div>';document.getElementById('prog').innerHTML='';return;}
+  if(d.finito){document.getElementById('app').innerHTML='<div class=fine>Finito! '+esc(d.fatti)+' casi giudicati. Grazie.</div>';document.getElementById('prog').innerHTML='';return;}
   caso=d;
-  document.getElementById('prog').innerHTML='<b>'+d.fatti+'</b> fatti · '+d.rimasti+' rimasti';
+  document.getElementById('prog').innerHTML='<b>'+esc(d.fatti)+'</b> fatti · '+esc(d.rimasti)+' rimasti';
   let c=d.contenuto||{};
   let dett='';
   if(c.il_punto){let ip=c.il_punto;let v=ip.bersaglio?(ip.bersaglio.valore+''+(ip.bersaglio.unita||'')):'';
-    dett+='<div class=punto>IL PUNTO: '+(v||ip.segnale||'(vuoto)')+(ip.modo?' ['+ip.modo+']':'')+'</div>';}
-  if(c.punto_critico)dett+='<div class=punto>PUNTO: '+c.punto_critico+'</div>';
-  if(c.disciplina)dett+='<div class=campo><b>disciplina:</b> '+c.disciplina+'</div>';
-  if(c.fenomeni&&c.fenomeni.length)dett+='<div class=campo><b>fenomeni:</b> '+c.fenomeni.join(', ')+'</div>';
+    dett+='<div class=punto>IL PUNTO: '+esc(v||ip.segnale||'(vuoto)')+(ip.modo?' ['+esc(ip.modo)+']':'')+'</div>';}
+  if(c.punto_critico)dett+='<div class=punto>PUNTO: '+esc(c.punto_critico)+'</div>';
+  if(c.disciplina)dett+='<div class=campo><b>disciplina:</b> '+esc(c.disciplina)+'</div>';
+  if(c.fenomeni&&c.fenomeni.length)dett+='<div class=campo><b>fenomeni:</b> '+esc([].concat(c.fenomeni).join(', '))+'</div>';
   document.getElementById('app').innerHTML=
-    '<div class=caso><span class="sosp '+d.sospetto+'">'+d.sospetto.replace(/_/g,' ')+'</span>'+
-    '<div class=nome>'+d.nome+'</div><div class=campo><b>origine:</b> '+d.id+'</div>'+dett+'</div>'+
+    '<div class=caso><span class="sosp '+esc(d.sospetto)+'">'+esc(String(d.sospetto||'').replace(/_/g,' '))+'</span>'+
+    '<div class=nome>'+esc(d.nome)+'</div><div class=campo><b>origine:</b> '+esc(d.id)+'</div>'+dett+'</div>'+
     '<textarea class=nota id=nota placeholder="nota (opzionale, per correggi)"></textarea>'+
     '<div class=btns>'+
     '<button class=vero onclick="giudica(\\'vero\\')">VERO</button>'+

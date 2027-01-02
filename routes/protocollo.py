@@ -7,6 +7,7 @@
 # NON tocca i motori: assembla da cio' che e' gia' salvato.
 # ============================================================
 from errori_interni import testo_errore as _testo_errore  # PR errori-generici: errori interni mai al client
+import html as _html
 import os
 import json
 
@@ -14,6 +15,13 @@ from flask import Blueprint, request, jsonify, Response
 from utils import device_id_valido
 
 bp_protocollo = Blueprint("protocollo", __name__)
+
+
+def _h(v):
+    """Testo salvato (titolo, note, valori: li scrive chi salva, anche il modello) -> HTML inerte.
+    Revisione #880 (chiusura per classe): prima la pagina /protocollo/<id>?dev=<id> li inseriva grezzi,
+    e chi salvava un record col PROPRIO dispositivo poteva mandare il link a un altro utente."""
+    return _html.escape("" if v is None else str(v), quote=True)
 
 
 def _chiave():
@@ -115,12 +123,12 @@ def protocollo_pagina(rid):
     try:
         rec = _leggi(rid, tipo_id, chiave)
     except Exception as e:
-        return Response(f"<p>Errore: {_testo_errore(e)}</p>", mimetype="text/html")
+        return Response(f"<p>Errore: {_h(_testo_errore(e))}</p>", mimetype="text/html")
     if not rec:
         return Response("<p>Protocollo non trovato per questa identita'.</p>", mimetype="text/html")
     righe = _formula_righe(rec["stato_input"])
     righe_html = "".join(
-        f"<tr><td>{r['voce']}</td><td class='v'>{r['valore']} {r['unita']}</td></tr>" for r in righe
+        f"<tr><td>{_h(r['voce'])}</td><td class='v'>{_h(r['valore'])} {_h(r['unita'])}</td></tr>" for r in righe
     ) or "<tr><td colspan=2>—</td></tr>"
     try:
         out_txt = json.dumps(rec["stato_output"], ensure_ascii=False, indent=2) if rec["stato_output"] else "—"
@@ -136,19 +144,19 @@ def protocollo_pagina(rid):
             prov = str(rec["provenienza"])
     html = f"""<!doctype html><html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Protocollo · {rec['titolo']}</title>
+<title>Protocollo · {_h(rec['titolo'])}</title>
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <style>{_CSS}</style></head><body>
 <div class="k">Protocollo operativo · Matter</div>
-<h1>{rec['titolo']}</h1>
-<div class="meta">Registro {rec['id']} · {rec['creato_at'] or ''} · {rec['porta'] or ''} / {rec['funzione'] or ''}</div>
+<h1>{_h(rec['titolo'])}</h1>
+<div class="meta">Registro {_h(rec['id'])} · {_h(rec['creato_at'] or '')} · {_h(rec['porta'] or '')} / {_h(rec['funzione'] or '')}</div>
 <h2>Formula</h2>
 <table>{righe_html}</table>
 <h2>Profilo / risultato atteso</h2>
-<div class="out">{out_txt}</div>
+<div class="out">{_h(out_txt)}</div>
 <h2>Registro empirico — osservazioni al banco</h2>
-<div class="out" style="background:#fff;border:1px solid #e3e8e3">{note or ''}</div>
+<div class="out" style="background:#fff;border:1px solid #e3e8e3">{_h(note or '')}</div>
 <div class="reg">{reg_lines}</div>
-<div class="src">Provenienza: {prov or 'n/d'}. Protocollo generato da Matter — i valori stimati/derivati vanno verificati al banco.</div>
+<div class="src">Provenienza: {_h(prov or 'n/d')}. Protocollo generato da Matter — i valori stimati/derivati vanno verificati al banco.</div>
 </body></html>"""
     return Response(html, mimetype="text/html")

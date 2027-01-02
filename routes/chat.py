@@ -1902,6 +1902,9 @@ def chiedi_stream():
                     if _tpl not in ("essenziale", "osteria"):
                         _tpl = "essenziale"
                     _acc = (str(_inp.get("accent") or "").strip() or "#9e4d1c")
+                    # l'accento lo scrive il modello e la pagina lo mette in uno style: solo esadecimale
+                    if not _re_miti.fullmatch(r"#?[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", _acc):
+                        _acc = "#9e4d1c"
                     dati_menu = {
                         "titolo": (str(_inp.get("titolo") or "Menu")).strip()[:120],
                         "locale": (str(_inp.get("locale") or "")).strip()[:120],

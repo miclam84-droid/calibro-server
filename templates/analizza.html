@@ -107,7 +107,8 @@
     go:   {it:"Analizza", en:"Analyse", es:"Analiza"}
   };
 
-  function esc(s){ return String(s==null?"":s).replace(/[&<>]/g,function(c){return c==="&"?"&amp;":c==="<"?"&lt;":"&gt;";}); }
+  // anche le virgolette: esc finisce dentro attributi (value="…", data-id="…") — revisione #880
+  function esc(s){ return String(s==null?"":s).replace(/[&<>\x22\x27]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\x22":"&quot;","\x27":"&#39;"}[c];}); }
   function el(id){ return document.getElementById(id); }
   function _uuid(){ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0,v=c=='x'?r:(r&0x3|0x8);return v.toString(16);}); }

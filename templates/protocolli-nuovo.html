@@ -208,15 +208,27 @@
   function obiettivo(d){ return maiuscola(senzaNoteInterne(d.cosa_voglio_ottenere)); }
   function varCritica(d){ return senzaNoteInterne(d.variabile_critica); }
 
+  // Indirizzo di un riferimento (dal grafo): solo http(s):// con un host, niente virgolette, spazi,
+  // controlli o utente:password@. Altrimenti il riferimento resta testo (javascript:, data: mai link).
+  function urlSicuro(u){
+    u = String(u == null ? "" : u);
+    if(u.length > 2048) return "";
+    if(!/^https?:\/\/[^\s\x22\x60<>\\\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/i.test(u)) return "";
+    var p;
+    try{ p = new URL(u); }catch(e){ return ""; }
+    if((p.protocol !== "http:" && p.protocol !== "https:") || !p.hostname) return "";
+    if(p.username || p.password) return "";
+    return p.href.replace(/\x27/g, "%27");   // Giro 02/01 (P2-1): L'Aquila resta link, ' mai grezzo nell'href
+  }
   // riferimenti leggibili: stringhe o oggetti {source|fonte|testo|citazione|titolo, url|link, claim}
   function riferimenti(d){
     var ip = d.il_punto || {};
     return (ip.evidence || []).map(function(x){
-      if(typeof x === 'string') return {testo:x, url:/^https?:\/\//.test(x)?x:'', claim:''};
+      if(typeof x === 'string') return {testo:x, url:urlSicuro(x), claim:''};
       if(!x || typeof x !== 'object') return null;
       var url = x.url || x.link || '';
       var testo = x.source || x.fonte || x.testo || x.citazione || x.titolo || url || '';
-      return {testo:String(testo), url:String(url), claim:String(x.claim||'')};
+      return {testo:String(testo), url:urlSicuro(url), claim:String(x.claim||'')};
     }).filter(function(r){
       return r && r.testo.trim() && !NOTA_INTERNA.test(r.testo);
     });
@@ -451,7 +463,7 @@
       h += '<div class="sez"><div class="sez-t">Riferimenti</div><div class="riq ev">'
         + ev.map(function(r){
             var etichetta = r.claim ? '<span class="ev-claim">'+e(r.claim)+': </span>' : '';
-            var corpo = r.url ? '<a href="'+e(r.url)+'" target="_blank" rel="noopener">'+e(r.testo)+'</a>' : e(r.testo);
+            var corpo = r.url ? '<a href="'+e(r.url)+'" target="_blank" rel="noopener noreferrer">'+e(r.testo)+'</a>' : e(r.testo);
             return '<div>'+etichetta+corpo+'</div>';
           }).join('')
         + '</div></div>';

@@ -384,22 +384,97 @@ window.I18N_DICT = {
 
   function scrollGiu(){ lista.scrollTop = lista.scrollHeight; }
 
+  // Revisione #880 (P1, XSS nei link): l'escape copre TUTTI i caratteri che contano dentro un
+  // attributo (& < > " ' `), non solo quelli del testo. Prima " passava e un link del modello
+  // usciva dall'attributo href (<a href="…" onmouseover="…">).
   function _escHtml(s){
-    return String(s == null ? "" : s).replace(/[&<>]/g, function(c){
-      return c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;";
+    return String(s == null ? "" : s).replace(/[&<>\x22\x27\x60]/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\x22":"&quot;","\x27":"&#39;","\x60":"&#96;"}[c];
     });
+  }
+  // Indirizzo di un link scritto dal modello (o arrivato dal grafo): solo http:// o https:// con un host,
+  // niente spazi, virgolette doppie, backtick, < >, barre rovesciate o caratteri di controllo, niente
+  // utente:password@ (https://banca.it@altro.sito). L'apostrofo è ammesso (Wikipedia: L'Aquila,
+  // Pasta_all'amatriciana) ma esce codificato %27. Si restituisce la forma normalizzata da URL();
+  // altrimenti null e il link resta testo. javascript:, data:, vbscript: (anche in maiuscolo, con
+  // spazi o con entità) non cominciano con http(s):// e quindi non passano mai.
+  function _urlSicuro(u){
+    u = String(u == null ? "" : u);
+    if(u.length > 2048) return null;
+    if(!/^https?:\/\/[^\s\x22\x60<>\\\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/i.test(u)) return null;
+    var p;
+    try{ p = new URL(u); }catch(e){ return null; }
+    if((p.protocol !== "http:" && p.protocol !== "https:") || !p.hostname) return null;
+    if(p.username || p.password) return null;
+    return p.href.replace(/\x27/g, "%27");   // Giro 02/01 (P2-1): L'Aquila resta link, ' mai grezzo nell'href
+  }
+  function _mdInline(t){   // t è GIÀ escapato
+    t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    t = t.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    return t;
   }
   // markdown minimo e SICURO (escape-first) per le risposte di Matter:
   // grassetto, corsivo, intestazioni, link, elenchi, a-capo.
+  // I link si tolgono dal testo PRIMA dell'escape (segnaposto \u0000n\u0001), si validano e si
+  // ricostruiscono a parte: href sempre tra virgolette ed escapato, rel="noopener noreferrer".
+  // Grassetti e corsivi non possono quindi mai finire dentro un attributo.
   function mdToHtml(s){
-    var t = _escHtml(s);
-    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    t = t.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    t = t.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    var src = String(s == null ? "" : s).replace(/[\u0000\u0001]/g, "");
+    var link = [];
+    src = src.replace(/\[([^\]]+)\]\(([^\s)]+)\)/g, function(m, testo, url){
+      var u = _urlSicuro(url);
+      if(!u) return m;                         // indirizzo non sicuro: resta testo, escapato sotto
+      link.push('<a href="' + _escHtml(u) + '" target="_blank" rel="noopener noreferrer">' +
+                _mdInline(_escHtml(testo)).replace(/\n/g, "<br>") + '</a>');
+      return "\u0000" + (link.length - 1) + "\u0001";
+    });
+    var t = _mdInline(_escHtml(src));
     t = t.replace(/^#{1,6}\s*(.+)$/gm, "<strong>$1</strong>");
     t = t.replace(/^[\-•]\s+(.+)$/gm, "• $1");
     t = t.replace(/\n/g, "<br>");
-    return t;
+    return t.replace(/\u0000(\d+)\u0001/g, function(m, i){ return link[+i] || ""; });
+  }
+  // Rete di sicurezza sul DOM: l'HTML di mdToHtml passa da un <template> (inerte: niente script,
+  // niente immagini caricate, niente eventi) e ne esce SOLO ciò che mdToHtml sa produrre:
+  // <strong>, <em>, <br> senza attributi e <a> con href http(s) validato, target e rel fissi.
+  // Qualunque altro elemento diventa testo, ogni altro attributo si toglie.
+  var _MD_TAG = { A: 1, STRONG: 1, EM: 1, BR: 1 };
+  function _ripulisciMd(nodo){
+    var figli = Array.prototype.slice.call(nodo.childNodes);
+    for(var i = 0; i < figli.length; i++){
+      var c = figli[i];
+      if(c.nodeType === 3) continue;
+      if(c.nodeType !== 1 || !_MD_TAG[c.tagName]){
+        if(c.nodeType === 1) nodo.replaceChild(document.createTextNode(c.textContent || ""), c);
+        else nodo.removeChild(c);
+        continue;
+      }
+      var attrs = Array.prototype.slice.call(c.attributes);
+      for(var k = 0; k < attrs.length; k++){ c.removeAttribute(attrs[k].name); }
+      if(c.tagName === "A"){
+        var href = null;
+        for(var k2 = 0; k2 < attrs.length; k2++){ if(attrs[k2].name === "href") href = attrs[k2].value; }
+        var u = _urlSicuro(href);
+        if(!u){ nodo.replaceChild(document.createTextNode(c.textContent || ""), c); continue; }
+        c.setAttribute("href", u);
+        c.setAttribute("target", "_blank");
+        c.setAttribute("rel", "noopener noreferrer");
+      }
+      _ripulisciMd(c);
+    }
+  }
+  // Giro di correzione 02/01 (P2-3): indirizzo del chip «strumento» (?strumento=) solo percorso interno
+  // della stessa origine: una sola / iniziale, niente // (né all'inizio, //2130706433 è un host esterno,
+  // né dopo), niente schema, niente \ né altri caratteri fuori da a-z 0-9 / _ -.
+  function _percorsoInterno(s){
+    return typeof s === "string" && s.length <= 200 && /^\/[a-z0-9_-][a-z0-9\/_-]*$/i.test(s) && s.indexOf("//") === -1;
+  }
+  function mettiMd(el, testo){
+    var tpl = document.createElement("template");
+    tpl.innerHTML = mdToHtml(testo);
+    _ripulisciMd(tpl.content);
+    while(el.firstChild) el.removeChild(el.firstChild);
+    el.appendChild(tpl.content);
   }
   // DURANTE lo streaming un marcatore markdown non ancora chiuso (**, *, `, [link in
   // costruzione) verrebbe mostrato grezzo finché non arriva la chiusura: è la roba delle
@@ -429,7 +504,7 @@ window.I18N_DICT = {
     entraInConversazione();
     var el = document.createElement("div");
     el.className = "bolla bolla--" + tipo;
-    if (tipo === "matter") { el.innerHTML = mdToHtml(testo); }
+    if (tipo === "matter") { mettiMd(el, testo); }
     else { el.textContent = testo; }
     lista.appendChild(el);
     scrollGiu();
@@ -456,7 +531,7 @@ window.I18N_DICT = {
       'padding:12px 14px;border:1px solid var(--bordo,#DEDED4);border-radius:12px;background:var(--carta,#fff);">' +
         '<span aria-hidden="true" style="flex:0 0 auto;width:38px;height:38px;border-radius:9px;' +
         'display:flex;align-items:center;justify-content:center;background:var(--verde,#0E5A4F);' +
-        'color:#fff;font-weight:700;font-size:11px;letter-spacing:.3px;">' + (fmt || "FILE") + '</span>' +
+        'color:#fff;font-weight:700;font-size:11px;letter-spacing:.3px;">' + escHtml(fmt || "FILE") + '</span>' +
         '<span style="min-width:0;">' +
           '<span style="display:block;font-weight:600;">' + escHtml(nome) + '</span>' +
           '<span style="display:block;font-size:12px;opacity:.7;">Tocca per scaricare il file</span>' +
@@ -497,7 +572,10 @@ window.I18N_DICT = {
     var d = (ev && ev.dati) || {};
     var voci = d.voci || [];
     if(!voci.length) return null;
+    // l'accento lo sceglie il modello: finisce in uno style e in un indirizzo, quindi solo esadecimale
+    // (3 o 6 cifre), altrimenti il colore di sempre. Niente «red;background:url(…)».
     var accentHex = String(d.accent || "#9e4d1c").replace("#","");
+    if(!/^[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(accentHex)) accentHex = "9e4d1c";
     var stile = (d.template === "osteria") ? "Osteria" : "Essenziale";
 
     var el = document.createElement("div");
@@ -646,12 +724,12 @@ window.I18N_DICT = {
     var fcLine = '';
     if(d.food_cost_perc != null){
       fcLine = '<div style="display:flex;gap:16px;margin-top:8px;font-size:13px;">'
-        + '<span>Food cost <b>'+d.food_cost_perc+'%</b></span>'
+        + '<span>Food cost <b>'+escHtml(d.food_cost_perc)+'%</b></span>'
         + (d.margine_lordo != null ? '<span>'+_L({it:"Margine",en:"Margin",es:"Margen"})+' <b>€'+Number(d.margine_lordo).toFixed(2)+'</b></span>' : '')
         + '</div>';
     }
     var manc = (d.n_mancanti > 0)
-      ? '<div style="font-size:11.5px;color:#b3261e;margin-top:6px;">'+d.n_mancanti+' '+_L({it:"senza prezzo — mettili nel listino per il costo reale",en:"without price — add them to your cost list",es:"sin precio — añádelos a tu lista"})+'</div>' : '';
+      ? '<div style="font-size:11.5px;color:#b3261e;margin-top:6px;">'+escHtml(d.n_mancanti)+' '+_L({it:"senza prezzo — mettili nel listino per il costo reale",en:"without price — add them to your cost list",es:"sin precio — añádelos a tu lista"})+'</div>' : '';
     el.innerHTML =
       '<div style="border:1px solid var(--bordo,#DEDED4);border-radius:14px;background:var(--carta,#fff);padding:14px 16px;">'
       + '<div style="font-size:11px;letter-spacing:.8px;text-transform:uppercase;opacity:.55;">Food cost</div>'
@@ -815,7 +893,7 @@ window.I18N_DICT = {
     // ── MOTORE DI COMPOSE ──────────────────────────────────────────────────────
     // acc = testo autoritativo dal server. mostrati = quanti caratteri ho già rivelato.
     // Un loop su requestAnimationFrame fa scorrere `mostrati` verso acc.length a cadenza
-    // regolare (recupera se il server è avanti), rendendo mdToHtml(safeMd(...)) — niente
+    // regolare (recupera se il server è avanti), rendendo mettiMd(safeMd(...)) — niente
     // più re-parse brutale a ogni token, niente markdown grezzo, scorrimento fluido anche
     // se la risposta web arriva tutta in un blocco solo.
     var mostrati = 0, raf = null, streamFinito = false, fonteCorrente = null, bollaTxt = null;
@@ -825,11 +903,11 @@ window.I18N_DICT = {
       if(mostrati < acc.length){
         var step = Math.max(2, Math.ceil((acc.length - mostrati) / 8));  // ~1/8 del backlog
         mostrati = Math.min(acc.length, mostrati + step);
-        bollaTxt.innerHTML = mdToHtml(safeMd(acc.slice(0, mostrati)));   // scrivo nel figlio testo, non nella bolla
+        mettiMd(bollaTxt, safeMd(acc.slice(0, mostrati)));   // scrivo nel figlio testo, non nella bolla
         scrollDolce();
       }
       if(mostrati < acc.length){ raf = requestAnimationFrame(compose); }
-      else if(streamFinito){ bollaTxt.innerHTML = mdToHtml(acc); scrollDolce(); }  // render finale pulito
+      else if(streamFinito){ mettiMd(bollaTxt, acc); scrollDolce(); }  // render finale pulito
       else { raf = requestAnimationFrame(compose); }                            // aspetto altri token
     }
     function tickCompose(){ if(raf == null){ raf = requestAnimationFrame(compose); } }
@@ -1323,7 +1401,7 @@ window.I18N_DICT = {
     // (?strumento=/banco/cocktail&strumento_label=...), mostro il link al calcolatore
     // giusto sopra il campo, sempre visibile: dopo la risposta ce l'hai lì, non lo cerchi.
     var _str=_params.get("strumento"), _strlab=_params.get("strumento_label");
-    if(_str && /^\/[a-z0-9\/_-]+$/i.test(_str)){
+    if(_percorsoInterno(_str)){
       var _chip=document.getElementById("chat-strumento");
       if(_chip){
         _chip.setAttribute("href", _str);
@@ -1503,7 +1581,7 @@ window.I18N_DICT = {
   // ---------- paywall (trial esaurito → offerta Pro → checkout) ----------
   // Mostra ciò che manda il SERVER (titolo, vantaggi, prezzo, cta): la soglia resta
   // una decisione del gate, non del frontend. Riusa lo scrim/card del login.
-  function _esc(s){ var n=document.createElement("div"); n.textContent=(s==null?"":String(s)); return n.innerHTML; }
+  function _esc(s){ return esc(s); }   // come esc qui sopra (anche le virgolette): textContent→innerHTML non le escapa
   var pwScrim=null;
   // revisore 25/12 (#840): quando il limite scatta, si dice che la quota è condivisa (account +
   // telefono). Non per il limite di rete (motivo «rete»), che ha già il suo testo dal server.

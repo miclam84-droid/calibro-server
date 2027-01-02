@@ -279,7 +279,8 @@
     if (FIX && FIX[ep] !== undefined) return Promise.resolve(FIX[ep]);
     return fetch(ep).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
   }
-  function esc(s){ return String(s==null?"":s).replace(/[&<>]/g,function(c){return c==="&"?"&amp;":c==="<"?"&lt;":"&gt;";}); }
+  // anche le virgolette: esc finisce dentro attributi (value="…", data-id="…") — revisione #880
+  function esc(s){ return String(s==null?"":s).replace(/[&<>\x22\x27]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\x22":"&quot;","\x27":"&#39;"}[c];}); }
   function el(id){ return document.getElementById(id); }
   // Accorcia un testo senza tagliarlo a metà parola (audit 19/12): a fine frase se ne resta
   // almeno metà, altrimenti a fine parola con «…». Stessa regola di testo_breve.taglia (Python).
