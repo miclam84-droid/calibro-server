@@ -38,6 +38,19 @@
 # dall'OSA, con convalida» ed esito «non valutabile». Una correzione si giudica con la soglia della
 # riga che corregge.
 # Testi: «entro il limite del piano» / «fuori limite» / «non valutabile» (mai le parole vietate da V3).
+#
+# T3a (progetto T3 v2.1, §1.3 — PR-A): punto «cottura» (temperatura al CUORE, con tempo minimo facoltativo),
+# temperatura di PARTENZA del raffreddamento nel limite dell'abbattitore (con la partenza la temperatura
+# d'ingresso è obbligatoria e una partenza sotto la soglia dà «non valutabile», mai verde), versione del
+# piano su punto e registrazione (assegnata dal DB). Due interruttori:
+#  - t3a_schema(): le 7 colonne della T3a e haccp_esito2 sono nel DB (controllo ogni 5 minuti, per database).
+#    Senza, la PR-A è spenta e il codice si comporta come la T2 (una POST con le funzioni nuove → 409).
+#    Con, il codice LEGGE, ESPORTA e SCRIVE sempre le colonne nuove (il registro resta leggibile).
+#  - HACCP_T3A_SPENTO=1 (variabile d'ambiente, giro di correzione 1 #883): con lo schema presente nasconde le
+#    funzioni nuove da CONFIGURARE (niente punti cottura nuovi, niente tempo minimo o partenza da fissare,
+#    niente avviso «senza partenza»), ma i registri già scritti si leggono ed esportano come prima e le
+#    registrazioni sui punti già configurati seguono il limite scritto nel punto (il trigger del DB lo impone).
+#    È lo «spegnimento» senza rompere il registro: dopo il primo uso il ritorno è solo in avanti (R5).
 # ============================================================
 import csv
 import datetime as dt
@@ -46,7 +59,10 @@ import html
 import io
 import json
 import math
+import os
 import re
+import threading
+import time
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, make_response, render_template, request
@@ -74,12 +90,13 @@ QUOTA_RISERVATA_EXPORT = frozenset({"titolare_osa", "responsabile_haccp"})
 ANNI_EXPORT_DOPO_CHIUSURA = 5
 
 FREQUENZE = ("ogni_giorno", "al_bisogno")
-FREQUENZA_PREDEFINITA = {"abbattitore": "al_bisogno", "ricevimento_merci": "al_bisogno"}
+FREQUENZA_PREDEFINITA = {"abbattitore": "al_bisogno", "ricevimento_merci": "al_bisogno", "cottura": "al_bisogno"}
 DECISIONI = ("nessun_prodotto", "bloccato", "smaltito", "rilavorato", "reso_al_fornitore",
              "rilasciato_dopo_valutazione")
 ESITI = ("entro_limite", "fuori_limite", "non_valutabile")
 # scala ammessa per i valori (fuori → 400): temperature in °C, olio in % di composti polari
-SCALA = {"temperatura": (-50, 150), "abbattimento": (-50, 150), "merce": (-50, 150), "olio": (0, 100)}
+SCALA = {"temperatura": (-50, 150), "abbattimento": (-50, 150), "merce": (-50, 150), "olio": (0, 100),
+         "cottura": (-50, 150)}
 DURATA_MAX_MIN = 1440
 MAX_PERIODO_GIORNI = 366
 MAX_RIGHE_PERIODO = 20000
@@ -102,7 +119,9 @@ AVVERTENZA = ("Registro di autocontrollo generato da Matter con i dati inseriti 
 _STATI_T2 = {"punto_disattivato": 409, "soglia_senza_fonte": 400, "gia_corretta": 409, "nc_gia_chiusa": 409,
              "chiave_usata": 409, "controfirma_cambiata": 409, "registro_vuoto": 409, "periodo_non_valido": 400,
              "riferimento_non_applicabile": 400, "misura_mancante": 400, "nc_non_chiusa": 409,
-             "nc_gia_verificata": 409, "verifica_stessa_persona": 409, "periodo_troppo_grande": 400}
+             "nc_gia_verificata": 409, "verifica_stessa_persona": 409, "periodo_troppo_grande": 400,
+             # T3a (PR-A)
+             "funzione_non_attiva": 409, "punto_del_piano": 409, "partenza_mancante": 400, "durata_mancante": 400}
 _TESTI_T2 = {
     "punto_disattivato": {"it": "Questo punto di controllo è disattivato.", "en": "This control point is deactivated.",
                           "es": "Este punto de control está desactivado."},
@@ -157,7 +176,65 @@ _TESTI_T2 = {
                                     "choose a shorter period.",
                               "es": "Demasiados registros para un solo archivo (como máximo 3.000 en el PDF y 20.000 en "
                                     "el CSV): elige un periodo más corto."},
+    # T3a (PR-A)
+    "funzione_non_attiva": {"it": "Questa funzione non è attiva nel registro del locale.",
+                            "en": "This feature is not active in the business's records.",
+                            "es": "Esta función no está activa en el registro del local."},
+    "punto_del_piano": {"it": "Questo punto è scritto nel piano firmato: la soglia si cambia con una nuova versione "
+                              "del piano.",
+                        "en": "This point is written in the signed plan: the threshold is changed with a new version "
+                              "of the plan.",
+                        "es": "Este punto está escrito en el plan firmado: el umbral se cambia con una nueva versión "
+                              "del plan."},
+    "partenza_mancante": {"it": "Scrivi anche la temperatura al cuore quando la preparazione entra nell'abbattitore: "
+                                "il limite parte da lì.",
+                          "en": "Also write the core temperature when the preparation goes into the blast chiller: "
+                                "the limit starts from there.",
+                          "es": "Escribe también la temperatura en el centro cuando la preparación entra en el "
+                                "abatidor: el límite empieza ahí."},
+    "durata_mancante": {"it": "Scrivi anche per quanti minuti il cuore è rimasto almeno alla temperatura minima: il "
+                              "limite chiede un tempo minimo.",
+                        "en": "Also write for how many minutes the core stayed at least at the minimum temperature: "
+                              "the limit requires a minimum time.",
+                        "es": "Escribe también cuántos minutos el centro se mantuvo al menos a la temperatura mínima: "
+                              "el límite pide un tiempo mínimo."},
 }
+
+# Avvisi sempre visibili della T3a (pagina, JSON, PDF). Nessun codice della libreria nel testo.
+AVVISI = {
+    # R7 / B6: limite di raffreddamento senza temperatura di partenza
+    "senza_partenza": {"it": "Questo limite non ha una temperatura di partenza: se una gastronorm resta fuori prima "
+                             "di entrare nell'abbattitore, il registro non lo vede e può segnare «entro il limite». "
+                             "Chiedi al tecnico da quale temperatura parte il limite. Per fissarla, nella soglia del "
+                             "punto scegli «Scelta dell'OSA, dichiarata qui»: se oggi la soglia viene da un "
+                             "riferimento della libreria, quel riferimento non resta collegato e i numeri li scrivi "
+                             "tu, con la motivazione.",
+                       "en": "This limit has no starting temperature: if a gastronorm pan stays out before going into "
+                             "the blast chiller, the record does not see it and may show «within the limit». Ask the "
+                             "food safety adviser which temperature the limit starts from. To set it, choose «Food "
+                             "business operator's choice, declared here» in the point's threshold: if the threshold "
+                             "now comes from a library reference, that reference is no longer linked and you write "
+                             "the numbers yourself, with the reason.",
+                       "es": "Este límite no tiene temperatura de partida: si una gastronorm se queda fuera antes de "
+                             "entrar en el abatidor, el registro no lo ve y puede marcar «dentro del límite». Pregunta "
+                             "al técnico desde qué temperatura empieza el límite. Para fijarla, en el umbral del "
+                             "punto elige «Elección del operador, declarada aquí»: si hoy el umbral viene de una "
+                             "referencia de la biblioteca, esa referencia deja de estar vinculada y los números los "
+                             "escribes tú, con la motivación."},
+    # P1-6: la misura parte sotto la soglia di partenza → «non valutabile», mai verde
+    "partenza_bassa": {"it": "La misura non parte dal punto fissato nel limite: il prodotto è rimasto fuori prima "
+                             "dell'abbattitore per un tempo che il registro non conosce. Esito «non valutabile».",
+                       "en": "The measurement does not start from the point set in the limit: the product stayed out "
+                             "before the blast chiller for a time the record does not know. Result «cannot be "
+                             "assessed».",
+                       "es": "La medición no parte del punto fijado en el límite: el producto se quedó fuera antes "
+                             "del abatidor durante un tiempo que el registro no conoce. Resultado «no evaluable»."},
+}
+
+
+def avviso(codice, lang="it"):
+    t = AVVISI[codice]
+    return {"codice": codice, "testo": t.get(lang) or t["it"]}
 PL.registra_codici(_STATI_T2, _TESTI_T2)
 
 R = PL._Rifiuto
@@ -165,22 +242,82 @@ R = PL._Rifiuto
 
 # ── esito rispetto alla soglia: LA regola (uguale a haccp_esito() in sql/haccp_t2_registri.sql) ──
 
-def esito(tipo, valore, durata, eseguito, smin, smax, tempo_max):
+def esito(tipo, valore, durata, eseguito, smin, smax, tempo_max, tempo_min=None, inizio=None, soglia_inizio=None):
     """entro_limite / fuori_limite / non_valutabile. Bordi compresi (valore = soglia → entro).
     Un dato o una soglia mancante non dà mai «entro» (V9). La stessa regola è installata in DB
-    (haccp_esito) e un vincolo CHECK rifiuta un esito diverso: la parità è provata dai test."""
+    (haccp_esito; con la T3a haccp_esito2, che aggiunge tempo minimo della cottura e partenza del
+    raffreddamento) e un vincolo CHECK rifiuta un esito diverso: la parità è provata dai test.
+    Ordine: una soglia superata vince sempre (apre la non conformità); poi i dati che mancano; poi la
+    partenza sotto la soglia fissata nel limite (P1-6: mai verde)."""
     if tipo == "sanificazione":
         return "entro_limite" if eseguito is True else ("fuori_limite" if eseguito is False else "non_valutabile")
     if valore is None:
         return "non_valutabile"
     if (smin is not None and valore < smin) or (smax is not None and valore > smax) or \
-            (tipo == "abbattimento" and tempo_max is not None and (durata is None or durata > tempo_max)):
+            (tipo == "abbattimento" and tempo_max is not None and (durata is None or durata > tempo_max)) or \
+            (tipo == "cottura" and tempo_min is not None and durata is not None and durata < tempo_min):
         return "fuori_limite"
     if tipo == "abbattimento" and (smax is None or tempo_max is None or durata is None):
+        return "non_valutabile"
+    if tipo == "abbattimento" and soglia_inizio is not None and (inizio is None or inizio < soglia_inizio):
+        return "non_valutabile"
+    if tipo == "cottura" and (smin is None or (tempo_min is not None and durata is None)):
         return "non_valutabile"
     if smin is None and smax is None:
         return "non_valutabile"
     return "entro_limite"
+
+
+# ── interruttore della T3a: attiva solo se il DB ha le sue colonne e haccp_esito2 ──────────────────
+T3A_COLONNE = (("haccp_punto", "tempo_min_min"), ("haccp_punto", "soglia_inizio"), ("haccp_punto", "piano_versione_id"),
+               ("haccp_registrazione", "valore_inizio"), ("haccp_registrazione", "soglia_inizio"),
+               ("haccp_registrazione", "tempo_min_min"), ("haccp_registrazione", "piano_versione_id"))
+T3A_CONTROLLO_S = 300          # scelta di progetto (v2.1 §1.3): ricontrollo ogni 5 minuti
+_T3A = {}                      # dsn del database → (attiva, quando)
+_T3A_LOCK = threading.Lock()
+
+
+T3A_VAR_SPENTO = "HACCP_T3A_SPENTO"
+
+
+def t3a_spenta():
+    """Interruttore di configurazione: HACCP_T3A_SPENTO=1 (anche true/si/yes/on) nasconde le funzioni nuove."""
+    return os.environ.get(T3A_VAR_SPENTO, "").strip().lower() in ("1", "true", "si", "sì", "yes", "on")
+
+
+def t3a_attiva(cur):
+    """Funzioni nuove della T3a da CONFIGURARE (cottura, tempo minimo, partenza, avviso «senza partenza»):
+    schema T3a nel DB e HACCP_T3A_SPENTO non acceso."""
+    return t3a_schema(cur) and not t3a_spenta()
+
+
+def t3a_schema(cur):
+    """True se la migrazione T3a è nel database (le 7 colonne e haccp_esito2). Cache per database di
+    T3A_CONTROLLO_S secondi. Con lo schema il codice legge, esporta e scrive sempre le colonne nuove (anche
+    con HACCP_T3A_SPENTO=1); senza, query come in T2. Ordine di ritorno (R5): prima del primo uso si ritira
+    il deploy PRIMA di annullare la T3a; dopo il primo uso solo in avanti (DRY-RUN, riga «uso_t3a»)."""
+    chiave = getattr(cur.connection, "dsn", "")
+    ora = time.monotonic()
+    with _T3A_LOCK:
+        c = _T3A.get(chiave)
+        if c is not None and ora - c[1] < T3A_CONTROLLO_S:
+            return c[0]
+    cur.execute("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' "
+                "AND (table_name, column_name) IN (" + ", ".join(["(%s, %s)"] * len(T3A_COLONNE)) + ")",
+                tuple(x for c in T3A_COLONNE for x in c))
+    n_col = cur.fetchone()[0]
+    cur.execute("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+                "WHERE n.nspname = 'public' AND p.proname = 'haccp_esito2'")
+    attiva = n_col == len(T3A_COLONNE) and cur.fetchone()[0] == 1
+    with _T3A_LOCK:
+        _T3A[chiave] = (attiva, ora)
+    return attiva
+
+
+def t3a_azzera():
+    """Dimentica il controllo (test; e dopo una migrazione lanciata a mano, se serve subito)."""
+    with _T3A_LOCK:
+        _T3A.clear()
 
 
 # ── validazione ─────────────────────────────────────────────────────────────────────────
@@ -248,14 +385,25 @@ def _membro(cur, locale_id, uid):
     return r[0], r[1]
 
 
-def _soglia(tipo, s, membro_id, tipo_attivita):
+def _soglia(tipo, s, membro_id, tipo_attivita, t3a=False):
     """Colonne della soglia di un punto dal corpo della richiesta. V1: libreria (voce adottabile per
     questo tipo che si applica al tipo di attività del locale, con la sua fonte e le sue condizioni di
     validità), riferimento della libreria adottato dall'OSA (voce che NON si applica da sola: con la
-    motivazione), scelta dell'OSA con motivazione e con che cosa si misura; «da stabilire» senza numeri."""
+    motivazione), scelta dell'OSA con motivazione e con che cosa si misura; «da stabilire» senza numeri.
+    T3a (R2): restituisce SEMPRE anche tempo_min_min e soglia_inizio (NULL quando non servono), così
+    cambiare origine o tipo le azzera. Cottura: solo scelta dell'OSA con la temperatura minima al cuore
+    («min») e il tempo minimo facoltativo; abbattitore: partenza («inizio») facoltativa, solo scelta
+    dell'OSA, al cuore, sopra la temperatura finale (R4). Senza la T3a nel DB → 409."""
     vuota = {"soglia_origine": "da_stabilire", "soglia_min": None, "soglia_max": None, "tempo_max_min": None,
              "libreria_voce": None, "fonte_testo": None, "motivazione_osa": None, "soglia_da": None,
-             "misura": None, "contesto_testo": None}
+             "misura": None, "contesto_testo": None, "tempo_min_min": None, "soglia_inizio": None}
+    if tipo in LIB.TIPI_T3A and not t3a:
+        raise R("funzione_non_attiva")
+    if isinstance(s, dict) and (s.get("tempo_min_min") is not None or s.get("inizio") is not None):
+        if not t3a:
+            raise R("funzione_non_attiva")
+        if s.get("origine") != "scelta_osa":
+            raise R("dati_non_validi")         # tempo minimo e partenza: solo scelta dell'OSA (V1)
     if tipo == "sanificazione":
         if s not in (None, {}) and not (isinstance(s, dict) and s.get("origine") == "non_applicabile"):
             raise R("dati_non_validi")
@@ -302,16 +450,26 @@ def _soglia(tipo, s, membro_id, tipo_attivita):
         smin = numero(s["min"], lo, hi) if s.get("min") is not None else None
         smax = numero(s["max"], lo, hi) if s.get("max") is not None else None
         tmax = intero(s["tempo_max_min"], 1, DURATA_MAX_MIN) if s.get("tempo_max_min") is not None else None
+        tmin = intero(s["tempo_min_min"], 1, DURATA_MAX_MIN) if s.get("tempo_min_min") is not None else None
+        inizio = numero(s["inizio"], lo, hi) if s.get("inizio") is not None else None
         if tmax is not None and tipo != "abbattitore":
             raise R("dati_non_validi")
+        if tmin is not None and tipo != "cottura":
+            raise R("dati_non_validi")
+        if inizio is not None and (tipo != "abbattitore" or misura != "cuore"):
+            raise R("dati_non_validi")           # R4: la partenza è una temperatura al cuore dell'abbattitore
         if tipo == "abbattitore" and (smax is None or tmax is None or smin is not None):
             raise R("soglia_senza_fonte")   # serve la temperatura finale massima E il tempo massimo
+        if inizio is not None and inizio <= smax:
+            raise R("dati_non_validi")           # la partenza sta sopra la temperatura finale
+        if tipo == "cottura" and (smin is None or smax is not None):
+            raise R("soglia_senza_fonte")   # la cottura ha una temperatura MINIMA al cuore
         if tipo != "abbattitore" and smin is None and smax is None:
             raise R("soglia_senza_fonte")
         if smin is not None and smax is not None and smin > smax:
             raise R("dati_non_validi")
         return dict(vuota, soglia_origine="scelta_osa", soglia_min=smin, soglia_max=smax, tempo_max_min=tmax,
-                    motivazione_osa=mot, soglia_da=membro_id, misura=misura)
+                    motivazione_osa=mot, soglia_da=membro_id, misura=misura, tempo_min_min=tmin, soglia_inizio=inizio)
     raise R("dati_non_validi")
 
 
@@ -331,12 +489,19 @@ def _num(v):
 
 _COL_PUNTO = ("id, tipo, nome, frequenza, soglia_origine, soglia_min, soglia_max, tempo_max_min, libreria_voce, "
               "fonte_testo, motivazione_osa, soglia_il, creato_il, disattivato_il, misura, contesto_testo")
+# T3a: tre colonne in coda (16 tempo minimo, 17 partenza, 18 versione del piano); senza la T3a, NULL
+_COL_PUNTO_T3A = ", tempo_min_min, soglia_inizio, piano_versione_id"
+_COL_PUNTO_SENZA = ", NULL::integer, NULL::numeric, NULL::bigint"
+
+
+def _col_punto(t3a):
+    return _COL_PUNTO + (_COL_PUNTO_T3A if t3a else _COL_PUNTO_SENZA)
 
 
 def _soglia_di(r):
-    """La soglia di una riga di punto (o di registrazione letta con _COL_SOGLIA_REG), nell'ordine delle
-    colonne di haccp_registrazione: origine, min, max, tempo, voce, fonte, motivazione, misura, contesto."""
-    return (r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[14], r[15])
+    """La soglia di una riga di punto, nell'ordine delle colonne di haccp_registrazione: origine, min, max,
+    tempo, voce, fonte, motivazione, misura, contesto, tempo minimo, partenza (le ultime due: T3a)."""
+    return (r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[14], r[15], r[16], r[17])
 
 
 def _testo_misura(misura, lang="it"):
@@ -354,7 +519,15 @@ def _rif(voce, tipo_attivita, lang):
         raise R("servizio_non_disponibile")
 
 
-def _punto_json(r, tipo_attivita=None, lang="it"):
+def _avvisi_punto(r, t3a, lang):
+    """R7 / B6: un limite di raffreddamento (abbattitore con una soglia) senza partenza → avviso sempre
+    visibile. Solo con la T3a attiva (senza, la partenza non si può fissare)."""
+    if t3a and r[1] == "abbattitore" and r[4] not in ("da_stabilire", "non_applicabile") and r[17] is None:
+        return [avviso("senza_partenza", lang)]
+    return []
+
+
+def _punto_json(r, tipo_attivita=None, lang="it", t3a=False):
     tipo = r[1]
     conf = LIB.TIPI_PUNTO[tipo]
     origine = r[4]
@@ -370,11 +543,13 @@ def _punto_json(r, tipo_attivita=None, lang="it"):
                        "misura": r[14], "testo_misura": _testo_misura(r[14], lang),
                        "riferimento": _rif(r[8], tipo_attivita, lang), "applicabile": applicabile,
                        "scelta_il": _utc(r[11]), "da_stabilire": origine == "da_stabilire",
-                       "testo_da_stabilire": LIB.DA_STABILIRE if origine == "da_stabilire" else None}}
+                       "testo_da_stabilire": LIB.DA_STABILIRE if origine == "da_stabilire" else None,
+                       "tempo_min_min": r[16], "inizio": _num(r[17])},
+            "piano_versione_id": r[18], "avvisi": _avvisi_punto(r, t3a, lang)}
 
 
 def _punto(cur, locale_id, punto_id, blocca=None):
-    cur.execute("SELECT " + _COL_PUNTO + " FROM haccp_punto WHERE id = %s AND locale_id = %s"
+    cur.execute("SELECT " + _col_punto(t3a_schema(cur)) + " FROM haccp_punto WHERE id = %s AND locale_id = %s"
                 + {"update": " FOR UPDATE", "share": " FOR SHARE"}.get(blocca, ""), (int(punto_id), int(locale_id)))
     r = cur.fetchone()
     if r is None:
@@ -397,7 +572,7 @@ _SQL_REG = """
            r.valore, r.durata_min, r.eseguito, r.merce_esito, r.olio_azione, r.prodotto, r.fornitore, r.lotto,
            r.nota, r.soglia_origine, r.soglia_min, r.soglia_max, r.tempo_max_min, r.libreria_voce, r.fonte_testo,
            r.motivazione_osa, r.esito, r.corregge_id, r.motivo_correzione, r.membro_id, m.ruolo, u.email,
-           (SELECT c.id FROM haccp_registrazione c WHERE c.corregge_id = r.id), n.id, r.misura, r.contesto_testo
+           (SELECT c.id FROM haccp_registrazione c WHERE c.corregge_id = r.id), n.id, r.misura, r.contesto_testo{t3a}
       FROM haccp_registrazione r
       JOIN haccp_punto p ON p.id = r.punto_id
       JOIN locale_membro m ON m.id = r.membro_id
@@ -414,7 +589,7 @@ _SQL_NC = """
            p.nome, r.tipo, r.valore, r.durata_min, r.eseguito, r.merce_esito, r.prodotto, r.fornitore,
            r.soglia_min, r.soglia_max, r.tempo_max_min, r.soglia_origine, r.giorno, r.esito, p.tipo,
            v.verificata_il, to_char(v.verificata_il AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD HH24:MI'), v.nota,
-           v.membro_id, vm.ruolo, vu.email, r.misura
+           v.membro_id, vm.ruolo, vu.email, r.misura{t3a}
       FROM haccp_nc n
       JOIN haccp_registrazione r ON r.id = n.registrazione_id
       JOIN haccp_punto p ON p.id = r.punto_id
@@ -429,6 +604,30 @@ _SQL_NC = """
      LIMIT %s"""
 
 
+# T3a: colonne in coda alla registrazione (34 partenza misurata, 35 partenza del limite, 36 tempo minimo,
+# 37 versione del piano) e alla non conformità (34 partenza misurata, 35 partenza del limite, 36 tempo minimo)
+_REG_T3A = ", r.valore_inizio, r.soglia_inizio, r.tempo_min_min, r.piano_versione_id"
+_REG_SENZA = ", NULL::numeric, NULL::numeric, NULL::integer, NULL::bigint"
+_NC_T3A = ", r.valore_inizio, r.soglia_inizio, r.tempo_min_min"
+_NC_SENZA = ", NULL::numeric, NULL::numeric, NULL::integer"
+
+
+def _sql_reg(cur, filtro):
+    return _SQL_REG.format(filtro=filtro, t3a=_REG_T3A if t3a_schema(cur) else _REG_SENZA)
+
+
+def _sql_nc(cur, filtro, ordine):
+    return _SQL_NC.format(filtro=filtro, ordine=ordine, t3a=_NC_T3A if t3a_schema(cur) else _NC_SENZA)
+
+
+def _avvisi_reg(tipo, esito_r, inizio, soglia_inizio, lang):
+    """P1-6: una misura che parte sotto la soglia di partenza è «non valutabile», con il suo avviso."""
+    if tipo == "abbattimento" and esito_r == "non_valutabile" and soglia_inizio is not None and \
+            (inizio is None or inizio < soglia_inizio):
+        return [avviso("partenza_bassa", lang)]
+    return []
+
+
 def _reg_json(r, tipo_attivita=None, lang="it"):
     tipo_punto = r[3]
     return {"id": r[0], "punto_id": r[1], "punto": r[2], "tipo_punto": tipo_punto, "tipo": r[4],
@@ -438,9 +637,12 @@ def _reg_json(r, tipo_attivita=None, lang="it"):
             "lotto": r[15], "nota": r[16],
             "soglia": {"origine": r[17], "min": _num(r[18]), "max": _num(r[19]), "tempo_max_min": r[20],
                        "voce": r[21], "motivazione": r[23], "misura": r[32],
-                       "testo_misura": _testo_misura(r[32], lang), "riferimento": _rif(r[21], tipo_attivita, lang)},
+                       "testo_misura": _testo_misura(r[32], lang), "riferimento": _rif(r[21], tipo_attivita, lang),
+                       "tempo_min_min": r[36], "inizio": _num(r[35])},
             "esito": r[24], "corregge_id": r[25], "motivo_correzione": r[26], "membro_id": r[27],
-            "chi": _chi(r[28], r[29]), "corretta_da": r[30], "nc_id": r[31]}
+            "chi": _chi(r[28], r[29]), "corretta_da": r[30], "nc_id": r[31],
+            "valore_inizio": _num(r[34]), "piano_versione_id": r[37],
+            "avvisi": _avvisi_reg(r[4], r[24], r[34], r[35], lang)}
 
 
 def _nc_json(r):
@@ -452,7 +654,8 @@ def _nc_json(r):
             "punto": r[12], "tipo": r[13], "valore": _num(r[14]), "durata_min": r[15], "eseguito": r[16],
             "merce_esito": r[17], "prodotto": r[18], "fornitore": r[19],
             "soglia": {"min": _num(r[20]), "max": _num(r[21]), "tempo_max_min": r[22], "origine": r[23],
-                       "misura": r[33]},
+                       "misura": r[33], "inizio": _num(r[35]), "tempo_min_min": r[36]},
+            "valore_inizio": _num(r[34]),
             "giorno": r[24].isoformat(), "esito": r[25], "unita": LIB.TIPI_PUNTO[r[26]]["unita"],
             # verifica della chiusura (HACCP-7): chi, quando; mai chi ha chiuso
             "verificata": r[27] is not None, "verificata_il": _utc(r[27]), "verificata_ora_locale": r[28],
@@ -473,9 +676,13 @@ def impronta(locale_id, dal, al, righe_reg, righe_nc):
     email: la cancellazione di un account non cambia l'impronta). Uguale in pagina, JSON, PDF e CSV.
     Come le controfirme, le verifiche delle chiusure NON entrano nell'impronta: sono firme SUL
     registro (una verifica non rende «vecchia» la controfirma del giorno)."""
+    # T3a: le colonne nuove entrano SOLO quando non sono tutte NULL, così l'impronta dei giorni già
+    # controfirmati non cambia (una riga T2 ha la stessa forma canonica di prima)
     reg = [[_canonico(x) for x in (r[0], r[1], r[4], r[5].astimezone(dt.timezone.utc), r[6], r[8], r[9], r[10], r[11],
                                    r[12], r[13], r[14], r[15], r[16], r[17], r[18], r[19], r[20], r[21], r[22], r[23],
-                                   r[24], r[25], r[26], r[27], r[32], r[33])] for r in righe_reg]
+                                   r[24], r[25], r[26], r[27], r[32], r[33])]
+           + ([{"t3a": [_canonico(x) for x in r[34:38]]}] if any(x is not None for x in r[34:38]) else [])
+           for r in righe_reg]
     nc = [[_canonico(x) for x in (r[0], r[1], r[2].astimezone(dt.timezone.utc),
                                   r[4].astimezone(dt.timezone.utc) if r[4] else None, r[6], r[7], r[8], r[9])]
           for r in righe_nc]
@@ -491,11 +698,11 @@ def registro(cur, locale_id, dal, al, massimo=MAX_RIGHE_PERIODO, lang=None):
     della libreria nella lingua `lang` (quella della richiesta, se non indicata)."""
     lang = lang or lingua_richiesta()
     att = _locale_attivita(cur, locale_id)
-    cur.execute(_SQL_REG.format(filtro="r.giorno BETWEEN %s AND %s"), (int(locale_id), dal, al, massimo + 1))
+    cur.execute(_sql_reg(cur, "r.giorno BETWEEN %s AND %s"), (int(locale_id), dal, al, massimo + 1))
     righe = cur.fetchall()
     if len(righe) > massimo:
         raise R("periodo_troppo_grande")
-    cur.execute(_SQL_NC.format(filtro="r.giorno BETWEEN %s AND %s", ordine="ASC"),
+    cur.execute(_sql_nc(cur, "r.giorno BETWEEN %s AND %s", "ASC"),
                 (int(locale_id), dal, al, MAX_RIGHE_PERIODO + 1))
     nc = cur.fetchall()
     cur.execute("SELECT f.giorno, f.firmata_il, to_char(f.firmata_il AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD HH24:MI'), "
@@ -554,9 +761,10 @@ def _oggi(cur, uid, sessione, locale_id):
     if giorno > oggi:
         raise R("periodo_non_valido")
     loc = _locale(cur, locale_id)
-    cur.execute("SELECT " + _COL_PUNTO + " FROM haccp_punto WHERE locale_id = %s AND disattivato_il IS NULL "
+    t3a = t3a_attiva(cur)
+    cur.execute("SELECT " + _col_punto(t3a_schema(cur)) + " FROM haccp_punto WHERE locale_id = %s AND disattivato_il IS NULL "
                 "ORDER BY id LIMIT 500", (int(locale_id),))
-    punti = [_punto_json(r, loc["tipo_attivita"], lingua_richiesta()) for r in cur.fetchall()]
+    punti = [_punto_json(r, loc["tipo_attivita"], lingua_richiesta(), t3a) for r in cur.fetchall()]
     dati = registro(cur, locale_id, giorno, giorno)
     per_punto = {}
     for r in dati["registrazioni"]:
@@ -564,12 +772,12 @@ def _oggi(cur, uid, sessione, locale_id):
     for p in punti:
         p["registrazioni"] = per_punto.get(p["id"], [])
         p["stato"] = "fatto" if p["registrazioni"] else ("da_fare" if p["frequenza"] == "ogni_giorno" else "al_bisogno")
-    cur.execute(_SQL_NC.format(filtro="NOT EXISTS (SELECT 1 FROM haccp_nc_chiusura x WHERE x.nc_id = n.id)",
-                               ordine="DESC"), (int(locale_id), MAX_NC_APERTE))
+    cur.execute(_sql_nc(cur, "NOT EXISTS (SELECT 1 FROM haccp_nc_chiusura x WHERE x.nc_id = n.id)", "DESC"),
+                (int(locale_id), MAX_NC_APERTE))
     aperte = [_nc_json(r) for r in cur.fetchall()]
     da_verificare = []
     if ruolo in PUO_VERIFICARE_NC:
-        cur.execute(_SQL_NC.format(filtro="c.id IS NOT NULL AND v.id IS NULL", ordine="DESC"),
+        cur.execute(_sql_nc(cur, "c.id IS NOT NULL AND v.id IS NULL", "DESC"),
                     (int(locale_id), MAX_NC_APERTE))
         da_verificare = [_nc_json(r) for r in cur.fetchall()]
     mie = _mie_appartenenze(cur, locale_id, uid)
@@ -584,7 +792,8 @@ def _oggi(cur, uid, sessione, locale_id):
             "da_fare": sum(1 for p in punti if p["stato"] == "da_fare"),
             "registrazioni_del_giorno": len(dati["registrazioni"]), "impronta_giorno": dati["impronta"],
             "nc_del_giorno": len(dati["non_conformita"]), "nc_aperte": aperte,
-            "controfirme": firme, "csrf": PL.csrf_per(uid, sessione), "avvertenza": AVVERTENZA}
+            "controfirme": firme, "csrf": PL.csrf_per(uid, sessione), "avvertenza": AVVERTENZA,
+            "t3a": t3a, "tipi_attivi": _tipi_attivi(t3a)}
 
 
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/oggi", methods=["GET"])
@@ -594,12 +803,25 @@ def oggi(locale_id):
     return PL._lettura(_oggi, locale_id)
 
 
+def _tipi_attivi(t3a):
+    """Tipi di punto che si possono creare: senza la T3a nel DB, niente cottura (interruttore)."""
+    return [t for t in LIB.TIPI_PUNTO if t3a or t not in LIB.TIPI_T3A]
+
+
 def _libreria(cur, uid, sessione, locale_id):
     _membro(cur, locale_id, uid)
     try:
-        return LIB.opzioni(tipo_attivita=_locale_attivita(cur, locale_id), lang=lingua_richiesta())
+        out = LIB.opzioni(tipo_attivita=_locale_attivita(cur, locale_id), lang=lingua_richiesta())
     except LIB.LibreriaNonValida:
         raise R("servizio_non_disponibile")
+    # interruttore della T3a: la pagina offre solo i tipi attivi, e la partenza del raffreddamento solo con la T3a
+    t3a = t3a_attiva(cur)
+    attivi = _tipi_attivi(t3a)
+    for t, conf in out["tipi"].items():
+        conf["attivo"] = t in attivi
+    out["t3a"] = t3a
+    out["tipi_attivi"] = attivi
+    return out
 
 
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/libreria", methods=["GET"])
@@ -673,9 +895,10 @@ def _esporta(formato):
         _consuma_export(cur, locale_id, uid, ruolo)
         dati = registro(cur, locale_id, dal, al, MAX_RIGHE_PDF if formato == "pdf" else MAX_RIGHE_CSV, lang="it")
         loc = _locale(cur, locale_id)
-        cur.execute("SELECT " + _COL_PUNTO + " FROM haccp_punto WHERE locale_id = %s ORDER BY id LIMIT 500",
+        t3a = t3a_attiva(cur)
+        cur.execute("SELECT " + _col_punto(t3a_schema(cur)) + " FROM haccp_punto WHERE locale_id = %s ORDER BY id LIMIT 500",
                     (int(locale_id),))
-        punti = [_punto_json(r, loc["tipo_attivita"], "it") for r in cur.fetchall()]
+        punti = [_punto_json(r, loc["tipo_attivita"], "it", t3a) for r in cur.fetchall()]
         cur.execute("SELECT to_char(now() AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD HH24:MI')")
         generato = cur.fetchone()[0]
         nome = "registro-haccp-%d-%s-%s.%s" % (int(locale_id), dal.isoformat(), al.isoformat(), formato)
@@ -740,17 +963,21 @@ def _crea_punto(cur, uid, d, locale_id):
     if freq not in FREQUENZE:
         raise R("dati_non_validi")
     attivita = _locale_attivita(cur, locale_id)
-    s = _soglia(tipo, d.get("soglia"), mid, attivita)
+    t3a, schema = t3a_attiva(cur), t3a_schema(cur)
+    s = _soglia(tipo, d.get("soglia"), mid, attivita, t3a)
+    # T3a (R2): con lo schema T3a le due colonne nuove si scrivono sempre (NULL quando non servono)
+    extra_col, extra_val = (", tempo_min_min, soglia_inizio", ", %s, %s") if schema else ("", "")
     cur.execute("INSERT INTO haccp_punto (locale_id, tipo, nome, frequenza, soglia_origine, soglia_min, soglia_max, "
                 "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, misura, contesto_testo, soglia_da, "
-                "soglia_il, creato_da) "
+                "soglia_il, creato_da" + extra_col + ") "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                "CASE WHEN %s IS NULL THEN NULL ELSE now() END, %s) "
+                "CASE WHEN %s IS NULL THEN NULL ELSE now() END, %s" + extra_val + ") "
                 "RETURNING id", (int(locale_id), tipo, nome, freq, s["soglia_origine"], s["soglia_min"], s["soglia_max"],
                                  s["tempo_max_min"], s["libreria_voce"], s["fonte_testo"], s["motivazione_osa"],
-                                 s["misura"], s["contesto_testo"], s["soglia_da"], s["soglia_da"], mid))
+                                 s["misura"], s["contesto_testo"], s["soglia_da"], s["soglia_da"], mid)
+                + ((s["tempo_min_min"], s["soglia_inizio"]) if schema else ()))
     pid = cur.fetchone()[0]
-    return {"_stato": 201, "punto": _punto_json(_punto(cur, locale_id, pid), attivita, lingua_richiesta())}
+    return {"_stato": 201, "punto": _punto_json(_punto(cur, locale_id, pid), attivita, lingua_richiesta(), t3a)}
 
 
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/punti", methods=["POST"])
@@ -766,16 +993,28 @@ def _cambia_soglia(cur, uid, d, locale_id, punto_id):
     p = _punto(cur, locale_id, punto_id, blocca="update")
     if p[13] is not None:
         raise R("punto_disattivato")
+    # R6 (progetto T3 v2.1): un punto scritto nel piano firmato non si cambia a mano; la soglia si cambia con
+    # una nuova versione del piano (o il titolare stacca il punto dal piano, PR-B). Nel DB: trigger della T3b.
+    if p[18] is not None:
+        raise R("punto_del_piano")
     attivita = _locale_attivita(cur, locale_id)
-    s = _soglia(p[1], d.get("soglia"), mid, attivita)
+    t3a, schema = t3a_attiva(cur), t3a_schema(cur)
+    # HACCP_T3A_SPENTO: un punto già configurato con tempo minimo o partenza non si cambia a interruttore
+    # spento (la pagina non mostra quei campi: salvando li perderebbe in silenzio)
+    if not t3a and (p[16] is not None or p[17] is not None):
+        raise R("funzione_non_attiva")
+    s = _soglia(p[1], d.get("soglia"), mid, attivita, t3a)
+    # T3a (R2): tempo minimo e partenza si scrivono SEMPRE: cambiando origine o soglia tornano NULL
+    extra, extra_val = (", tempo_min_min = %s, soglia_inizio = %s", (s["tempo_min_min"], s["soglia_inizio"])) \
+        if schema else ("", ())
     cur.execute("UPDATE haccp_punto SET soglia_origine = %s, soglia_min = %s, soglia_max = %s, tempo_max_min = %s, "
                 "libreria_voce = %s, fonte_testo = %s, motivazione_osa = %s, misura = %s, contesto_testo = %s, "
-                "soglia_da = %s, soglia_il = CASE WHEN %s IS NULL THEN NULL ELSE now() END "
+                "soglia_da = %s, soglia_il = CASE WHEN %s IS NULL THEN NULL ELSE now() END" + extra + " "
                 "WHERE id = %s AND locale_id = %s",
                 (s["soglia_origine"], s["soglia_min"], s["soglia_max"], s["tempo_max_min"], s["libreria_voce"],
                  s["fonte_testo"], s["motivazione_osa"], s["misura"], s["contesto_testo"], s["soglia_da"],
-                 s["soglia_da"], int(punto_id), int(locale_id)))
-    return {"punto": _punto_json(_punto(cur, locale_id, punto_id), attivita, lingua_richiesta())}
+                 s["soglia_da"]) + extra_val + (int(punto_id), int(locale_id)))
+    return {"punto": _punto_json(_punto(cur, locale_id, punto_id), attivita, lingua_richiesta(), t3a)}
 
 
 @bp_registri_haccp.route("/v1/locali/<int:locale_id>/haccp/punti/<int:punto_id>/soglia", methods=["POST"])
@@ -792,6 +1031,8 @@ def _disattiva_punto(cur, uid, d, locale_id, punto_id):
     p = _punto(cur, locale_id, punto_id, blocca="update")
     if p[13] is not None:
         raise R("punto_disattivato")
+    if p[18] is not None:
+        raise R("punto_del_piano")             # R6: nemmeno la disattivazione a mano di un punto del piano
     cur.execute("UPDATE haccp_punto SET disattivato_il = now(), disattivato_da = %s WHERE id = %s AND locale_id = %s",
                 (mid, int(punto_id), int(locale_id)))
     return {"ok": True}
@@ -805,18 +1046,26 @@ def disattiva_punto(locale_id, punto_id):
 
 # ── POST: registrazioni ────────────────────────────────────────────────────────────────
 
-def _campi(tipo, d):
-    """Campi di una registrazione validati per tipo. Ogni campo non previsto dal tipo deve mancare."""
+def _campi(tipo, d, soglia=None, t3a=False):
+    """Campi di una registrazione validati per tipo. Ogni campo non previsto dal tipo deve mancare.
+    T3a: `soglia` (vedi _soglia_di) decide due obblighi: con la partenza nel limite dell'abbattitore la
+    temperatura d'ingresso («valore_inizio»); con il tempo minimo della cottura i minuti (R3)."""
     c = {"valore": None, "durata_min": None, "eseguito": None, "merce_esito": None, "olio_azione": None,
-         "prodotto": None, "fornitore": None, "lotto": None}
+         "prodotto": None, "fornitore": None, "lotto": None, "valore_inizio": None}
+    if (tipo == "cottura" or d.get("valore_inizio") is not None) and not t3a:
+        raise R("funzione_non_attiva")
+    tempo_min, soglia_inizio = (soglia[9], soglia[10]) if soglia else (None, None)
     previsti = {"temperatura": ("valore",), "sanificazione": ("eseguito",),
                 "merce": ("valore", "merce_esito", "prodotto", "fornitore", "lotto"),
-                "olio": ("valore", "olio_azione"), "abbattimento": ("valore", "durata_min", "prodotto")}[tipo]
+                "olio": ("valore", "olio_azione"),
+                "abbattimento": ("valore", "durata_min", "prodotto") + (("valore_inizio",) if soglia_inizio is not None
+                                                                          else ()),
+                "cottura": ("valore", "prodotto", "lotto") + (("durata_min",) if tempo_min is not None else ())}[tipo]
     for k in c:
         if k not in previsti and d.get(k) is not None:
             raise R("dati_non_validi")
     lo, hi = SCALA.get(tipo, (0, 0))
-    if tipo in ("temperatura", "abbattimento"):
+    if tipo in ("temperatura", "abbattimento", "cottura"):
         c["valore"] = numero(d.get("valore"), lo, hi)
     elif tipo in ("merce", "olio") and d.get("valore") is not None:
         c["valore"] = numero(d.get("valore"), lo, hi)
@@ -827,6 +1076,17 @@ def _campi(tipo, d):
     if tipo == "abbattimento":
         c["durata_min"] = intero(d.get("durata_min"), 1, DURATA_MAX_MIN)
         c["prodotto"] = testo(d.get("prodotto"), 120)
+        if soglia_inizio is not None:
+            if d.get("valore_inizio") is None:
+                raise R("partenza_mancante")
+            c["valore_inizio"] = numero(d.get("valore_inizio"), lo, hi)
+    if tipo == "cottura":
+        c["prodotto"] = testo(d.get("prodotto"), 120)
+        c["lotto"] = testo(d.get("lotto"), 60, facoltativo=True)
+        if tempo_min is not None:
+            if d.get("durata_min") is None:
+                raise R("durata_mancante")        # R3: con un tempo minimo i minuti sono obbligatori
+            c["durata_min"] = intero(d.get("durata_min"), 1, DURATA_MAX_MIN)
     if tipo == "merce":
         if d.get("merce_esito") not in ("accettato", "respinto"):
             raise R("dati_non_validi")
@@ -843,12 +1103,12 @@ def _campi(tipo, d):
 
 
 def _una(cur, locale_id, rid):
-    cur.execute(_SQL_REG.format(filtro="r.id = %s"), (int(locale_id), int(rid), 1))
+    cur.execute(_sql_reg(cur, "r.id = %s"), (int(locale_id), int(rid), 1))
     return _reg_json(cur.fetchone(), _locale_attivita(cur, locale_id), lingua_richiesta())
 
 
 def _nc_di(cur, locale_id, rid):
-    cur.execute(_SQL_NC.format(filtro="n.registrazione_id = %s", ordine="ASC"), (int(locale_id), int(rid), 1))
+    cur.execute(_sql_nc(cur, "n.registrazione_id = %s", "ASC"), (int(locale_id), int(rid), 1))
     r = cur.fetchone()
     return _nc_json(r) if r else None
 
@@ -859,16 +1119,22 @@ def _inserisci(cur, locale_id, mid, punto, campi, chiave, corregge_id=None, moti
     per una correzione, quella della riga corretta (P2-3 #876; il trigger in DB lo controlla)."""
     tipo = LIB.TIPI_PUNTO[punto[1]]["registrazione"]
     so = soglia or _soglia_di(punto)
-    es = esito(tipo, campi["valore"], campi["durata_min"], campi["eseguito"], so[1], so[2], so[3])
+    inizio = campi.get("valore_inizio")
+    es = esito(tipo, campi["valore"], campi["durata_min"], campi["eseguito"], so[1], so[2], so[3], so[9], inizio, so[10])
+    # T3a: tempo minimo, partenza del limite e partenza misurata (la versione del piano la assegna il DB)
+    # (con lo schema T3a sempre, anche con HACCP_T3A_SPENTO: il trigger confronta la soglia con il punto)
+    schema = t3a_schema(cur)
+    extra_col, extra_val, extra = (", tempo_min_min, soglia_inizio, valore_inizio", ", %s, %s, %s",
+                                   (so[9], so[10], inizio)) if schema else ("", "", ())
     cur.execute("INSERT INTO haccp_registrazione (locale_id, punto_id, membro_id, tipo, valore, durata_min, eseguito, "
                 "merce_esito, olio_azione, prodotto, fornitore, lotto, nota, soglia_origine, soglia_min, soglia_max, "
                 "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, misura, contesto_testo, esito, "
-                "corregge_id, motivo_correzione, chiave) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "corregge_id, motivo_correzione, chiave" + extra_col + ") VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, "
+                "%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s" + extra_val + ") "
                 "ON CONFLICT (locale_id, chiave) DO NOTHING RETURNING id",
                 (int(locale_id), punto[0], mid, tipo, campi["valore"], campi["durata_min"], campi["eseguito"],
                  campi["merce_esito"], campi["olio_azione"], campi["prodotto"], campi["fornitore"], campi["lotto"],
-                 campi["nota"]) + tuple(so) + (es, corregge_id, motivo, chiave))
+                 campi["nota"]) + tuple(so[:9]) + (es, corregge_id, motivo, chiave) + extra)
     r = cur.fetchone()
     if r is not None:
         return r[0], True
@@ -900,7 +1166,8 @@ def _registra(cur, uid, d, locale_id):
     p = _punto(cur, locale_id, pid, blocca="share")
     if p[13] is not None:
         raise R("punto_disattivato")
-    campi = _campi(LIB.TIPI_PUNTO[p[1]]["registrazione"], d)
+    # i campi obbligatori seguono il limite scritto nel DB: schema T3a (anche con HACCP_T3A_SPENTO)
+    t3a = t3a_schema(cur)
     corregge, motivo, soglia = d.get("corregge_id"), None, None
     if corregge is not None:
         corregge = PL._intero_id(corregge)
@@ -908,8 +1175,9 @@ def _registra(cur, uid, d, locale_id):
         # lucchetto di riga (non è un UPDATE: il trigger «solo in aggiunta» non scatta) e controllo;
         # la correzione si giudica con la soglia della riga corretta, non con quella attuale del punto
         cur.execute("SELECT punto_id, soglia_origine, soglia_min, soglia_max, tempo_max_min, libreria_voce, "
-                    "fonte_testo, motivazione_osa, misura, contesto_testo FROM haccp_registrazione "
-                    "WHERE id = %s AND locale_id = %s FOR UPDATE", (corregge, int(locale_id)))
+                    "fonte_testo, motivazione_osa, misura, contesto_testo, "
+                    + ("tempo_min_min, soglia_inizio" if t3a else "NULL::integer, NULL::numeric")
+                    + " FROM haccp_registrazione WHERE id = %s AND locale_id = %s FOR UPDATE", (corregge, int(locale_id)))
         c = cur.fetchone()
         if c is None:
             raise R("non_trovato")
@@ -921,6 +1189,8 @@ def _registra(cur, uid, d, locale_id):
             raise R("gia_corretta")
     elif d.get("motivo_correzione") not in (None, ""):
         raise R("dati_non_validi")
+    # i campi obbligatori dipendono dalla soglia con cui la riga si giudica (del punto o della riga corretta)
+    campi = _campi(LIB.TIPI_PUNTO[p[1]]["registrazione"], d, soglia or _soglia_di(p), t3a)
     rid, nuova = _inserisci(cur, locale_id, mid, p, campi, chiave, corregge, motivo, soglia)
     return {"_stato": 201 if nuova else 200, "duplicato": not nuova, "registrazione": _una(cur, locale_id, rid),
             "nc": _nc_di(cur, locale_id, rid)}
@@ -952,14 +1222,14 @@ def _sanificazioni_fatte(cur, uid, d, locale_id):
     cur.execute("SELECT id FROM haccp_punto WHERE locale_id = %s AND tipo = 'sanificazione' "
                 "AND disattivato_il IS NULL ORDER BY id FOR UPDATE", (int(locale_id),))
     cur.fetchall()
-    cur.execute("SELECT " + _COL_PUNTO + " FROM haccp_punto p WHERE p.locale_id = %s AND p.tipo = 'sanificazione' "
+    cur.execute("SELECT " + _col_punto(t3a_schema(cur)) + " FROM haccp_punto p WHERE p.locale_id = %s AND p.tipo = 'sanificazione' "
                 "AND p.frequenza = 'ogni_giorno' AND p.disattivato_il IS NULL AND NOT EXISTS (SELECT 1 FROM "
                 "haccp_registrazione r WHERE r.punto_id = p.id AND r.giorno = %s) "
                 "ORDER BY p.id FOR SHARE OF p", (int(locale_id), oggi))
     fatte = []
     for p in cur.fetchall():
         campi = {"valore": None, "durata_min": None, "eseguito": True, "merce_esito": None, "olio_azione": None,
-                 "prodotto": None, "fornitore": None, "lotto": None, "nota": None}
+                 "prodotto": None, "fornitore": None, "lotto": None, "nota": None, "valore_inizio": None}
         rid, _nuova = _inserisci(cur, locale_id, mid, p, campi, "%s-%d" % (chiave, p[0]))
         fatte.append(rid)
     return {"_stato": 200, "registrate": len(fatte), "registrazioni": fatte}
@@ -996,7 +1266,7 @@ def _chiudi_nc(cur, uid, d, locale_id, nc_id):
         raise R("nc_gia_chiusa")
     cur.execute("INSERT INTO haccp_nc_chiusura (locale_id, nc_id, membro_id, azione_correttiva, decisione_prodotto, "
                 "quantita) VALUES (%s, %s, %s, %s, %s, %s)", (int(locale_id), int(nc_id), mid, azione, decisione, quantita))
-    cur.execute(_SQL_NC.format(filtro="n.id = %s", ordine="ASC"), (int(locale_id), int(nc_id), 1))
+    cur.execute(_sql_nc(cur, "n.id = %s", "ASC"), (int(locale_id), int(nc_id), 1))
     return {"nc": _nc_json(cur.fetchone())}
 
 
@@ -1027,7 +1297,7 @@ def _verifica_nc(cur, uid, d, locale_id, nc_id):
         raise R("nc_gia_verificata")
     cur.execute("INSERT INTO haccp_nc_verifica (locale_id, nc_id, membro_id, nota) VALUES (%s, %s, %s, %s)",
                 (int(locale_id), int(nc_id), mid, nota))
-    cur.execute(_SQL_NC.format(filtro="n.id = %s", ordine="ASC"), (int(locale_id), int(nc_id), 1))
+    cur.execute(_sql_nc(cur, "n.id = %s", "ASC"), (int(locale_id), int(nc_id), 1))
     return {"_stato": 201, "nc": _nc_json(cur.fetchone())}
 
 
@@ -1077,7 +1347,8 @@ def controfirma(locale_id):
 # ── testi per PDF e CSV ────────────────────────────────────────────────────────────────
 
 TIPI_PUNTO_IT = {"frigo": "Frigo", "freezer": "Freezer", "abbattitore": "Abbattitore", "banco_caldo": "Banco caldo",
-                 "friggitrice": "Friggitrice", "sanificazione": "Sanificazione", "ricevimento_merci": "Merci in entrata"}
+                 "friggitrice": "Friggitrice", "sanificazione": "Sanificazione", "ricevimento_merci": "Merci in entrata",
+                 "cottura": "Cottura (al cuore)"}
 RUOLI_IT = {"titolare_osa": "Titolare (OSA)", "responsabile_haccp": "Responsabile HACCP", "operatore": "Operatore",
             "verificatore": "Verificatore", "consulente_lettura": "Consulente"}
 ESITI_IT = {"entro_limite": "entro il limite del piano", "fuori_limite": "fuori limite",
@@ -1113,6 +1384,10 @@ def testo_soglia(s, unita, rinvio=None):
         parti.append("max %s %s" % (_n(s["max"]), unita or ""))
     if s.get("tempo_max_min") is not None:
         parti.append("entro %d min" % s["tempo_max_min"])
+    if s.get("tempo_min_min") is not None:
+        parti.append("per almeno %d min" % s["tempo_min_min"])
+    if s.get("inizio") is not None:
+        parti.append("partenza da %s %s" % (_n(s["inizio"]), unita or ""))
     misura = (" (%s)" % MISURA_BREVE[s["misura"]]) if s.get("misura") in MISURA_BREVE else ""
     origine = {"libreria": "voce della libreria",
                "riferimento_osa": "riferimento della libreria come scelta dell'OSA, da convalidare"}.get(
@@ -1150,12 +1425,16 @@ def testo_valore(r):
                                          "accettata" if r["merce_esito"] == "accettato" else "RESPINTA"))
     if t == "olio":
         pezzi.append("olio sostituito" if r["olio_azione"] == "sostituzione" else "controllo olio")
-    if t == "abbattimento":
+    if t in ("abbattimento", "cottura"):
         pezzi.append(r["prodotto"])
+    if r.get("valore_inizio") is not None:
+        pezzi.append("da %s %s" % (_n(r["valore_inizio"]), r["unita"] or ""))
     if r["valore"] is not None:
-        pezzi.append("%s %s" % (_n(r["valore"]), r["unita"] or ""))
+        pezzi.append("%s%s %s" % ("a " if r.get("valore_inizio") is not None else "", _n(r["valore"]), r["unita"] or ""))
     if t == "abbattimento":
         pezzi.append("in %d min" % r["durata_min"])
+    if t == "cottura" and r["durata_min"] is not None:
+        pezzi.append("per %d min" % r["durata_min"])
     return " · ".join(p.strip() for p in pezzi if p)
 
 
@@ -1175,6 +1454,8 @@ def _note(r):
         pezzi.append("non conformità n. %d" % r["nc_id"])
     if r["nota"]:
         pezzi.append(r["nota"])
+    for a in r.get("avvisi") or []:
+        pezzi.append(AVVISI[a["codice"]]["it"])
     return " · ".join(pezzi)
 
 
@@ -1204,7 +1485,7 @@ def csv_registro(loc, dati, generato):
                 "tempo_max_min", "misura", "origine_soglia", "fonte_e_condizioni_soglia", "esito", "chi",
                 "corregge_n", "motivo_correzione", "corretta_da_n", "nota", "nc_n", "nc_stato", "azione_correttiva",
                 "decisione_prodotto", "quantita", "nc_chiusa_il", "nc_chiusa_da", "nc_verificata_il",
-                "nc_verificata_da"])
+                "nc_verificata_da", "partenza_misurata", "partenza_limite", "tempo_min_min", "versione_piano"])
     nc = {n["registrazione_id"]: n for n in dati["non_conformita"]}
     for r in dati["registrazioni"]:
         n = nc.get(r["id"]) or {}
@@ -1217,7 +1498,8 @@ def csv_registro(loc, dati, generato):
             testo_chi(r["chi"]),
             r["corregge_id"], r["motivo_correzione"], r["corretta_da"], r["nota"], n.get("id"), n.get("stato"),
             n.get("azione_correttiva"), n.get("decisione_prodotto"), n.get("quantita"), n.get("chiusa_ora_locale"),
-            testo_chi(n.get("chiusa_da")), n.get("verificata_ora_locale"), testo_chi(n.get("verificata_da")))])
+            testo_chi(n.get("chiusa_da")), n.get("verificata_ora_locale"), testo_chi(n.get("verificata_da")),
+            _n(r.get("valore_inizio")), _n(s.get("inizio")), s.get("tempo_min_min"), r.get("piano_versione_id"))])
     for f in dati["controfirme"]:
         w.writerow([cella_csv(x) for x in ("# controfirma", f["giorno"], f["ora_locale"], testo_chi(f["chi"]),
                                            f["impronta"], f["n_registrazioni"])])
@@ -1301,8 +1583,10 @@ def pdf(loc, dati, punti, generato):
     righe = [[P("Punto", st_b), P("Tipo", st_b), P("Soglia (che cosa si misura)", st_b),
               P("Origine, fonte e condizioni di validità della soglia", st_b), P("Stato", st_b)]]
     for p in punti:
+        avvisi = " ".join(AVVISI[a["codice"]]["it"] for a in p.get("avvisi") or [])
         righe.append([P(p["nome"]), P(TIPI_PUNTO_IT.get(p["tipo"], p["tipo"])), P(testo_soglia(p["soglia"], p["soglia"]["unita"])),
-                      P(testo_fonte(p["soglia"], loc["tipo_attivita"])), P("attivo" if p["attivo"] else "disattivato")])
+                      P(testo_fonte(p["soglia"], loc["tipo_attivita"]) + ((" · AVVISO: " + avvisi) if avvisi else "")),
+                      P("attivo" if p["attivo"] else "disattivato")])
     if len(righe) == 1:
         righe.append([P("nessun punto configurato"), P(""), P(""), P(""), P("")])
     el.append(tabella(righe, [45, 28, 55, 125, 20]))

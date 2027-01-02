@@ -61,7 +61,13 @@ TIPI_PUNTO = {
                           "adottabili": (), "riferimenti": ("RM-07", "RM-01", "RM-02", "RM-03", "RM-04",
                                                             "RM-05", "RM-06")},
     "sanificazione": {"registrazione": "sanificazione", "unita": None, "adottabili": (), "riferimenti": ()},
+    # T3a (progetto T3 v2.1, §1.3): temperatura al CUORE di una cottura, con il tempo minimo facoltativo.
+    # La T0 non ha numeri adottabili per la cottura (CO-01, RG-01 sono «scelta dell'OSA»): solo scelta
+    # dell'OSA o «da stabilire». Attivo solo con le colonne della T3a nel DB (routes/registri_haccp.py).
+    "cottura": {"registrazione": "cottura", "unita": "°C", "adottabili": (), "riferimenti": ("CO-01", "RG-01")},
 }
+# tipi che esistono solo con la migrazione T3a (sql/haccp_t3a_estende_t2.sql)
+TIPI_T3A = ("cottura",)
 
 # ── che cosa si misura ──────────────────────────────────────────────────────────────────
 # Codici (colonna «misura» di punto e registrazione) e la domanda che la schermata fa.
@@ -69,7 +75,8 @@ MISURE = ("prodotto", "cuore", "aria", "bagno")
 # misure ammesse per una scelta dell'OSA, per tipo di punto (la libreria porta la sua dalla T0)
 MISURE_PER_TIPO = {"frigo": ("prodotto", "aria"), "freezer": ("prodotto", "aria"),
                    "ricevimento_merci": ("prodotto", "aria"), "banco_caldo": ("prodotto", "cuore"),
-                   "abbattitore": ("cuore", "prodotto"), "friggitrice": ("bagno",), "sanificazione": ()}
+                   "abbattitore": ("cuore", "prodotto"), "friggitrice": ("bagno",), "sanificazione": (),
+                   "cottura": ("cuore",)}
 # testi di «che cosa si misura»: _MISURA_L e testo_misura(), più sotto (tradotti)
 
 # ── chi è obbligato e dove si applica ───────────────────────────────────────────────────
