@@ -93,9 +93,10 @@ _PREPARAZIONI = threading.BoundedSemaphore(PREPARAZIONI_SIMULTANEE)
 #   lui il tempo lo limitano il tetto in pixel, il peso del file e MAX_CHUNK_WEBP (dichiarato).
 # Seguito #879 (P2-3 della verifica ver879f), COSTO DENTRO I LIMITI, dichiarato: le tavole di quantizzazione (DQT) si
 # tengono e Pillow le legge in Python (una fetta della stringa per tavola): 380 segmenti DQT da 64 KB prima del SOF (il
-# massimo che sta in MAX_BYTE_CARICATI) costano ~1 s di CPU e +73 MB dentro Image.open (misurato: 1,03-1,07 s; 200 in
-# 1,06 s sull'endpoint); 55 DQT da 64 KB in una foto che passa così com'è (3,6 MB, tre aperture) ~0,5-0,6 s. Limitato
-# da MAX_BYTE_CARICATI, MAX_SEGMENTI_JPEG e TEMPO_MAX_DECODIFICA (controllato a ogni lettura); una foto vera ha 1-4 DQT.
+# massimo che sta in MAX_BYTE_CARICATI) costano ~1 s di CPU (misurato: 1,03-1,07 s, picco +73 MB; sull'endpoint
+# risposta 200 in 1,06 s, +76 MB); 55 DQT da 64 KB in una foto che passa così com'è (3,6 MB, tre aperture)
+# ~0,5-0,6 s. Limitato da MAX_BYTE_CARICATI, MAX_SEGMENTI_JPEG e TEMPO_MAX_DECODIFICA (controllato a ogni lettura);
+# una foto vera ha 1-4 DQT.
 ATTESA_MAX_PREPARAZIONE = 20
 MAX_SCANSIONI_JPEG = 64
 MAX_SEGMENTI_JPEG = 1000

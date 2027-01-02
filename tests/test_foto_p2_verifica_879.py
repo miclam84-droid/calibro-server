@@ -23,7 +23,7 @@ import preparazione_foto as PF
 
 from test_chat_mai_vuote import VERA, _call  # noqa: F401
 from test_revisione_interna_877_giro2 import api_client, avvisi  # noqa: F401
-from test_revisione_interna_879 import _ConnPiano, _claude_pieno, manda_con_db, registri  # noqa: F401
+from test_revisione_interna_879 import _claude_pieno, manda_con_db, registri  # noqa: F401
 
 LINGUE = ["it", "en", "es"]
 
