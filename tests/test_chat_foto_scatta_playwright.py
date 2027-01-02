@@ -345,3 +345,97 @@ def test_testo_e_invio_funzionano_come_prima(browser, s, modello):  # noqa: F811
     _senza_scroll_orizzontale(p)
     assert errori == []
     ctx.close()
+
+
+# ═════════ giro di correzione 02/01: rete appesa, molte foto, piano dopo il 403 ═════════
+
+TEMPO_SCADUTO = ("L'analisi della foto non è arrivata: la connessione sembra interrotta. Controlla la rete e tocca "
+                 "«Riprova».")
+
+
+def test_rete_appesa_dopo_150_secondi_la_chat_torna_libera_e_riprova_rimanda_la_foto(browser, s, modello):  # noqa: F811
+    """P2-1: /v1/vision non risponde e non dà errore (Wi-Fi senza internet). Orologio finto di Playwright: a 149 s
+    ancora in attesa, a 150 s la richiesta si interrompe, puntini via, campo e invio liberi, messaggio chiaro con
+    «Riprova». «Riprova» rimanda la stessa foto (il server vero risponde), nessuna seconda bolla dell'utente, una sola
+    foto conteggiata (la prima non è mai arrivata al server)."""
+    ctx, p, errori, visione, _ = _pagina(browser, s, "pro", "pro")
+    p.clock.install()
+    p.reload()
+    appese = []
+
+    def instrada(route):
+        if not appese:
+            appese.append(route)                              # la prima: mai una risposta, mai un errore
+        else:
+            route.continue_()
+    p.route("**/v1/vision*", instrada)
+    _scegli(p, "#btn-foto", _file())
+    p.wait_for_selector(".pensa")
+    p.clock.run_for(149_000)
+    assert p.locator(".pensa").count() == 1 and p.is_disabled("#domanda") and p.is_disabled("#invia")
+    p.clock.run_for(2_000)
+    p.wait_for_selector(".bolla--errore")
+    assert TEMPO_SCADUTO in p.inner_text(".bolla--errore")
+    assert p.locator(".pensa").count() == 0
+    assert not p.is_disabled("#domanda") and not p.is_disabled("#invia") and not p.is_disabled("#btn-foto")
+    p.click(".bolla--errore-retry")
+    p.wait_for_selector(".bolla--matter")
+    assert ANALISI in p.inner_text(".bolla--matter")
+    assert p.locator(".bolla--utente").count() == 1 and p.locator(".bolla--errore").count() == 0
+    assert len(visione) == 2 and len(modello["viste"]) == 1 and _conteggio_foto(s) == 1
+    assert errori == []
+    ctx.close()
+
+
+def _jpeg_grande(lato=(3000, 2000), colore=(150, 90, 40)):
+    buf = io.BytesIO()
+    Image.new("RGB", lato, colore).save(buf, "JPEG", quality=80)
+    return buf.getvalue()
+
+
+def test_molte_foto_miniature_ridotte_e_nessun_url_resta_vivo(browser, s, modello):  # noqa: F811
+    """P2-2: otto foto 3000×2000 di fila. Ogni URL.createObjectURL ha il suo revokeObjectURL; ogni bolla mostra una
+    miniatura JPEG (data:) con il lato lungo di 440 px, non la foto intera decodificata."""
+    ctx, p, errori, visione, _ = _pagina(browser, s)
+    ctx.add_init_script("""
+      localStorage.setItem('matter_token', %s); localStorage.setItem('matter_piano', 'pro');
+      window.__url = {creati: 0, revocati: 0, vivi: new Set()};
+      const c = URL.createObjectURL.bind(URL), r = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = function(o){ const u = c(o); window.__url.creati++; window.__url.vivi.add(u); return u; };
+      URL.revokeObjectURL = function(u){ window.__url.revocati++; window.__url.vivi.delete(u); return r(u); };
+    """ % json.dumps(s["tok"]["pro"]))
+    p.goto(s["base"] + "/chiedi-nuovo?lang=it")
+    dati = _jpeg_grande()
+    for i in range(8):
+        _scegli(p, "#btn-foto" if i % 2 == 0 else "#btn-galleria", _file("scatto-%d.jpg" % i, "image/jpeg", dati))
+        p.wait_for_function("document.querySelectorAll('.bolla--matter').length >= %d" % (i + 1))
+    p.wait_for_function("document.querySelectorAll('.bolla--utente img.bolla-foto:not([hidden])').length === 8")
+    u = p.evaluate("({creati: window.__url.creati, revocati: window.__url.revocati, vivi: window.__url.vivi.size})")
+    assert u == {"creati": 8, "revocati": 8, "vivi": 0}
+    foto = p.evaluate("""Array.from(document.querySelectorAll('.bolla--utente img.bolla-foto')).map(function(i){
+      return {src: i.src.slice(0, 23), w: i.naturalWidth, h: i.naturalHeight, vis: i.getBoundingClientRect().height > 0};
+    })""")
+    assert foto == [{"src": "data:image/jpeg;base64,", "w": 440, "h": 293, "vis": True}] * 8
+    assert len(visione) == 8 and _conteggio_foto(s) == 8
+    _senza_scroll_orizzontale(p)
+    assert errori == []
+    ctx.close()
+
+
+def test_403_del_server_aggiorna_il_piano_e_i_bottoni_mostrano_il_messaggio(browser, s, modello):  # noqa: F811
+    """P2-4: «pro» rimasto in memoria ma l'account è gratuito. Il primo scatto riceve 403; da lì il piano salvato è
+    «free» e il tocco su «Scatta» o «Galleria» mostra subito il messaggio, senza aprire la fotocamera."""
+    ctx, p, errori, visione, scelte = _pagina(browser, s, "free", "pro")
+    _scegli(p, "#btn-foto", _file())
+    p.wait_for_selector(".bolla--errore")
+    assert SOLO_ABBONATI in p.inner_text(".bolla--errore")
+    assert p.evaluate("localStorage.getItem('matter_piano')") == "free"
+    n = len(scelte)
+    for sel in ("#btn-foto", "#btn-galleria"):
+        p.click(sel)
+        p.wait_for_selector("#media-msg:not([hidden])")
+        assert SOLO_ABBONATI in p.inner_text("#media-msg")
+    p.wait_for_timeout(300)
+    assert len(scelte) == n and len(visione) == 1 and modello["viste"] == []
+    assert errori == []
+    ctx.close()

@@ -169,6 +169,7 @@
     font-family:var(--sans); font-size:14px; font-weight:600}
   .chat-mic.chat-foto:disabled{opacity:.5; cursor:not-allowed}
   .bolla-foto{display:block; max-width:100%; max-height:220px; border-radius:10px; object-fit:cover}
+  .bolla-foto[hidden]{display:none}
 
   /* stato vocale / media */
   .media-msg{margin:0 0 8px; font-size:13px; line-height:1.45; color:var(--soft);
@@ -1096,6 +1097,10 @@ window.I18N_DICT = {
                             es:"El análisis de fotos es para suscriptores."};
   var FOTO_NELLA_STORIA = {it:"[Foto mandata all'Analisi foto]", en:"[Photo sent to Photo analysis]",
                            es:"[Foto enviada al Análisis de foto]"};
+  var FOTO_TEMPO_MAX_MS = 150000;
+  var FOTO_TEMPO_SCADUTO = {it:"L'analisi della foto non è arrivata: la connessione sembra interrotta. Controlla la rete e tocca «Riprova».",
+                            en:"The photo analysis did not arrive: the connection seems to be down. Check your network and tap «Retry».",
+                            es:"El análisis de la foto no ha llegado: la conexión parece interrumpida. Comprueba la red y toca «Reintentar»."};
   function fotoAbbonato(){
     try{ return !!localStorage.getItem("matter_token") && localStorage.getItem("matter_piano") === "pro"; }
     catch(e){ return false; }
@@ -1136,17 +1141,48 @@ window.I18N_DICT = {
       m.appendChild(a);
     }
   }
-  function bollaFoto(url){
+  // Giro di correzione 02/01 (P2-2): l'anteprima nella bolla è una MINIATURA (lato lungo FOTO_ANTEPRIMA_LATO px,
+  // due volte i 220 px mostrati), non la foto intera: l'URL del file (createObjectURL) vive solo il tempo di
+  // disegnarla su un canvas e si revoca SEMPRE (caricata o no). Prima ogni foto teneva il suo blob e la sua
+  // decodifica a piena risoluzione (una 12 MP ≈ 48 MB) per tutta la vita della pagina. «Riprova» usa il File.
+  var FOTO_ANTEPRIMA_LATO = 440;
+  function bollaFoto(file){
     entraInConversazione();
     var el = document.createElement("div");
     el.className = "bolla bolla--utente";
-    if(url){
+    var testoFoto = _L({it:"Foto", en:"Photo", es:"Foto"});
+    var url = null;
+    try{ url = URL.createObjectURL(file); }catch(e){ url = null; }
+    if(!url){
+      el.textContent = testoFoto;
+    } else {
       var img = document.createElement("img");
-      img.className = "bolla-foto"; img.src = url;
+      img.className = "bolla-foto"; img.hidden = true;
       img.alt = _L({it:"La foto che hai mandato", en:"The photo you sent", es:"La foto que has enviado"});
       el.appendChild(img);
-    } else {
-      el.textContent = _L({it:"Foto", en:"Photo", es:"Foto"});
+      var tmp = document.createElement("img");
+      var libera = function(){
+        tmp.onload = tmp.onerror = null;
+        if(url){ try{ URL.revokeObjectURL(url); }catch(_e){} url = null; }
+      };
+      tmp.onload = function(){
+        var w = tmp.naturalWidth || tmp.width || 0, h = tmp.naturalHeight || tmp.height || 0, dati = "";
+        if(w > 0 && h > 0){
+          var k = Math.min(1, FOTO_ANTEPRIMA_LATO / Math.max(w, h));
+          try{
+            var c = document.createElement("canvas");
+            c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+            c.getContext("2d").drawImage(tmp, 0, 0, c.width, c.height);
+            dati = c.toDataURL("image/jpeg", 0.82);
+          }catch(_e){ dati = ""; }
+        }
+        libera();
+        try{ tmp.removeAttribute("src"); }catch(_e){}
+        if(dati.indexOf("data:image/") === 0){ img.src = dati; img.hidden = false; scrollGiu(); }
+        else el.textContent = testoFoto;                  // niente miniatura: la parola, mai la foto intera
+      };
+      tmp.onerror = function(){ libera(); el.textContent = testoFoto; };
+      tmp.src = url;
     }
     lista.appendChild(el);
     scrollGiu();
@@ -1163,9 +1199,7 @@ window.I18N_DICT = {
     if(!fotoAbbonato()){ fotoNonAbbonato(); return; }
     nascondiEsempi();
     if(!rifai){
-      var url = null;
-      try{ url = URL.createObjectURL(file); }catch(e){}
-      bollaFoto(url);
+      bollaFoto(file);
       if((input.value || "").trim()){
         var nota = avvisoBarra(_L({it:"La foto viene analizzata da sola: il testo che hai scritto resta nel campo. Mandalo con «Chiedi» quando arriva l'analisi, che resta nella conversazione.",
                         en:"The photo is analysed on its own: the text you wrote stays in the field. Send it with «Ask» once the analysis arrives; the analysis stays in the conversation.",
@@ -1178,17 +1212,33 @@ window.I18N_DICT = {
     var pt = pensa.querySelector(".pensa-txt");
     if(pt) pt.textContent = _L({it:"Analizzo la foto…", en:"Analysing the photo…", es:"Analizando la foto…"});
     function riprova(){ inviaFoto(file, true); }
+    // Giro di correzione 02/01 (P2-1): tempo massimo. Una connessione morta senza errore (Wi-Fi senza internet,
+    // cambio di rete) lasciava puntini, campo e invio bloccati per sempre. FOTO_TEMPO_MAX_MS sta sopra il massimo
+    // del server (attesa preparazione 20 s + decodifica 10 s + 2 × 45 s di modello ≈ 120 s): scaduto, la richiesta
+    // si interrompe (AbortController), la chat torna libera e «Riprova» rimanda la STESSA foto (nessuna seconda
+    // bolla). «chiuso»: una sola uscita, una risposta arrivata dopo non fa più nulla.
+    var chiuso = false;
+    var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer = setTimeout(function(){
+      if(chiuso) return;
+      fine();
+      try{ if(ctrl) ctrl.abort(); }catch(_e){}
+      aggiungiErrore(_L(FOTO_TEMPO_SCADUTO), riprova);
+    }, FOTO_TEMPO_MAX_MS);
     function fine(){
+      chiuso = true;
+      clearTimeout(timer);
       if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
       bloccaInvio(false);
     }
     var fd = new FormData();
     fd.append("immagine", file, file.name || "foto.jpg");
     fetch("/v1/vision?lang=" + encodeURIComponent(window._lang || "it"), {
-      method: "POST", headers: { "X-Token": getTok() }, body: fd
+      method: "POST", headers: { "X-Token": getTok() }, body: fd, signal: ctrl ? ctrl.signal : undefined
     }).then(function(r){
       return r.json().catch(function(){ return {}; }).then(function(j){ return {status: r.status, ok: r.ok, j: j || {}}; });
     }).then(function(res){
+      if(chiuso) return;
       fine();
       var j = res.j;
       var err = (typeof j.errore === "string" && j.errore.trim()) ? j.errore.trim() : "";
@@ -1208,7 +1258,14 @@ window.I18N_DICT = {
         if(window.MatterMedia && typeof window.MatterMedia.apriAccesso === "function") window.MatterMedia.apriAccesso();
         return;
       }
-      if(res.status === 403){ aggiungiErrore(_L(FOTO_SOLO_ABBONATI)); return; }
+      if(res.status === 403){
+        // Giro di correzione 02/01 (P2-4): il server dice che il piano non è (più) Pro. Il piano salvato
+        // all'accesso si aggiorna, così i bottoni mostrano subito il messaggio per gli abbonati invece di aprire
+        // la fotocamera e far arrivare di nuovo un 403 dopo lo scatto.
+        try{ localStorage.setItem("matter_piano", "free"); }catch(_e){}
+        aggiungiErrore(_L(FOTO_SOLO_ABBONATI));
+        return;
+      }
       if(res.status === 429){
         // limite giornaliero: il messaggio del server dice fra quanto si azzera; qui quante ne tornano
         var msg = err || _L({it:"Hai usato le analisi foto di oggi.", en:"You have used today's photo analyses.",
@@ -1230,6 +1287,7 @@ window.I18N_DICT = {
       // errore dell'utente (foto vuota, troppo pesante, non leggibile…): il messaggio del server com'è
       aggiungiErrore(err || _L({it:"Analisi non riuscita.", en:"Analysis failed.", es:"Análisis fallido."}));
     }).catch(function(){
+      if(chiuso) return;                                  // tempo scaduto: il messaggio c'è già
       fine();
       aggiungiErrore(_L({it:"Errore di rete durante l'analisi della foto. Riprova.",
                          en:"Network error while analysing the photo. Try again.",

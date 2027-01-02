@@ -151,20 +151,47 @@ const E = {"media-msg": el("media-msg"), "btn-foto": el("btn-foto"), "btn-galler
            "foto-input": el("foto-input"), "foto-galleria": el("foto-galleria"),
            "btn-mic": el("btn-mic", {classList: {contains: c => (scenario.mic || []).includes(c)}})};
 global.window = {_lang: scenario.lang || "it"};
+// giro di correzione 02/01: gli elementi creati si tengono (miniatura dell'anteprima: <img> di appoggio e canvas)
+const creati = [];
 global.document = {getElementById: id => E[id] || null,
-                   createElement: t => el(null, {tag: t}), createTextNode: s => ({testo: s})};
+                   createElement: t => { const x = el(null, {tag: t,
+                     removeAttribute(a){ if (a === "src") this.src = ""; },
+                     getContext(){ return {drawImage: (img, x0, y0, w, h) => { this.disegnata = [w, h]; }}; },
+                     toDataURL(tipo){ return "data:" + tipo + ";base64,mini" + this.width + "x" + this.height; }});
+                     creati.push(x); return x; },
+                   createTextNode: s => ({testo: s})};
 const mem = {matter_token: scenario.token || null, matter_piano: scenario.piano || null};
-global.localStorage = {getItem: k => (k in mem ? mem[k] : null)};
-global.URL = {createObjectURL: () => "blob:finto"};
+global.localStorage = {getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }};
+const urlVivi = new Set(), urlCreati = [], urlRevocati = [];
+global.URL = {createObjectURL: () => { const u = "blob:finto-" + urlCreati.length; urlCreati.push(u); urlVivi.add(u);
+                                       return u; },
+              revokeObjectURL: u => { urlRevocati.push(u); urlVivi.delete(u); }};
+// tempo massimo della foto (giro di correzione 02/01): i timer lunghi non si aspettano davvero, si fanno scattare
+const _st = setTimeout, _ct = clearTimeout, lunghi = [];
+global.setTimeout = (f, ms) => { if (ms >= 100000) { const h = {f, ms, spento: false}; lunghi.push(h); return h; }
+                                 return _st(f, ms); };
+global.clearTimeout = h => { if (h && lunghi.includes(h)) h.spento = true; else _ct(h); };
+function scattaTimerLunghi(){ lunghi.filter(h => !h.spento).forEach(h => { h.spento = true; h.f(); }); }
+function caricaAnteprime(){
+  creati.filter(x => x.tag === "img" && typeof x.onload === "function" && String(x.src).startsWith("blob:"))
+    .forEach(x => { if (scenario.anteprimaRotta) { x.onerror(); return; }
+                    x.naturalWidth = (scenario.misure || [4000, 3000])[0]; x.naturalHeight = (scenario.misure || [4000, 3000])[1];
+                    x.onload(); });
+}
 global.FormData = function(){ this.campi = []; this.append = (k, v, n) => this.campi.push([k, n]); };
 eval(formato);
 
 const out = {fetch: [], bolle: [], errori: [], note: [], storia: [], salvate: [], accesso: 0, pensa: [], blocchi: []};
 let risposte = scenario.risposte.slice();
 global.fetch = (url, opz) => {
-  out.fetch.push({url, header: opz.headers, campi: opz.body.campi, metodo: opz.method});
+  out.fetch.push({url, header: opz.headers, campi: opz.body.campi, metodo: opz.method, segnale: !!opz.signal});
   const r = risposte.shift();
   if (r === "rete") return Promise.reject(new Error("rete"));
+  // connessione morta senza errore: non risponde mai; si chiude solo se la pagina interrompe (AbortController)
+  if (r === "appesa") return new Promise((ok, ko) => {
+    if (opz.signal) opz.signal.addEventListener("abort", () => { out.interrotte = (out.interrotte || 0) + 1;
+                                                                  ko(new Error("AbortError")); });
+  });
   return Promise.resolve({status: r.status, ok: r.status >= 200 && r.status < 300,
                           json: () => Promise.resolve(r.corpo)});
 };
@@ -193,21 +220,48 @@ E[tocca].ascoltatori.click();
 out.picker = inp.clicks;
 out.avvisoDopoClick = E["media-msg"].hidden ? "" : E["media-msg"].textContent;
 out.linkAccedi = E["media-msg"].figli.filter(f => f.tag === "a").map(f => f.textContent);
-if (inp.clicks) {
-  inp.files = [scenario.file];
-  inp.ascoltatori.change();
-  out.inputSvuotato = inp.value === "";
+const pausa = ms => new Promise(ok => _st(ok, ms));
+(async () => {
+const quante = scenario.quante || 1;
+for (let n = 0; n < quante; n++) {
+  if (n) { await pausa(5); E[tocca].ascoltatori.click(); }
+  if (inp.clicks > n) {
+    inp.files = [scenario.file];
+    inp.ascoltatori.change();
+    out.inputSvuotato = inp.value === "";
+  }
 }
-setTimeout(() => {
+if (!scenario.anteprimaMai) caricaAnteprime();
+function fotografa(){
   out.avviso = E["media-msg"].hidden ? "" : E["media-msg"].textContent;
   out.storia = history;
   out.testoCampo = input.value;
   out.inVolo = inVolo;
-  if (scenario.riprova && riprova) {
-    riprova();
-    setTimeout(() => { out.dopoRiprova = {fetch: out.fetch.length, bolle: out.bolle}; console.log(JSON.stringify(out)); }, 30);
-  } else console.log(JSON.stringify(out));
+  out.url = {creati: urlCreati.length, revocati: urlRevocati.length, vivi: urlVivi.size};
+  out.bolleUtente = lista.figli.filter(x => x.className === "bolla bolla--utente").map(b => ({
+    testo: b.textContent, img: b.figli.filter(f => f.tag === "img").map(f => ({src: f.src || "", hidden: f.hidden}))}));
+  out.canvas = creati.filter(x => x.tag === "canvas").map(c => [c.width, c.height]);
+  out.timerLunghi = lunghi.map(h => h.ms);
+  out.piano = mem.matter_piano;
+}
+setTimeout(() => {
+  if (scenario.tempoScade) scattaTimerLunghi();
+  setTimeout(() => {
+    fotografa();
+    if (scenario.riprova && riprova) {
+      if (scenario.riprovaInVolo) bloccaInvio(true);      // una domanda di testo è in volo
+      riprova();
+      setTimeout(() => { out.dopoRiprova = {fetch: out.fetch.length, bolle: out.bolle, errori: out.errori,
+                                            inVolo, bolleUtente: lista.figli.length};
+                         console.log(JSON.stringify(out)); }, 30);
+    } else if (scenario.dopoTocco) {
+      E[tocca].ascoltatori.click();
+      out.dopoTocco = {picker: inp.clicks, avviso: E["media-msg"].textContent, fetch: out.fetch.length};
+      console.log(JSON.stringify(out));
+    } else console.log(JSON.stringify(out));
+  }, 30);
 }, 30);
+})();
 """
 
 JPEG = {"type": "image/jpeg", "name": "image.jpg"}
@@ -333,6 +387,91 @@ def test_js_403_dal_server_messaggio_per_gli_abbonati():
     assert o["errori"] == [["L'analisi delle foto è per gli abbonati.", False]]
 
 
+# ═════════ giro di correzione 02/01: tempo massimo, anteprima ridotta, piano dopo il 403, guardia inVolo ═════════
+
+_TEMPO_SCADUTO = {
+    "it": "L'analisi della foto non è arrivata: la connessione sembra interrotta. Controlla la rete e tocca «Riprova».",
+    "en": "The photo analysis did not arrive: the connection seems to be down. Check your network and tap «Retry».",
+    "es": "El análisis de la foto no ha llegado: la conexión parece interrumpida. Comprueba la red y toca «Reintentar».",
+}
+
+
+@pytest.mark.parametrize("lang", ["it", "en", "es"])
+def test_js_rete_appesa_tempo_massimo_chat_libera_e_riprova_con_la_stessa_foto(lang):
+    """P2-1: la connessione non risponde e non dà errore. A FOTO_TEMPO_MAX_MS (150 s, sopra i ~120 s massimi del
+    server) la richiesta si interrompe, puntini via, campo e invio liberi, messaggio chiaro con «Riprova» che rimanda
+    la stessa foto senza una seconda bolla dell'utente."""
+    o = _esegui(_abbonato(lang=lang, risposte=["appesa", OK], tempoScade=True, riprova=True))
+    assert o["timerLunghi"] == [150000]                      # tempo massimo del primo invio
+    assert o["fetch"][0]["segnale"] is True and o["interrotte"] == 1
+    assert o["errori"] == [[_TEMPO_SCADUTO[lang], True]]
+    assert o["inVolo"] is False and o["blocchi"][:2] == [True, False]
+    d = o["dopoRiprova"]
+    assert d["fetch"] == 2 and d["bolle"] == [["matter", "Crosta dorata, cottura giusta."]]
+    assert d["bolleUtente"] == 1 and d["inVolo"] is False and len(d["errori"]) == 1   # nessun errore nuovo
+
+
+def test_js_risposta_in_tempo_spegne_il_tempo_massimo():
+    """La risposta arrivata prima dei 150 s spegne il timer: niente messaggio di tempo scaduto dopo l'analisi."""
+    o = _esegui(_abbonato(tempoScade=True))
+    assert o["errori"] == [] and o["bolle"] == [["matter", "Crosta dorata, cottura giusta."]]
+    assert o["blocchi"] == [True, False]
+
+
+def test_js_errore_di_rete_dopo_il_tempo_non_raddoppia_il_messaggio():
+    """Tempo scaduto e poi l'interruzione della richiesta (che arriva come errore): un solo messaggio, una sola uscita."""
+    o = _esegui(_abbonato(risposte=["appesa"], tempoScade=True))
+    assert o["errori"] == [[_TEMPO_SCADUTO["it"], True]] and o["blocchi"] == [True, False]
+
+
+def test_js_molte_foto_miniatura_ridotta_e_ogni_url_revocato():
+    """P2-2: dodici foto 4000×3000 di fila. Ogni URL del file si revoca; la bolla mostra una miniatura JPEG con il
+    lato lungo di 440 px (mai l'URL della foto intera)."""
+    o = _esegui(_abbonato(quante=12, risposte=[OK] * 12))
+    assert len(o["fetch"]) == 12
+    assert o["url"] == {"creati": 12, "revocati": 12, "vivi": 0}
+    assert o["canvas"] == [[440, 330]] * 12
+    assert len(o["bolleUtente"]) == 12
+    for b in o["bolleUtente"]:
+        assert b["img"] == [{"src": "data:image/jpeg;base64,mini440x330", "hidden": False}]
+
+
+def test_js_foto_piccola_non_ingrandita():
+    o = _esegui(_abbonato(misure=[300, 900]))
+    assert o["canvas"] == [[147, 440]] and o["url"]["vivi"] == 0
+    o = _esegui(_abbonato(misure=[200, 100]))
+    assert o["canvas"] == [[200, 100]]
+
+
+def test_js_anteprima_non_leggibile_url_revocato_e_la_parola_foto():
+    o = _esegui(_abbonato(anteprimaRotta=True))
+    assert o["url"] == {"creati": 1, "revocati": 1, "vivi": 0}
+    assert o["bolleUtente"][0]["testo"] == "Foto" and o["canvas"] == []
+    assert o["bolle"] == [["matter", "Crosta dorata, cottura giusta."]]   # l'analisi arriva lo stesso
+
+
+def test_js_403_aggiorna_il_piano_e_i_bottoni_mostrano_il_messaggio():
+    """P2-4: «pro» salvato all'accesso ma il server dice 403. Il piano salvato diventa «free»: il tocco dopo non apre
+    più la fotocamera, mostra il messaggio per gli abbonati e nessuna richiesta parte."""
+    o = _esegui(_abbonato(risposte=[{"status": 403, "corpo": {"errore": "Vision è disponibile nel piano Pro"}}],
+                          dopoTocco=True))
+    assert o["errori"] == [["L'analisi delle foto è per gli abbonati.", False]] and o["piano"] == "free"
+    assert o["dopoTocco"] == {"picker": 1, "avviso": "L'analisi delle foto è per gli abbonati.", "fetch": 1}
+
+
+def test_js_altri_errori_non_toccano_il_piano():
+    o = _esegui(_abbonato(risposte=[{"status": 503, "corpo": None}]))
+    assert o["piano"] == "pro"
+
+
+def test_js_riprova_mentre_una_domanda_e_in_volo_non_parte():
+    """P2-5 (mutazione M1 del revisore): il «Riprova» di un vecchio errore della foto resta cliccabile mentre una
+    domanda di testo è in volo. La guardia inVolo in inviaFoto lo ferma: nessuna seconda richiesta in parallelo."""
+    o = _esegui(_abbonato(risposte=[{"status": 503, "corpo": None}, OK], riprova=True, riprovaInVolo=True))
+    d = o["dopoRiprova"]
+    assert d["fetch"] == 1 and d["bolle"] == [] and d["inVolo"] is True and len(d["errori"]) == 1
+
+
 # ═════════ 3. integrazione: il contratto della pagina contro il vero /v1/vision ═════════
 
 def _contratto():
@@ -409,3 +548,23 @@ def test_integrazione_senza_token_valido_401(invia_come_la_pagina, monkeypatch):
     import ai_gateway as GW
     monkeypatch.setattr(GW, "_anthropic_call", lambda *a, **k: pytest.fail("modello chiamato senza accesso"))
     assert invia_come_la_pagina(_jpeg(), token="scaduto")[0] == 401
+
+
+@pytest.mark.parametrize("lang, frase", [
+    ("it", "Non riesco a verificare il tuo piano in questo momento"),
+    ("en", "I can't check your plan right now"),
+    ("es", "No puedo comprobar tu plan en este momento")])
+def test_integrazione_verifica_piano_giu_503_tradotto(invia_come_la_pagina, monkeypatch, lang, frase):
+    """P2-3: il database non risponde durante il controllo del piano → 503 tradotto (la chat lo mostra com'è, con
+    «Riprova»), modello mai chiamato."""
+    import ai_gateway as GW
+    import routes.api as API
+
+    def giu():
+        raise RuntimeError("database giù (finto)")
+    monkeypatch.setattr(API, "DATABASE_URL", "postgres://finto")
+    monkeypatch.setattr(API, "_get_conn", giu)
+    monkeypatch.setattr(GW, "_anthropic_call", lambda *a, **k: pytest.fail("modello chiamato senza piano"))
+    st, d = invia_come_la_pagina(_jpeg(), lang=lang)
+    assert st == 503 and d["codice"] == "verifica_piano_non_disponibile" and d["errore"].startswith(frase)
+    assert "verifica piano non disponibile" not in d["errore"]
