@@ -393,11 +393,24 @@ def test_fornitore_che_rifiuta_la_foto_non_conta(manda_con_db, monkeypatch):
     assert st == 422 and ("rimborso", 7, "FIN") in ordine and "was not counted" in d["errore"]
 
 
+def _png_dati_rotti():
+    """PNG con la struttura intera (CRC giusti) ma i dati zlib dell'IDAT rotti: si ricostruisce, non si decodifica."""
+    p = _salva(Image.frombytes("RGB", (300, 200), os.urandom(300 * 200 * 3)), "PNG")
+    i = p.index(b"IDAT")
+    n = struct.unpack(">I", p[i - 4:i])[0]
+    rotti = p[i + 4:i + 4 + 2] + bytes(b ^ 0x5A for b in p[i + 6:i + 4 + n])
+    return p[:i + 4] + rotti + struct.pack(">I", zlib.crc32(b"IDAT" + rotti) & 0xFFFFFFFF) + p[i + 8 + n:]
+
+
 def test_foto_non_valida_dopo_il_conteggio_rimborsata(manda_con_db, monkeypatch, avvisi, registri):
     """Cambiato di proposito (quarto giro): l'HEIC ora si rifiuta dalla firma PRIMA del conteggio; dopo il conteggio
-    resta da rifiutare una foto che passa i controlli sui byte ma non si decodifica (JPEG troncato)."""
+    resta da rifiutare una foto che passa i controlli sui byte ma non si decodifica.
+    Cambiato di proposito (sesto giro): il JPEG troncato (senza EOI) ora lo ferma la ricostruzione PRIMA del
+    conteggio; dopo il conteggio resta il PNG con la struttura intera e i dati compressi rotti."""
     ordine = _ordine(monkeypatch)
     st, d = manda_con_db(_jpeg_troncato_piccolo())
+    assert st == 400 and d["codice"] == "foto_non_immagine" and ordine == [] and avvisi == [] and registri == []
+    st, d = manda_con_db(_png_dati_rotti())
     assert st == 400 and d["codice"] == "foto_non_immagine"
     assert ordine == ["conta", "prepara", ("rimborso", 7, "FIN")] and avvisi == [] and registri == []
     ordine.clear()
@@ -917,11 +930,12 @@ _PROVE_OSTILI = [
     ("png_iccp_bombe", lambda: _png_pieno(_ck(b"iCCP", b"x\0\0" + _BOMBA_ZLIB)), "non_supportata"),
     ("png_chunk_al_tetto", lambda: _png_con_chunk(_ck(b"zzZz"), _al_tetto(PF.MAX_CHUNK_PNG - 4, 12)), "ok"),
     # quinto giro: al tetto del numero (64) E della somma decompressa (MAX_DECOMPRESSI_PNG = 4 MiB): 64 × 64 000 byte
+    # cambiato di proposito (sesto giro): iCCP mai copiato né decompresso (ricostruisci tiene IHDR/PLTE/tRNS/IDAT/IEND):
+    # anche 5 bombe da 1 MB passano e costano zero.
     ("png_iccp_al_tetto",
-     lambda: _png_con_chunk(_ck(b"iCCP", b"x\0\0" + zlib.compress(b"\0" * 64_000, 9)),
-                            _al_tetto(PF.MAX_CHUNK_COMPRESSI_PNG, 100)), "ok"),
+     lambda: _png_con_chunk(_ck(b"iCCP", b"x\0\0" + zlib.compress(b"\0" * 64_000, 9)), 64), "ok"),
     ("png_iccp_oltre_la_somma_decompressa",
-     lambda: _png_con_chunk(_ck(b"iCCP", b"x\0\0" + _BOMBA_ZLIB), 5), "non_supportata"),
+     lambda: _png_con_chunk(_ck(b"iCCP", b"x\0\0" + _BOMBA_ZLIB), 5), "ok"),
     ("gif_commento_13M_sottoblocchi",
      lambda: _gif_prima_del_fotogramma(b"\x21\xfe" + b"\x01x" * (_LIM // 2 - 400) + b"\x00"), "non_supportata"),
     ("gif_5M_estensioni", lambda: _gif_prima_del_fotogramma(b"\x21\xfe\x01x\x00" * (_LIM // 5 - 100)),
@@ -931,7 +945,7 @@ _PROVE_OSTILI = [
     ("gif_25M_byte_estranei", lambda: _gif_prima_del_fotogramma(b"\x00" * (_LIM - 400)), "non_supportata"),
     ("gif_commento_al_tetto",
      lambda: _gif_prima_del_fotogramma(b"\x21\xfe" + (b"\xff" + b"c" * 255)
-                                       * _al_tetto(PF.MAX_SOTTOBLOCCHI_COMMENTO_GIF - 1, 256) + b"\x00"), "ok"),
+                                       * _al_tetto(255, 256) + b"\x00"), "ok"),
     ("gif_blocchi_al_tetto",
      lambda: _gif_prima_del_fotogramma(b"\x21\xff" + (b"\xff" + b"a" * 255) * _al_tetto(PF.MAX_BLOCCHI_GIF - 1, 256)
                                        + b"\x00"), "ok"),
@@ -953,8 +967,8 @@ open("/proc/self/clear_refs", "w").write("5")
 base = kb("VmRSS")
 t0 = time.process_time()
 try:
-    P.controlla_byte(dati)
-    im = Image.open(P._LettoreATempo(dati, time.monotonic() + P.TEMPO_MAX_DECODIFICA), formats=P.FORMATI_APERTI)
+    r = P.ricostruisci(dati)        # sesto giro: Pillow apre solo il buffer ricostruito (come _prepara)
+    im = Image.open(P._LettoreATempo(r.dati, time.monotonic() + P.TEMPO_MAX_DECODIFICA), formats=P.FORMATI_APERTI)
     im.size, im.format
     esito = "ok"
 except P.FotoNonValida as e:
@@ -1097,13 +1111,17 @@ def test_pillow_sempre_limitato_ai_quattro_formati(monkeypatch):
     assert visti and all(f == ("JPEG", "PNG", "WEBP", "GIF") for f in visti), visti
 
 
-def test_commento_gif_oltre_il_tetto_rifiutato_anche_sotto_il_tetto_dei_blocchi():
-    """Il commento del GIF ha un tetto suo (Pillow lo concatena: 40 000 sottoblocchi da 255 byte = 17 s su db4fac0,
-    sotto il tetto dei byte caricabili): 256 sottoblocchi passano, 257 no, anche se i blocchi sono meno di 4096."""
+def test_commento_gif_mai_copiato_e_contato_nei_blocchi():
+    """Il commento del GIF aveva un tetto suo (Pillow lo concatena: 40 000 sottoblocchi da 255 byte = 17 s su db4fac0).
+    Cambiato di proposito (sesto giro): il commento non si copia più nel buffer ricostruito (Pillow non lo vede mai),
+    quindi basta il tetto dei blocchi: 4000 sottoblocchi da 255 byte passano e costano poco, oltre 4096 no."""
     def con_commento(n):
-        return _gif_prima_del_fotogramma(b"\x21\xfe" + (b"\x01c" * min(n - 1, 4_000_000)) + b"\x00")
-    PF.controlla_byte(con_commento(PF.MAX_SOTTOBLOCCHI_COMMENTO_GIF))
-    assert PF.MAX_SOTTOBLOCCHI_COMMENTO_GIF + 1 < PF.MAX_BLOCCHI_GIF
+        return _gif_prima_del_fotogramma(b"\x21\xfe" + (b"\xffc" + b"c" * 254) * min(n - 1, 100_000) + b"\x00")
+    r = PF.ricostruisci(con_commento(4000))
+    assert b"\x21\xfe" not in r.dati and len(r.dati) < 2000
+    t0 = time.process_time()
+    PF.prepara_foto(con_commento(4000))
+    assert time.process_time() - t0 < 1
     with pytest.raises(PF.FotoNonValida) as e:
-        PF.controlla_byte(con_commento(PF.MAX_SOTTOBLOCCHI_COMMENTO_GIF + 1))
+        PF.controlla_byte(con_commento(4097))
     assert e.value.codice == "non_supportata"

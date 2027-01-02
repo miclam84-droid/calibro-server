@@ -12,13 +12,15 @@ foto. Ora la foto si controlla e si prepara PRIMA della chiamata:
 - se pesa troppo si ricomprime sotto LIMITE_BYTE_FOTO (metà del limite dell'API, margine dichiarato);
 - file vuoto, non immagine, danneggiato o enorme → FotoNonValida con un messaggio onesto nella lingua dell'utente.
 Sono ERRORI DELL'UTENTE: chi chiama risponde 400 senza avviso al titolare e senza evento Sentry.
+Sesto giro (decisione del titolare del 30/12): prima di Pillow la foto si RICOSTRUISCE (ricostruisci) tenendo SOLO gli
+elementi che disegnano l'immagine; Pillow apre solo il buffer ricostruito e nessun metadato arriva all'uscita.
 
 Fonti dei numeri (documentazione Anthropic «Vision», letta il 29/12/2026):
 - formati ammessi: image/jpeg, image/png, image/gif, image/webp;
 - dimensione massima per immagine sull'API Claude: 10 MB in base64 (5 MB su Amazon Bedrock);
 - lato lungo 1568 px: oltre, i modelli «standard» riducono comunque l'immagine prima di leggerla.
 Una foto che non ha bisogno di nulla (formato ammesso, orientamento normale, lato lungo e peso entro i limiti) passa
-con i suoi byte originali, senza ricompressione."""
+senza ricompressione: i suoi dati compressi, nel buffer ricostruito (senza EXIF, XMP, ICC, testi)."""
 import io
 import math
 import re
@@ -26,7 +28,7 @@ import struct
 import threading
 import time
 import warnings
-import zlib
+from typing import NamedTuple
 
 from PIL import Image, ImageFile, UnidentifiedImageError
 
@@ -103,42 +105,32 @@ TEMPO_MAX_DECODIFICA = 10.0
 # - MAX_BLOCCHI_GIF: sottoblocchi (e byte estranei, che Pillow salta uno per uno) prima del primo fotogramma, che è
 #   l'unico che si legge (seek(0): l'API legge solo quello; i fotogrammi dopo non si leggono mai, quindi il tetto sui
 #   fotogrammi letti è 1). MAX_SOTTOBLOCCHI_COMMENTO_GIF: sottoblocchi di commento (≤ 64 KB in tutto).
-# - MAX_CHUNK_WEBP: chunk di primo livello (in un WebP animato uno per fotogramma); un adesivo animato ne ha decine.
+# - MAX_CHUNK_WEBP: chunk di primo livello; un WebP fermo ne ha 1-6 (dal sesto giro il WebP animato si rifiuta).
+# Sesto giro: gli stessi tetti valgono nella ricostruzione (ricostruisci), che copia solo IHDR/PLTE/tRNS/IDAT/IEND,
+# VP8/VP8L (+ VP8X e ALPH), il primo fotogramma del GIF. MAX_SOTTOBLOCCHI_DATI_GIF: sottoblocchi dei dati del primo
+# fotogramma, scorsi in Python per trovarne la fine (con blocchi pieni da 255 byte un GIF di 25 MiB ne ha ~103 000;
+# 2 byte a sottoblocco sarebbero 13 M passi).
 MAX_CHUNK_PNG = 10_000
-MAX_CHUNK_COMPRESSI_PNG = 64
 MAX_BLOCCHI_GIF = 4096
-MAX_SOTTOBLOCCHI_COMMENTO_GIF = 256
+MAX_SOTTOBLOCCHI_DATI_GIF = 131_072
 MAX_CHUNK_WEBP = 10_000
 # Quinto giro (P1 della verifica, classe «metadati che costano senza tetto»): Pillow copia count × size byte per ogni
-# voce del primo IFD dell'EXIF (TiffImagePlugin.ImageFileDirectory_v2.load) e il JPEG lo fa già DENTRO Image.open
-# (_read_dpi_from_exif), concatenando tutti gli APP1 Exif; lo stesso per il blocco MPF (APP2) delle foto MPO (_getmp).
-# Misurato su a0bf2eb: PNG da 9 KB con zTXt «Raw profile type exif» 863 MB, PNG da 1 MB con eXIf di 2000 voci 2,0 GB,
-# JPEG da 66 KB (un APP1) 679 MB, WebP con EXIF 668 MB. Tetti, scelte dello sviluppo dichiarate, controllati in
-# controlla_byte SENZA analizzare nulla con Pillow:
-# - al più UN blocco EXIF per file (JPEG: un APP1 Exif; PNG: un eXIf e un testo «exif»/«Raw profile type exif»;
-#   WebP: un chunk EXIF), lungo al più MAX_BYTE_EXIF (il massimo di un APP1 JPEG: lo stesso tetto per tutti);
-# - nel primo IFD al più MAX_VOCI_IFD_EXIF voci (una foto vera ne ha 10-20) e dati delle voci che, sommati, non
-#   superano il blocco (in un EXIF vero i dati delle voci non si sovrappongono): così Pillow copia al più ~64 KiB;
-# - lo stesso per il blocco MPF del JPEG (al più uno), e al più MAX_SEGMENTI_PHOTOSHOP_JPEG segmenti APP13
-#   «Photoshop 3.0» (Pillow scorre in Python ogni risorsa 8BIM: 380 segmenti da 64 KB = ~1 s a ogni apertura).
-# In più _prepara non chiama mai getexif né exif_transpose: legge a mano solo l'orientamento (tag 0x0112 del primo
-# IFD) e toglie da img.info l'EXIF, i «Raw profile type …» e l'XMP prima di qualsiasi altro passo.
+# voce del primo IFD dell'EXIF e il JPEG lo fa già DENTRO Image.open, concatenando tutti gli APP1 Exif (lo stesso per
+# l'MPF e l'APP13 Photoshop). Il quinto giro metteva un tetto a ciascuno di questi elementi; la verifica ha trovato che
+# il nostro conto dei marcatori e quello di Pillow si potevano DISALLINEARE (EOI prima dei dati, FFC8 e FFF0-FFFD che
+# Pillow non salta per lunghezza: 6,5 MB → +1,3 GB dentro Image.open).
+# Sesto giro (decisione del titolare del 30/12): si cambia metodo. Non più un elenco di ciò che si rifiuta, ma un elenco
+# di ciò che si TIENE: ricostruisci() scorre i byte una volta e scrive un buffer nuovo con i soli elementi che
+# disegnano l'immagine; Pillow apre solo quello. EXIF, MPF, Photoshop, XMP, ICC, testi del PNG non arrivano mai a
+# Pillow (né si decomprimono). Dell'EXIF si legge a mano SOLO l'orientamento (tag 0x0112 del primo IFD del primo
+# blocco), con due tetti, scelte dello sviluppo dichiarate: blocco ≤ MAX_BYTE_EXIF (il massimo di un APP1 JPEG, lo
+# stesso per eXIf del PNG ed EXIF del WebP) e primo IFD ≤ MAX_VOCI_IFD_EXIF voci (una foto vera ne ha 10-20).
 MAX_BYTE_EXIF = 65_535
 MAX_VOCI_IFD_EXIF = 256
-MAX_SEGMENTI_PHOTOSHOP_JPEG = 4
-# Testi e profili compressi del PNG (iCCP, zTXt, iTXt compresso): oltre al numero (MAX_CHUNK_COMPRESSI_PNG) si conta
-# la dimensione DECOMPRESSA di tutti insieme, decomprimendo al più MAX_DECOMPRESSI_PNG + 1 byte (zlib con max_length:
-# una bomba da 1 GB costa 4 MiB, non 1 GB). Un profilo ICC vero pesa 0,5-600 KB, un XMP qualche decina di KB.
-MAX_DECOMPRESSI_PNG = 4 * 1024 * 1024
-# Profilo ICC conservato nell'uscita solo fino a MAX_BYTE_ICC (lo stesso tetto che Pillow dà a un iCCP del PNG); oltre
-# si toglie (il JPEG ne concatena i segmenti APP2 senza tetto).
+# Profilo ICC: dal sesto giro non arriva più (non si copia); _togli_metadati lo toglie comunque oltre questo tetto.
 MAX_BYTE_ICC = 1024 * 1024
-# Intestazioni TIFF che Pillow accetta per l'EXIF (TiffImagePlugin.PREFIXES senza BigTIFF, che con l'intestazione da
-# 8 byte dell'EXIF Pillow rifiuta subito): l'ordine dei byte viene dai primi due.
+# Intestazioni TIFF dell'EXIF (TiffImagePlugin.PREFIXES senza BigTIFF): l'ordine dei byte viene dai primi due.
 _TIFF_EXIF = (b"MM\x00\x2a", b"II\x2a\x00", b"MM\x2a\x00", b"II\x00\x2a")
-# byte per elemento dei tipi TIFF che Pillow carica (_load_dispatch); un tipo sconosciuto Pillow lo salta.
-_BYTE_TIPO_TIFF = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8}
-_CHIAVI_EXIF_PNG = (b"exif", b"Raw profile type exif")
 CODICE_OCCUPATO = "occupato"
 # prossimo marcatore vero di un JPEG: 0xFF seguito da un byte che non sia 0x00 (byte di riempimento dei dati
 # compressi), RST0-RST7 (dentro i dati compressi) o un altro 0xFF (riempimento fra segmenti). Come next_marker di libjpeg.
@@ -238,11 +230,39 @@ def e_altro_formato_immagine(dati):
             or dati[:2] == b"\xff\x0a" or dati[:12] == b"\x00\x00\x00\x0cJXL \r\n\x87\n")         # JPEG XL
 
 
+class Ricostruita(NamedTuple):
+    """Sesto giro: la foto ricostruita da ricostruisci(). `dati` = il nuovo buffer (solo gli elementi tenuti),
+    `formato` = "JPEG" | "PNG" | "WEBP" | "GIF", `orientamento` = tag EXIF 0x0112 (1-8, 1 se manca)."""
+    dati: bytes
+    formato: str
+    orientamento: int
+
+
 def controlla_byte(dati):
-    """Controlli che non decodificano nulla (si fanno PRIMA del limite giornaliero): vuota, troppo pesante, JPEG con
-    troppe scansioni o troppi segmenti (terzo giro). Quarto giro: formato dalla firma (solo JPEG, PNG, GIF, WebP; un
-    altro formato d'immagine → «formato», il resto → «non_immagine») e struttura di PNG, GIF e WebP contata prima di
-    Pillow."""
+    """Controlli che non decodificano nulla (si fanno PRIMA del limite giornaliero): vuota, troppo pesante, formato
+    dalla firma (solo JPEG, PNG, GIF, WebP; un altro formato d'immagine → «formato», il resto → «non_immagine») e,
+    dal sesto giro, la RICOSTRUZIONE completa (ricostruisci): se la foto non si ricostruisce, l'errore arriva qui,
+    prima del limite e di Pillow."""
+    ricostruisci(dati)
+
+
+def ricostruisci(dati):
+    """Sesto giro (decisione del titolare del 30/12: non più un elenco di ciò che si rifiuta, ma un elenco di ciò che
+    si TIENE). Un parser nostro per formato, a passo singolo, con un tetto sul numero degli elementi e sulla dimensione
+    di ciascuno, scorre i byte UNA volta e costruisce un buffer NUOVO con i soli elementi che servono a disegnare
+    l'immagine:
+    - JPEG: SOI, DQT, SOF0/SOF1/SOF2, DHT, DRI, SOS con i dati compressi fino all'EOI, EOI (_ricostruisci_jpeg);
+    - PNG: IHDR, PLTE, tRNS, IDAT contigui, IEND (_ricostruisci_png);
+    - WebP: VP8 o VP8L (con VP8X + ALPH se il VP8 ha la trasparenza), animazione rifiutata (_ricostruisci_webp);
+    - GIF: intestazione, tavolozze, primo fotogramma, fine; la trasparenza in un GCE rifatto da noi (_ricostruisci_gif).
+    Tutto il resto (EXIF, XMP, ICC, MPF, Photoshop, commenti, testi, chunk sconosciuti, dati dopo la fine) NON viene
+    copiato né analizzato: si salta per la sua lunghezza. L'orientamento si legge a mano dal primo blocco EXIF
+    (_orientamento_tiff, con tetti) durante lo stesso passo, poi il blocco si scarta. Pillow apre SOLO il buffer
+    ricostruito: quello che vede è esattamente quello che il parser ha capito (niente più disallineamenti fra il nostro
+    conto e quello di Pillow, quinto giro P1). Errori → FotoNonValida: «non_immagine» se la struttura è rotta o
+    troncata, «non_supportata» se supera un tetto o usa un elemento che non teniamo (JPEG aritmetico o lossless, WebP
+    animato, …). Costo: lineare nei byte, al più MAX_SEGMENTI_JPEG / MAX_CHUNK_PNG / MAX_CHUNK_WEBP / MAX_BLOCCHI_GIF
+    + MAX_SOTTOBLOCCHI_DATI_GIF passi Python, e una copia del buffer."""
     if not dati:
         raise FotoNonValida("vuota")
     if len(dati) > MAX_BYTE_CARICATI:
@@ -250,243 +270,291 @@ def controlla_byte(dati):
     formato = formato_dai_byte(dati)
     if formato is None:
         raise FotoNonValida("formato" if e_altro_formato_immagine(dati) else "non_immagine")
-    {"JPEG": controlla_struttura_jpeg, "PNG": controlla_struttura_png, "GIF": controlla_struttura_gif,
-     "WEBP": controlla_struttura_webp}[formato](dati)
+    dati = bytes(dati)
+    buffer, orientamento = {"JPEG": _ricostruisci_jpeg, "PNG": _ricostruisci_png, "GIF": _ricostruisci_gif,
+                            "WEBP": _ricostruisci_webp}[formato](dati)
+    return Ricostruita(buffer, formato, orientamento)
 
 
-def controlla_blocco_exif(blocco):
-    """Quinto giro: un blocco EXIF (TIFF dentro APP1, eXIf, EXIF del WebP, MPF) come lo legge Pillow, contato SENZA
-    analizzarlo: oltre MAX_BYTE_EXIF byte, oltre MAX_VOCI_IFD_EXIF voci nel primo IFD o con dati delle voci che sommati
-    superano il blocco (Pillow ne copierebbe count × size per voce) → FotoNonValida("non_supportata"). Le voci si
-    scorrono come in ImageFileDirectory_v2.load: tipo sconosciuto saltato, prima voce con i dati oltre la fine del
-    blocco = fine (lì Pillow si ferma). Costo: al più MAX_VOCI_IFD_EXIF passi."""
-    if len(blocco) > MAX_BYTE_EXIF + 6:
-        raise FotoNonValida("non_supportata")
-    while blocco.startswith(b"Exif\x00\x00"):
+def _orientamento_tiff(blocco):
+    """Il tag 0x0112 (Orientation) del primo IFD di un blocco EXIF (TIFF, con o senza «Exif\\0\\0» davanti), letto a
+    mano SENZA copiarlo (`blocco` può essere un memoryview). Tetti: blocco ≤ MAX_BYTE_EXIF byte (il massimo di un APP1
+    JPEG) e primo IFD ≤ MAX_VOCI_IFD_EXIF voci (una foto vera ne ha 10-20), oltre → FotoNonValida("non_supportata").
+    Nient'altro del blocco si legge: 1 se il tag manca o non è valido (SHORT, un valore, 1-8)."""
+    if bytes(blocco[:6]) == b"Exif\x00\x00":
         blocco = blocco[6:]
     if len(blocco) > MAX_BYTE_EXIF:
         raise FotoNonValida("non_supportata")
-    if len(blocco) < 8 or blocco[:4] not in _TIFF_EXIF:
-        return                                  # Pillow non lo legge (intestazione rifiutata subito)
-    e = "<" if blocco[:2] == b"II" else ">"
+    if len(blocco) < 8 or bytes(blocco[:4]) not in _TIFF_EXIF:
+        return 1
+    e = "<" if bytes(blocco[:2]) == b"II" else ">"
     inizio = struct.unpack_from(e + "I", blocco, 4)[0]
     if inizio + 2 > len(blocco):
-        return
+        return 1
     voci = struct.unpack_from(e + "H", blocco, inizio)[0]
     if voci > MAX_VOCI_IFD_EXIF:
         raise FotoNonValida("non_supportata")
-    copiati = 0
     for i in range(voci):
         q = inizio + 2 + 12 * i
         if q + 12 > len(blocco):
-            return
-        _, tipo, quanti, dove = struct.unpack_from(e + "HHII", blocco, q)
-        dimensione = quanti * _BYTE_TIPO_TIFF.get(tipo, 0)
-        if dimensione <= 4:
-            continue
-        if dove + dimensione > len(blocco):
-            return                              # Pillow: lettura troncata, si ferma
-        copiati += dimensione
-        if copiati > len(blocco):
+            break
+        tag, tipo, quanti = struct.unpack_from(e + "HHI", blocco, q)
+        if tag == 0x0112:
+            if tipo != 3 or quanti != 1:
+                return 1
+            v = struct.unpack_from(e + "H", blocco, q + 8)[0]
+            return v if 1 <= v <= 8 else 1
+    return 1
+
+
+# Marcatori JPEG TENUTI (il resto è scartato o rifiutato): DQT, SOF0 (baseline), SOF1 (sequenziale esteso), SOF2
+# (progressivo), DHT, DRI, SOS. APPn (E0-EF) e COM (FE) si saltano per la loro lunghezza e non si copiano. Ogni altro
+# marcatore (SOF3/5-7/9-15 lossless, gerarchici o aritmetici, DAC, JPG FFC8, JPGn FFF0-FFFD, DNL, DHP, EXP, TEM, un
+# secondo SOI, i riservati) → «non_supportata»: le foto dei telefoni non li usano e Pillow/libjpeg li tratterebbero a
+# modo loro (quinto giro: FFC8 e FFF0-FFFD Pillow non li salta per lunghezza).
+_JPEG_TENUTI = {0xDB, 0xC0, 0xC1, 0xC2, 0xC4, 0xDD, 0xDA}
+_JPEG_SALTATI = set(range(0xE0, 0xF0)) | {0xFE}
+
+
+def _ricostruisci_jpeg(dati):
+    """Un passo sui marcatori (ricerca in C del prossimo 0xFF + marcatore, come next_marker di libjpeg: 0xFF00,
+    RST0-7 e i riempimenti 0xFF non sono marcatori). Tiene SOI, DQT, un solo SOF0/1/2, DHT, DRI, gli SOS con i loro
+    dati compressi copiati così come sono, EOI; i dati dopo l'EOI (le altre immagini di un MPO, coda) si scartano.
+    Tetti: al più MAX_SEGMENTI_JPEG marcatori; scansioni al più MAX_SCANSIONI_JPEG in un progressivo e al più il numero
+    delle componenti in un sequenziale (ogni componente sta in una sola scansione: di norma una scansione per tutte).
+    EOI prima della prima scansione → «non_supportata»; segmento troncato, SOS senza SOF, nessun EOI → «non_immagine».
+    L'orientamento viene SOLO dal primo APP1 «Exif» (_orientamento_tiff). Di un APP14 «Adobe» si conserva solo il
+    byte della trasformazione dei colori (RGB/YCbCr/YCCK), in un segmento rifatto da noi di lunghezza fissa."""
+    n, pos = len(dati), 2
+    parti, segmenti, scansioni = [], 0, 0
+    componenti = progressivo = None
+    orientamento, exif_letto, adobe = 1, False, None
+    vista = memoryview(dati)
+    while True:
+        m = _MARCATORE_JPEG.search(dati, pos)
+        if m is None:
+            raise FotoNonValida("non_immagine")              # niente EOI: troncato o senza immagine
+        segmenti += 1
+        if segmenti > MAX_SEGMENTI_JPEG:
             raise FotoNonValida("non_supportata")
+        marcatore, p = dati[m.end() - 1], m.end()
+        if marcatore == 0xD9:                                  # EOI
+            if scansioni == 0:
+                raise FotoNonValida("non_supportata")
+            parti.append(b"\xff\xd9")
+            break
+        if marcatore not in _JPEG_TENUTI and marcatore not in _JPEG_SALTATI:
+            raise FotoNonValida("non_supportata")
+        if p + 2 > n:
+            raise FotoNonValida("non_immagine")
+        lunghezza = struct.unpack_from(">H", dati, p)[0]
+        if lunghezza < 2 or p + lunghezza > n:               # lunghezza controllata PRIMA di ogni copia
+            raise FotoNonValida("non_immagine")
+        fine = p + lunghezza
+        if marcatore in _JPEG_SALTATI:
+            if marcatore == 0xE1 and not exif_letto and dati[p + 2:p + 8] == b"Exif\x00\x00":
+                exif_letto = True
+                orientamento = _orientamento_tiff(vista[p + 8:fine])
+            elif marcatore == 0xEE and adobe is None and lunghezza >= 14 and dati[p + 2:p + 7] == b"Adobe":
+                adobe = min(dati[p + 13], 2)
+            pos = fine
+            continue
+        if marcatore in (0xC0, 0xC1, 0xC2):
+            if componenti is not None or lunghezza < 8:
+                raise FotoNonValida("non_supportata" if componenti is not None else "non_immagine")
+            alt, larg, componenti = struct.unpack_from(">HHB", dati, p + 3)
+            if not 1 <= componenti <= 4 or lunghezza != 8 + 3 * componenti or not alt or not larg:
+                raise FotoNonValida("non_immagine")
+            progressivo = marcatore == 0xC2
+        parti.append(b"\xff" + bytes([marcatore]))
+        parti.append(vista[p:fine])
+        pos = fine
+        if marcatore == 0xDA:                                  # SOS: poi i dati compressi fino al prossimo marcatore
+            if componenti is None:
+                raise FotoNonValida("non_immagine")
+            scansioni += 1
+            if scansioni > (MAX_SCANSIONI_JPEG if progressivo else componenti):
+                raise FotoNonValida("non_supportata")
+            m = _MARCATORE_JPEG.search(dati, pos)
+            if m is None:
+                raise FotoNonValida("non_immagine")
+            parti.append(vista[pos:m.start()])
+            pos = m.start()
+    if adobe is not None:                                      # APP14 rifatto: 12 byte fissi, solo la trasformazione
+        parti.insert(0, b"\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00" + bytes([adobe]))
+    return b"\xff\xd8" + b"".join(parti), orientamento
 
 
-def _decomprimi_al_massimo(compressi, massimo):
-    """I primi `massimo` + 1 byte decompressi (al più): zlib con max_length, mai la bomba intera. Dati zlib rotti → b""
-    (Pillow li ignora o rifiuta l'immagine da sé)."""
-    try:
-        return zlib.decompressobj().decompress(compressi, massimo + 1)
-    except zlib.error:
-        return b""
-
-
-def _controlla_testo_exif_png(chiave, valore):
-    """Un testo PNG che Pillow (getexif) tratterebbe come EXIF: «exif» (byte grezzi) o «Raw profile type exif» (righe
-    di intestazione, poi esadecimale) → stessi tetti di controlla_blocco_exif."""
-    if chiave == b"exif":
-        controlla_blocco_exif(valore)
-        return
-    esa = b"".join(valore.split(b"\n", 3)[3:]).translate(None, b" \t\r\n")
-    if len(esa) > 2 * (MAX_BYTE_EXIF + 6):
-        raise FotoNonValida("non_supportata")
-    try:
-        blocco = bytes.fromhex(esa.decode("ascii"))
-    except ValueError:                          # non esadecimale (UnicodeDecodeError compreso): Pillow non ne ricava nulla
-        return
-    controlla_blocco_exif(blocco)
-
-
-def controlla_struttura_png(dati):
-    """Quarto giro: scorre i chunk di un PNG (lunghezza, tipo; si salta il contenuto) fino a IEND o alla fine dei
-    byte, come li legge Pillow (all'apertura fino al primo IDAT, poi gli IDAT nella decodifica, poi gli altri fino a
-    IEND). Oltre MAX_CHUNK_PNG chunk o MAX_CHUNK_COMPRESSI_PNG chunk compressi (iCCP, zTXt, iTXt) →
-    FotoNonValida("non_supportata"). Costo: al più MAX_CHUNK_PNG passi.
-    Quinto giro: dei compressi si conta anche la dimensione DECOMPRESSA di tutti insieme (al più MAX_DECOMPRESSI_PNG,
-    decompressi al più fino al tetto + 1 byte); al più un eXIf e un testo EXIF («exif», «Raw profile type exif»),
-    ciascuno con i tetti di controlla_blocco_exif."""
-    pos, chunk, compressi, n = 8, 0, 0, len(dati)
-    decompressi, blocchi_exif, testi_exif = 0, 0, 0
+def _ricostruisci_png(dati):
+    """Un passo sui chunk: la lunghezza di ciascuno si controlla PRIMA di qualsiasi copia (entro i byte, < 2^31).
+    Tiene IHDR (il primo chunk, 13 byte), un PLTE (≤ 256 colori) e un tRNS (≤ 256 byte) prima dei dati, gli IDAT
+    (contigui: un IDAT dopo un altro chunk che li segue → «non_supportata»), IEND; ogni chunk tenuto si copia così com'è
+    (CRC compreso: lo controlla Pillow). Tutto il resto si salta per la lunghezza senza leggerlo: testi (tEXt, zTXt,
+    iTXt: mai decompressi), iCCP, eXIf, i chunk dell'APNG (resta l'immagine predefinita), i chunk privati. L'orientamento
+    viene SOLO dal primo eXIf, ovunque stia (_orientamento_tiff). Al più MAX_CHUNK_PNG chunk."""
+    n, pos, chunk = len(dati), 8, 0
+    parti = [dati[:8]]
+    vista = memoryview(dati)
+    orientamento, exif_letto = 1, False
+    visti, dati_immagine = set(), 0                          # 0 = prima degli IDAT, 1 = negli IDAT, 2 = dopo
     while pos + 8 <= n:
         lunghezza, tipo = struct.unpack_from(">I4s", dati, pos)
         chunk += 1
         if chunk > MAX_CHUNK_PNG:
             raise FotoNonValida("non_supportata")
-        if tipo in (b"iCCP", b"zTXt", b"iTXt"):
-            compressi += 1
-            if compressi > MAX_CHUNK_COMPRESSI_PNG:
+        if lunghezza > 0x7FFFFFFF or pos + 12 + lunghezza > n:
+            raise FotoNonValida("non_immagine")
+        fine = pos + 12 + lunghezza
+        if chunk == 1 and (tipo != b"IHDR" or lunghezza != 13):
+            raise FotoNonValida("non_immagine")
+        if tipo == b"IDAT":
+            if dati_immagine == 2:
                 raise FotoNonValida("non_supportata")
-            contenuto = dati[pos + 8:pos + 8 + lunghezza]
-            chiave, _, resto = contenuto.partition(b"\x00")
-            if tipo == b"iTXt":                 # parola chiave, flag, metodo, lingua, parola tradotta, testo
-                testo = resto[2:].split(b"\x00", 2)[-1]
-                compresso = resto[:1] not in (b"", b"\x00") and resto[1:2] == b"\x00"   # come Pillow: cf != 0, cm == 0
-            else:                               # iCCP, zTXt: parola chiave, un byte di metodo, dati zlib
-                testo, compresso = resto[1:], True
-            if compresso:
-                testo = _decomprimi_al_massimo(testo, MAX_DECOMPRESSI_PNG - decompressi)
-                decompressi += len(testo)
-                if decompressi > MAX_DECOMPRESSI_PNG:
-                    raise FotoNonValida("non_supportata")
-            if tipo != b"iCCP" and chiave in _CHIAVI_EXIF_PNG:
-                testi_exif += 1
-                if testi_exif > 1:
-                    raise FotoNonValida("non_supportata")
-                _controlla_testo_exif_png(chiave, testo)
-        elif tipo == b"tEXt" and dati[pos + 8:pos + 8 + min(lunghezza, 22)].partition(b"\x00")[0] in _CHIAVI_EXIF_PNG:
-            testi_exif += 1
-            if testi_exif > 1:
-                raise FotoNonValida("non_supportata")
-            chiave, _, valore = dati[pos + 8:pos + 8 + lunghezza].partition(b"\x00")
-            _controlla_testo_exif_png(chiave, valore)
-        elif tipo == b"eXIf":
-            blocchi_exif += 1
-            if blocchi_exif > 1:
-                raise FotoNonValida("non_supportata")
-            controlla_blocco_exif(dati[pos + 8:pos + 8 + min(lunghezza, MAX_BYTE_EXIF + 7)])
-        if tipo == b"IEND":
-            return
-        pos += 12 + lunghezza
-
-
-def controlla_struttura_gif(dati):
-    """Quarto giro: ripete il percorso di GifImageFile._seek(0) di Pillow (12.3) fino al primo fotogramma, l'unico che
-    si legge: estensioni lette per sottoblocchi (data(): un byte di lunghezza, 0 = fine), commento concatenato,
-    byte che non sono «!», «,» o «;» saltati uno per uno. Conta ogni sottoblocco letto e ogni byte saltato: oltre
-    MAX_BLOCCHI_GIF, o oltre MAX_SOTTOBLOCCHI_COMMENTO_GIF sottoblocchi di commento → FotoNonValida("non_supportata").
-    Come Pillow: dopo il primo sottoblocco di un'estensione (non commento) si leggono sottoblocchi finché uno è vuoto,
-    anche se il primo era già il terminatore."""
-    n = len(dati)
-    if n < 13:
-        return
-    pos = 13 + ((3 << ((dati[10] & 7) + 1)) if dati[10] & 0x80 else 0)
-    conto = {"blocchi": 0, "commento": 0}
-
-    def passo(commento=False):
-        conto["blocchi"] += 1
-        conto["commento"] += commento
-        if conto["blocchi"] > MAX_BLOCCHI_GIF or conto["commento"] > MAX_SOTTOBLOCCHI_COMMENTO_GIF:
-            raise FotoNonValida("non_supportata")
-
-    def sottoblocco(p, commento=False):
-        """(contenuto del blocco o None se vuoto, posizione dopo): come GifImageFile.data()."""
-        passo(commento)
-        if p >= n or dati[p] == 0:
-            return None, p + 1
-        return dati[p + 1:p + 1 + dati[p]], p + 1 + dati[p]
-
-    while pos < n:
-        s = dati[pos]
-        pos += 1
-        if s in (0x3B, 0x2C):                  # fine, o il primo fotogramma: Pillow si ferma qui
-            return
-        if s != 0x21:                          # byte estraneo: Pillow lo salta e legge il successivo
-            passo()
-            continue
-        if pos >= n:
-            return
-        etichetta = dati[pos]
-        pos += 1
-        blocco, pos = sottoblocco(pos, etichetta == 0xFE)
-        if etichetta == 0xFE:                  # commento: sottoblocchi finché uno è vuoto
-            while blocco:
-                blocco, pos = sottoblocco(pos, True)
-            continue
-        if etichetta == 0xFF and blocco is not None and blocco.startswith(b"NETSCAPE2.0"):
-            _, pos = sottoblocco(pos)          # Pillow legge il blocco del ciclo (loop)
-        while pos < n:                         # «while self.data(): pass»
-            blocco, pos = sottoblocco(pos)
-            if not blocco:
+            dati_immagine = 1
+            parti.append(vista[pos:fine])
+        else:
+            if dati_immagine == 1:
+                dati_immagine = 2
+            if tipo == b"IEND":
+                parti.append(vista[pos:fine])
                 break
+            if tipo == b"IHDR" and chunk > 1:
+                raise FotoNonValida("non_immagine")
+            if tipo in (b"IHDR", b"PLTE", b"tRNS") and dati_immagine == 0 and tipo not in visti:
+                if (tipo == b"PLTE" and (lunghezza > 768 or lunghezza % 3)) or (tipo == b"tRNS" and lunghezza > 256):
+                    raise FotoNonValida("non_immagine")
+                visti.add(tipo)
+                parti.append(vista[pos:fine])
+            elif tipo == b"eXIf" and not exif_letto:
+                exif_letto = True
+                orientamento = _orientamento_tiff(vista[pos + 8:pos + 8 + lunghezza])
+        pos = fine
+    if dati_immagine == 0:
+        raise FotoNonValida("non_immagine")
+    return b"".join(parti), orientamento
 
 
-def controlla_struttura_webp(dati):
-    """Quarto giro: conta i chunk di primo livello del contenitore RIFF (libwebp li registra tutti all'apertura,
-    WebPAnimDecoder). Oltre MAX_CHUNK_WEBP → FotoNonValida("non_supportata"). I chunk di lunghezza dispari hanno un
-    byte di riempimento (RIFF): saltarlo tiene il conto allineato a quello di libwebp. Quinto giro: al più un chunk
-    EXIF, con i tetti di controlla_blocco_exif."""
-    pos, chunk, n, exif = 12, 0, len(dati), 0
-    while pos + 8 <= n:
+def _ricostruisci_webp(dati):
+    """Un passo sui chunk di primo livello del RIFF (lunghezza controllata prima di ogni copia; riempimento dei chunk
+    dispari). Tiene UN flusso VP8 o VP8L e, se è un VP8 con la trasparenza, VP8X + ALPH; WebP animato (flag del VP8X,
+    ANIM, ANMF) o con due flussi → «non_supportata». EXIF letto solo per l'orientamento (_orientamento_tiff) e scartato;
+    ICCP, XMP e i chunk sconosciuti saltati. Il VP8X si rifà con il solo flag della trasparenza e la tela originale;
+    senza ALPH si scrive il formato semplice (il flusso porta le sue dimensioni). Al più MAX_CHUNK_WEBP chunk."""
+    n = len(dati)
+    fine_riff = 8 + struct.unpack_from("<I", dati, 4)[0]
+    if fine_riff > n:
+        raise FotoNonValida("non_immagine")
+    vista = memoryview(dati)
+    pos, chunk = 12, 0
+    vp8x = alph = flusso = None
+    orientamento, exif_letto = 1, False
+    while pos + 8 <= fine_riff:
         chunk += 1
         if chunk > MAX_CHUNK_WEBP:
             raise FotoNonValida("non_supportata")
+        tipo = dati[pos:pos + 4]
         dimensione = struct.unpack_from("<I", dati, pos + 4)[0]
-        if dati[pos:pos + 4] == b"EXIF":        # quinto giro: un solo EXIF, con i tetti di controlla_blocco_exif
-            exif += 1
-            if exif > 1:
+        fine = pos + 8 + dimensione
+        if fine > fine_riff:
+            raise FotoNonValida("non_immagine")
+        if tipo == b"VP8X":
+            if chunk != 1 or dimensione != 10:
+                raise FotoNonValida("non_immagine")
+            if dati[pos + 8] & 0x02:                             # animazione
                 raise FotoNonValida("non_supportata")
-            controlla_blocco_exif(dati[pos + 8:pos + 8 + min(dimensione, MAX_BYTE_EXIF + 7)])
-        pos += 8 + dimensione + (dimensione & 1)
-
-
-def controlla_struttura_jpeg(dati):
-    """Terzo giro (P1, tempo di CPU): scorre i marcatori di un JPEG (SOI … EOI) SENZA decodificare e conta le
-    scansioni (SOS) e i segmenti. Ogni scansione di un JPEG progressivo ripassa i coefficienti dell'immagine intera:
-    oltre MAX_SCANSIONI_JPEG scansioni o MAX_SEGMENTI_JPEG segmenti → FotoNonValida("non_supportata") (400).
-    Come libjpeg: i byte estranei fra un segmento e l'altro si saltano fino al prossimo marcatore, i dati compressi
-    dopo un SOS si attraversano con una ricerca sola (0xFF00 e RST0-7 non sono marcatori), un segmento con lunghezza
-    si salta per la sua lunghezza. Ci si ferma al primo EOI (l'immagine che si decodifica; in un MPO le altre stanno
-    dopo) o alla fine dei byte. Costo: al più MAX_SEGMENTI_JPEG ricerche in C sui byte, nessun pixel.
-    Quinto giro: al più un APP1 Exif e un APP2 MPF (con i tetti di controlla_blocco_exif) e al più
-    MAX_SEGMENTI_PHOTOSHOP_JPEG APP13 «Photoshop 3.0»."""
-    pos, scansioni, segmenti, n = 2, 0, 0, len(dati)
-    metadati = {"exif": 0, "mpf": 0, "photoshop": 0}
-    while True:
-        m = _MARCATORE_JPEG.search(dati, pos)
-        if m is None:
-            return
-        segmenti += 1
-        if segmenti > MAX_SEGMENTI_JPEG:
+            vp8x = dati[pos + 12:pos + 18]                       # tela: larghezza-1 e altezza-1, 24 bit ciascuna
+        elif tipo in (b"ANIM", b"ANMF"):
             raise FotoNonValida("non_supportata")
-        marcatore = dati[m.end() - 1]
-        if marcatore == 0xD9:                                  # EOI
-            return
-        if marcatore in (0x01, 0xD8):                          # TEM, SOI: senza lunghezza
-            pos = m.end()
-            continue
-        if m.end() + 2 > n:
-            return
-        lunghezza = struct.unpack(">H", dati[m.end():m.end() + 2])[0]
-        if marcatore == 0xDA:                                  # SOS
-            scansioni += 1
-            if scansioni > MAX_SCANSIONI_JPEG:
+        elif tipo in (b"VP8 ", b"VP8L"):
+            if flusso is not None:
                 raise FotoNonValida("non_supportata")
-        elif marcatore in (0xE1, 0xE2, 0xED):                  # quinto giro: metadati che Pillow analizza all'apertura
-            contenuto = dati[m.end() + 2:m.end() + max(lunghezza, 2)]
-            if marcatore == 0xE1 and contenuto.startswith(b"Exif\x00\x00"):
-                metadati["exif"] += 1
-                if metadati["exif"] > 1:                       # Pillow concatena gli APP1 Exif
+            flusso = (tipo, vista[pos:fine])
+        elif tipo == b"ALPH":
+            if alph is None and flusso is None:
+                alph = vista[pos:fine]
+        elif tipo == b"EXIF" and not exif_letto:
+            exif_letto = True
+            orientamento = _orientamento_tiff(vista[pos + 8:fine])
+        pos = fine + (dimensione & 1)
+    if flusso is None:
+        raise FotoNonValida("non_immagine")
+
+    def con_riempimento(pezzo):
+        return [pezzo, b"\x00"] if len(pezzo) & 1 else [pezzo]
+    corpo = []
+    if flusso[0] == b"VP8 " and alph is not None and vp8x is not None:
+        corpo += [b"VP8X\x0a\x00\x00\x00\x10\x00\x00\x00" + vp8x] + con_riempimento(alph)
+    corpo += con_riempimento(flusso[1])
+    corpo = b"".join(corpo)
+    return b"RIFF" + struct.pack("<I", 4 + len(corpo)) + b"WEBP" + corpo, orientamento
+
+
+def _ricostruisci_gif(dati):
+    """Un passo: intestazione e descrittore dello schermo (13 byte), tavolozza globale, poi fino al primo fotogramma
+    (l'unico che si legge: l'API legge solo quello) le estensioni si saltano per sottoblocchi senza copiarle (commenti,
+    applicazione, testo); byte estranei saltati uno per uno. Del primo fotogramma si tengono descrittore, tavolozza
+    locale, dimensione minima del codice LZW e sottoblocchi dei dati fino al terminatore; poi la fine (0x3B). Dell'ultimo
+    GCE prima del fotogramma si tiene solo l'indice trasparente, in un GCE rifatto da noi (niente ritardo né
+    smaltimento). Tetti: al più MAX_BLOCCHI_GIF sottoblocchi di estensione e byte estranei, al più
+    MAX_SOTTOBLOCCHI_DATI_GIF sottoblocchi di dati (con blocchi pieni da 255 byte un file di 25 MiB ne ha ~103 000)."""
+    n = len(dati)
+    if n < 13:
+        raise FotoNonValida("non_immagine")
+    pos = testa = 13 + ((3 << ((dati[10] & 7) + 1)) if dati[10] & 0x80 else 0)
+    if pos > n:
+        raise FotoNonValida("non_immagine")
+    vista = memoryview(dati)
+    blocchi, trasparente = 0, None
+    while pos < n:
+        s = dati[pos]
+        pos += 1
+        if s == 0x2C:                                          # primo fotogramma
+            if pos + 9 > n:
+                raise FotoNonValida("non_immagine")
+            locale = dati[pos + 8]
+            p = pos + 9 + ((3 << ((locale & 7) + 1)) if locale & 0x80 else 0) + 1     # + byte del codice LZW
+            sottoblocchi = 0
+            while True:
+                if p > n - 1:
+                    raise FotoNonValida("non_immagine")
+                sottoblocchi += 1
+                if sottoblocchi > MAX_SOTTOBLOCCHI_DATI_GIF:
                     raise FotoNonValida("non_supportata")
-                controlla_blocco_exif(contenuto)
-            elif marcatore == 0xE2 and contenuto.startswith(b"MPF\x00"):
-                metadati["mpf"] += 1
-                if metadati["mpf"] > 1:
-                    raise FotoNonValida("non_supportata")
-                controlla_blocco_exif(contenuto[4:])
-            elif marcatore == 0xED and contenuto.startswith(b"Photoshop 3.0\x00"):
-                metadati["photoshop"] += 1
-                if metadati["photoshop"] > MAX_SEGMENTI_PHOTOSHOP_JPEG:
-                    raise FotoNonValida("non_supportata")
-        pos = m.end() + max(lunghezza, 2)
+                k = dati[p]
+                p += 1 + k
+                if k == 0:
+                    break
+            if p > n:
+                raise FotoNonValida("non_immagine")
+            gce = b"" if trasparente is None else b"\x21\xf9\x04\x01\x00\x00" + bytes([trasparente]) + b"\x00"
+            return b"".join([vista[:testa], gce, vista[pos - 1:p], b"\x3b"]), 1
+        if s == 0x3B:                                          # fine prima di un fotogramma
+            break
+        if s != 0x21:                                          # byte estraneo: saltato, contato
+            blocchi += 1
+            if blocchi > MAX_BLOCCHI_GIF:
+                raise FotoNonValida("non_supportata")
+            continue
+        if pos >= n:
+            break
+        etichetta = dati[pos]
+        pos += 1
+        primo = True
+        while True:                                            # sottoblocchi fino a quello vuoto
+            if pos >= n:
+                raise FotoNonValida("non_immagine")
+            blocchi += 1
+            if blocchi > MAX_BLOCCHI_GIF:
+                raise FotoNonValida("non_supportata")
+            k = dati[pos]
+            if k == 0:
+                pos += 1
+                break
+            if etichetta == 0xF9 and primo and k == 4 and pos + 5 <= n:
+                trasparente = dati[pos + 4] if dati[pos + 1] & 0x01 else None
+            primo = False
+            pos += 1 + k
+    raise FotoNonValida("non_immagine")
 
 
 class _TempoScaduto(Exception):
@@ -546,13 +614,15 @@ def prepara_foto(dati):
     PREPARAZIONI_SIMULTANEE decodifiche per processo.
     Terzo giro (P1, tempo di CPU): struttura del JPEG controllata prima (controlla_byte); attesa del semaforo al
     massimo ATTESA_MAX_PREPARAZIONE secondi (poi FotoNonValida(CODICE_OCCUPATO, stato=503)); decodifica interrotta
-    oltre TEMPO_MAX_DECODIFICA (FotoNonValida("non_supportata"))."""
-    controlla_byte(dati)
+    oltre TEMPO_MAX_DECODIFICA (FotoNonValida("non_supportata")).
+    Sesto giro: la foto si RICOSTRUISCE prima (ricostruisci: solo gli elementi che disegnano l'immagine, orientamento
+    letto a mano) e Pillow apre solo il buffer ricostruito."""
+    ricostruita = ricostruisci(dati)
     if not _PREPARAZIONI.acquire(timeout=ATTESA_MAX_PREPARAZIONE):
         _segna_occupato()
         raise FotoNonValida(CODICE_OCCUPATO, stato=503)
     try:
-        return _prepara(dati)
+        return _prepara(dati, ricostruita)
     finally:
         _PREPARAZIONI.release()
 
@@ -564,48 +634,10 @@ _TRASPOSTE = {2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180,
               8: Image.Transpose.ROTATE_90}
 
 
-def _orientamento(img):
-    """Quinto giro (P1): il tag 0x0112 (Orientation) del primo IFD dell'EXIF, letto a mano SENZA Pillow (getexif copia
-    count × size byte per voce): al più MAX_VOCI_IFD_EXIF voci, nessuna copia. Fonte: img.info["exif"] (APP1 del JPEG,
-    eXIf o testo «exif» del PNG, EXIF del WebP) o, in mancanza, il testo «Raw profile type exif» del PNG (esadecimale,
-    come lo legge Pillow). 1 se manca o non è valido."""
-    blocco = img.info.get("exif")
-    if not blocco and isinstance(img.info.get("Raw profile type exif"), str):
-        esa = "".join(img.info["Raw profile type exif"].split("\n")[3:])
-        if len(esa) > 4 * (MAX_BYTE_EXIF + 6):
-            return 1
-        try:
-            blocco = bytes.fromhex(esa)
-        except ValueError:
-            return 1
-    if not isinstance(blocco, (bytes, bytearray)):
-        return 1
-    blocco = bytes(blocco[:MAX_BYTE_EXIF + 64])
-    while blocco.startswith(b"Exif\x00\x00"):
-        blocco = blocco[6:]
-    if len(blocco) < 8 or blocco[:4] not in _TIFF_EXIF:
-        return 1
-    e = "<" if blocco[:2] == b"II" else ">"
-    inizio = struct.unpack_from(e + "I", blocco, 4)[0]
-    if inizio + 2 > len(blocco):
-        return 1
-    for i in range(min(struct.unpack_from(e + "H", blocco, inizio)[0], MAX_VOCI_IFD_EXIF)):
-        q = inizio + 2 + 12 * i
-        if q + 12 > len(blocco):
-            break
-        tag, tipo, quanti = struct.unpack_from(e + "HHI", blocco, q)
-        if tag == 0x0112:
-            if tipo != 3 or quanti != 1:
-                return 1
-            v = struct.unpack_from(e + "H", blocco, q + 8)[0]
-            return v if 1 <= v <= 8 else 1
-    return 1
-
-
 def _togli_metadati(img):
-    """Quinto giro (P1): da img.info via l'EXIF, i profili grezzi «Raw profile type …» e l'XMP (nessun passo dopo li
-    analizza e nessuno arriva all'uscita), e il profilo ICC se supera MAX_BYTE_ICC. Restano transparency e il
-    profilo ICC normale (i colori della foto)."""
+    """Quinto giro (P1): da img.info via l'EXIF, i profili grezzi «Raw profile type …» e l'XMP, e il profilo ICC se
+    supera MAX_BYTE_ICC. Sesto giro: dal buffer ricostruito non arrivano più (ricostruisci non li copia); resta come
+    difesa in profondità, a costo zero."""
     for chiave in list(img.info):
         if chiave in ("exif", "xmp", "XML:com.adobe.xmp") or (isinstance(chiave, str)
                                                                  and chiave.startswith("Raw profile type")):
@@ -615,11 +647,18 @@ def _togli_metadati(img):
         del img.info["icc_profile"]
 
 
-def _prepara(dati):
+def _prepara(dati, ricostruita=None):
+    """Sesto giro: Pillow apre SOLO il buffer ricostruito (ricostruisci, se chi chiama non lo passa: anche _prepara da
+    sola non apre mai i byte dell'utente); l'orientamento è quello letto dal parser (primo blocco EXIF, ovunque stia:
+    anche un eXIf del PNG dopo i dati); nessun metadato arriva all'uscita, nemmeno quando la foto «passa così com'è»
+    (passano i suoi dati compressi, senza ricomprimerli, nel buffer ricostruito)."""
+    if ricostruita is None:
+        ricostruita = ricostruisci(dati)
+    buffer, orientamento = ricostruita.dati, ricostruita.orientamento
     scadenza = time.monotonic() + TEMPO_MAX_DECODIFICA
 
     def apri():
-        return Image.open(_LettoreATempo(dati, scadenza), formats=FORMATI_APERTI)
+        return Image.open(_LettoreATempo(buffer, scadenza), formats=FORMATI_APERTI)
     try:
         img = apri()    # solo l'intestazione, niente pixel
         formato = img.format
@@ -629,38 +668,30 @@ def _prepara(dati):
     except Image.DecompressionBombError:
         raise FotoNonValida("troppo_grande")
     except (UnidentifiedImageError, OSError, ValueError, SyntaxError):
-        raise FotoNonValida("formato" if e_heic(dati) else "non_immagine")
+        raise FotoNonValida("non_immagine")
     if larg * alt > (MAX_PIXEL_FOTO if formato in ("JPEG", "MPO") else MAX_PIXEL_NON_JPEG):
         raise FotoNonValida("troppo_grande")
-    orientamento = _orientamento(img)
     _togli_metadati(img)
     if (formato in FORMATI_API and orientamento == 1 and max(larg, alt) <= LATO_LUNGO_MAX
-            and len(dati) <= LIMITE_BYTE_FOTO):
-        # passa coi suoi byte: prima si controlla che sia INTERA. verify() guarda la struttura (CRC del PNG) ma non i
-        # dati di un JPEG; load() completo (LOAD_TRUNCATED_IMAGES=False) trova il file troncato o danneggiato.
+            and len(buffer) <= LIMITE_BYTE_FOTO):
+        # passa senza ricomprimere: prima si controlla che sia INTERA. verify() guarda la struttura (CRC del PNG) ma
+        # non i dati di un JPEG; load() completo (LOAD_TRUNCATED_IMAGES=False) trova il file troncato o danneggiato.
         # Piccola per costruzione (lato ≤ LATO_LUNGO_MAX): la decodifica intera costa al massimo ~10 MB.
-        # Quinto giro: dopo load() un PNG può avere l'eXIf che stava DOPO i dati: se ruota, non passa così com'è.
-        # I byte originali conservano il loro EXIF, già entro i tetti di controlla_byte (un blocco, ≤ 64 KiB).
         try:
             apri().verify()   # verify() vuole un'immagine nuova
-            intera = apri()
-            intera.load()
+            apri().load()
         except _TempoScaduto:
             raise FotoNonValida("non_supportata")
         except Exception:
             raise FotoNonValida("non_immagine")
-        orientamento = _orientamento(intera)
-        if orientamento == 1:
-            return dati, FORMATI_API[formato]
+        return buffer, FORMATI_API[formato]
     try:
         if formato in ("JPEG", "MPO") and max(larg, alt) > LATO_LUNGO_MAX:
             # decodifica già ridotta (scala 1/2, 1/4 o 1/8 di libjpeg) al più piccolo formato ≥ LATO_LUNGO_MAX
             f = LATO_LUNGO_MAX / max(larg, alt)
             img.draft("RGB", (max(1, math.ceil(larg * f)), max(1, math.ceil(alt * f))))
-        img.seek(0)                            # GIF animata: il primo fotogramma (l'API legge solo quello)
+        img.seek(0)                            # GIF: il primo fotogramma (l'unico che ricostruisci tiene)
         img.load()
-        if orientamento == 1:                  # PNG: l'eXIf dopo i dati arriva in info solo con load()
-            orientamento = _orientamento(img)
         _togli_metadati(img)
         img.thumbnail((LATO_LUNGO_MAX, LATO_LUNGO_MAX), Image.LANCZOS)       # riduci PRIMA di ruotare
         if orientamento in _TRASPOSTE:

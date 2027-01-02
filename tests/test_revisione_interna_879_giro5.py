@@ -101,8 +101,22 @@ VOCI, BYTE_EXIF, PHOTOSHOP, COMPRESSI, CHUNK_WEBP = 256, 65_535, 4, 64, 10_000
 
 
 def test_tetti_dichiarati():
-    assert (PF.MAX_VOCI_IFD_EXIF, PF.MAX_BYTE_EXIF, PF.MAX_SEGMENTI_PHOTOSHOP_JPEG, PF.MAX_CHUNK_COMPRESSI_PNG,
-            PF.MAX_CHUNK_WEBP, PF.MAX_DECOMPRESSI_PNG) == (VOCI, BYTE_EXIF, PHOTOSHOP, COMPRESSI, CHUNK_WEBP, 4 << 20)
+    """Cambiato di proposito (sesto giro): i tetti su Photoshop, sul numero dei testi compressi e sulla loro somma
+    decompressa non esistono più (quegli elementi non si copiano né si decomprimono: ricostruisci)."""
+    assert (PF.MAX_VOCI_IFD_EXIF, PF.MAX_BYTE_EXIF, PF.MAX_CHUNK_WEBP) == (VOCI, BYTE_EXIF, CHUNK_WEBP)
+    for tolto in ("MAX_SEGMENTI_PHOTOSHOP_JPEG", "MAX_CHUNK_COMPRESSI_PNG", "MAX_DECOMPRESSI_PNG"):
+        assert not hasattr(PF, tolto), tolto
+
+
+def _senza_metadati(dati):
+    """Il buffer ricostruito e quello che ne vede Pillow: nessun EXIF, MPF, Photoshop, XMP, ICC, testo."""
+    r = PF.ricostruisci(dati)
+    for firma in (b"Exif\0\0", b"MPF\0", b"Photoshop", b"eXIf", b"EXIF", b"iCCP", b"ICCP", b"zTXt", b"iTXt", b"tEXt",
+                  b"XMP", b"http://ns.adobe.com"):
+        assert firma not in r.dati, firma
+    im = _apri(r.dati)
+    assert not set(im.info) & {"exif", "icc_profile", "xmp", "mp", "photoshop", "Raw profile type exif"}, im.info
+    return r
 
 
 def _rifiutata(dati):
@@ -117,10 +131,12 @@ def _apri(b):
 
 # ═══════════════════════════════ P1-1: tetti in controlla_byte ═══════════════════════════════
 
-def test_jpeg_un_solo_app1_exif():
-    uno = _app(0xE1, b"Exif\0\0" + _tiff([], orient=1))
-    PF.controlla_byte(_jpeg_con_app(uno))
-    assert _rifiutata(_jpeg_con_app(uno, uno)) == "non_supportata"
+def test_jpeg_solo_il_primo_app1_exif_letto_nessuno_copiato():
+    """Cambiato di proposito (sesto giro): due APP1 Exif non si rifiutano più; l'orientamento viene dal primo, nessuno
+    dei due arriva a Pillow."""
+    sei = _app(0xE1, b"Exif\0\0" + _tiff([], orient=6))
+    tre = _app(0xE1, b"Exif\0\0" + _tiff([], orient=3))
+    assert _senza_metadati(_jpeg_con_app(sei, tre)).orientamento == 6
 
 
 @pytest.mark.parametrize("contenitore", ["jpeg", "png", "webp"])
@@ -135,13 +151,14 @@ def test_al_massimo_256_voci_nel_primo_ifd(contenitore):
 
 
 @pytest.mark.parametrize("contenitore", ["jpeg", "png", "webp"])
-def test_dati_delle_voci_sovrapposti_rifiutati(contenitore):
-    """200 voci (sotto il tetto) che puntano tutte allo stesso tratto da ~60 KB: Pillow ne copierebbe 12 MB."""
+def test_dati_delle_voci_sovrapposti_scartati_senza_analizzarli(contenitore):
+    """200 voci (sotto il tetto) che puntano tutte allo stesso tratto da ~60 KB: Pillow ne copierebbe 12 MB.
+    Cambiato di proposito (sesto giro): non si rifiuta più; il blocco non arriva mai a Pillow (si legge solo 0x0112)."""
     t = _bomba_voci(200, 60_000)
     dati = {"jpeg": lambda: _jpeg_con_app(_app(0xE1, b"Exif\0\0" + t)),
             "png": lambda: _png_con(_ck(b"eXIf", t)),
             "webp": lambda: _webp_con(_riff(b"EXIF", t))}[contenitore]()
-    assert _rifiutata(dati) == "non_supportata"
+    assert _senza_metadati(dati).orientamento == 1
     # controprova: le stesse voci ma ciascuna col suo tratto (EXIF vero: dati non sovrapposti) passano
     voci = [(0x2000 + i, 1, 200, 4096 + 200 * i) for i in range(200)]
     PF.controlla_byte({"jpeg": lambda: _jpeg_con_app(_app(0xE1, b"Exif\0\0" + _tiff(voci, 4096 + 200 * 200))),
@@ -158,20 +175,20 @@ def test_blocco_exif_oltre_64_kib_rifiutato(contenitore):
     PF.controlla_byte(_png_con(_ck(b"eXIf", t)) if contenitore == "png" else _webp_con(_riff(b"EXIF", t)))
 
 
-def test_un_solo_exif_nel_png_e_nel_webp():
-    t = _tiff([], orient=1)
-    assert _rifiutata(_png_con(_ck(b"eXIf", t), _ck(b"eXIf", t))) == "non_supportata"
-    assert _rifiutata(_webp_con(_riff(b"EXIF", t), _riff(b"EXIF", t))) == "non_supportata"
+def test_solo_il_primo_exif_nel_png_e_nel_webp():
+    """Cambiato di proposito (sesto giro): il secondo blocco non si rifiuta, si ignora (e nessuno si copia)."""
+    sei, tre = _tiff([], orient=6), _tiff([], orient=3)
+    assert _senza_metadati(_png_con(_ck(b"eXIf", sei), _ck(b"eXIf", tre))).orientamento == 6
+    assert _senza_metadati(_webp_con(_riff(b"EXIF", sei), _riff(b"EXIF", tre))).orientamento == 6
 
 
-def test_mpf_e_photoshop_del_jpeg_limitati():
+def test_mpf_e_photoshop_del_jpeg_mai_copiati():
+    """Cambiato di proposito (sesto giro): MPF e APP13 Photoshop non arrivano più a Pillow, quindi non hanno tetti
+    propri (resta quello dei segmenti, MAX_SEGMENTI_JPEG)."""
     mpf = _app(0xE2, b"MPF\0" + _bomba_voci(300, 60_000))
-    assert _rifiutata(_jpeg_con_app(mpf)) == "non_supportata"
     piccolo = _app(0xE2, b"MPF\0" + _tiff([], orient=1))
-    assert _rifiutata(_jpeg_con_app(piccolo, piccolo)) == "non_supportata"
     ps = _app(0xED, b"Photoshop 3.0\0" + b"8BIM\x04\x04\0\0\0\0\0\0" * 5000)
-    PF.controlla_byte(_jpeg_con_app(*[ps] * PHOTOSHOP))
-    assert _rifiutata(_jpeg_con_app(*[ps] * (PHOTOSHOP + 1))) == "non_supportata"
+    _senza_metadati(_jpeg_con_app(mpf, piccolo, piccolo, *[ps] * (PHOTOSHOP * 100)))
 
 
 def test_foto_vere_coi_loro_metadati_passano():
@@ -200,15 +217,16 @@ def _itxt(chiave, testo, compresso=True):
 
 @pytest.mark.parametrize("fa", [lambda i: _ztxt(b"k%d" % i, b"x"), lambda i: _itxt(b"k%d" % i, b"x")],
                          ids=["zTXt", "iTXt"])
-def test_png_testi_compressi_contati(fa):
-    """D2: zTXt e iTXt contano come l'iCCP (tetto MAX_CHUNK_COMPRESSI_PNG)."""
-    PF.controlla_byte(_png_con(*[fa(i) for i in range(COMPRESSI)]))
-    assert _rifiutata(_png_con(*[fa(i) for i in range(COMPRESSI + 1)])) == "non_supportata"
+def test_png_testi_compressi_mai_copiati(fa):
+    """D2: zTXt e iTXt contavano come l'iCCP (tetto MAX_CHUNK_COMPRESSI_PNG). Cambiato di proposito (sesto giro): non
+    si copiano più; contano solo nel tetto dei chunk (MAX_CHUNK_PNG)."""
+    _senza_metadati(_png_con(*[fa(i) for i in range(COMPRESSI * 10)]))
 
 
 @pytest.mark.parametrize("tipo", [b"zTXt", b"iTXt", b"iCCP"])
-def test_png_bomba_compressa_fermata_senza_decomprimerla(tipo, monkeypatch):
-    """1 GB decompresso in un chunk da ~1 MB: si decomprime al più fino al tetto (4 MiB + 1 byte)."""
+def test_png_bomba_compressa_mai_decompressa(tipo, monkeypatch):
+    """1 GB decompresso in un chunk da ~1 MB: si decomprimeva al più fino al tetto (4 MiB + 1 byte). Cambiato di
+    proposito (sesto giro): non si decomprime PIÙ nulla (zlib mai chiamato) e il chunk non arriva a Pillow."""
     bomba = zlib.compress(b"\0" * (1 << 30), 9)
     contenuto = {b"zTXt": b"k\0\0" + bomba, b"iCCP": b"p\0\0" + bomba,
                  b"iTXt": b"k\0\x01\x00\0\0" + bomba}[tipo]
@@ -223,16 +241,20 @@ def test_png_bomba_compressa_fermata_senza_decomprimerla(tipo, monkeypatch):
             out = self._d.decompress(d, massimo)
             viste.append(len(out))
             return out
-    monkeypatch.setattr(PF.zlib, "decompressobj", Spia)
-    assert _rifiutata(_png_con(_ck(tipo, contenuto))) == "non_supportata"
-    assert viste and max(viste) <= (4 << 20) + 1
+    monkeypatch.setattr(zlib, "decompressobj", Spia)
+    monkeypatch.setattr(zlib, "decompress", lambda *a, **k: pytest.fail("decompress chiamato"))
+    dati = _png_con(_ck(tipo, contenuto))
+    PF.controlla_byte(dati)
+    monkeypatch.undo()
+    _senza_metadati(dati)
+    assert viste == []
 
 
-def test_png_compressi_limitati_anche_nella_somma():
-    """Ogni iCCP da 1 MB decompresso è ammesso da Pillow, ma 5 insieme superano MAX_DECOMPRESSI_PNG (4 MiB)."""
+def test_png_compressi_mai_copiati_nemmeno_tanti():
+    """Ogni iCCP da 1 MB decompresso era ammesso da Pillow, 5 insieme superavano MAX_DECOMPRESSI_PNG. Cambiato di
+    proposito (sesto giro): nessuno arriva a Pillow."""
     un_mb = _ck(b"iCCP", b"p\0\0" + zlib.compress(b"\0" * 1_000_000, 9))
-    PF.controlla_byte(_png_con(*[un_mb] * 4))
-    assert _rifiutata(_png_con(*[un_mb] * 5)) == "non_supportata"
+    _senza_metadati(_png_con(*[un_mb] * 50))
 
 
 def _profilo_grezzo(blocco):
@@ -246,17 +268,20 @@ def _profilo_grezzo(blocco):
                                 lambda t: _itxt(b"Raw profile type exif", _profilo_grezzo(t)),
                                 lambda t: _ck(b"tEXt", b"exif\0" + t)],
                          ids=["tEXt_raw", "zTXt_raw", "iTXt_raw", "tEXt_exif"])
-def test_png_exif_nei_testi_con_gli_stessi_tetti(fa):
-    assert _rifiutata(_png_con(fa(_bomba_voci(2000, 60_000)))) == "non_supportata"
-    PF.controlla_byte(_png_con(fa(_tiff([], orient=6))))
-    assert _rifiutata(_png_con(fa(_tiff([], orient=6)), fa(_tiff([], orient=6)))) == "non_supportata"
+def test_png_exif_nei_testi_mai_letto(fa):
+    """Cambiato di proposito (sesto giro): i testi del PNG non si leggono più (né si decomprimono): anche l'EXIF nei
+    testi «exif»/«Raw profile type exif» non arriva a Pillow e non dà l'orientamento (limite dichiarato: vale solo
+    l'eXIf)."""
+    assert _senza_metadati(_png_con(fa(_bomba_voci(2000, 60_000)))).orientamento == 1
+    assert _senza_metadati(_png_con(fa(_tiff([], orient=6)), fa(_tiff([], orient=6)))).orientamento == 1
 
 
-def test_raw_profile_del_verificatore_9_kb_rifiutato():
-    """Il file del verificatore: zTXt «Raw profile type exif» da 9 KB che vale 1 MB di esadecimale (863 MB a0bf2eb)."""
+def test_raw_profile_del_verificatore_9_kb_mai_letto():
+    """Il file del verificatore: zTXt «Raw profile type exif» da 9 KB che vale 1 MB di esadecimale (863 MB a0bf2eb).
+    Cambiato di proposito (sesto giro): passa senza il testo (memoria nel test qui sotto)."""
     dati = _png_con(_ztxt(b"Raw profile type exif", _profilo_grezzo(_bomba_voci(2000, 500_000))))
     assert len(dati) < 20_000
-    assert _rifiutata(dati) == "non_supportata"
+    _senza_metadati(dati)
 
 
 # ── WebP: riempimento dei chunk dispari (D1) ──
@@ -267,7 +292,7 @@ def test_webp_riempimento_dei_chunk_dispari_contato():
     dispari = _riff(b"ZZZZ", b"x")                                  # 8 + 1 + 1 di riempimento
     assert _rifiutata(_webp_con(*[dispari] * CHUNK_WEBP)) == "non_supportata"
     assert _rifiutata(_webp_con(dispari, _riff(b"EXIF", _bomba_voci(300, 60_000)))) == "non_supportata"
-    PF.controlla_byte(_webp_con(dispari, _riff(b"EXIF", _tiff([], orient=1))))
+    assert PF.ricostruisci(_webp_con(dispari, _riff(b"EXIF", _tiff([], orient=8)))).orientamento == 8
 
 
 # ═══════════════════════════════ P1-1: memoria in un processo figlio ═══════════════════════════════
@@ -309,28 +334,31 @@ def _jpeg_app1_concatenati(n_seg, n_voci):
     return _jpeg_con_app(*[_app(0xE1, b"Exif\0\0" + blocco[i:i + pezzo]) for i in range(0, len(blocco), pezzo)])
 
 
+# (nome, generatore, esito). Cambiato di proposito (sesto giro): il Raw profile e i 100 APP1 ora PASSANO (non arrivano
+# mai a Pillow); i blocchi EXIF oltre i tetti della LETTURA dell'orientamento (> 64 KiB, > 256 voci) restano rifiutati.
 _OSTILI_EXIF = [
     ("png_ztxt_raw_profile_9kb", lambda: _png_con(_ztxt(b"Raw profile type exif",
-                                                         _profilo_grezzo(_bomba_voci(2000, 500_000))))),
-    ("png_exif_1mb_2000_voci", lambda: _png_con(_ck(b"eXIf", _bomba_voci(2000, 1 << 20)))),
-    ("jpeg_100_app1_200_voci", lambda: _jpeg_app1_concatenati(100, 200)),
-    ("jpeg_1_app1_5400_voci", lambda: _jpeg_con_app(_app(0xE1, b"Exif\0\0" + _bomba_voci(5400, 65_525)))),
-    ("webp_exif_20mb", lambda: _webp_con(_riff(b"EXIF", _bomba_voci(30, 20 << 20)))),
+                                                         _profilo_grezzo(_bomba_voci(2000, 500_000)))), "ok"),
+    ("png_exif_1mb_2000_voci", lambda: _png_con(_ck(b"eXIf", _bomba_voci(2000, 1 << 20))), "non_supportata"),
+    ("jpeg_100_app1_200_voci", lambda: _jpeg_app1_concatenati(100, 200), "ok"),
+    ("jpeg_1_app1_5400_voci", lambda: _jpeg_con_app(_app(0xE1, b"Exif\0\0" + _bomba_voci(5400, 65_525))),
+     "non_supportata"),
+    ("webp_exif_20mb", lambda: _webp_con(_riff(b"EXIF", _bomba_voci(30, 20 << 20))), "non_supportata"),
 ]
 
 
-@pytest.mark.parametrize("nome, genera", _OSTILI_EXIF, ids=[o[0] for o in _OSTILI_EXIF])
-def test_exif_ostili_rifiutati_con_poca_memoria(nome, genera, tmp_path):
-    """Su a0bf2eb: 863 MB, 2,0 GB, 2,5 GB, 679 MB, 668 MB. Ora: 400 «non supportata» prima di Pillow."""
+@pytest.mark.parametrize("nome, genera, atteso", _OSTILI_EXIF, ids=[o[0] for o in _OSTILI_EXIF])
+def test_exif_ostili_rifiutati_con_poca_memoria(nome, genera, atteso, tmp_path):
+    """Su a0bf2eb: 863 MB, 2,0 GB, 2,5 GB, 679 MB, 668 MB. Quinto giro: 400 prima di Pillow. Sesto giro: passano o si
+    rifiutano, sempre con poca memoria."""
     esito, mb = _memoria(genera(), tmp_path)
-    assert (esito, mb < 60) == ("non_supportata", True), (nome, esito, mb)
+    assert (esito, mb < 60) == (atteso, True), (nome, esito, mb)
 
 
-@pytest.mark.parametrize("nome, genera", [o for o in _OSTILI_EXIF if not o[0].startswith("jpeg")],
-                         ids=[o[0] for o in _OSTILI_EXIF if not o[0].startswith("jpeg")])
-def test_prepara_da_sola_non_analizza_mai_l_exif(nome, genera, tmp_path):
-    """Difesa in profondità: anche SENZA controlla_byte, _prepara non chiama getexif/exif_transpose (PNG e WebP non
-    lo analizzano all'apertura; il JPEG sì, e lo ferma controlla_byte)."""
+@pytest.mark.parametrize("nome, genera, atteso", _OSTILI_EXIF, ids=[o[0] for o in _OSTILI_EXIF])
+def test_prepara_da_sola_non_analizza_mai_l_exif(nome, genera, atteso, tmp_path):
+    """Difesa in profondità: anche SENZA controlla_byte, _prepara non chiama getexif/exif_transpose. Sesto giro:
+    _prepara ricostruisce da sé, quindi vale anche per il JPEG."""
     esito, mb = _memoria(genera(), tmp_path, come="solo_prepara")
     assert mb < 100, (nome, esito, mb)
 
@@ -372,8 +400,7 @@ def _scrive_exif(b):
     lambda im, t: _png_con(_ck(b"eXIf", t), base=_salva(im, "PNG")),
     lambda im, t: _png_con(_ck(b"eXIf", t), base=_salva(im, "PNG"), dopo=True),        # eXIf DOPO i dati
     lambda im, t: _png_con(_ck(b"eXIf", t), base=_salva(im.resize((2000, 1000)), "PNG"), dopo=True),
-    lambda im, t: _png_con(_ztxt(b"Raw profile type exif", _profilo_grezzo(t)), base=_salva(im, "PNG")),
-], ids=["jpeg", "webp", "png_eXIf", "png_eXIf_dopo_i_dati", "png_grande_eXIf_dopo_i_dati", "png_raw_profile"])
+], ids=["jpeg", "webp", "png_eXIf", "png_eXIf_dopo_i_dati", "png_grande_eXIf_dopo_i_dati"])
 def test_orientamento_applicato_e_nessun_exif_all_uscita(fa, orient, verticale, angolo):
     """L'angolo rosso (in alto a sinistra nei pixel salvati) finisce dove lo mette l'orientamento: 6 = in alto a
     destra, 8 = in basso a sinistra, 3 = in basso a destra. Little e big-endian (II, MM). Il PNG grande passa dalla
@@ -388,9 +415,22 @@ def test_orientamento_applicato_e_nessun_exif_all_uscita(fa, orient, verticale, 
         assert not _scrive_exif(out), mt
 
 
-def test_foto_dritta_e_piccola_passa_coi_suoi_byte():
+def test_foto_dritta_e_piccola_passa_coi_suoi_dati_compressi_senza_metadati():
+    """Cambiato di proposito (sesto giro): la foto dritta e leggera non si ricomprime, ma esce dal buffer ricostruito
+    (stessi dati compressi, stessi pixel) SENZA il suo EXIF (prima passava coi byte originali, EXIF compreso)."""
     dati = _salva(_rossa_in_alto_a_sinistra((200, 100)), "JPEG", exif=b"Exif\0\0" + _tiff([], orient=1))
-    assert PF.prepara_foto(dati) == (dati, "image/jpeg")
+    out, mt = PF.prepara_foto(dati)
+    assert (out, mt) == (PF.ricostruisci(dati).dati, "image/jpeg") and out != dati and not _scrive_exif(out)
+    assert _apri(out).tobytes() == _apri(dati).tobytes()
+
+
+def test_raw_profile_non_da_l_orientamento():
+    """Limite dichiarato (sesto giro): l'orientamento viene solo dall'eXIf del PNG; un «Raw profile type exif» non si
+    legge più e la foto resta com'è (ImageMagick scrive anche l'eXIf)."""
+    im = _rossa_in_alto_a_sinistra((200, 100))
+    out, mt = PF.prepara_foto(_png_con(_ztxt(b"Raw profile type exif", _profilo_grezzo(_tiff([], orient=6))),
+                                       base=_salva(im, "PNG")))
+    assert _apri(out).size == (200, 100) and _angolo_rosso(out) == [(5, 5)]
 
 
 def test_profilo_icc_enorme_non_arriva_all_uscita():
