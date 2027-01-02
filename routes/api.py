@@ -1231,6 +1231,17 @@ def _risposta_audio_troppo_grande():
     return jsonify({"errore": _AUDIO_TROPPO_GRANDE[lang], "codice": "audio_troppo_grande", "lang": lang}), 413
 
 
+# PR chat-foto-scatta, giro di correzione 02/01 (P2-3): 503 quando il controllo del piano non gira (database giù).
+# La foto non è stata né conteggiata né analizzata: si può riprovare.
+_VERIFICA_PIANO_NON_DISPONIBILE = {
+    "it": "Non riesco a verificare il tuo piano in questo momento: la foto non è stata analizzata né conteggiata. "
+          "Riprova tra poco.",
+    "en": "I can't check your plan right now: the photo was not analysed or counted. Try again shortly.",
+    "es": "No puedo comprobar tu plan en este momento: la foto no se ha analizado ni contado. "
+          "Inténtalo de nuevo en un rato.",
+}
+
+
 @bp.route("/v1/vision", methods=["POST"])
 def vision():
     """«Analisi foto» di chat e Causa: foto di schede tecniche, etichette, piatti. Pro-only.
@@ -1264,8 +1275,11 @@ def vision():
             if not row_v or row_v[0] != "pro":
                 return jsonify({"errore":"Vision è disponibile nel piano Pro"}), 403
         except Exception:
-            # fail-closed: se il check piano non gira (DB giù), NON concedere la feature Pro gratis
-            return jsonify({"errore":"verifica piano non disponibile, riprova"}), 503
+            # fail-closed: se il check piano non gira (DB giù), NON concedere la feature Pro gratis.
+            # PR chat-foto-scatta, giro di correzione 02/01 (P2-3): la chat mostra questo messaggio così com'è
+            # anche in EN/ES, quindi è tradotto come gli altri 503 dell'Analisi foto.
+            return jsonify({"errore": _VERIFICA_PIANO_NON_DISPONIBILE[lang],
+                            "codice": "verifica_piano_non_disponibile"}), 503
         finally:
             if conn_v is not None:
                 _release_conn(conn_v)
@@ -1320,6 +1334,19 @@ def vision():
         img_bytes, media_type = prepara_foto(img_bytes)
     except FotoNonValida as fe:
         return _risposta_foto_non_valida(fe, lang, _non_conteggiata)
+    except Exception as e_p:
+        # Seguito #879 (P2-2 della verifica ver879f): un errore NOSTRO nella preparazione (ErroreInternoFoto dalla
+        # ricompressione, o qualsiasi altra eccezione) non è più un 500 con la foto consumata: come l'eccezione
+        # dell'analisi qui sotto, tipo nel log, avviso al titolare col suo codice (che l'utente legge), foto
+        # rimborsata. Mai il testo dell'eccezione né la foto.
+        _tipo_p = getattr(e_p, "tipo", None) or type(e_p).__name__
+        print(f"[VISION] preparazione della foto fallita: {_tipo_p}", flush=True)
+        _rif = GW.avvisa_titolare(GW.AVVISO_FOTO_ERRORE_INTERNO,
+                                  f"/v1/vision: preparazione della foto, eccezione {_tipo_p}") or ""
+        _msg, _rimb = _non_conteggiata(_FOTO_ERRORE_INTERNO[lang]
+                                       + (" " + _CODICE_RIF_FOTO[lang] + _rif if _rif else ""))
+        return jsonify({"errore": _msg, "codice": "foto_errore_interno", "rif": _rif, "foto_rimborsata": _rimb,
+                        "lang": lang}), 503
     # lingua della risposta: anche lo spagnolo arriva alle istruzioni (prima ricadeva nell'inglese)
     import ai as _AI
     _esito_v = {}
@@ -1390,6 +1417,13 @@ _FOTO_RIFIUTATA = {
     "it": "Non sono riuscito a leggere questa foto: riprova con un'altra foto in JPEG o PNG.",
     "en": "I couldn't read this photo: try again with another photo in JPEG or PNG.",
     "es": "No he podido leer esta foto: inténtalo con otra foto en JPEG o PNG.",
+}
+# Seguito #879 (P2-2): errore nostro nella preparazione della foto (preparazione_foto.ErroreInternoFoto): non è colpa
+# della foto né un servizio giù; il codice di riferimento segue nel messaggio.
+_FOTO_ERRORE_INTERNO = {
+    "it": "Non sono riuscito a preparare questa foto per un errore nostro: riprova più tardi.",
+    "en": "I couldn't prepare this photo because of an error on our side: try again later.",
+    "es": "No he podido preparar esta foto por un error nuestro: inténtalo más tarde.",
 }
 _FOTO_NON_CONTEGGIATA = {
     "it": "Questa foto non è stata conteggiata nelle analisi di oggi.",
