@@ -252,6 +252,10 @@ def test_png_lunghezza_controllata_prima_di_ogni_copia():
     assert _rifiutata(p[:33] + struct.pack(">I", 0x7FFFFFF0) + b"tEXt" + b"k\0v" + p[33:]) == "non_immagine"
     assert _rifiutata(p[:33] + struct.pack(">I", 0x80000000) + b"IDAT" + p[33:]) == "non_immagine"
     assert _rifiutata(p[:20]) == "non_immagine"                                           # IHDR troncato
+    # IDAT troncato a metà (file tagliato): fermato dalla ricostruzione, prima del limite, non da Pillow dopo
+    grande = _png(Image.frombytes("RGB", (200, 200), os.urandom(200 * 200 * 3)))
+    i = grande.index(b"IDAT")
+    assert _rifiutata(grande[:i + 4 + 1000]) == "non_immagine"
 
 
 def test_png_idat_non_contigui_e_ihdr_non_primo():
