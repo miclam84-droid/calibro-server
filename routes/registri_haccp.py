@@ -42,9 +42,15 @@
 # T3a (progetto T3 v2.1, §1.3 — PR-A): punto «cottura» (temperatura al CUORE, con tempo minimo facoltativo),
 # temperatura di PARTENZA del raffreddamento nel limite dell'abbattitore (con la partenza la temperatura
 # d'ingresso è obbligatoria e una partenza sotto la soglia dà «non valutabile», mai verde), versione del
-# piano su punto e registrazione (assegnata dal DB). Interruttore: tutto questo è ATTIVO solo se nel DB ci
-# sono le 7 colonne della T3a e haccp_esito2 (controllo ogni 5 minuti, per database); altrimenti la PR-A
-# resta spenta e il codice si comporta esattamente come la T2 (una POST con le funzioni nuove → 409).
+# piano su punto e registrazione (assegnata dal DB). Due interruttori:
+#  - t3a_schema(): le 7 colonne della T3a e haccp_esito2 sono nel DB (controllo ogni 5 minuti, per database).
+#    Senza, la PR-A è spenta e il codice si comporta come la T2 (una POST con le funzioni nuove → 409).
+#    Con, il codice LEGGE, ESPORTA e SCRIVE sempre le colonne nuove (il registro resta leggibile).
+#  - HACCP_T3A_SPENTO=1 (variabile d'ambiente, giro di correzione 1 #883): con lo schema presente nasconde le
+#    funzioni nuove da CONFIGURARE (niente punti cottura nuovi, niente tempo minimo o partenza da fissare,
+#    niente avviso «senza partenza»), ma i registri già scritti si leggono ed esportano come prima e le
+#    registrazioni sui punti già configurati seguono il limite scritto nel punto (il trigger del DB lo impone).
+#    È lo «spegnimento» senza rompere il registro: dopo il primo uso il ritorno è solo in avanti (R5).
 # ============================================================
 import csv
 import datetime as dt
@@ -53,6 +59,7 @@ import html
 import io
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -170,9 +177,9 @@ _TESTI_T2 = {
                               "es": "Demasiados registros para un solo archivo (como máximo 3.000 en el PDF y 20.000 en "
                                     "el CSV): elige un periodo más corto."},
     # T3a (PR-A)
-    "funzione_non_attiva": {"it": "Questa funzione non è ancora attiva nel registro del locale.",
-                            "en": "This feature is not active yet in the business's records.",
-                            "es": "Esta función todavía no está activa en el registro del local."},
+    "funzione_non_attiva": {"it": "Questa funzione non è attiva nel registro del locale.",
+                            "en": "This feature is not active in the business's records.",
+                            "es": "Esta función no está activa en el registro del local."},
     "punto_del_piano": {"it": "Questo punto è scritto nel piano firmato: la soglia si cambia con una nuova versione "
                               "del piano.",
                         "en": "This point is written in the signed plan: the threshold is changed with a new version "
@@ -198,13 +205,22 @@ AVVISI = {
     # R7 / B6: limite di raffreddamento senza temperatura di partenza
     "senza_partenza": {"it": "Questo limite non ha una temperatura di partenza: se una gastronorm resta fuori prima "
                              "di entrare nell'abbattitore, il registro non lo vede e può segnare «entro il limite». "
-                             "Chiedi al tecnico da quale temperatura parte il limite.",
+                             "Chiedi al tecnico da quale temperatura parte il limite. Per fissarla, nella soglia del "
+                             "punto scegli «Scelta dell'OSA, dichiarata qui»: se oggi la soglia viene da un "
+                             "riferimento della libreria, quel riferimento non resta collegato e i numeri li scrivi "
+                             "tu, con la motivazione.",
                        "en": "This limit has no starting temperature: if a gastronorm pan stays out before going into "
                              "the blast chiller, the record does not see it and may show «within the limit». Ask the "
-                             "food safety adviser which temperature the limit starts from.",
+                             "food safety adviser which temperature the limit starts from. To set it, choose «Food "
+                             "business operator's choice, declared here» in the point's threshold: if the threshold "
+                             "now comes from a library reference, that reference is no longer linked and you write "
+                             "the numbers yourself, with the reason.",
                        "es": "Este límite no tiene temperatura de partida: si una gastronorm se queda fuera antes de "
                              "entrar en el abatidor, el registro no lo ve y puede marcar «dentro del límite». Pregunta "
-                             "al técnico desde qué temperatura empieza el límite."},
+                             "al técnico desde qué temperatura empieza el límite. Para fijarla, en el umbral del "
+                             "punto elige «Elección del operador, declarada aquí»: si hoy el umbral viene de una "
+                             "referencia de la biblioteca, esa referencia deja de estar vinculada y los números los "
+                             "escribes tú, con la motivación."},
     # P1-6: la misura parte sotto la soglia di partenza → «non valutabile», mai verde
     "partenza_bassa": {"it": "La misura non parte dal punto fissato nel limite: il prodotto è rimasto fuori prima "
                              "dell'abbattitore per un tempo che il registro non conosce. Esito «non valutabile».",
@@ -261,10 +277,25 @@ _T3A = {}                      # dsn del database → (attiva, quando)
 _T3A_LOCK = threading.Lock()
 
 
+T3A_VAR_SPENTO = "HACCP_T3A_SPENTO"
+
+
+def t3a_spenta():
+    """Interruttore di configurazione: HACCP_T3A_SPENTO=1 (anche true/si/yes/on) nasconde le funzioni nuove."""
+    return os.environ.get(T3A_VAR_SPENTO, "").strip().lower() in ("1", "true", "si", "sì", "yes", "on")
+
+
 def t3a_attiva(cur):
+    """Funzioni nuove della T3a da CONFIGURARE (cottura, tempo minimo, partenza, avviso «senza partenza»):
+    schema T3a nel DB e HACCP_T3A_SPENTO non acceso."""
+    return t3a_schema(cur) and not t3a_spenta()
+
+
+def t3a_schema(cur):
     """True se la migrazione T3a è nel database (le 7 colonne e haccp_esito2). Cache per database di
-    T3A_CONTROLLO_S secondi. Senza la T3a la PR-A resta spenta: niente cottura, niente partenza, query
-    come in T2. Ordine di ritorno (R5): si ritira il deploy PRIMA di annullare la T3a."""
+    T3A_CONTROLLO_S secondi. Con lo schema il codice legge, esporta e scrive sempre le colonne nuove (anche
+    con HACCP_T3A_SPENTO=1); senza, query come in T2. Ordine di ritorno (R5): prima del primo uso si ritira
+    il deploy PRIMA di annullare la T3a; dopo il primo uso solo in avanti (DRY-RUN, riga «uso_t3a»)."""
     chiave = getattr(cur.connection, "dsn", "")
     ora = time.monotonic()
     with _T3A_LOCK:
@@ -518,7 +549,7 @@ def _punto_json(r, tipo_attivita=None, lang="it", t3a=False):
 
 
 def _punto(cur, locale_id, punto_id, blocca=None):
-    cur.execute("SELECT " + _col_punto(t3a_attiva(cur)) + " FROM haccp_punto WHERE id = %s AND locale_id = %s"
+    cur.execute("SELECT " + _col_punto(t3a_schema(cur)) + " FROM haccp_punto WHERE id = %s AND locale_id = %s"
                 + {"update": " FOR UPDATE", "share": " FOR SHARE"}.get(blocca, ""), (int(punto_id), int(locale_id)))
     r = cur.fetchone()
     if r is None:
@@ -582,11 +613,11 @@ _NC_SENZA = ", NULL::numeric, NULL::numeric, NULL::integer"
 
 
 def _sql_reg(cur, filtro):
-    return _SQL_REG.format(filtro=filtro, t3a=_REG_T3A if t3a_attiva(cur) else _REG_SENZA)
+    return _SQL_REG.format(filtro=filtro, t3a=_REG_T3A if t3a_schema(cur) else _REG_SENZA)
 
 
 def _sql_nc(cur, filtro, ordine):
-    return _SQL_NC.format(filtro=filtro, ordine=ordine, t3a=_NC_T3A if t3a_attiva(cur) else _NC_SENZA)
+    return _SQL_NC.format(filtro=filtro, ordine=ordine, t3a=_NC_T3A if t3a_schema(cur) else _NC_SENZA)
 
 
 def _avvisi_reg(tipo, esito_r, inizio, soglia_inizio, lang):
@@ -731,7 +762,7 @@ def _oggi(cur, uid, sessione, locale_id):
         raise R("periodo_non_valido")
     loc = _locale(cur, locale_id)
     t3a = t3a_attiva(cur)
-    cur.execute("SELECT " + _col_punto(t3a) + " FROM haccp_punto WHERE locale_id = %s AND disattivato_il IS NULL "
+    cur.execute("SELECT " + _col_punto(t3a_schema(cur)) + " FROM haccp_punto WHERE locale_id = %s AND disattivato_il IS NULL "
                 "ORDER BY id LIMIT 500", (int(locale_id),))
     punti = [_punto_json(r, loc["tipo_attivita"], lingua_richiesta(), t3a) for r in cur.fetchall()]
     dati = registro(cur, locale_id, giorno, giorno)
@@ -865,7 +896,7 @@ def _esporta(formato):
         dati = registro(cur, locale_id, dal, al, MAX_RIGHE_PDF if formato == "pdf" else MAX_RIGHE_CSV, lang="it")
         loc = _locale(cur, locale_id)
         t3a = t3a_attiva(cur)
-        cur.execute("SELECT " + _col_punto(t3a) + " FROM haccp_punto WHERE locale_id = %s ORDER BY id LIMIT 500",
+        cur.execute("SELECT " + _col_punto(t3a_schema(cur)) + " FROM haccp_punto WHERE locale_id = %s ORDER BY id LIMIT 500",
                     (int(locale_id),))
         punti = [_punto_json(r, loc["tipo_attivita"], "it", t3a) for r in cur.fetchall()]
         cur.execute("SELECT to_char(now() AT TIME ZONE 'Europe/Rome', 'YYYY-MM-DD HH24:MI')")
@@ -932,10 +963,10 @@ def _crea_punto(cur, uid, d, locale_id):
     if freq not in FREQUENZE:
         raise R("dati_non_validi")
     attivita = _locale_attivita(cur, locale_id)
-    t3a = t3a_attiva(cur)
+    t3a, schema = t3a_attiva(cur), t3a_schema(cur)
     s = _soglia(tipo, d.get("soglia"), mid, attivita, t3a)
-    # T3a (R2): con la T3a le due colonne nuove si scrivono sempre (NULL quando non servono)
-    extra_col, extra_val = (", tempo_min_min, soglia_inizio", ", %s, %s") if t3a else ("", "")
+    # T3a (R2): con lo schema T3a le due colonne nuove si scrivono sempre (NULL quando non servono)
+    extra_col, extra_val = (", tempo_min_min, soglia_inizio", ", %s, %s") if schema else ("", "")
     cur.execute("INSERT INTO haccp_punto (locale_id, tipo, nome, frequenza, soglia_origine, soglia_min, soglia_max, "
                 "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, misura, contesto_testo, soglia_da, "
                 "soglia_il, creato_da" + extra_col + ") "
@@ -944,7 +975,7 @@ def _crea_punto(cur, uid, d, locale_id):
                 "RETURNING id", (int(locale_id), tipo, nome, freq, s["soglia_origine"], s["soglia_min"], s["soglia_max"],
                                  s["tempo_max_min"], s["libreria_voce"], s["fonte_testo"], s["motivazione_osa"],
                                  s["misura"], s["contesto_testo"], s["soglia_da"], s["soglia_da"], mid)
-                + ((s["tempo_min_min"], s["soglia_inizio"]) if t3a else ()))
+                + ((s["tempo_min_min"], s["soglia_inizio"]) if schema else ()))
     pid = cur.fetchone()[0]
     return {"_stato": 201, "punto": _punto_json(_punto(cur, locale_id, pid), attivita, lingua_richiesta(), t3a)}
 
@@ -967,11 +998,15 @@ def _cambia_soglia(cur, uid, d, locale_id, punto_id):
     if p[18] is not None:
         raise R("punto_del_piano")
     attivita = _locale_attivita(cur, locale_id)
-    t3a = t3a_attiva(cur)
+    t3a, schema = t3a_attiva(cur), t3a_schema(cur)
+    # HACCP_T3A_SPENTO: un punto già configurato con tempo minimo o partenza non si cambia a interruttore
+    # spento (la pagina non mostra quei campi: salvando li perderebbe in silenzio)
+    if not t3a and (p[16] is not None or p[17] is not None):
+        raise R("funzione_non_attiva")
     s = _soglia(p[1], d.get("soglia"), mid, attivita, t3a)
     # T3a (R2): tempo minimo e partenza si scrivono SEMPRE: cambiando origine o soglia tornano NULL
     extra, extra_val = (", tempo_min_min = %s, soglia_inizio = %s", (s["tempo_min_min"], s["soglia_inizio"])) \
-        if t3a else ("", ())
+        if schema else ("", ())
     cur.execute("UPDATE haccp_punto SET soglia_origine = %s, soglia_min = %s, soglia_max = %s, tempo_max_min = %s, "
                 "libreria_voce = %s, fonte_testo = %s, motivazione_osa = %s, misura = %s, contesto_testo = %s, "
                 "soglia_da = %s, soglia_il = CASE WHEN %s IS NULL THEN NULL ELSE now() END" + extra + " "
@@ -1087,9 +1122,10 @@ def _inserisci(cur, locale_id, mid, punto, campi, chiave, corregge_id=None, moti
     inizio = campi.get("valore_inizio")
     es = esito(tipo, campi["valore"], campi["durata_min"], campi["eseguito"], so[1], so[2], so[3], so[9], inizio, so[10])
     # T3a: tempo minimo, partenza del limite e partenza misurata (la versione del piano la assegna il DB)
-    t3a = t3a_attiva(cur)
+    # (con lo schema T3a sempre, anche con HACCP_T3A_SPENTO: il trigger confronta la soglia con il punto)
+    schema = t3a_schema(cur)
     extra_col, extra_val, extra = (", tempo_min_min, soglia_inizio, valore_inizio", ", %s, %s, %s",
-                                   (so[9], so[10], inizio)) if t3a else ("", "", ())
+                                   (so[9], so[10], inizio)) if schema else ("", "", ())
     cur.execute("INSERT INTO haccp_registrazione (locale_id, punto_id, membro_id, tipo, valore, durata_min, eseguito, "
                 "merce_esito, olio_azione, prodotto, fornitore, lotto, nota, soglia_origine, soglia_min, soglia_max, "
                 "tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, misura, contesto_testo, esito, "
@@ -1130,7 +1166,8 @@ def _registra(cur, uid, d, locale_id):
     p = _punto(cur, locale_id, pid, blocca="share")
     if p[13] is not None:
         raise R("punto_disattivato")
-    t3a = t3a_attiva(cur)
+    # i campi obbligatori seguono il limite scritto nel DB: schema T3a (anche con HACCP_T3A_SPENTO)
+    t3a = t3a_schema(cur)
     corregge, motivo, soglia = d.get("corregge_id"), None, None
     if corregge is not None:
         corregge = PL._intero_id(corregge)
@@ -1185,7 +1222,7 @@ def _sanificazioni_fatte(cur, uid, d, locale_id):
     cur.execute("SELECT id FROM haccp_punto WHERE locale_id = %s AND tipo = 'sanificazione' "
                 "AND disattivato_il IS NULL ORDER BY id FOR UPDATE", (int(locale_id),))
     cur.fetchall()
-    cur.execute("SELECT " + _col_punto(t3a_attiva(cur)) + " FROM haccp_punto p WHERE p.locale_id = %s AND p.tipo = 'sanificazione' "
+    cur.execute("SELECT " + _col_punto(t3a_schema(cur)) + " FROM haccp_punto p WHERE p.locale_id = %s AND p.tipo = 'sanificazione' "
                 "AND p.frequenza = 'ogni_giorno' AND p.disattivato_il IS NULL AND NOT EXISTS (SELECT 1 FROM "
                 "haccp_registrazione r WHERE r.punto_id = p.id AND r.giorno = %s) "
                 "ORDER BY p.id FOR SHARE OF p", (int(locale_id), oggi))

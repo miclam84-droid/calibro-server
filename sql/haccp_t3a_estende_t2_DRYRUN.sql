@@ -11,6 +11,12 @@
 --   ok = true  e «crea»             → stato «prima» esatto: il comando aggiunge la T3a;
 --   ok = true  e «nessuna modifica» → stato «dopo» esatto: la T3a c'è già;
 --   ok = false                      → il comando si fermerebbe (vedi le righe con ok = false).
+-- Riga informativa «uso_t3a» (ok sempre true, si legge prima e dopo): quante righe usano già la T3a
+-- (punti cottura, punti con tempo minimo, partenza o versione del piano, registrazioni cottura o con i
+-- campi nuovi), con lo STESSO conteggio dell'ANNULLA. Decide il ritorno (R5):
+--   uso_t3a = 0 → prima del primo uso: ritorno = ritiro del deploy della PR-A, POI l'ANNULLA;
+--   uso_t3a > 0 → dopo il primo uso: ritorno SOLO IN AVANTI (correzione con una nuova PR sul codice della
+--                 PR-A, HACCP_T3A_SPENTO=1 nasconde le funzioni nuove); MAI ritirare il deploy.
 -- Impronte (R1: ogni funzione creata da una migrazione entra nell'impronta «dopo»):
 --   T1                  ef540076ab0c53fbd138992d2232d5fd
 --   T2     (FUNZIONI_T2,  5 funzioni)                 ddbdc8b90d60d7f584a936787b866e34  = stato «prima»
@@ -231,6 +237,18 @@ v_reg AS (
            count(*) AS righe
       FROM re
 ),
+-- uso della T3a: stesso criterio del conteggio dell'ANNULLA (0 nello stato «prima»)
+uso AS (
+    SELECT (SELECT count(*) FROM pu WHERE tipo = 'cottura' OR (j->>'tempo_min_min') IS NOT NULL
+                OR (j->>'soglia_inizio') IS NOT NULL OR (j->>'piano_versione_id') IS NOT NULL) AS punti,
+           (SELECT count(*) FROM pu WHERE tipo = 'cottura') AS punti_cottura,
+           (SELECT count(*) FROM pu WHERE (j->>'tempo_min_min') IS NOT NULL) AS punti_tempo_min,
+           (SELECT count(*) FROM pu WHERE (j->>'soglia_inizio') IS NOT NULL) AS punti_partenza,
+           (SELECT count(*) FROM pu WHERE (j->>'piano_versione_id') IS NOT NULL) AS punti_piano,
+           (SELECT count(*) FROM re WHERE tipo = 'cottura' OR (j->>'valore_inizio') IS NOT NULL
+                OR (j->>'soglia_inizio') IS NOT NULL OR (j->>'tempo_min_min') IS NOT NULL
+                OR (j->>'piano_versione_id') IS NOT NULL) AS registrazioni
+),
 blocchi AS (
     SELECT count(DISTINCT l.pid) AS n
       FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -290,6 +308,16 @@ controlli AS (
     SELECT 13, 'blocchi_in_corso', true,
            'altre sessioni con lock su haccp_punto o haccp_registrazione: ' || n
                || ' (solo informativo: il comando ha lock_timeout 5 s)' FROM blocchi
+    UNION ALL
+    SELECT 14, 'uso_t3a', true,
+           'uso_t3a = ' || (punti + registrazioni) || ' (punti ' || punti || ': cottura ' || punti_cottura
+               || ', tempo minimo ' || punti_tempo_min || ', partenza ' || punti_partenza || ', versione del piano '
+               || punti_piano || ' / registrazioni con la T3a ' || registrazioni || ') - '
+               || CASE WHEN punti + registrazioni = 0
+                       THEN 'prima del primo uso: ritorno = ritiro del deploy della PR-A, POI l''ANNULLA'
+                       ELSE 'dopo il primo uso: ritorno SOLO IN AVANTI (correzione con una nuova PR sul codice '
+                            || 'della PR-A), MAI ritirare il deploy, l''ANNULLA si fermerebbe' END
+      FROM uso
 )
 SELECT controllo, ok, dettaglio FROM (
     SELECT ord, controllo, ok, dettaglio FROM controlli

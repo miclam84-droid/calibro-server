@@ -1,8 +1,12 @@
 -- NON LANCIARE — file non autorizzato (LOTTO-1, LOTTO-2, LOTTO-3). Si lancia solo dopo il DRY-RUN
 -- (sql/haccp_t3a_estende_t2_DRYRUN.sql, ultima riga «esito» = true «crea»), una copia di sicurezza nuova
 -- e l'autorizzazione del titolare legata all'md5 di questo file. Mai da migrate_postgres.py.
--- ORDINE: questo comando va PRIMA del deploy della PR-A (il codice di oggi funziona uguale con la T3a).
--- ORDINE DI RITORNO: ritirare il deploy della PR-A, POI sql/haccp_t3a_estende_t2_ANNULLA.sql
+-- ORDINE: questo comando va PRIMA del deploy della PR-A (il codice di oggi funziona uguale con la T3a
+-- finché nessuno la usa: il primo punto cottura o la prima partenza su un abbattitore lo rompono).
+-- ORDINE DI RITORNO (R5), deciso dalla riga «uso_t3a» del DRY-RUN:
+--   uso_t3a = 0 (prima del primo uso) → ritirare il deploy della PR-A, POI sql/haccp_t3a_estende_t2_ANNULLA.sql;
+--   uso_t3a > 0 (dopo il primo uso)   → SOLO IN AVANTI: correzione con una nuova PR sul codice della PR-A
+--                                        (HACCP_T3A_SPENTO=1 nasconde le funzioni nuove). MAI ritirare il deploy.
 -- (in generale: annullamento T3c → T3b → T3a → T2).
 -- ============================================================================
 -- HACCP T3a — estende i registri T2 (progetto T3 v2.1, §1.3 e §5.1)

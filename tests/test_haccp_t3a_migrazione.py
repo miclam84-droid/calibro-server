@@ -8,6 +8,9 @@ omonimo, installazione parziale, T3b presente, righe che usano la T3a. DRY-RUN i
 in BEGIN TRANSACTION READ ONLY, uguale prima e dopo. Parità esito() Python / haccp_esito2() installata sui
 bordi. Caso del revisore (35 → 8 °C in 40 min con partenza 65 °C → non valutabile). Versione del piano
 assegnata dal trigger. Concorrenza sulla soglia. Corpo T2 del trigger byte per byte nell'annullamento.
+Giro di correzione 1 (#883): riga «uso_t3a» del DRY-RUN (0 e > 0, stesso conteggio dell'ANNULLA, che con
+uso_t3a > 0 si ferma e dice «solo in avanti»); ANNULLA che prende il lucchetto PRIMA di contare (anche con
+una scrittura concorrente); CASE di haccp_esito2 copiato nel DRY-RUN uguale a quello del COMANDO.
 
 Con MATTER_T3A_ESITI=<file.json> scrive gli esiti dei casi principali (prove per la PR).
 """
@@ -40,6 +43,13 @@ def _scrivi_esiti(pg_haccp):  # noqa: F811
 def _dryrun(nuova, percorso=SQL_DRYRUN):
     righe, _ = esegui_file(nuova, percorso)
     return {r[0]: (r[1], r[2]) for r in righe}, [r[0] for r in righe]
+
+
+def _uso(d):
+    """Il numero della riga informativa «uso_t3a» del DRY-RUN («uso_t3a = N (…»)."""
+    testo = d["uso_t3a"][1]
+    assert testo.startswith("uso_t3a = "), testo
+    return int(testo[len("uso_t3a = "):].split(" ", 1)[0])
 
 
 def _esegui_errore(nuova, percorso):
@@ -75,13 +85,15 @@ def test_ciclo_completo_prima_dopo_ripetuto_annulla(pg_haccp):  # noqa: F811
     d, ordine = _dryrun(db)
     assert ordine == ["database", "search_path", "impronta", "t1_struttura", "t2_impronta", "t2_t3a_impronta", "stato",
                       "esito2_omonimo", "t3b_assente", "punto_vincoli_nuovi", "registrazione_vincoli_nuovi",
-                      "esito2_parita", "blocchi_in_corso", "esito"]
+                      "esito2_parita", "blocchi_in_corso", "uso_t3a", "esito"]
     assert d["esito"][0] is True and d["esito"][1].startswith("crea"), d
     assert d["stato"][1].startswith("prima")
+    assert d["uso_t3a"][0] is True and _uso(d) == 0 and "prima del primo uso" in d["uso_t3a"][1]
     assert impronta(db, FUNZIONI_T2) == IMPRONTA_T2
     t2d, _ = _dryrun(db, SQL_T2_DRYRUN)
     assert t2d["esito"][0] is True and t2d["esito"][1].startswith("nessuna modifica")
-    ESITI["1_prima"] = {"dryrun_t3a": d["esito"], "dryrun_t2": t2d["esito"], **_registra(db)}
+    ESITI["1_prima"] = {"dryrun_t3a": d["esito"], "dryrun_t2": t2d["esito"], "uso_t3a": d["uso_t3a"][1],
+                        **_registra(db)}
 
     # COMANDO
     _r, avvisi = esegui_file(db, SQL_COMANDO)
@@ -95,10 +107,11 @@ def test_ciclo_completo_prima_dopo_ripetuto_annulla(pg_haccp):  # noqa: F811
                    "eseguito, soglia_min, soglia_max, tempo_max_min, tempo_min_min, valore_inizio, soglia_inizio)")[0][0] == 7
     d, _ = _dryrun(db)
     assert d["esito"][0] is True and d["esito"][1].startswith("nessuna modifica"), d
+    assert _uso(d) == 0 and "prima del primo uso" in d["uso_t3a"][1]      # T3a installata, nessuno la usa
     t2d, _ = _dryrun(db, SQL_T2_DRYRUN)
     assert t2d["esito"][0] is False and t2d["struttura"][0] is False   # il DRY-RUN T2 si ferma da solo (F10)
     ESITI["2_dopo_comando"] = {"notice": [a.strip() for a in avvisi if "HACCP" in a], "dryrun_t3a": d["esito"],
-                               "dryrun_t2": t2d["esito"], **_registra(db)}
+                               "dryrun_t2": t2d["esito"], "uso_t3a": d["uso_t3a"][1], **_registra(db)}
 
     # COMANDO RIPETUTO: nessuna modifica
     dati_dopo = impronta_dati(db)
@@ -117,8 +130,10 @@ def test_ciclo_completo_prima_dopo_ripetuto_annulla(pg_haccp):  # noqa: F811
     assert d["esito"][0] is True and d["esito"][1].startswith("crea"), d   # R1: nessun residuo, nemmeno haccp_esito2
     t2d, _ = _dryrun(db, SQL_T2_DRYRUN)
     assert t2d["esito"][0] is True and t2d["esito"][1].startswith("nessuna modifica")
+    assert _uso(d) == 0
     ESITI["4_dopo_annullamento"] = {"notice": [a.strip() for a in avvisi if "HACCP" in a], "dryrun_t3a": d["esito"],
-                                    "dryrun_t2": t2d["esito"], "righe_t2_identiche": True, **_registra(db)}
+                                    "dryrun_t2": t2d["esito"], "righe_t2_identiche": True, "uso_t3a": d["uso_t3a"][1],
+                                    **_registra(db)}
 
     # ANNULLA RIPETUTO: STOP
     msg = _esegui_errore(db, SQL_ANNULLA)
@@ -203,6 +218,7 @@ def test_stop_annulla_con_t3b_o_righe_che_usano_la_t3a(pg_haccp):  # noqa: F811
             "'valore di prova, da convalidare', 'cuore', 1, now(), 1)")
     msg = _esegui_errore(db, SQL_ANNULLA)
     assert "usano già la T3a" in msg
+    assert "SOLO IN AVANTI" in msg and "NON ritirare il deploy" in msg and "interruttore della PR-A" not in msg
     assert impronta(db, FUNZIONI_T3A) == IMPRONTA_T3A
     ESITI["10_stop_annulla_righe_t3a"] = {"errore": msg.splitlines()[0]}
     # anche la T3a non si lancia sopra una T3b
@@ -388,3 +404,103 @@ def test_concorrenza_soglia_cambiata_durante_la_registrazione(pg_haccp):  # noqa
     t.join(10)
     assert "la soglia della registrazione non è quella del punto" in esito.get("errore", ""), esito
     ESITI["15_concorrenza"] = {"registrazione_con_soglia_vecchia": "rifiutata dopo il COMMIT (haccp_registrazione_soglia)"}
+
+
+# ═══════════════════ giro di correzione 1 (#883): ritorno dopo il primo uso ═══════════════════
+
+def _usa_la_t3a(db):
+    """Il primo uso vero: un punto cottura con una registrazione e la partenza su un abbattitore."""
+    sql(db, "INSERT INTO haccp_punto (locale_id, tipo, nome, frequenza, soglia_origine, soglia_min, motivazione_osa, "
+            "misura, soglia_da, soglia_il, creato_da) VALUES (1, 'cottura', 'Forno', 'al_bisogno', 'scelta_osa', 75, "
+            "'valore di prova, da convalidare', 'cuore', 1, now(), 1)")
+    sql(db, "INSERT INTO haccp_registrazione (locale_id, punto_id, membro_id, tipo, valore, prodotto, soglia_origine, "
+            "soglia_min, soglia_max, tempo_max_min, libreria_voce, fonte_testo, motivazione_osa, misura, contesto_testo, "
+            "esito, chiave) SELECT 1, p.id, 2, 'cottura', 80, 'salsiccia', p.soglia_origine, p.soglia_min, p.soglia_max, "
+            "p.tempo_max_min, p.libreria_voce, p.fonte_testo, p.motivazione_osa, p.misura, p.contesto_testo, "
+            "'entro_limite', 'chiave-t3a-uso-1' FROM haccp_punto p WHERE p.tipo = 'cottura'")
+    sql(db, "UPDATE haccp_punto SET soglia_inizio = 65 WHERE tipo = 'abbattitore'")
+
+
+def test_uso_t3a_zero_e_maggiore_di_zero_dryrun_e_annulla(pg_haccp):  # noqa: F811
+    """P1 (a, b): la riga «uso_t3a» del DRY-RUN conta le righe che usano la T3a con lo stesso criterio
+    dell'ANNULLA; con uso_t3a > 0 l'ANNULLA si ferma e dice che il ritorno è solo in avanti."""
+    db = db_t2_con_dati(pg_haccp, "uso")
+    esegui_file(db, SQL_COMANDO)
+    d0, _ = _dryrun(db)
+    assert _uso(d0) == 0 and d0["uso_t3a"][0] is True and "ritiro del deploy" in d0["uso_t3a"][1]
+    _usa_la_t3a(db)
+    d, _ = _dryrun(db)
+    assert _uso(d) == 3, d["uso_t3a"]                 # punto cottura, partenza sull'abbattitore, registrazione cottura
+    assert "cottura 1" in d["uso_t3a"][1] and "partenza 1" in d["uso_t3a"][1]
+    assert "registrazioni con la T3a 1" in d["uso_t3a"][1]
+    assert d["uso_t3a"][0] is True and "SOLO IN AVANTI" in d["uso_t3a"][1] and "MAI ritirare il deploy" in d["uso_t3a"][1]
+    # informativa: il resto del DRY-RUN è quello dello stato «dopo» (anche la parità con righe cottura e partenza)
+    assert d["esito"][0] is True and d["esito"][1].startswith("nessuna modifica"), d
+    assert d["esito2_parita"][0] is True and d["registrazione_vincoli_nuovi"][0] is True
+    dati = impronta_dati(db)
+    msg = _esegui_errore(db, SQL_ANNULLA)
+    assert msg.splitlines()[0].startswith("HACCP-T3a ANNULLA: %d righe usano già la T3a" % _uso(d)), msg
+    assert "SOLO IN AVANTI" in msg and "NON ritirare il deploy" in msg and "interruttore della PR-A" not in msg
+    assert impronta(db, FUNZIONI_T3A) == IMPRONTA_T3A and impronta_dati(db) == dati and _colonne_t3a(db) == 7
+    ESITI["16_uso_t3a"] = {"dopo_senza_uso": d0["uso_t3a"][1], "dopo_con_uso": d["uso_t3a"][1],
+                           "dryrun_esito_con_uso": d["esito"], "annulla_con_uso": msg.splitlines()[0]}
+
+
+def test_annulla_prende_il_lock_prima_di_contare(pg_haccp):  # noqa: F811
+    """P2-1 (S5): una scrittura T3a ancora aperta mentre parte l'ANNULLA. Con il lucchetto esclusivo preso
+    PRIMA di contare, l'ANNULLA aspetta il COMMIT, vede la riga e si ferma. Senza, conterebbe 0 e poi
+    toglierebbe le colonne con il dato appena scritto."""
+    an = open(SQL_ANNULLA, encoding="utf-8").read()
+    corpo = an[an.index("DO $$"):]
+    i_lock = corpo.index("LOCK TABLE haccp_punto, haccp_registrazione IN ACCESS EXCLUSIVE MODE;")
+    i_conta = corpo.index("SELECT (SELECT count(*) FROM haccp_punto")
+    i_alter = corpo.index("ALTER TABLE")
+    assert i_lock < i_conta < i_alter
+    db = db_t2_con_dati(pg_haccp, "lock")
+    esegui_file(db, SQL_COMANDO)
+    a = db()
+    cur = a.cursor()
+    cur.execute("UPDATE haccp_punto SET soglia_inizio = 65 WHERE tipo = 'abbattitore'")      # non confermata
+    esito = {}
+
+    def annulla():
+        try:
+            esegui_file(db, SQL_ANNULLA)
+            esito["ok"] = True
+        except Exception as e:  # noqa: BLE001
+            esito["errore"] = str(e)
+    t = threading.Thread(target=annulla)
+    t.start()
+    try:
+        for _ in range(60):                       # aspetta che l'ANNULLA sia fermo su un lucchetto
+            if sql(db, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                       "AND datname = current_database()")[0][0]:
+                break
+            time.sleep(0.05)
+        a.commit()
+    finally:
+        t.join(20)
+        a.close()
+    assert "errore" in esito and "usano già la T3a" in esito["errore"], esito
+    assert _colonne_t3a(db) == 7 and impronta(db, FUNZIONI_T3A) == IMPRONTA_T3A
+    assert sql(db, "SELECT soglia_inizio FROM haccp_punto WHERE tipo = 'abbattitore'")[0][0] == 65
+
+
+def _corpo_case(testo, inizio, fine):
+    i = testo.index(inizio)
+    j = testo.index(fine, i)
+    return " ".join(testo[i:j].split())
+
+
+def test_dryrun_copia_di_haccp_esito2_uguale_al_comando():
+    """P2-1 (S7): il CASE di haccp_esito2 copiato nel DRY-RUN (parità «esito2_parita») è lo stesso del
+    COMANDO, parola per parola (spazi a parte)."""
+    cmd = open(SQL_COMANDO, encoding="utf-8").read()
+    dry = open(SQL_DRYRUN, encoding="utf-8").read()
+    f = cmd.index("CREATE FUNCTION haccp_esito2(")
+    nel_comando = _corpo_case(cmd[f:], "SELECT CASE", "\n    $f$;")
+    g = dry.index("AS p_soglia_inizio)")                      # la CTE «a» della parità, poi il CASE copiato
+    nel_dryrun = _corpo_case(dry[g:], "SELECT CASE", " FROM a)")
+    assert nel_comando.endswith("END") and nel_dryrun.endswith("END")
+    assert nel_comando == nel_dryrun
+    assert "p_durata < p_tempo_min" in nel_dryrun and "p_inizio < p_soglia_inizio" in nel_dryrun

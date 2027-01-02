@@ -1,7 +1,14 @@
 -- NON LANCIARE — ANNULLAMENTO non autorizzato (LOTTO-12: mai lanciato per prevenzione; ogni
 -- esecuzione richiede una nuova autorizzazione legata all'md5 di questo file).
--- PRIMA DI TUTTO (R5): ritirare il deploy della PR-A (tornare al deploy precedente su Railway). Solo dopo
--- si lancia questo file. Ordine di ritorno generale: annullamento T3c → T3b → T3a → T2.
+-- PRIMA DI TUTTO (R5): il DRY-RUN T3a, riga «uso_t3a».
+--   uso_t3a = 0 (prima del primo uso) → ritirare il deploy della PR-A (tornare al deploy precedente su
+--                                        Railway), POI questo file;
+--   uso_t3a > 0 (dopo il primo uso)   → NON ritirare il deploy e NON lanciare questo file (si fermerebbe):
+--                                        il ritorno è SOLO IN AVANTI, con una correzione in una nuova PR sul
+--                                        codice della PR-A (HACCP_T3A_SPENTO=1 nasconde le funzioni nuove e
+--                                        continua a leggere ed esportare il registro). Il codice precedente
+--                                        alla PR-A non legge i registri con la T3a (500 su oggi, PDF e CSV).
+-- Ordine di ritorno generale: annullamento T3c → T3b → T3a → T2.
 -- ============================================================================
 -- HACCP T3a — ANNULLAMENTO di sql/haccp_t3a_estende_t2.sql (progetto T3 v2.1, §5.1)
 --
@@ -19,8 +26,9 @@
 --   - la T3b è presente (haccp_piano o haccp_piano_versione): prima va annullata la T3b;
 --   - lo stato non è esattamente «T2 + T3a» (impronta b7164e02bc3cf671fa3fb3cb449abec6, FUNZIONI_T3A);
 --   - c'è anche una sola riga di tipo «cottura» o con una delle 7 colonne nuove non NULL (dopo un
---     lucchetto esclusivo sulle due tabelle): dopo il primo uso vero resta solo l'interruttore della
---     PR-A (le registrazioni non si cancellano, M8).
+--     lucchetto esclusivo sulle due tabelle, preso PRIMA di contare): le registrazioni non si cancellano
+--     (M8) e dopo il primo uso il ritorno è solo in avanti (vedi sopra). Stesso conteggio della riga
+--     «uso_t3a» del DRY-RUN.
 -- DROP ... RESTRICT, senza CASCADE e senza IF EXISTS. Un solo blocco, lock_timeout 5 s.
 -- ============================================================================
 
@@ -112,7 +120,7 @@ BEGIN
              WHERE tipo = 'cottura' OR valore_inizio IS NOT NULL OR soglia_inizio IS NOT NULL
                 OR tempo_min_min IS NOT NULL OR piano_versione_id IS NOT NULL) INTO quanti;
     IF quanti <> 0 THEN
-        RAISE EXCEPTION 'HACCP-T3a ANNULLA: % righe usano già la T3a (cottura, partenza, tempo minimo o versione del piano). STOP: non si cancellano (M8); resta l''interruttore della PR-A.',
+        RAISE EXCEPTION 'HACCP-T3a ANNULLA: % righe usano già la T3a (cottura, partenza, tempo minimo o versione del piano). STOP, nessuna modifica: le registrazioni non si cancellano (M8). Dopo il primo uso il ritorno è SOLO IN AVANTI: correzione con una nuova PR sul codice della PR-A (HACCP_T3A_SPENTO=1 nasconde le funzioni nuove). NON ritirare il deploy della PR-A: il codice precedente non legge i registri con la T3a (se è già stato ritirato, rimetterlo subito).',
             quanti;
     END IF;
 

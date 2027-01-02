@@ -10,7 +10,11 @@
      del piano firmato non si cambia a mano: 409 (R6);
   4. correzione giudicata con la soglia (e la partenza) della riga corretta;
   5. interruttore: senza la T3a nel DB la PR-A è spenta (niente cottura, niente partenza, 409 sulle POST);
-  6. PDF e CSV con partenza, tempo minimo e avvisi; impronta del registro invariata per le righe T2.
+  6. PDF e CSV con partenza, tempo minimo e avvisi; impronta del registro invariata per le righe T2;
+  7. giro di correzione 1 (#883): HACCP_T3A_SPENTO=1 con dati T3a (oggi, PDF, CSV e controfirma intatti,
+     configurazione nuova 409, registrazioni sui punti già configurati secondo il loro limite); interruttore
+     dello schema che chiede anche haccp_esito2; correzione dopo che il punto ha guadagnato o perso la
+     partenza; avviso «senza partenza» che spiega come fissarla.
 """
 import pytest
 
@@ -52,6 +56,7 @@ def _ambiente(nuova, monkeypatch):
     monkeypatch.setattr(auth, "DATABASE_URL", "postgres://test-locale")
     monkeypatch.setenv(PL.VAR_CHIAVE, CHIAVE_FINTA)
     monkeypatch.delenv(PL.VAR_CHIAVE_PRECEDENTE, raising=False)
+    monkeypatch.delenv(RH.T3A_VAR_SPENTO, raising=False)          # i test accendono l'interruttore da soli
     RH.t3a_azzera()
     prepara(nuova)
     return nuova
@@ -334,3 +339,171 @@ def test_testi_nuovi_in_tre_lingue_senza_parole_vietate():
     assert not re.search(r"\b(?:CF|RM|MC|AB|AN|UO|OF|SV|CO|RG|LM|BO|SL|ES|PE)-\d{2}\b",
                          " ".join(v for t in RH.AVVISI.values() for v in t.values()))
     assert LIB.TIPI_T3A == ("cottura",) and LIB.MISURE_PER_TIPO["cottura"] == ("cuore",)
+
+
+# ═══════════════════ giro di correzione 1 (#883) ═══════════════════
+
+def _csv_righe(testo):
+    """Righe del CSV senza la prima (ha l'ora di generazione, che cambia da un export all'altro)."""
+    return testo.splitlines()[1:]
+
+
+def test_interruttore_spento_legge_ed_esporta_i_registri_t3a(amb, monkeypatch):
+    """P1 (d): HACCP_T3A_SPENTO=1 con dati T3a nel DB. Le funzioni nuove da configurare spariscono (niente
+    cottura nuova, niente partenza o tempo minimo da fissare), ma /haccp/oggi, PDF e CSV leggono ed
+    esportano i registri già scritti come a interruttore acceso (stessa impronta: le controfirme restano
+    valide) e le registrazioni sui punti già configurati seguono il limite scritto nel punto."""
+    oggi = _oggi(amb)
+    _abbattitore_da_65()
+    p = _cottura(tempo_min=2)
+    assert reg(3, ABBATTITORE, valore=8.0, durata_min=40, prodotto="ragù", valore_inizio=35.0).status_code == 201
+    assert reg(3, p["id"], valore=80.0, prodotto="salsiccia", durata_min=3).status_code == 201
+    acceso = _get("/v1/locali/%d/haccp/oggi" % A, 1).get_json()
+    f = _post("/v1/locali/%d/haccp/controfirma" % A, 1, {"giorno": oggi, "impronta": acceso["impronta_giorno"]})
+    assert f.status_code == 201, f.get_json()
+    acceso = _get("/v1/locali/%d/haccp/oggi" % A, 1).get_json()
+    assert len(acceso["controfirme"]) == 1
+    csv_acceso = _get("/v1/locali/%d/haccp/export.csv?dal=%s&al=%s" % (A, oggi, oggi), 1).data.decode("utf-8-sig")
+    pdf_acceso = " ".join(" ".join(_testo_pdf(_get("/v1/locali/%d/haccp/export.pdf?dal=%s&al=%s" % (A, oggi, oggi),
+                                                   1).data)).split())
+
+    monkeypatch.setenv(RH.T3A_VAR_SPENTO, "1")
+    c = amb()
+    assert RH.t3a_schema(c.cursor()) is True and RH.t3a_attiva(c.cursor()) is False
+    c.close()
+    r = _get("/v1/locali/%d/haccp/oggi" % A, 1)
+    assert r.status_code == 200
+    spento = r.get_json()
+    assert spento["t3a"] is False and "cottura" not in spento["tipi_attivi"]
+    assert spento["impronta_giorno"] == acceso["impronta_giorno"]              # controfirma ancora valida
+    f = _post("/v1/locali/%d/haccp/controfirma" % A, 1, {"giorno": oggi, "impronta": acceso["impronta_giorno"]})
+    assert f.status_code == 200 and f.get_json()["gia_presente"] is True
+    assert spento["registrazioni_del_giorno"] == acceso["registrazioni_del_giorno"] == 2
+    punti_s = {q["id"]: q for q in spento["punti"]}
+    assert punti_s[ABBATTITORE]["soglia"]["inizio"] == 65.0 and punti_s[p["id"]]["soglia"]["tempo_min_min"] == 2
+    ab = punti_s[ABBATTITORE]["registrazioni"][0]
+    assert ab["valore_inizio"] == 35.0 and ab["soglia"]["inizio"] == 65.0 and ab["esito"] == "non_valutabile"
+    assert [a["codice"] for a in ab["avvisi"]] == ["partenza_bassa"]           # la lettura del registro resta intera
+    assert punti_s[p["id"]]["registrazioni"][0]["durata_min"] == 3
+    assert [f["giorno"] for f in spento["controfirme"]] == [f["giorno"] for f in acceso["controfirme"]]
+    r = _get("/v1/locali/%d/haccp/export.csv?dal=%s&al=%s" % (A, oggi, oggi), 1)
+    assert r.status_code == 200
+    csv_spento = r.data.decode("utf-8-sig")
+    assert _csv_righe(csv_spento) == _csv_righe(csv_acceso)
+    r = _get("/v1/locali/%d/haccp/export.pdf?dal=%s&al=%s" % (A, oggi, oggi), 1)
+    assert r.status_code == 200
+    pdf_spento = " ".join(" ".join(_testo_pdf(r.data)).split())
+    for pezzo in ("partenza da 65,0", "da 35,0", "per almeno 2 min", "Cottura (al cuore)",
+                  "La misura non parte dal punto fissato nel limite"):
+        assert pezzo in pdf_spento and pezzo in pdf_acceso, pezzo
+    # libreria: niente cottura da creare
+    j = _get("/v1/locali/%d/haccp/libreria" % A, 1).get_json()
+    assert j["t3a"] is False and j["tipi"]["cottura"]["attivo"] is False
+    # configurare le funzioni nuove: 409, nessuna modifica
+    r = _punto(1, {"tipo": "cottura", "nome": "Forno 2", "soglia": {"origine": "da_stabilire"}})
+    assert r.status_code == 409 and r.get_json()["codice"] == "funzione_non_attiva"
+    prima = sql(amb, "SELECT soglia_inizio, soglia_max, tempo_max_min FROM haccp_punto WHERE id = %s", (ABBATTITORE,))
+    r = _soglia(ABBATTITORE, {"origine": "scelta_osa", "max": 8.0, "tempo_max_min": 60, "misura": "cuore",
+                              "motivazione": MOT})
+    assert r.status_code == 409 and r.get_json()["codice"] == "funzione_non_attiva"   # perderebbe la partenza
+    assert sql(amb, "SELECT soglia_inizio, soglia_max, tempo_max_min FROM haccp_punto WHERE id = %s",
+               (ABBATTITORE,)) == prima
+    r = _soglia(p["id"], {"origine": "scelta_osa", "min": 72.0, "motivazione": MOT})
+    assert r.status_code == 409 and r.get_json()["codice"] == "funzione_non_attiva"
+    r = _soglia(FRIGO, {"origine": "scelta_osa", "max": 4.0, "inizio": 65.0, "misura": "prodotto", "motivazione": MOT})
+    assert r.status_code == 409 and r.get_json()["codice"] == "funzione_non_attiva"
+    # le registrazioni sui punti già configurati seguono il limite scritto nel punto (niente 500 dal trigger)
+    r = reg(3, ABBATTITORE, valore=8.0, durata_min=40, prodotto="ragù")
+    assert r.status_code == 400 and r.get_json()["codice"] == "partenza_mancante"
+    r = reg(3, ABBATTITORE, valore=8.0, durata_min=40, prodotto="ragù", valore_inizio=66.0)
+    assert r.status_code == 201 and r.get_json()["registrazione"]["esito"] == "entro_limite"
+    r = reg(3, p["id"], valore=80.0, prodotto="salsiccia", durata_min=3)
+    assert r.status_code == 201 and r.get_json()["registrazione"]["esito"] == "entro_limite"
+    r = reg(3, FRIGO, valore=3.0)
+    assert r.status_code == 201
+    # un punto T2 si configura come prima (le colonne nuove si scrivono NULL)
+    assert _soglia(FRIGO, {"origine": "scelta_osa", "max": 3.0, "misura": "prodotto", "motivazione": MOT}).status_code == 200
+
+
+def test_interruttore_spento_valori_letti():
+    import os
+    vecchio = os.environ.pop(RH.T3A_VAR_SPENTO, None)
+    try:
+        assert RH.t3a_spenta() is False
+        for v, atteso in (("1", True), ("true", True), (" SI ", True), ("on", True), ("0", False), ("", False),
+                          ("no", False)):
+            os.environ[RH.T3A_VAR_SPENTO] = v
+            assert RH.t3a_spenta() is atteso, v
+    finally:
+        os.environ.pop(RH.T3A_VAR_SPENTO, None)
+        if vecchio is not None:
+            os.environ[RH.T3A_VAR_SPENTO] = vecchio
+
+
+def test_interruttore_schema_chiede_anche_haccp_esito2(pg_haccp):  # noqa: F811
+    """P2-1 (P3): le 7 colonne senza haccp_esito2 (o haccp_esito2 senza tutte le colonne) non accendono la T3a."""
+    nuova = db_t2(pg_haccp, "t3asenzaesito2")
+    sql(nuova, "ALTER TABLE haccp_punto ADD COLUMN tempo_min_min INTEGER, ADD COLUMN soglia_inizio NUMERIC(5,1), "
+               "ADD COLUMN piano_versione_id BIGINT")
+    sql(nuova, "ALTER TABLE haccp_registrazione ADD COLUMN valore_inizio NUMERIC(5,1), ADD COLUMN soglia_inizio "
+               "NUMERIC(5,1), ADD COLUMN tempo_min_min INTEGER, ADD COLUMN piano_versione_id BIGINT")
+    c = nuova()
+    try:
+        RH.t3a_azzera()
+        assert RH.t3a_schema(c.cursor()) is False and RH.t3a_attiva(c.cursor()) is False
+        c.cursor().execute("CREATE FUNCTION haccp_esito2(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'")
+        c.cursor().execute("ALTER TABLE haccp_registrazione DROP COLUMN piano_versione_id")
+        c.commit()
+        RH.t3a_azzera()
+        assert RH.t3a_schema(c.cursor()) is False                              # 6 colonne + haccp_esito2
+        c.cursor().execute("ALTER TABLE haccp_registrazione ADD COLUMN piano_versione_id BIGINT")
+        c.commit()
+        RH.t3a_azzera()
+        assert RH.t3a_schema(c.cursor()) is True                               # 7 colonne + haccp_esito2
+    finally:
+        c.close()
+        RH.t3a_azzera()
+
+
+def test_correzione_dopo_che_il_punto_ha_guadagnato_la_partenza(amb):
+    """P2-1 (P8): gli obblighi della correzione vengono dalla soglia della RIGA corretta, non dal punto."""
+    r = reg(3, ABBATTITORE, valore=8.0, durata_min=40, prodotto="ragù").get_json()   # limite senza partenza
+    rid = r["registrazione"]["id"]
+    _abbattitore_da_65()                                                            # il punto guadagna la partenza
+    c = reg(3, ABBATTITORE, valore=9.0, durata_min=40, prodotto="ragù", valore_inizio=70.0, corregge_id=rid,
+            motivo_correzione="partenza in più")
+    assert c.status_code == 400 and c.get_json()["codice"] == "dati_non_validi"     # la riga non la prevede
+    c = reg(3, ABBATTITORE, valore=9.0, durata_min=40, prodotto="ragù", corregge_id=rid,
+            motivo_correzione="errore di battitura")
+    j = c.get_json()
+    assert c.status_code == 201, j
+    assert j["registrazione"]["soglia"]["inizio"] is None and j["registrazione"]["valore_inizio"] is None
+    assert j["registrazione"]["esito"] == "entro_limite"
+
+
+def test_correzione_dopo_che_il_punto_ha_perso_la_partenza(amb):
+    _abbattitore_da_65()
+    r = reg(3, ABBATTITORE, valore=8.0, durata_min=40, prodotto="ragù", valore_inizio=66.0).get_json()
+    rid = r["registrazione"]["id"]
+    assert _soglia(ABBATTITORE, {"origine": "scelta_osa", "max": 10.0, "tempo_max_min": 90, "misura": "cuore",
+                                 "motivazione": MOT}).status_code == 200            # il punto perde la partenza
+    c = reg(3, ABBATTITORE, valore=9.0, durata_min=40, prodotto="ragù", corregge_id=rid,
+            motivo_correzione="errore di battitura")
+    assert c.status_code == 400 and c.get_json()["codice"] == "partenza_mancante"    # la riga la prevede
+    c = reg(3, ABBATTITORE, valore=9.0, durata_min=40, prodotto="ragù", valore_inizio=67.0, corregge_id=rid,
+            motivo_correzione="errore di battitura")
+    j = c.get_json()
+    assert c.status_code == 201, j
+    assert j["registrazione"]["soglia"]["inizio"] == 65.0 and j["registrazione"]["valore_inizio"] == 67.0
+
+
+def test_avviso_senza_partenza_spiega_come_fissarla():
+    """P2-2: l'avviso dice che la partenza si fissa con la scelta dell'OSA (la stessa etichetta della pagina)."""
+    import os
+    import re
+    tpl = open(os.path.join(os.path.dirname(RH.__file__), "..", "templates", "haccp-oggi.html"), encoding="utf-8").read()
+    m = re.search(r'scelta_mia:\{it:"([^"]+)", en:"([^"]+)", es:"([^"]+)"\}', tpl)
+    assert m, "etichetta scelta_mia non trovata"
+    etichette = dict(zip(("it", "en", "es"), m.groups()))
+    for lang, testo in RH.AVVISI["senza_partenza"].items():
+        assert ("«%s»" % etichette[lang].split(" (")[0]) in testo, lang
