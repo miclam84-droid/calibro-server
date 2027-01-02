@@ -138,7 +138,7 @@ TOTP_PASSO = 30          # secondi per codice
 TOTP_CIFRE = 6
 TOTP_FINESTRA = 1        # passi accettati prima e dopo quello corrente (orologio del telefono)
 TOTP_MIN_CARATTERI = 16  # base32: 16 caratteri = 80 bit (minimo); consigliati 32 (160 bit, RFC 4226)
-LIMITE_CODICI_SBAGLIATI = 10   # codici provati con la chiave giusta, da TUTTI gli IP, in 15 minuti
+LIMITE_CODICI_GLOBALE = 10     # codici provati (giusti o sbagliati) con la chiave giusta, da TUTTI gli IP, in 15 minuti
 CHIAVE_LIMITE_TOTP = "totp-globale"
 EMITTENTE_TOTP = "Matter"
 

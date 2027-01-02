@@ -20,8 +20,8 @@
 #     nei log;
 #   - codice giusto entro ±30 s, usabile una volta sola (anti-riuso in Postgres, fra i processi);
 #   - limiti: 5 tentativi ogni 15 minuti per IP (come prima, contano anche i codici) e 10 codici
-#     sbagliati ogni 15 minuti in tutto (chi ha la chiave non può provare il milione di codici
-#     cambiando IP). Database giù -> 503 (fail-closed), mai accesso con la sola chiave.
+#     provati (giusti o sbagliati) con la chiave giusta ogni 15 minuti in tutto (chi ha la chiave
+#     non può provare il milione di codici cambiando IP). Database giù -> 503 (fail-closed), mai accesso con la sola chiave.
 # ============================================================
 from html import escape
 
@@ -230,7 +230,7 @@ def _accesso_con_totp(prossima):
             return _pagina_qr(prossima)
         return _pagina("Accesso", _modulo(prossima, "Serve anche il codice a 6 cifre."), 401)
     # limite GLOBALE sui codici provati con la chiave giusta (tutti gli IP insieme)
-    ammesso, attesa = AA.conta_tentativo_accesso(AA.CHIAVE_LIMITE_TOTP, limite=AA.LIMITE_CODICI_SBAGLIATI)
+    ammesso, attesa = AA.conta_tentativo_accesso(AA.CHIAVE_LIMITE_TOTP, limite=AA.LIMITE_CODICI_GLOBALE)
     if attesa is None:
         return _non_disponibile("Il controllo dei tentativi non risponde (database): riprova fra poco.")
     if not ammesso:

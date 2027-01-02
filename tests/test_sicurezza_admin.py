@@ -291,7 +291,7 @@ def test_totp_limite_globale_dei_codici_anche_cambiando_ip(monkeypatch, db, caps
     db.totp[admin_auth.impronta_totp()] = [True, -1]
     cod = _codice(TOTP)
     sbagliato = "%06d" % ((int(cod) + 500000) % 1000000)
-    for i in range(admin_auth.LIMITE_CODICI_SBAGLIATI):
+    for i in range(admin_auth.LIMITE_CODICI_GLOBALE):
         r = _client(f"10.8.0.{i + 1}").post("/admin/accesso", data={"chiave": GIUSTA, "codice": sbagliato})
         assert r.status_code == 401, i
     # l'undicesimo, da un IP nuovo e anche col codice giusto: bloccato
