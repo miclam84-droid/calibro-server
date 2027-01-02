@@ -9,7 +9,14 @@ SOLO STRUMENTO DI COLLAUDO ADMIN: nessun modulo della chat pubblica lo importa (
   le sostituzioni esatte di #786. Con #786 unita il testo della chat È la candidata: le sostituzioni
   risultano già applicate, la candidata coincide con l'attuale (lo dice candidata_gia_in_uso()) e
   lo strumento resta utile come regressione, non più come confronto.
-- Chiama il modello direttamente (come lo strumento Q1): nessun registro costi su database.
+- Chiama il modello direttamente (come lo strumento Q1): nessun registro costi su database. Dalla PR
+  chat-seguito-877 il costo stimato di ogni giro (token e dollari, prezzi di PREZZI_USD_PER_MILIONE) è
+  nella risposta, in sola memoria («costo»).
+- Dalla PR chat-seguito-877 l'esito è quello del MODELLO IN PROVA: «ok» SOLO se tutto il testo finale (turno del
+  primo giro e seguito dopo «calcola») viene dal modello in prova; se un altro modello della catena di ripiego
+  del prodotto ha scritto anche solo una parte della risposta, l'esito è «ripiego» (col codice del problema del
+  modello in prova) e quella risposta si registra a parte («ripiego_prodotto», coi modelli che l'hanno scritta);
+  se nessuno ha scritto nulla, «errore» (col codice) o «risposta_vuota».
   Anche l'estrazione dei termini-chiave (ai.estrai_entita, che nella chat passa dal gateway)
   si fa con una chiamata diretta: stesso prompt, stesso modello, nessun altro fornitore.
 - Il database si legge con una connessione in sola lettura aperta dal chiamante.
@@ -36,6 +43,20 @@ MODELLI = ("haiku", "sonnet", "opus", "fable")
 SEP_CONTESTO = "\n\nCONTESTO DAL GRAFO:\n"
 MAX_TOKENS = 8192            # come /chiedi/stream (prima chiamata)
 MAX_TOKENS_CALCOLA = 1400    # come /chiedi/stream (continuazione dopo «calcola»)
+# PR chat-seguito-877 (P2-2 della verifica finale #877): prezzi in dollari per milione di token del collaudo
+# comparativo, gli stessi del registro costi del gateway (ai_gateway._COSTS; un test li confronta). Il costo
+# stimato si calcola in memoria per ogni giro: nessuna scrittura su database.
+PREZZI_USD_PER_MILIONE = {"haiku": {"in": 0.10, "out": 0.50}, "sonnet": {"in": 2.00, "out": 10.00},
+                          "opus": {"in": 4.00, "out": 20.00}, "fable": {"in": 8.00, "out": 40.00}}
+# Revisione interna #879 (P2-2): la cache si conta al suo prezzo (ai_gateway.costo_usd: scrittura 1,25×, lettura
+# 0,1× il prezzo d'ingresso). Prima tutti i token di cache valevano il prezzo pieno e la nota diceva «stima per
+# eccesso»: falso per la scrittura in cache, che costa di più del prezzo pieno.
+def _nota_costo():
+    import ai_gateway as GW
+    return "stima in memoria, nessun registro su database. Metodo: " + GW.METODO_COSTO
+
+
+NOTA_COSTO = _nota_costo()
 TENTATIVI_PER_GIRO = 2       # primo giro come /chiedi/stream (ai_gateway.aperture_primo_giro): il modello in prova,
                              # poi l'altro modello Anthropic collaudato; la continuazione dopo «calcola» ha la
                              # catena di ai_gateway.aperture_continuazione
@@ -486,9 +507,65 @@ def testo_del_giro(r):
     return togli_marcatori("".join(b.get("text", "") for b in (r or {}).get("content", []) if b.get("type") == "text"))
 
 
+def _nome_modello(mid):
+    """«haiku», «sonnet», «opus», «fable» dall'id del modello (None se non è uno dei quattro)."""
+    for nome in MODELLI:
+        if modello_id(nome) == mid:
+            return nome
+    return None
+
+
+def _token_cache(risposta):
+    """(token scritti in cache, token letti dalla cache) dai campi usage dell'API (0 se assenti)."""
+    u = (risposta or {}).get("usage") or {}
+    return int(u.get("cache_creation_input_tokens") or 0), int(u.get("cache_read_input_tokens") or 0)
+
+
+def _costo_chiamata(mid, risposta):
+    """Token e costo stimato (USD) di una risposta dell'API, coi PREZZI_USD_PER_MILIONE del modello chiamato e il
+    metodo di ai_gateway.costo_usd (cache al suo prezzo). token_in = tutti i token d'ingresso (cache compresa)."""
+    import ai_gateway as GW
+    u = (risposta or {}).get("usage") or {}
+    base = int(u.get("input_tokens") or 0)
+    cw, cr = _token_cache(risposta)
+    t_out = int(u.get("output_tokens") or 0)
+    pr = PREZZI_USD_PER_MILIONE.get(_nome_modello(mid) or "", {"in": 0.0, "out": 0.0})
+    return base + cw + cr, t_out, GW.costo_usd(pr, base, t_out, cw, cr)
+
+
+def _chiamata_con_costo(chiama, registro):
+    """Avvolge chiama(): ogni chiamata riuscita aggiunge al registro modello, token (anche quelli di cache, a parte)
+    e costo stimato."""
+    def f(mid, messages, max_tokens, **k):
+        r = chiama(mid, messages, max_tokens, **k)
+        t_in, t_out, usd = _costo_chiamata(mid, r)
+        cw, cr = _token_cache(r)
+        registro.append({"modello": mid, "token_in": t_in, "token_out": t_out, "token_cache_scritti": cw,
+                         "token_cache_letti": cr, "costo_usd": round(usd, 6)})
+        return r
+    return f
+
+
+def _riepilogo_costo(registro):
+    return {"chiamate": registro, "token_in": sum(c["token_in"] for c in registro),
+            "token_out": sum(c["token_out"] for c in registro),
+            "costo_usd_stimato": round(sum(c["costo_usd"] for c in registro), 6),
+            "prezzi_usd_per_milione": PREZZI_USD_PER_MILIONE, "nota": NOTA_COSTO}
+
+
+def _codice_errore(e):
+    """Il solo codice HTTP del fornitore («HTTP 529») o il nome dell'eccezione: mai il testo dell'errore."""
+    st = __import__("re").search(r"API (\d{3})\b", str(e))       # come sotto: ne estrae SOLO il codice HTTP
+    return f"HTTP {st.group(1)}" if st else type(e).__name__
+
+
 # ── Una domanda, un modello, una variante ─────────────────────────────────────────────────────
 def esegui_domanda(db, voce, modello, variante, chiama=None):
-    chiama = chiama or _chiama_modello
+    costi = []
+    chiama = _chiamata_con_costo(chiama or _chiama_modello, costi)
+    # PR chat-seguito-877: cosa ha fatto il MODELLO IN PROVA (non la catena): il primo errore (codice HTTP o nome
+    # dell'eccezione) e la prima risposta senza contenuto (stop_reason) decidono l'esito del giro
+    in_prova = {"errore": None, "senza_contenuto": None}
     from ai import _TOOLS
     import ai_gateway as GW
     import motore as Motore
@@ -503,6 +580,7 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
         if "guida_navigazione" in p:
             rec.update(esito="guida_navigazione", risposta=p["guida_navigazione"],
                        nota="la chat pubblica risponde con la guida di navigazione, senza modello")
+            rec["costo"] = _riepilogo_costo(costi)
             rec["secondi"] = round(time.time() - t0, 2)
             return rec
         sistema, messaggio = p["sistema"], p["messaggio"]
@@ -523,13 +601,22 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
         rec["passi_primo_giro"] = []
         mod_giro = rec["modello_richiesto"]
         ultimo_errore = None
+        # PR chat-seguito-877: cosa ha fatto il MODELLO IN PROVA (non la catena): «errore» col codice, «senza
+        # contenuto» con lo stop_reason; il primo problema del modello in prova decide l'esito del giro
+        mod_testo = None                 # il modello dell'ultimo passo della continuazione dopo «calcola»
+        inizio = GW._orologio()          # un solo orologio per domanda, come la chat (TEMPO_TOTALE_DICHIARATO)
         for passo, mod in zip(GW.PASSI_PRIMO_GIRO,
                               (rec["modello_richiesto"], GW.altro_modello_collaudato(rec["modello_richiesto"]))):
+            if rec["passi_primo_giro"] and GW._orologio() - inizio >= GW.TEMPO_MASSIMO_NUOVO_TENTATIVO:
+                rec["tempo_massimo_superato"] = True
+                break
             rec["passi_primo_giro"].append(passo)
             try:
                 r = chiama(mod, messages, MAX_TOKENS, system=sistema, tools=_TOOLS)
             except Exception as e1:
                 ultimo_errore = e1
+                if mod == rec["modello_richiesto"] and not in_prova["errore"]:
+                    in_prova["errore"] = _codice_errore(e1)
                 rec["modelli_effettivi"].append(f"errore:{mod}")
                 stop_giri["primo"].append(f"errore:{type(e1).__name__}")
                 continue
@@ -540,6 +627,8 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
             usi = [b for b in r1.get("content", []) if b.get("type") == "tool_use"]
             if usi or not testo_senza_contenuto(testo):
                 break
+            if mod == rec["modello_richiesto"] and not in_prova["senza_contenuto"]:
+                in_prova["senza_contenuto"] = f"stop_reason={r1.get('stop_reason')}"
         if r1 is None and ultimo_errore is not None:
             raise ultimo_errore
         strumenti, calcoli = [], []
@@ -565,15 +654,17 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
                          ("altro_modello", GW.altro_modello_collaudato(mod_giro), m_istr)]
                 seguito = ""
                 rec["passi_continuazione"] = []
-                inizio_cont = GW._orologio()
                 for passo, mod, msgs in passi:
-                    if rec["passi_continuazione"] and GW._orologio() - inizio_cont >= GW.TEMPO_MASSIMO_NUOVO_TENTATIVO:
+                    if rec["passi_continuazione"] and not GW.nuovo_tentativo_consentito(
+                            GW._orologio() - inizio, len(rec["passi_continuazione"]), continuazione=True):
                         rec["tempo_massimo_superato"] = True
                         break
                     rec["passi_continuazione"].append(passo)
                     try:
                         r2 = chiama(mod, msgs, MAX_TOKENS_CALCOLA, system=sistema)
                     except Exception as e2:
+                        if mod == rec["modello_richiesto"] and not in_prova["errore"]:
+                            in_prova["errore"] = _codice_errore(e2)
                         rec["modelli_effettivi"].append(f"errore:{mod}")
                         stop_giri["continuazione"].append(f"errore:{type(e2).__name__}")
                         seguito = ""
@@ -581,15 +672,48 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
                     rec["modelli_effettivi"].append(r2.get("model", ""))
                     stop_giri["continuazione"].append(r2.get("stop_reason"))
                     seguito = testo_del_giro(r2)
+                    mod_testo = mod
                     if not testo_senza_contenuto(seguito):
                         break
+                    if mod == rec["modello_richiesto"] and not in_prova["senza_contenuto"]:
+                        in_prova["senza_contenuto"] = f"stop_reason={r2.get('stop_reason')}"
                 testo = (testo + seguito) if not testo_senza_contenuto(seguito) else ""
             else:
                 # File, menu e food cost scrivono file o leggono altri archivi: nel collaudo non si eseguono.
                 strumenti.append({"nome": nome, "input": inp, "eseguito": False,
                                   "nota": "strumento non eseguito nel collaudo: risposta incompleta, da segnalare"})
         vuota = testo_senza_contenuto(testo) and not (usi and strumenti and not strumenti[-1]["eseguito"])
-        rec.update(esito="risposta_vuota" if vuota else "ok", risposta="" if vuota else testo,
+        # Revisione interna #879 (P2-1): NESSUN mascheramento residuo. L'esito è «ok» SOLO se TUTTO il testo finale
+        # viene dal modello in prova: il turno del primo giro (testo e richiesta dello strumento: mod_giro) e, dopo
+        # «calcola», il passo della continuazione che ha scritto il seguito (mod_testo). Prima contava solo
+        # l'ultimo autore: «529 al primo giro → l'altro modello chiede calcola → continuazione vuota ×2 → risponde il
+        # modello in prova» usciva «ok», con la scelta dello strumento fatta dall'altro modello. Altrimenti l'esito
+        # è «ripiego»: la risposta della catena del prodotto si registra in «ripiego_prodotto» coi modelli effettivi
+        # che l'hanno scritta, non vale come risposta del modello in prova (risposta e controllo dei numeri vuoti).
+        contributi = [mod_giro]
+        if mod_testo and usi and strumenti and strumenti[-1].get("eseguito"):
+            contributi.append(mod_testo)
+        if not vuota and any(m != rec["modello_richiesto"] for m in contributi):
+            rec["ripiego_prodotto"] = {"modelli": contributi, "modello": contributi[-1], "risposta": testo,
+                                       "nota": "risposta (anche solo in parte) della catena di ripiego del prodotto, "
+                                               "non del modello in prova: non conta come sua risposta"}
+            codice = in_prova["errore"] or in_prova["senza_contenuto"] or "ripiego"
+            rec.update(esito="ripiego", risposta="", codice=codice,
+                       errore=f"il modello in prova {rec['modello_richiesto']} non ha scritto tutta la risposta "
+                              f"({codice}); modelli della risposta: {', '.join(contributi)}",
+                       strumenti=strumenti, stop_reason=r1.get("stop_reason"), stop_reasons=stop_giri,
+                       controllo_numeri=controllo_numeri("", voce["q"], sistema + "\n\n" + messaggio, calcoli))
+            rec["costo"] = _riepilogo_costo(costi)
+            rec["secondi"] = round(time.time() - t0, 2)
+            return rec
+        esito = "ok"
+        if vuota:
+            # nessun testo da nessun modello: se il modello in prova ha fallito per errore, l'esito è «errore»
+            esito = "errore" if in_prova["errore"] else "risposta_vuota"
+            rec["codice"] = in_prova["errore"] or in_prova["senza_contenuto"] or "senza_contenuto"
+            if in_prova["errore"]:
+                rec["errore"] = f"il modello in prova {rec['modello_richiesto']} è fallito ({in_prova['errore']})"
+        rec.update(esito=esito, risposta="" if vuota else testo,
                    strumenti=strumenti, stop_reason=r1.get("stop_reason"), stop_reasons=stop_giri,
                    controllo_numeri=controllo_numeri("" if vuota else testo, voce["q"],
                                                      sistema + "\n\n" + messaggio, calcoli))
@@ -598,5 +722,8 @@ def esegui_domanda(db, voce, modello, variante, chiama=None):
         # (dettaglio nel log del server) più il SOLO codice HTTP del fornitore, se c'è (es. 529)
         _st = __import__("re").search(r"API (\d{3})\b", str(e))
         rec.update(esito="errore", errore=_testo_errore(e) + (f" [HTTP {_st.group(1)}]" if _st else ""))
+        if rec.get("passi_primo_giro"):
+            rec["codice"] = in_prova["errore"] or _codice_errore(e)
+    rec["costo"] = _riepilogo_costo(costi)
     rec["secondi"] = round(time.time() - t0, 2)
     return rec

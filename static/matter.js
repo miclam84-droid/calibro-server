@@ -3825,7 +3825,14 @@ function _mfMostraFase(f){
 }
 
 function mfFileScelti(ev){
-  const nuovi = Array.from(ev.target.files||[]).slice(0, 6 - _mfFiles.length);
+  // quinto giro #879 (P1-2): gli HEIC (scelti con File) non entrano, con un messaggio chiaro
+  let scelti = Array.from(ev.target.files||[]);
+  if(window.FotoFormato && window.FotoFormato.qualcunoHeic(scelti)){
+    scelti = scelti.filter(function(f){ return !window.FotoFormato.eHeic(f); });
+    _mfToast(window.FotoFormato.messaggioHeic(_lang||'it'));
+  }
+  if(ev.target && 'value' in ev.target) ev.target.value = '';
+  const nuovi = scelti.slice(0, 6 - _mfFiles.length);
   _mfFiles = _mfFiles.concat(nuovi).slice(0,6);
   const cont = document.getElementById('mf-thumbs');
   cont.innerHTML = _mfFiles.map((f,i)=>{
@@ -5639,6 +5646,16 @@ function _approfondisciInChat(){
 async function inviaFoto(input){
   if(!input||!input.files||!input.files[0]) return;
   var file = input.files[0];
+  // revisione interna #879, quinto giro (P1-2): un HEIC (scelto con File) si ferma qui, con un messaggio chiaro
+  if(window.FotoFormato && window.FotoFormato.eHeic(file)){
+    var avviso = document.createElement('div');
+    avviso.className = 'scheda';
+    avviso.innerHTML = '<div class="s-body"></div>';
+    avviso.querySelector('.s-body').textContent = window.FotoFormato.messaggioHeic(_lang||'it');
+    var _sch = document.getElementById('schede');
+    if(_sch){ _sch.prepend(avviso); _sch.scrollTop=0; } else if(typeof _toast==='function'){ _toast(avviso.textContent); }
+    input.value=''; return;
+  }
   var tok = localStorage.getItem('matter_token')||'';
   var previewUrl = URL.createObjectURL(file);
   // card con preview + skeleton

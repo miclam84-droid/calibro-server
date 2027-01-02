@@ -1169,6 +1169,11 @@ def stt():
     """Trascrizione audio via OpenAI Whisper (AI Gateway route_stt).
     Accetta audio WebM/MP4/WAV/M4A da browser.
     Pro-only: il barman parla al banco, l app trascrive e risponde."""
+    # Revisione interna #879, secondo giro (P1, classe «risorse illimitate da un input dell'utente»): il corpo si
+    # controlla dall'intestazione PRIMA di leggerlo e il file si legge al massimo fino a MAX_BYTE_AUDIO.
+    from preparazione_foto import corpo_troppo_grande
+    if corpo_troppo_grande(MAX_CORPO_AUDIO):
+        return _risposta_audio_troppo_grande()
     token = request.headers.get("X-Token","") or (request.json or {}).get("token","")
     user_id = _utente_da_token(token)
     if not user_id:
@@ -1194,7 +1199,9 @@ def stt():
     if "audio" not in request.files:
         return jsonify({"errore":"file audio mancante"}), 400
     audio_file = request.files["audio"]
-    audio_bytes = audio_file.read()
+    audio_bytes = audio_file.read(MAX_BYTE_AUDIO + 1)
+    if len(audio_bytes) > MAX_BYTE_AUDIO:
+        return _risposta_audio_troppo_grande()
     lang = request.args.get("lang","it")
     try:
         import ai_gateway as GW
@@ -1205,11 +1212,42 @@ def stt():
     except Exception as e:
         return jsonify({"errore":_testo_errore(e)}), 500
 
+# Revisione interna #879, secondo giro (P1): tetto dell'audio caricato = limite dei file della trascrizione OpenAI
+# (guida «Speech to text» di developers.openai.com: «File uploads are currently limited to 25 MB»; qui 25 000 000 byte,
+# la lettura più stretta). La DURATA non si misura (servirebbe decodificare l'audio): la limita il peso (limite
+# dichiarato). Il corpo intero: il file più 1 MiB di campi e intestazioni del multipart.
+MAX_BYTE_AUDIO = 25_000_000
+MAX_CORPO_AUDIO = MAX_BYTE_AUDIO + 1024 * 1024
+_AUDIO_TROPPO_GRANDE = {
+    "it": "L'audio è troppo lungo o pesante: registra un messaggio più breve.",
+    "en": "The audio is too long or too large: record a shorter message.",
+    "es": "El audio es demasiado largo o pesado: graba un mensaje más breve.",
+}
+
+
+def _risposta_audio_troppo_grande():
+    lang = request.args.get("lang", "it")
+    lang = lang if lang in _AUDIO_TROPPO_GRANDE else "it"
+    return jsonify({"errore": _AUDIO_TROPPO_GRANDE[lang], "codice": "audio_troppo_grande", "lang": lang}), 413
+
+
 @bp.route("/v1/vision", methods=["POST"])
 def vision():
-    """Analisi immagine via OpenAI Vision gpt-4o-mini.
-    Accetta foto di schede tecniche, etichette, piatti.
-    Pro-only."""
+    """«Analisi foto» di chat e Causa: foto di schede tecniche, etichette, piatti. Pro-only.
+    PR chat-seguito-877 (decisione del titolare: GPT fuori da tutto ciò che parla all'utente; P2-1 della verifica
+    finale #877): il testo che l'utente legge lo scrive SOLO Claude (ai_gateway.route_analisi_foto: Sonnet per il
+    Pro → Haiku), con le regole di sicurezza della chat (ai.istruzioni_analisi_foto). Se nessuno dei due risponde:
+    errore onesto col codice di riferimento (503) e avviso al titolare. Prima: testo libero di gpt-4o-mini.
+    Revisione interna #879, secondo giro (P1): ordine dei controlli = dimensione del corpo (dall'intestazione, senza
+    leggerlo) → accesso e piano → file letto al massimo fino a MAX_BYTE_CARICATI → limite giornaliero → SOLO ALLORA
+    la decodifica della foto (preparazione_foto, tetto in pixel dall'intestazione). Nessuna analisi fornita (foto non
+    valida, fornitore che fallisce) = la foto non conta nel limite (rimborso, come la quota della chat)."""
+    from preparazione_foto import (FotoNonValida, MAX_CORPO_UNA_FOTO, controlla_byte, corpo_troppo_grande,
+                                   leggi_file_limitato, prepara_foto)
+    lang = request.args.get("lang", "it")
+    lang = lang if lang in ("it", "en", "es") else "it"
+    if corpo_troppo_grande(MAX_CORPO_UNA_FOTO):
+        return _risposta_foto_non_valida(FotoNonValida("troppo_grande", peso=True), lang)
     token = request.headers.get("X-Token","") or (request.json or {}).get("token","")
     user_id = _utente_da_token(token)
     if not user_id:
@@ -1234,26 +1272,194 @@ def vision():
     if "immagine" not in request.files:
         return jsonify({"errore":"immagine mancante"}), 400
     img_file = request.files["immagine"]
-    img_bytes = img_file.read()
-    media_type = img_file.content_type or "image/jpeg"
-    lang = request.args.get("lang","it")
-    # lingua della risposta per l'istruzione al modello: lo spagnolo deve arrivare
-    # al prompt, altrimenti es ricadeva nell'inglese.
-    _LINGUA_VISION = {"it": "italiano", "en": "English", "es": "español"}
-    prompt = (
-        "Sei un esperto di chimica degli alimenti. "
-        "Analizza questa immagine e identifica: "
-        "1) Se è una scheda tecnica: estrai tutti i parametri fisici (pH, Aw, Brix, ABV, temperatura, ecc.) "
-        "2) Se è un piatto/drink: identifica gli ingredienti principali e suggerisci i fenomeni fisici rilevanti "
-        "3) Se è un'etichetta: estrai ingredienti, valori nutrizionali, parametri rilevanti. "
-        f"Rispondi in {_LINGUA_VISION.get(lang, 'English')}, in modo sintetico e professionale."
-    )
+    # file letto al massimo fino a MAX_BYTE_CARICATI (+1 per sapere che è oltre), mai intero in memoria; vuoto o
+    # troppo pesante = errore dell'UTENTE prima del limite giornaliero (non conta) e prima di ogni decodifica
     try:
-        import ai_gateway as GW
-        risposta = GW.route_vision(img_bytes, prompt, media_type=media_type)
-        return jsonify({"analisi":risposta,"lang":lang})
-    except Exception as e:
-        return jsonify({"errore":_testo_errore(e)}), 500
+        img_bytes = leggi_file_limitato(img_file)
+        controlla_byte(img_bytes)
+    except FotoNonValida as fe:
+        return _risposta_foto_non_valida(fe, lang)
+    # Revisione interna #879 (P2-6): limite giornaliero per persona, DECISIONE DEL TITOLARE 29/12: LIMITE_FOTO_AL_GIORNO
+    # foto al giorno per abbonato. Contatore atomico in locale_limiti (lo stesso UPSERT dei limiti HACCP, limite dentro
+    # l'istruzione), consumato PRIMA della decodifica (secondo giro, P1: la preparazione non gira oltre il limite) e
+    # rimborsato se non arriva nessuna analisi. Senza database (sviluppo, test) il limite non gira, come il piano.
+    finestra_foto = None
+    if DATABASE_URL:
+        conn_l = None
+        try:
+            conn_l = _get_conn()
+            cur_l = conn_l.cursor()
+            consentita, attesa = consuma_foto_del_giorno(cur_l, user_id)
+            conn_l.commit()
+            cur_l.close()
+        except Exception as e_l:
+            print(f"[VISION] limite giornaliero non verificabile ({type(e_l).__name__}): rifiuto", flush=True)
+            try:
+                conn_l.rollback()
+            except Exception:
+                pass
+            # fail-closed come il controllo del piano: senza contatore la foto non parte
+            return jsonify({"errore": _LIMITE_FOTO_NON_VERIFICABILE[lang], "lang": lang}), 503
+        finally:
+            if conn_l is not None:
+                _release_conn(conn_l)
+        if not consentita:
+            return jsonify({"errore": messaggio_limite_foto(lang, attesa),
+                            "codice": "limite_foto_giornaliero", "limite": LIMITE_FOTO_AL_GIORNO,
+                            "riprova_tra_secondi": int(attesa or 0), "lang": lang}), 429
+        finestra_foto = attesa         # consentita: consuma_foto_del_giorno restituisce la finestra consumata
+
+    def _non_conteggiata(messaggio):
+        """Nessuna analisi fornita: la foto esce dal conteggio di oggi (rimborso best-effort, come la quota della
+        chat); la frase «non è stata conteggiata» si dice solo se il rimborso è riuscito."""
+        if finestra_foto is not None and rimborsa_foto_del_giorno(user_id, finestra_foto):
+            return messaggio + " " + _FOTO_NON_CONTEGGIATA[lang], True
+        return messaggio, False
+
+    try:
+        img_bytes, media_type = prepara_foto(img_bytes)
+    except FotoNonValida as fe:
+        return _risposta_foto_non_valida(fe, lang, _non_conteggiata)
+    # lingua della risposta: anche lo spagnolo arriva alle istruzioni (prima ricadeva nell'inglese)
+    import ai as _AI
+    _esito_v = {}
+    try:
+        risposta = GW.route_analisi_foto(img_bytes, _AI.istruzioni_analisi_foto(lang),
+                                         _AI.RICHIESTA_ANALISI_FOTO[lang], media_type=media_type,
+                                         modello=GW._MODEL_SONNET, esito=_esito_v)
+    except FotoNonValida as fe:
+        return _risposta_foto_non_valida(fe, lang, _non_conteggiata)
+    except Exception as e_v:
+        # Revisione interna #879 (P2-3): l'eccezione non si inghiotte. Il tipo va nel log e il titolare riceve
+        # l'avviso col suo codice (che l'utente legge nel messaggio): un difetto del percorso della foto non resta
+        # muto. Mai il testo dell'eccezione né la foto.
+        print(f"[VISION] analisi foto fallita: {type(e_v).__name__}", flush=True)
+        _esito_v = {"ai_non_disponibile": True,
+                    "rif_avviso": GW.avvisa_titolare(GW.AVVISO_FOTO_ERRORE_INTERNO,
+                                                     f"/v1/vision: eccezione {type(e_v).__name__}")}
+        risposta = None
+    if _esito_v.get("foto_rifiutata"):
+        # l'API ha rifiutato con 400 una foto già controllata: lo si dice così, non «servizio non disponibile»
+        _rif = _esito_v.get("rif_avviso") or ""
+        _msg, _rimb = _non_conteggiata(_FOTO_RIFIUTATA[lang] + (" " + _CODICE_RIF_FOTO[lang] + _rif if _rif else ""))
+        return jsonify({"errore": _msg, "codice": "foto_rifiutata", "rif": _rif, "foto_rimborsata": _rimb,
+                        "lang": lang}), 422
+    if GW.testo_senza_contenuto(risposta):
+        # errore onesto della chat (codice di riferimento; il dettaglio solo nel log protetto, senza la foto)
+        from routes.chat import messaggio_onesto_senza_risposta
+        _d = messaggio_onesto_senza_risposta(_esito_v, lang, "/v1/vision: nessuna analisi della foto")
+        _msg, _rimb = _non_conteggiata(_d["messaggio"])
+        return jsonify({"errore": _msg, "codice": _d["codice"], "rif": _d["rif"], "foto_rimborsata": _rimb,
+                        "lang": lang}), 503
+    return jsonify({"analisi": risposta, "lang": lang})
+
+
+# Revisione interna #879 (P2-6): limite giornaliero dell'Analisi foto per persona. DECISIONE DEL TITOLARE 29/12: 30
+# foto al giorno per abbonato (Sonnet fino a circa $0,02 a foto, stima della revisione interna: 30 × 0,02 = $0,60 al
+# giorno al massimo per persona). Finestra fissa di un giorno (24 h allineate a UTC): il contatore si azzera a
+# mezzanotte UTC (01:00 in Italia d'inverno). Chiave «foto:<id account>» in locale_limiti, cancellata con l'account
+# (cancellazione_account). Secondo giro: una foto senza analisi (non valida, fornitore che fallisce) si rimborsa.
+LIMITE_FOTO_AL_GIORNO = 30
+FINESTRA_FOTO_SECONDI = 86400
+CHIAVE_LIMITE_FOTO = "foto:"
+_SQL_CONSUMA_FOTO = """
+    INSERT INTO locale_limiti AS l (chiave, finestra, conteggio)
+    VALUES (%(k)s, to_timestamp(floor(extract(epoch FROM now()) / %(f)s) * %(f)s), 1)
+    ON CONFLICT (chiave, finestra) DO UPDATE SET conteggio = l.conteggio + 1
+        WHERE l.conteggio + 1 <= %(lim)s
+    RETURNING l.finestra"""
+_SQL_ATTESA_FOTO = "SELECT GREATEST(1, CEIL(%(f)s - mod(extract(epoch FROM now())::numeric, %(f)s)))::int"
+# rimborso: la STESSA finestra consumata (anche se nel frattempo è passata la mezzanotte UTC), mai sotto zero
+_SQL_RIMBORSA_FOTO = """
+    UPDATE locale_limiti SET conteggio = conteggio - 1
+     WHERE chiave = %(k)s AND finestra = %(fin)s AND conteggio > 0"""
+# Secondo giro (P2): «fra circa 1 ore / 1 hours / unas 1 horas» → singolare e plurale nelle tre lingue.
+_LIMITE_FOTO_SUPERATO = {
+    "it": "Hai usato le {n} analisi foto di oggi: il conteggio si azzera fra circa {fra}.",
+    "en": "You have used today's {n} photo analyses: the count resets in about {fra}.",
+    "es": "Has usado los {n} análisis de foto de hoy: el contador se reinicia en {fra}.",
+}
+_FRA_ORE = {"it": ("1 ora", "{ore} ore"), "en": ("1 hour", "{ore} hours"),
+            "es": ("aproximadamente 1 hora", "unas {ore} horas")}
+_LIMITE_FOTO_NON_VERIFICABILE = {
+    "it": "Non riesco a verificare il limite giornaliero delle foto: riprova fra poco.",
+    "en": "I can't check the daily photo limit right now: try again shortly.",
+    "es": "No puedo comprobar el límite diario de fotos: inténtalo de nuevo en un momento.",
+}
+_FOTO_RIFIUTATA = {
+    "it": "Non sono riuscito a leggere questa foto: riprova con un'altra foto in JPEG o PNG.",
+    "en": "I couldn't read this photo: try again with another photo in JPEG or PNG.",
+    "es": "No he podido leer esta foto: inténtalo con otra foto en JPEG o PNG.",
+}
+_FOTO_NON_CONTEGGIATA = {
+    "it": "Questa foto non è stata conteggiata nelle analisi di oggi.",
+    "en": "This photo was not counted in today's analyses.",
+    "es": "Esta foto no se ha contado en los análisis de hoy.",
+}
+_CODICE_RIF_FOTO = {"it": "Codice di riferimento: ", "en": "Reference code: ", "es": "Código de referencia: "}
+
+
+def messaggio_limite_foto(lang, attesa_secondi):
+    """Messaggio del 429 con le ore che mancano all'azzeramento, arrotondate per eccesso (almeno 1), al singolare
+    o al plurale."""
+    lang = lang if lang in _LIMITE_FOTO_SUPERATO else "it"
+    ore = max(1, -(-int(attesa_secondi or 0) // 3600))
+    uno, molti = _FRA_ORE[lang]
+    return _LIMITE_FOTO_SUPERATO[lang].format(n=LIMITE_FOTO_AL_GIORNO, fra=uno if ore == 1 else molti.format(ore=ore))
+
+
+def _risposta_foto_non_valida(fe, lang, non_conteggiata=None):
+    """Errore dell'UTENTE sulla foto (preparazione_foto.FotoNonValida): messaggio onesto nella sua lingua, niente
+    avviso al titolare, niente Sentry. 413 se il file o il corpo superano il peso massimo, 400 negli altri casi.
+    `non_conteggiata`: rimborso del limite giornaliero (se la foto era già stata contata)."""
+    msg, rimb = fe.messaggio(lang), False
+    if non_conteggiata is not None:
+        msg, rimb = non_conteggiata(msg)
+    # terzo giro (P1, tempo di CPU): decodifiche occupate oltre l'attesa massima → 503 (fe.stato), foto rimborsata
+    stato = getattr(fe, "stato", None) or (413 if fe.codice == "troppo_grande" and getattr(fe, "peso", False) else 400)
+    return jsonify({"errore": msg, "codice": "foto_" + fe.codice, "foto_rimborsata": rimb, "lang": lang}), stato
+
+
+def consuma_foto_del_giorno(cur, user_id):
+    """Un'unica istruzione atomica (UPSERT con il limite dentro, come routes.persone_locale._consuma): richieste
+    simultanee non superano il limite. (True, finestra consumata) se la foto è consentita (contatore +1; la finestra
+    serve al rimborso); (False, secondi che mancano alla fine della finestra) oltre il limite, contatore invariato."""
+    cur.execute(_SQL_CONSUMA_FOTO, {"k": CHIAVE_LIMITE_FOTO + str(int(user_id)), "f": FINESTRA_FOTO_SECONDI,
+                                    "lim": LIMITE_FOTO_AL_GIORNO})
+    riga = cur.fetchone()
+    if riga is not None:
+        return True, riga[0]
+    cur.execute(_SQL_ATTESA_FOTO, {"f": FINESTRA_FOTO_SECONDI})
+    return False, cur.fetchone()[0]
+
+
+def rimborsa_foto_del_giorno(user_id, finestra):
+    """Secondo giro della revisione interna #879 (decisione dello sviluppo coerente con quella già presa per la
+    chat, che rimborsa la quota quando non arriva nessuna risposta vera): una foto per cui NON è arrivata nessuna
+    analisi (foto non valida, fornitore che fallisce o rifiuta) esce dal conteggio della finestra in cui era stata
+    contata. Best-effort con la sua connessione: un rimborso fallito non rompe la risposta. True se il contatore è
+    sceso di uno."""
+    if not DATABASE_URL or finestra is None:
+        return False
+    conn_r = None
+    try:
+        conn_r = _get_conn()
+        cur_r = conn_r.cursor()
+        cur_r.execute(_SQL_RIMBORSA_FOTO, {"k": CHIAVE_LIMITE_FOTO + str(int(user_id)), "fin": finestra})
+        fatto = cur_r.rowcount == 1
+        conn_r.commit()
+        cur_r.close()
+        return fatto
+    except Exception as e_r:
+        print(f"[VISION] rimborso del limite foto non riuscito ({type(e_r).__name__})", flush=True)
+        try:
+            conn_r.rollback()
+        except Exception:
+            pass
+        return False
+    finally:
+        if conn_r is not None:
+            _release_conn(conn_r)
 
 @bp.route("/v1/composti/<ingrediente>")
 def composti_ingrediente(ingrediente):
@@ -2182,8 +2388,16 @@ def foto_analisi():
     """Pipeline foto → analisi scientifica.
     Riceve immagine multipart (campo 'immagine') o JSON con base64 (campo 'immagine_b64').
     Restituisce ingredienti riconosciuti, abbinamenti aromatici, fenomeni fisici, output AI.
-    Gate: FOTO SOLO PRO (feature riservata agli abbonati, costa OpenAI Vision)."""
+    Gate: FOTO SOLO PRO (feature riservata agli abbonati, costa OpenAI Vision).
+    Revisione interna #879, secondo giro (P1): corpo controllato dall'intestazione PRIMA di leggerlo, file letto al
+    massimo fino a MAX_BYTE_CARICATI (anche in base64); foto non valida = 400 onesto (P2: prima rispondeva 200)."""
     from flask import request as _rq, jsonify as _js
+    from preparazione_foto import FotoNonValida, MAX_BYTE_CARICATI, MAX_CORPO_UNA_FOTO, corpo_troppo_grande, \
+        leggi_file_limitato
+    _lang_q = request.args.get("lang", "it")
+    _lang_q = _lang_q if _lang_q in ("it", "en", "es") else "it"
+    if corpo_troppo_grande(MAX_CORPO_UNA_FOTO):
+        return _risposta_foto_non_valida(FotoNonValida("troppo_grande", peso=True), _lang_q)
     _ip = _rq.headers.get("X-Forwarded-For", _rq.remote_addr or "?").split(",")[0].strip()
     if not _check_rate_limit(_ip):
         return _js({"errore": "Troppe richieste. Attendi un momento."}), 429
@@ -2202,7 +2416,10 @@ def foto_analisi():
     media_type = "image/jpeg"
     if "immagine" in request.files:
         f = request.files["immagine"]
-        img_bytes = f.read()
+        try:
+            img_bytes = leggi_file_limitato(f)
+        except FotoNonValida as fe:
+            return _risposta_foto_non_valida(fe, _lang_q)
         media_type = f.content_type or "image/jpeg"
     elif request.is_json and request.json.get("immagine_b64"):
         import base64, binascii
@@ -2218,12 +2435,20 @@ def foto_analisi():
             img_bytes = base64.b64decode(raw_b64)
         except (binascii.Error, ValueError):
             return jsonify({"errore": "'immagine_b64' non è base64 valido"}), 400
+        if len(img_bytes) > MAX_BYTE_CARICATI:
+            return _risposta_foto_non_valida(FotoNonValida("troppo_grande", peso=True), _lang_q)
     if not img_bytes:
         return jsonify({"errore": "immagine mancante — invia 'immagine' (multipart) o 'immagine_b64' (base64)"}), 400
 
     try:
         from foto import analizza_foto
         risultato = analizza_foto(img_bytes, media_type=media_type, lang=lang)
+        # foto non valida (preparazione_foto, con LETTURA_FOTO_SCHEDE=claude): errore dell'UTENTE = 400 onesto,
+        # come dichiarato nella PR (prima usciva con 200)
+        if isinstance(risultato, dict) and str(risultato.get("codice") or "").startswith("foto_"):
+            # terzo giro: decodifiche occupate oltre l'attesa massima = 503 «riprova tra poco», non 400
+            from preparazione_foto import CODICE_OCCUPATO
+            return jsonify(risultato), (503 if risultato["codice"] == "foto_" + CODICE_OCCUPATO else 400)
         return jsonify(risultato)
     except Exception as e:
         import traceback
@@ -2309,6 +2534,15 @@ def riconosci_ingredienti():
     Costo contenuto: 1 chiamata Vision per foto (max 6)."""
     from flask import request as _rq, jsonify as _js
     from utils import ip_client
+    # Revisione interna #879, secondo giro: lingua della richiesta (prima i messaggi della foto erano sempre in
+    # italiano) e P1: corpo controllato dall'intestazione PRIMA di leggerlo (rotta pubblica), ogni file letto al
+    # massimo fino a MAX_BYTE_CARICATI, al massimo 6 file letti.
+    from preparazione_foto import FotoNonValida, MAX_BYTE_CARICATI, MAX_CORPO_PIU_FILE, corpo_troppo_grande, \
+        leggi_file_limitato
+    lang = request.args.get("lang", "it")
+    lang = lang if lang in ("it", "en", "es") else "it"
+    if corpo_troppo_grande(MAX_CORPO_PIU_FILE):
+        return _risposta_foto_non_valida(FotoNonValida("troppo_grande", peso=True), lang)
     _ip = ip_client()   # IP messo dall'edge, mai X-Forwarded-For a sinistra (revisore 19/12 notte)
     if not _check_rate_limit(_ip):
         return _js({"errore": "Troppe richieste. Attendi un momento."}), 429
@@ -2318,7 +2552,12 @@ def riconosci_ingredienti():
     if request.files:
         for key in request.files:
             for f in request.files.getlist(key):
-                imgs.append((f.read(), f.content_type or "image/jpeg"))
+                if len(imgs) >= 6:
+                    break
+                try:
+                    imgs.append((leggi_file_limitato(f), f.content_type or "image/jpeg"))
+                except FotoNonValida as fe:
+                    return _risposta_foto_non_valida(fe, lang)
     elif request.is_json and request.json.get("immagini_b64"):
         import binascii
         lista_b64 = request.json["immagini_b64"]
@@ -2336,6 +2575,10 @@ def riconosci_ingredienti():
                 imgs.append((base64.b64decode(raw), mt))
             except (binascii.Error, ValueError):
                 return jsonify({"errore": "'immagini_b64' contiene base64 non valido"}), 400
+            if len(imgs[-1][0]) > MAX_BYTE_CARICATI:
+                return _risposta_foto_non_valida(FotoNonValida("troppo_grande", peso=True), lang)
+        if request.json.get("lang") in ("it", "en", "es"):
+            lang = request.json["lang"]
     imgs = imgs[:6]
     if not imgs:
         return jsonify({"errore": "nessuna immagine — invia 'immagini' (multipart) o 'immagini_b64' (lista base64)"}), 400
@@ -2375,7 +2618,11 @@ def riconosci_ingredienti():
                 break
             try:
                 out = route_vision(img_bytes, prompt, media_type=mt, prima_del_ripiego=_consenti)
-            except Exception:
+            except Exception as e_rv:
+                # Revisione interna #879 (P1): con LETTURA_FOTO_SCHEDE=claude una foto non valida è un errore
+                # dell'UTENTE (preparazione_foto.FotoNonValida): 400 onesto, nessun registro errori né Sentry
+                if isinstance(e_rv, FotoNonValida):
+                    return _risposta_foto_non_valida(e_rv, lang)
                 if _lim["bloccato"]:
                     break      # il limitatore ha negato il ripiego: stop, analisi parziale
                 raise          # errore vero dei provider: come prima (errore_recuperabile)
@@ -6492,6 +6739,14 @@ def chat_multimodale():
     multipart/form-data: 'testo'(opz), 'audio'(file opz), 'foto'(1+ file opz), 'contesto'(json opz)."""
     from flask import request, jsonify
     import json
+    # Revisione interna #879, secondo giro (P1): corpo controllato dall'intestazione PRIMA di leggerlo; audio e foto
+    # letti al massimo fino ai loro tetti; una foto non valida = errore onesto (prima si scartava in silenzio).
+    from preparazione_foto import FotoNonValida, MAX_CORPO_PIU_FILE, corpo_troppo_grande, leggi_file_limitato
+    from werkzeug.exceptions import HTTPException
+    _lang_mm = request.args.get("lang", "it")
+    _lang_mm = _lang_mm if _lang_mm in ("it", "en", "es") else "it"
+    if corpo_troppo_grande(MAX_CORPO_PIU_FILE):
+        return _risposta_foto_non_valida(FotoNonValida("troppo_grande", peso=True), _lang_mm)
     try:
         testo = (request.form.get("testo","") or "").strip()
         contesto_raw = request.form.get("contesto","")
@@ -6509,9 +6764,12 @@ def chat_multimodale():
         import ai_gateway as GW
         # 1. AUDIO -> testo (Whisper)
         if "audio" in request.files:
+            af = request.files["audio"]
+            audio_mm = af.read(MAX_BYTE_AUDIO + 1)
+            if len(audio_mm) > MAX_BYTE_AUDIO:
+                return _risposta_audio_troppo_grande()
             try:
-                af = request.files["audio"]
-                trascr = GW.route_stt(af.read(), filename=af.filename or "audio.webm", language="it")
+                trascr = GW.route_stt(audio_mm, filename=af.filename or "audio.webm", language="it")
                 if trascr: pezzi.append(trascr.strip())
             except Exception:
                 pass
@@ -6524,8 +6782,10 @@ def chat_multimodale():
                 prompt_v = ("Elenca in modo conciso gli ingredienti/alimenti o i parametri visibili in questa "
                             "immagine. Se e' un'etichetta, gli ingredienti; se piatto/ingredienti, cosa sono. "
                             "Solo l'elenco, niente commenti.")
-                d = GW.route_vision(f.read(), prompt_v, media_type=f.content_type or "image/jpeg")
+                d = GW.route_vision(leggi_file_limitato(f), prompt_v, media_type=f.content_type or "image/jpeg")
                 if d: descrizioni.append(d.strip()); n_foto += 1
+            except FotoNonValida as fe:
+                return _risposta_foto_non_valida(fe, _lang_mm)
             except Exception:
                 pass
         if descrizioni:
@@ -6563,6 +6823,11 @@ def chat_multimodale():
             return jsonify({"errore": _d["codice"], **_d, "domanda_ricostruita": domanda,
                             "foto_lette": n_foto}), 503
         return jsonify({"risposta": risposta, "domanda_ricostruita": domanda, "foto_lette": n_foto})
+    except HTTPException:
+        # Terzo giro (P2-1 della verifica finale): un corpo chunked oltre MAX_CORPO_PIU_FILE si ferma durante la
+        # lettura di request.form/files con 413 (RequestEntityTooLarge): errore dell'UTENTE, va al gestore 413 di
+        # app.py (JSON nella lingua, come le altre 5 rotte), non al 500 con registro errori e Sentry.
+        raise
     except Exception as e:
         return jsonify({"errore":_testo_errore(e)}), 500
 

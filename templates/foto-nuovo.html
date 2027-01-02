@@ -40,6 +40,8 @@
   .foto-presa .fp-titolo{font-family:var(--display); font-weight:700; font-size:17px; color:var(--ink); margin-top:10px}
   .foto-presa .fp-nota{font-size:12.5px; color:var(--ink-soft); margin-top:6px}
   .foto-presa input[type=file]{position:absolute; width:1px; height:1px; opacity:0; pointer-events:none}
+  .fp-nascosto{position:absolute; width:1px; height:1px; opacity:0; pointer-events:none}
+  .fp-galleria{margin-top:10px}
 
   /* anteprime */
   .foto-thumbs{display:flex; flex-wrap:wrap; gap:10px; margin-top:14px}
@@ -118,10 +120,16 @@
   <div id="fase-presa">
     <label class="foto-presa" id="fp-label">
       <span class="fp-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
-      <span class="fp-titolo" data-i18n="presa_title">Scatta o scegli le foto</span>
+      <span class="fp-titolo" data-i18n="presa_title">Scatta le foto</span>
       <span class="fp-nota" data-i18n="presa_nota">Frutta, verdura, bottiglie, erbe… ciò che hai davanti</span>
-      <input type="file" id="fp-input" accept="image/*" capture="environment" multiple>
+      <input type="file" id="fp-input" accept="image/jpeg,image/png,image/webp" capture="environment" multiple>
     </label>
+    <!-- Revisione interna #879, quinto giro (P1-2): «Scatta» (sopra, capture: la fotocamera, lo scatto arriva in JPEG
+         anche da iPhone) e «Dalla galleria» (foto già fatte; con capture su iPhone la galleria non si apriva).
+         accept con JPEG per primo: Safari converte l'HEIC in JPEG. -->
+    <label class="btn btn--ghost btn--block fp-galleria" for="fp-galleria" data-i18n="presa_galleria">Dalla galleria</label>
+    <input type="file" id="fp-galleria" class="fp-nascosto" accept="image/jpeg,image/png,image/webp" multiple>
+    <div class="foto-msg" id="fp-msg" role="status" aria-live="polite" hidden></div>
 
     <div class="foto-thumbs" id="fp-thumbs" hidden></div>
     <div class="foto-contatore" id="fp-contatore" hidden></div>
@@ -170,7 +178,8 @@ window.I18N_DICT = {
   sub:          {it:"Scatta o carica fino a 6 foto degli ingredienti. Matter li riconosce e ti porta nel laboratorio di ognuno. Il riconoscimento è gratuito.",
                  en:"Take or upload up to 6 photos of your ingredients. Matter recognises them and takes you to each one's lab. Recognition is free.",
                  es:"Haz o sube hasta 6 fotos de los ingredientes. Matter los reconoce y te lleva al laboratorio de cada uno. El reconocimiento es gratis."},
-  presa_title:  {it:"Scatta o scegli le foto", en:"Take or choose photos", es:"Haz o elige las fotos"},
+  presa_title:  {it:"Scatta le foto", en:"Take photos", es:"Haz las fotos"},
+  presa_galleria: {it:"Dalla galleria", en:"From gallery", es:"De la galería"},
   presa_nota:   {it:"Frutta, verdura, bottiglie, erbe… ciò che hai davanti", en:"Fruit, vegetables, bottles, herbs… whatever's in front of you", es:"Fruta, verdura, botellas, hierbas… lo que tengas delante"},
   btn_analizza: {it:"Riconosci gli ingredienti", en:"Recognise the ingredients", es:"Reconoce los ingredientes"},
   load_txt:     {it:"Sto guardando le foto…", en:"Looking at your photos…", es:"Estoy mirando las fotos…"},
@@ -181,6 +190,7 @@ window.I18N_DICT = {
 };
 </script>
 <script src="/static/i18n-nuovo.js?v=2"></script>
+<script src="/static/foto-formato.js?v=1"></script>
 
 <script>
 "use strict";
@@ -224,14 +234,24 @@ window.I18N_DICT = {
     if(ci){ contatore.textContent = files.length + _L({it:' di ',en:' of ',es:' de '}) + MAX + _L({it:' foto',en:' photos',es:' fotos'}); }
   }
 
-  input.addEventListener('change', function(){
-    var scelti = Array.prototype.slice.call(input.files || []);
+  // «Scatta» (fp-input) e «Dalla galleria» (fp-galleria): stesso percorso. Quinto giro #879 (P1-2): un HEIC (scelto
+  // con File) non entra e si spiega perché, prima di inviare.
+  var fpMsg = document.getElementById('fp-msg');
+  function scegli(inp){
+    var scelti = Array.prototype.slice.call(inp.files || []);
+    var heic = window.FotoFormato ? window.FotoFormato.qualcunoHeic(scelti) : false;
+    fpMsg.hidden = !heic;
+    if(heic){ fpMsg.textContent = window.FotoFormato.messaggioHeic(window._lang || 'it'); }
     scelti.forEach(function(f){
+      if(window.FotoFormato && window.FotoFormato.eHeic(f)) return;
       if(files.length < MAX && f && /^image\//.test(f.type||'')) files.push(f);
     });
-    input.value = '';   // permette di riscegliere lo stesso file
+    inp.value = '';   // permette di riscegliere lo stesso file
     renderThumbs();
-  });
+  }
+  input.addEventListener('change', function(){ scegli(input); });
+  var galleria = document.getElementById('fp-galleria');
+  if(galleria) galleria.addEventListener('change', function(){ scegli(galleria); });
 
   function toB64(f){
     return new Promise(function(res, rej){

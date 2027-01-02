@@ -13,8 +13,11 @@ Route disponibili:
   route_quality()     → Sonnet → Haiku (generazioni con JSON affidabile)
   route_embeddings()  → OpenAI text-embedding-3-small (ricerca semantica: non scrive testo per l'utente)
   route_stt()         → OpenAI Whisper (trascrizione della voce: non scrive testo per l'utente)
-  route_vision()      → OpenAI Vision gpt-4o-mini (lettura foto delle schede: DA SPOSTARE su Claude dopo un
-                        collaudo con foto vere, passo separato), ripiego Claude Haiku
+  route_analisi_foto() → Claude: Sonnet (Pro) → Haiku → None con avviso al titolare («Analisi foto» mostrata
+                        all'utente in chat e in Causa, /v1/vision). Mai GPT.
+  route_vision()      → lettura delle foto delle SCHEDE (dati estratti, mai mostrati come testo libero): OpenAI
+                        Vision gpt-4o-mini con ripiego Claude Haiku, come oggi; con LETTURA_FOTO_SCHEDE=claude
+                        Claude Haiku → Sonnet (da accendere dopo il collaudo con foto vere)
   route_moderation()  → OpenAI Moderation (filtra contenuti: non scrive testo per l'utente)
 
 DECISIONE DEL TITOLARE (29/12 14:40): nessun testo mostrato all'utente viene da GPT o da altri fornitori non
@@ -63,15 +66,37 @@ _COSTS = {
 }
 
 
+# Revisione interna #879 (P2-2): prezzo dei token della cache dei prompt (documentazione Anthropic «Prompt caching»
+# e listino: la SCRITTURA in cache con durata di 5 minuti, quella del cache_control «ephemeral» che usiamo, costa
+# 1,25 volte il prezzo d'ingresso; la LETTURA dalla cache 0,1 volte). Prima i token di cache si contavano a prezzo
+# pieno nel collaudo («stima per eccesso»: falsa per la scrittura, che costa di più) e non si contavano affatto in
+# ai_usage_log.
+MOLTIPLICATORE_CACHE_SCRITTURA = 1.25
+MOLTIPLICATORE_CACHE_LETTURA = 0.10
+METODO_COSTO = ("token in ingresso non in cache × prezzo d'ingresso + token scritti in cache × 1,25 × prezzo "
+                "d'ingresso + token letti dalla cache × 0,1 × prezzo d'ingresso + token in uscita × prezzo d'uscita "
+                "(campi usage dell'API: input_tokens, cache_creation_input_tokens, cache_read_input_tokens, "
+                "output_tokens; moltiplicatori della cache dalla documentazione Anthropic, scrittura a 5 minuti)")
+
+
+def costo_usd(prezzi, tokens_in=0, tokens_out=0, cache_scritti=0, cache_letti=0):
+    """Costo stimato in dollari col METODO_COSTO. `prezzi` = {"in", "out"} in $ per milione; `tokens_in` sono i
+    token d'ingresso NON in cache (input_tokens dell'API)."""
+    p_in, p_out = float(prezzi.get("in", 0)), float(prezzi.get("out", 0))
+    return (int(tokens_in or 0) * p_in + int(cache_scritti or 0) * p_in * MOLTIPLICATORE_CACHE_SCRITTURA
+            + int(cache_letti or 0) * p_in * MOLTIPLICATORE_CACHE_LETTURA + int(tokens_out or 0) * p_out) / 1_000_000
+
+
 # ── Log centralizzato ────────────────────────────────────────────────────────
-def _log(provider, model, route, latency_ms, tokens_in=0, tokens_out=0, error=None):
+def _log(provider, model, route, latency_ms, tokens_in=0, tokens_out=0, error=None, cache_scritti=0, cache_letti=0):
     cost = _COSTS.get(model, {"in":0,"out":0})
-    cost_usd = (tokens_in * cost["in"] + tokens_out * cost["out"]) / 1_000_000
+    cost_usd = costo_usd(cost, tokens_in, tokens_out, cache_scritti, cache_letti)
     status = "ERROR" if error else "OK"
     print(
         f"[GW] {status} provider={provider} model={model} route={route} "
         f"lat={latency_ms:.0f}ms tok_in={tokens_in} tok_out={tokens_out} "
-        f"cost=${cost_usd:.6f}" + (f" err={error}" if error else ""),
+        + (f"cache_w={cache_scritti} cache_r={cache_letti} " if (cache_scritti or cache_letti) else "")
+        + f"cost=${cost_usd:.6f}" + (f" err={error}" if error else ""),
         flush=True
     )
     # Scrittura in tabella ai_usage_log per il pannello costi.
@@ -139,6 +164,15 @@ def _log_db(provider, model, route, latency_ms, tokens_in, tokens_out, cost_usd,
 #   (campo «avvisi_titolare»).
 AVVISO_MODELLI_NON_RAGGIUNGIBILI = "chat_modelli_non_raggiungibili"   # tutti i tentativi: rete, timeout, 5xx
 AVVISO_SENZA_RISPOSTA = "chat_senza_risposta"                         # almeno un modello ha risposto senza testo
+# PR chat-seguito-877: l'«Analisi foto» (/v1/vision) passa su Claude con lo stesso ordine e lo stesso avviso
+AVVISO_FOTO_NON_RAGGIUNGIBILE = "foto_modelli_non_raggiungibili"
+AVVISO_FOTO_SENZA_RISPOSTA = "foto_senza_risposta"
+# Revisione interna #879 (P1): una foto già controllata e preparata (preparazione_foto) che l'API rifiuta con 400 su
+# tutti e due i modelli non è un errore dell'utente riconosciuto né un servizio giù: avviso col suo codice (la
+# preparazione ha lasciato passare qualcosa) e all'utente «non sono riuscito a leggere questa foto», mai «servizio
+# non disponibile». Errore inatteso nel percorso della foto (un difetto del codice): avviso col suo codice.
+AVVISO_FOTO_RIFIUTATA = "foto_rifiutata_dal_fornitore"
+AVVISO_FOTO_ERRORE_INTERNO = "foto_errore_interno"
 ROUTE_AVVISO = "avviso:"
 
 
@@ -158,6 +192,11 @@ def avvisa_titolare(codice, dettaglio=""):
 
 # Orologio della chat (monotono). Un solo punto, così i test del limite dei 100 s lo possono sostituire.
 _orologio = time.monotonic
+
+
+def _adesso():
+    """Il valore di _orologio al momento della chiamata (i test lo sostituiscono sul modulo)."""
+    return _orologio()
 
 
 # ── Sanitize output ──────────────────────────────────────────────────────────
@@ -319,7 +358,7 @@ def giro_trattenuto(eventi, stato, soglia=CARATTERI_PRIMA_DI_MOSTRARE):
 # Catena UNICA per pagina, orchestratore, /chiedi e collaudo: (1) continuazione normale; (2) stessi messaggi
 # più ISTRUZIONE_CONTINUAZIONE come ultimo messaggio utente, senza strumenti; (3) la stessa richiesta all'ALTRO
 # modello Anthropic già collaudato (Haiku ↔ Sonnet). Mai GPT né altri fornitori. Un tentativo nuovo parte solo
-# entro TEMPO_MASSIMO_NUOVO_TENTATIVO secondi dall'inizio della continuazione (sotto il timeout di 120 s dei
+# entro TEMPO_MASSIMO_NUOVO_TENTATIVO secondi dall'inizio del primo giro (PR chat-seguito-877; sotto il timeout di 120 s dei
 # worker per il silenzio: la pagina riceve uno stato prima di ogni tentativo). Solo se falliscono tutti, chi
 # chiama manda l'errore onesto (calcola) o la riga onesta sotto il risultato (file, carta, food cost).
 ISTRUZIONE_CONTINUAZIONE = {
@@ -346,8 +385,48 @@ PASSI_PRIMO_GIRO = ("primo", "altro_modello")
 # Caso peggiore di chiamate al modello per UNA domanda della chat (stream, /chiedi, orchestratore, collaudo
 # esteso): 2 nel primo giro (modello del piano + altro modello) + 3 nella continuazione dopo uno strumento
 # (continuazione, istruzione esplicita, altro modello) = 5. Un tentativo nuovo della continuazione parte solo
-# entro TEMPO_MASSIMO_NUOVO_TENTATIVO secondi dal suo inizio.
+# entro TEMPO_MASSIMO_NUOVO_TENTATIVO secondi dall'inizio del primo giro (sotto).
 CHIAMATE_MASSIME_PER_DOMANDA = len(PASSI_PRIMO_GIRO) + len(PASSI_CONTINUAZIONE)
+# PR chat-seguito-877 (P2-7 della verifica finale #877, tempo totale non coperto): UN orologio per domanda. I
+# TEMPO_MASSIMO_NUOVO_TENTATIVO secondi contano dall'inizio del PRIMO giro (prima: dall'inizio della continuazione,
+# con il primo giro fuori dal conto) e valgono per OGNI tentativo nuovo: l'altro modello del primo giro e ogni passo
+# della continuazione. L'estrazione dei termini-chiave, prima del primo giro, ha un tetto suo
+# (TEMPO_MASSIMO_ESTRAZIONE: route_fast con tempo_totale; prima fino a 2 × 45 s fuori da ogni conto). Caso peggiore
+# DICHIARATO (TEMPO_TOTALE_DICHIARATO): estrazione + finestra dei tentativi nuovi + durata dell'ultimo tentativo
+# partito dentro la finestra, che ha il suo timeout: /chiedi 45 s per chiamata (TIMEOUT_CHIAMATA); stream 90 s di
+# SILENZIO della connessione (TIMEOUT_STREAM_SILENZIO: mentre il testo scorre l'utente lo vede, e una risposta lunga
+# che scorre non si taglia). Una pagina che dichiara un'attesa sua (Causa, 40 s) usa route_fast(tempo_totale).
+TEMPO_MASSIMO_ESTRAZIONE = 20
+TIMEOUT_CHIAMATA = 45
+TIMEOUT_STREAM_SILENZIO = 90
+# Revisione interna #879 (P2-5, DECISIONE DEL TITOLARE 29/12): con l'orologio unico un primo
+# giro oltre i 100 s (Sonnet in timeout e poi Haiku, o un giro lento) lasciava la continuazione dopo uno strumento
+# SENZA nessun nuovo tentativo: una continuazione vuota chiudeva subito con l'errore onesto, anche col risultato
+# dello strumento già pronto. Ora la continuazione ha SEMPRE almeno un nuovo tentativo (il secondo della sua catena)
+# se parte entro TETTO_RIPROVA_CONTINUAZIONE secondi dall'inizio del primo giro; gli altri tentativi nuovi restano
+# entro i TEMPO_MASSIMO_NUOVO_TENTATIVO secondi. Il tetto massimo totale DICHIARATO cresce di conseguenza:
+# estrazione + tetto della riprova + durata dell'ultimo tentativo (/chiedi 20 + 150 + 45 = 215 s; stream 20 + 150 +
+# 90 = 260 s, dove 90 s è il silenzio della connessione; nello stream la pagina riceve un evento almeno ogni
+# KEEPALIVE_STREAM secondi, quindi il suo timer di silenzio non scatta mentre lo stream è vivo).
+TETTO_RIPROVA_CONTINUAZIONE = 150
+TEMPO_TOTALE_DICHIARATO = {
+    "chiedi": TEMPO_MASSIMO_ESTRAZIONE + TETTO_RIPROVA_CONTINUAZIONE + TIMEOUT_CHIAMATA,           # 215 s
+    "stream": TEMPO_MASSIMO_ESTRAZIONE + TETTO_RIPROVA_CONTINUAZIONE + TIMEOUT_STREAM_SILENZIO,    # 260 s
+}
+# Revisione interna #879 (P2-5): mentre aspetta il modello, lo stream manda un evento {"tipo": "attesa"} almeno ogni
+# KEEPALIVE_STREAM secondi (routes.chat): la pagina, che ripiega dopo 75 s di silenzio, non scatta mai a stream vivo.
+KEEPALIVE_STREAM = 15
+
+
+def nuovo_tentativo_consentito(trascorso, fatti, continuazione=False, tempo_massimo=None):
+    """True se può partire un tentativo NUOVO dopo `fatti` tentativi, a `trascorso` secondi dall'inizio del primo
+    giro (orologio unico). Primo giro e tentativi successivi: entro `tempo_massimo` (TEMPO_MASSIMO_NUOVO_TENTATIVO).
+    Continuazione dopo uno strumento: il PRIMO nuovo tentativo (fatti == 1) ha il tetto TETTO_RIPROVA_CONTINUAZIONE
+    (revisione interna #879, P2-5)."""
+    limite = TEMPO_MASSIMO_NUOVO_TENTATIVO if tempo_massimo is None else tempo_massimo
+    if trascorso < limite:
+        return True
+    return bool(continuazione and fatti == 1 and trascorso < max(limite, TETTO_RIPROVA_CONTINUAZIONE))
 
 
 def aperture_primo_giro(apri, modello):
@@ -398,14 +477,16 @@ def aperture_continuazione(apri, modello, messages2, lingua="it"):
 
 
 def giro_mai_vuoto(apri_giro, stato, tentativi=2, soglia=CARATTERI_PRIMA_DI_MOSTRARE, aperture=None,
-                   riprova_su_eccezione=False, tempo_massimo=None, orologio=time.monotonic):
+                   riprova_su_eccezione=False, tempo_massimo=None, orologio=None, inizio=None, continuazione=False):
     """Funzione UNICA per ogni giro della chat in streaming (primo giro e continuazione dopo uno
     strumento). `apri_giro()` apre una nuova chiamata al modello e ne restituisce gli eventi. Si ripete
     finché arriva testo vero o uno strumento, al massimo `tentativi` volte (2 = un secondo tentativo).
     `aperture`: in alternativa, [(passo, apri_giro)] un'apertura diversa per tentativo (la continuazione:
     aperture_continuazione). `riprova_su_eccezione`: un tentativo che solleva (rete, timeout, 5xx) senza
     testo mostrato passa al successivo (tutti Anthropic). `tempo_massimo`: secondi dall'inizio oltre i quali
-    non parte un tentativo nuovo.
+    non parte un tentativo nuovo. `inizio`: l'istante (sullo stesso orologio) da cui contano: chi chiama passa
+    l'inizio del PRIMO giro, così primo giro e continuazione hanno un solo orologio per domanda (PR
+    chat-seguito-877). None = l'inizio di questo giro. `orologio`: None = ai_gateway._orologio.
     Fra un tentativo e l'altro restituisce {"tipo": "riprova", "tentativo": n} (chi chiama lo inoltra come
     stato alla pagina). Dopo un giro senza contenuto, un tentativo che solleva un'eccezione non esce:
     stato["errore"] (P1 della #877: mai un altro fornitore).
@@ -420,7 +501,9 @@ def giro_mai_vuoto(apri_giro, stato, tentativi=2, soglia=CARATTERI_PRIMA_DI_MOST
     stato["tool"] = False
     stato["errore"] = None
     stato["mostrato"] = False
-    inizio = orologio()
+    stato["rif_avviso"] = None
+    orologio = orologio or _adesso
+    inizio = orologio() if inizio is None else inizio
     n = 0
     for n, (passo, apri) in enumerate(aperture, start=1):
         stato["passi"].append(passo)
@@ -445,7 +528,8 @@ def giro_mai_vuoto(apri_giro, stato, tentativi=2, soglia=CARATTERI_PRIMA_DI_MOST
             if stato["mostrato"] or stato["tool"]:
                 break
         if n < len(aperture):
-            if tempo_massimo is not None and orologio() - inizio >= tempo_massimo:
+            if tempo_massimo is not None and not nuovo_tentativo_consentito(
+                    orologio() - inizio, n, continuazione=continuazione, tempo_massimo=tempo_massimo):
                 print(f"[CHAT] tempo massimo della continuazione superato: niente tentativo {n + 1}", flush=True)
                 break
             print(f"[CHAT] giro senza contenuto (stop_reason={stato['stop']}): tentativo {n + 1}", flush=True)
@@ -461,9 +545,12 @@ def giro_mai_vuoto(apri_giro, stato, tentativi=2, soglia=CARATTERI_PRIMA_DI_MOST
     stato["tutti_errori"] = bool(stato["vuoto"] and stato["stop_reasons"]
                                  and all(str(x).startswith("errore:") for x in stato["stop_reasons"]))
     if stato["vuoto"]:
-        avvisa_titolare(AVVISO_MODELLI_NON_RAGGIUNGIBILI if stato["tutti_errori"] else AVVISO_SENZA_RISPOSTA,
-                        "giro della chat in streaming senza testo: passi=" + "/".join(stato["passi"])
-                        + " stop_reason=" + "/".join(str(x) for x in stato["stop_reasons"]))
+        # PR chat-seguito-877 (P2-6 della verifica finale #877): l'avviso è l'UNICO evento Sentry dell'episodio; chi
+        # chiama (routes.chat._fine_giro_chat) usa il suo codice di riferimento e scrive solo una riga di log
+        stato["rif_avviso"] = avvisa_titolare(
+            AVVISO_MODELLI_NON_RAGGIUNGIBILI if stato["tutti_errori"] else AVVISO_SENZA_RISPOSTA,
+            "giro della chat in streaming senza testo: passi=" + "/".join(stato["passi"])
+            + " stop_reason=" + "/".join(str(x) for x in stato["stop_reasons"]))
 
 
 def _sanitize(text):
@@ -521,12 +608,14 @@ def _anthropic_call(model, messages, max_tokens=800, temperature=0, tools=None, 
         data = json.loads(r.read().decode("utf-8"))
     latency = (time.time() - t0) * 1000
 
-    usage = data.get("usage", {})
+    usage = data.get("usage", {}) or {}
     _log(
         "anthropic", model, "call",
         latency,
         tokens_in=usage.get("input_tokens", 0),
-        tokens_out=usage.get("output_tokens", 0)
+        tokens_out=usage.get("output_tokens", 0),
+        cache_scritti=usage.get("cache_creation_input_tokens") or 0,
+        cache_letti=usage.get("cache_read_input_tokens") or 0,
     )
     return data, latency
 
@@ -571,6 +660,7 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
     # accumulatori per i blocchi tool_use (input arriva a pezzi JSON)
     _tool_acc = {}
     _tin = 0; _tout = 0; _t0 = time.time()   # per il log spesa (lo stream prima non loggava)
+    _cw = 0; _cr = 0                          # token di cache (revisione interna #879, P2-2)
     try:
         _stream_ctx = urllib.request.urlopen(req, timeout=90)
     except urllib.error.HTTPError as _he:
@@ -603,6 +693,8 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
                         _u = ev.get("message", {}).get("usage", {}) or {}
                         _tin = int(_u.get("input_tokens", 0) or 0)
                         _tout = int(_u.get("output_tokens", 0) or 0)
+                        _cw = int(_u.get("cache_creation_input_tokens", 0) or 0)
+                        _cr = int(_u.get("cache_read_input_tokens", 0) or 0)
                     except Exception:
                         pass
                 elif etype == "content_block_start":
@@ -648,7 +740,7 @@ def _anthropic_stream(model, messages, max_tokens=1500, temperature=0, tools=Non
         # era invisibile al pannello/costi. Logghiamo sempre, anche su stop anticipato del consumer.
         try:
             _log("anthropic", model, "chiedi_stream", (time.time() - _t0) * 1000.0,
-                 tokens_in=_tin, tokens_out=_tout)
+                 tokens_in=_tin, tokens_out=_tout, cache_scritti=_cw, cache_letti=_cr)
         except Exception:
             pass
 
@@ -904,7 +996,13 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
     _mod = modello or _MODEL_SONNET
     _modelli_primo = [_mod, altro_modello_collaudato(_mod)] if ripiego else [_mod]
     _stop_primo = []
-    for _m in _modelli_primo:
+    # PR chat-seguito-877: un solo orologio per domanda (TEMPO_TOTALE_DICHIARATO), dall'inizio del primo giro
+    _inizio = _orologio()
+    for _i, _m in enumerate(_modelli_primo):
+        if _i and _orologio() - _inizio >= TEMPO_MASSIMO_NUOVO_TENTATIVO:
+            print(f"[GW] primo giro: tempo massimo superato, niente {_m}", flush=True)
+            _stop_primo.append("errore:TempoMassimo")
+            break
         _registra_modello(_m)
         try:
             data, _ = _anthropic_call(_m, messages, max_tokens=1500, temperature=0, tools=tools,
@@ -924,7 +1022,7 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
         usi = [b for b in data.get("content", []) if b.get("type") == "tool_use"]
         if usi:
             return _continuazione_route_chat(Motore, data, usi, messages, _m, _system_cache, lingua, esito,
-                                             _registra_modello)
+                                             _registra_modello, inizio=_inizio)
         out = "".join(testo)
         if out and not testo_senza_contenuto(out):
             return _sanitize(out)
@@ -934,17 +1032,21 @@ def route_chat(prompt, tools=None, history=None, modello=None, sistema=None, esi
     tutti_errori = all(str(x).startswith("errore:") for x in _stop_primo)
     if isinstance(esito, dict):
         esito["ai_non_disponibile" if tutti_errori else "senza_contenuto"] = True
-    avvisa_titolare(AVVISO_MODELLI_NON_RAGGIUNGIBILI if tutti_errori else AVVISO_SENZA_RISPOSTA,
-                    "route_chat primo giro senza testo: modelli=" + "/".join(_modelli_primo)
-                    + " stop_reason=" + "/".join(str(x) for x in _stop_primo))
+    # l'avviso NON contiene mai il testo della domanda né del prompt: solo modelli e stop_reason
+    _rif = avvisa_titolare(AVVISO_MODELLI_NON_RAGGIUNGIBILI if tutti_errori else AVVISO_SENZA_RISPOSTA,
+                           "route_chat primo giro senza testo: modelli=" + "/".join(_modelli_primo)
+                           + " stop_reason=" + "/".join(str(x) for x in _stop_primo))
+    if isinstance(esito, dict):
+        esito["rif_avviso"] = _rif
     return None
 
 
-def _continuazione_route_chat(Motore, data, usi, messages, modello, system, lingua, esito, registra_modello):
+def _continuazione_route_chat(Motore, data, usi, messages, modello, system, lingua, esito, registra_modello,
+                              inizio=None):
     """Esegue gli strumenti chiesti nel primo giro di route_chat e fa la continuazione con la catena unica
     (come lo stream, aperture_continuazione): continuazione normale, poi con l'istruzione esplicita, poi l'altro
     modello Anthropic collaudato. Un tentativo nuovo parte solo entro TEMPO_MASSIMO_NUOVO_TENTATIVO secondi
-    dall'inizio della continuazione (_orologio). Un errore dello strumento o della rete non porta MAI a un altro
+    da `inizio` (l'inizio del primo giro di route_chat; None = l'inizio della continuazione) (_orologio). Un errore dello strumento o della rete non porta MAI a un altro
     fornitore: None con esito["senza_contenuto"] (chi chiama dà l'errore onesto)."""
     if isinstance(esito, dict):
         esito["continuazione"] = True
@@ -970,11 +1072,11 @@ def _continuazione_route_chat(Motore, data, usi, messages, modello, system, ling
     # esito["stop_continuazione"]: gli stop_reason; esito["modelli_effettivi"]: i modelli chiamati.
     out = ""
     _stop = []
-    _inizio = _orologio()
+    _inizio = _orologio() if inizio is None else inizio
     _m_istr = messaggi_con_istruzione(messages2, lingua)
     _passi = [(modello, messages2), (modello, _m_istr), (altro_modello_collaudato(modello), _m_istr)]
     for _n, (_m, _msgs) in enumerate(_passi):
-        if _n and _orologio() - _inizio >= TEMPO_MASSIMO_NUOVO_TENTATIVO:
+        if _n and not nuovo_tentativo_consentito(_orologio() - _inizio, _n, continuazione=True):
             print(f"[GW] continuazione: tempo massimo superato, niente tentativo {_n + 1}", flush=True)
             break
         registra_modello(_m)
@@ -998,10 +1100,12 @@ def _continuazione_route_chat(Motore, data, usi, messages, modello, system, ling
     print(f"[GW] {modello}: continuazione senza contenuto, nessun altro fornitore", flush=True)
     if isinstance(esito, dict):
         esito["senza_contenuto"] = True
-    avvisa_titolare(AVVISO_MODELLI_NON_RAGGIUNGIBILI if _stop and all(str(x).startswith("errore:") for x in _stop)
-                    else AVVISO_SENZA_RISPOSTA,
-                    f"route_chat: continuazione dopo lo strumento senza testo, modello={modello}, "
-                    f"stop_reason={'/'.join(str(x) for x in _stop)}")
+    _rif = avvisa_titolare(AVVISO_MODELLI_NON_RAGGIUNGIBILI if _stop and all(str(x).startswith("errore:") for x in _stop)
+                           else AVVISO_SENZA_RISPOSTA,
+                           f"route_chat: continuazione dopo lo strumento senza testo, modello={modello}, "
+                           f"stop_reason={'/'.join(str(x) for x in _stop)}")
+    if isinstance(esito, dict):
+        esito["rif_avviso"] = _rif
     return None
 
 
@@ -1141,11 +1245,121 @@ def route_stt(audio_bytes, filename="audio.webm", language="it"):
     return data.get("text", "")
 
 
+# ── Lettura delle foto delle SCHEDE (dati estratti) e «Analisi foto» per l'utente ──────────────────────────────
+# PR chat-seguito-877 (P2-1 della verifica finale #877; decisione del titolare: GPT fuori da tutto ciò che parla
+# all'utente). Due usi diversi delle foto:
+# 1. route_analisi_foto: l'«Analisi foto» di chat e Causa (/v1/vision, solo Pro) è TESTO LIBERO mostrato
+#    all'utente così com'è. Era gpt-4o-mini: ora solo Claude, con l'immagine come blocco «image» dell'API
+#    Anthropic, nell'ordine della chat (Sonnet per il Pro → Haiku → None con avviso al titolare; chi chiama dà
+#    l'errore onesto col codice) e con le stesse regole di sicurezza della chat (ai.istruzioni_analisi_foto).
+# 2. route_vision: la lettura delle schede, dei riconoscimenti e della multimodale estrae DATI (JSON o un
+#    elenco) che il codice usa o passa a Claude: non è testo mostrato all'utente. Resta su OpenAI per ora,
+#    DICHIARATA; con la variabile d'ambiente LETTURA_FOTO_SCHEDE=claude passa a Claude (Haiku → Sonnet) senza
+#    toccare il codice, dopo il collaudo con foto vere. Default: openai (comportamento di oggi).
+LETTURA_FOTO_SCHEDE_VARIABILE = "LETTURA_FOTO_SCHEDE"
+LETTURA_FOTO_SCHEDE_DEFAULT = "openai"
+_MEDIA_IMMAGINE_ANTHROPIC = ("image/jpeg", "image/png", "image/gif", "image/webp")
+
+
+def fornitore_lettura_schede():
+    """«openai» (default, come oggi) o «claude», dalla variabile LETTURA_FOTO_SCHEDE (letta a ogni chiamata)."""
+    v = (os.environ.get(LETTURA_FOTO_SCHEDE_VARIABILE) or LETTURA_FOTO_SCHEDE_DEFAULT).strip().lower()
+    return "claude" if v in ("claude", "anthropic") else "openai"
+
+
+def _blocco_immagine(image_bytes, media_type):
+    """Il blocco «image» dell'API Anthropic (base64). Anthropic accetta jpeg, png, gif e webp: il resto vale jpeg."""
+    import base64
+    mt = media_type if media_type in _MEDIA_IMMAGINE_ANTHROPIC else "image/jpeg"
+    return {"type": "image", "source": {"type": "base64", "media_type": mt,
+                                        "data": base64.b64encode(image_bytes).decode("utf-8")}}
+
+
+def route_analisi_foto(image_bytes, istruzioni, richiesta, media_type="image/jpeg", modello=None, esito=None):
+    """«Analisi foto» mostrata all'utente (chat e Causa, /v1/vision): SOLO Claude, mai GPT.
+    Ordine della chat: `modello` (il Pro → Sonnet; None = Sonnet) → l'altro modello collaudato (Haiku ↔ Sonnet),
+    sia per un errore (rete, timeout, 5xx) sia per una risposta senza contenuto (rifiuto, vuota, solo marcatori)
+    → None, con l'avviso al titolare già registrato (senza la foto né il testo: solo modelli e stop_reason).
+    `istruzioni`: testo di sistema (ai.istruzioni_analisi_foto, con le regole di sicurezza della chat).
+    `richiesta`: il testo che accompagna l'immagine nel messaggio dell'utente.
+    `esito`: dizionario facoltativo: «modelli_effettivi», «senza_contenuto» o «ai_non_disponibile», «rif_avviso».
+    Ritorna il testo (sanitizzato, senza marcatori) o None.
+    Revisione interna #879 (P1): la foto passa prima da preparazione_foto.prepara_foto (tipo dai byte, orientamento,
+    lato lungo, peso): una foto non valida solleva FotoNonValida PRIMA di ogni chiamata (errore dell'utente: niente
+    avviso). Se l'API rifiuta la foto con 400 su tutti e due i modelli: esito["foto_rifiutata"] e avviso
+    AVVISO_FOTO_RIFIUTATA (all'utente «non sono riuscito a leggere questa foto», non «servizio non disponibile»)."""
+    from preparazione_foto import prepara_foto
+    image_bytes, media_type = prepara_foto(image_bytes)
+    contenuto = [_blocco_immagine(image_bytes, media_type), {"type": "text", "text": richiesta}]
+    primo = modello or _MODEL_SONNET
+    stop = []
+    for m in (primo, altro_modello_collaudato(primo)):
+        if isinstance(esito, dict):
+            esito.setdefault("modelli_effettivi", []).append(m)
+        try:
+            data, _ = _anthropic_call(m, [{"role": "user", "content": contenuto}], max_tokens=1200,
+                                      system=istruzioni, timeout=TIMEOUT_CHIAMATA)
+        except Exception as e:
+            print(f"[GW] analisi foto {m} fallita ({type(e).__name__}): provo l'altro modello Anthropic, mai GPT",
+                  flush=True)
+            stop.append("errore:HTTP400" if _e_rifiuto_400(e) else f"errore:{type(e).__name__}")
+            continue
+        stop.append(data.get("stop_reason"))
+        if data.get("stop_reason") == _STOP_RIFIUTO:
+            continue
+        out = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+        if not testo_senza_contenuto(out):
+            return _sanitize(togli_marcatori(out))
+    tutti_errori = all(str(x).startswith("errore:") for x in stop)
+    rifiutata = bool(stop) and all(x == "errore:HTTP400" for x in stop)
+    codice = (AVVISO_FOTO_RIFIUTATA if rifiutata else
+              AVVISO_FOTO_NON_RAGGIUNGIBILE if tutti_errori else AVVISO_FOTO_SENZA_RISPOSTA)
+    rif = avvisa_titolare(codice, "analisi foto senza testo: modelli=" + primo + "/" + altro_modello_collaudato(primo)
+                          + " stop_reason=" + "/".join(str(x) for x in stop))
+    if isinstance(esito, dict):
+        esito["foto_rifiutata" if rifiutata else "ai_non_disponibile" if tutti_errori else "senza_contenuto"] = True
+        esito["rif_avviso"] = rif
+    return None
+
+
+def _e_rifiuto_400(e):
+    """True se l'API ha rifiutato la richiesta con 400 (HTTPError di urllib o «Anthropic API 400» nel testo)."""
+    return getattr(e, "code", None) == 400 or bool(re.search(r"\bAPI 400\b", str(e)))
+
+
+def _route_vision_claude(image_bytes, prompt, media_type, prima_del_ripiego=None):
+    """Lettura delle schede su Claude (LETTURA_FOTO_SCHEDE=claude): Haiku, poi Sonnet. `prima_del_ripiego` come in
+    route_vision (consultato prima della seconda chiamata). Solleva l'errore del primo modello se nessuno risponde.
+    Revisione interna #879 (P1): stessa preparazione della foto dell'Analisi foto (preparazione_foto): una foto
+    vuota, non immagine, HEIC o enorme solleva FotoNonValida prima di ogni chiamata (errore dell'utente)."""
+    import base64
+    from preparazione_foto import prepara_foto
+    image_bytes, media_type = prepara_foto(image_bytes)
+    b64 = base64.b64encode(image_bytes).decode("utf-8")
+    try:
+        out = _route_vision_anthropic(b64, prompt, media_type)
+        if out:
+            return out
+        e = ValueError("lettura foto senza testo")
+    except Exception as e1:
+        e = e1
+    if prima_del_ripiego is not None and not prima_del_ripiego():
+        raise e
+    try:
+        out = _route_vision_anthropic(b64, prompt, media_type, modello=_MODEL_SONNET)
+    except Exception:
+        raise e
+    if not out:
+        raise e
+    return out
+
+
 def route_vision(image_bytes, prompt, media_type="image/jpeg", prima_del_ripiego=None):
     """
-    Route per analisi immagini.
-    Provider: OpenAI Vision gpt-4o-mini.
-    Usa per: analisi foto schede tecniche, OCR etichette.
+    Route per la LETTURA delle foto (schede tecniche, riconoscimento, multimodale): estrae dati, non scrive testo
+    per l'utente (l'«Analisi foto» mostrata all'utente è route_analisi_foto, solo Claude).
+    Provider: OpenAI Vision gpt-4o-mini con ripiego Claude Haiku (default, come oggi: DICHIARATO, da spostare
+    dopo il collaudo con foto vere); con LETTURA_FOTO_SCHEDE=claude: Claude Haiku → Sonnet.
 
     Args:
         image_bytes: bytes dell'immagine
@@ -1159,6 +1373,8 @@ def route_vision(image_bytes, prompt, media_type="image/jpeg", prima_del_ripiego
     Returns:
         str: testo della risposta
     """
+    if fornitore_lettura_schede() == "claude":
+        return _route_vision_claude(image_bytes, prompt, media_type, prima_del_ripiego)
     import base64
     b64 = base64.b64encode(image_bytes).decode("utf-8")
 
@@ -1204,22 +1420,20 @@ def route_vision(image_bytes, prompt, media_type="image/jpeg", prima_del_ripiego
             raise e
 
 
-def _route_vision_anthropic(b64, prompt, media_type="image/jpeg"):
-    """Fallback vision via Claude (Haiku). b64 già codificato.
+def _route_vision_anthropic(b64, prompt, media_type="image/jpeg", modello=None):
+    """Fallback vision via Claude (Haiku; `modello` per la lettura delle schede su Claude). b64 già codificato.
     Anthropic accetta image/jpeg|png|gif|webp; normalizzo tutto il resto a jpeg."""
-    mt = media_type if media_type in ("image/jpeg", "image/png", "image/gif", "image/webp") else "image/jpeg"
-    data, latency = _anthropic_call(_MODEL_HAIKU, [{
+    modello = modello or _MODEL_HAIKU
+    mt = media_type if media_type in _MEDIA_IMMAGINE_ANTHROPIC else "image/jpeg"
+    data, _ = _anthropic_call(modello, [{
         "role": "user",
         "content": [
             {"type": "image", "source": {"type": "base64", "media_type": mt, "data": b64}},
             {"type": "text", "text": prompt},
         ],
     }], max_tokens=800, timeout=30)
-    _log(
-        "anthropic", _MODEL_HAIKU, "vision", latency,
-        tokens_in=data.get("usage", {}).get("input_tokens", 0),
-        tokens_out=data.get("usage", {}).get("output_tokens", 0),
-    )
+    # Revisione interna #879 (P2-7): il costo lo registra già _anthropic_call (riga «call» in ai_usage_log); prima
+    # qui si scriveva una seconda riga «vision» con gli stessi token e la spesa contava due volte.
     blocchi = data.get("content", [])
     txt = "".join(b.get("text", "") for b in blocchi if isinstance(b, dict) and b.get("type") == "text")
     return _sanitize(txt)

@@ -268,6 +268,11 @@ def analizza_foto(image_bytes: bytes, media_type: str = "image/jpeg",
         m = re.search(r"\[.*\]", raw, re.DOTALL)
         items = __import__("json").loads(m.group(0)) if m else []
     except Exception as e:
+        # Revisione interna #879 (P1): con LETTURA_FOTO_SCHEDE=claude una foto vuota, non immagine, HEIC o enorme è un
+        # errore dell'UTENTE (preparazione_foto.FotoNonValida): messaggio onesto, nessun registro errori né Sentry
+        from preparazione_foto import FotoNonValida
+        if isinstance(e, FotoNonValida):
+            return {"errore": e.messaggio(lang), "codice": "foto_" + e.codice, "output_scientifico": None}
         return {"errore": _testo_errore(e), "output_scientifico": None}
 
     # filtra solo alta/media certezza

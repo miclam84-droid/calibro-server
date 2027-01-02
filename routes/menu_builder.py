@@ -1501,11 +1501,20 @@ def menu_templates():
 
 
 # ── UPLOAD LOGO su Cloudinary (per la personalizzazione del menu) ──
+_MAX_BYTE_LOGO = 3 * 1024 * 1024
+
+
 @bp_menu.route("/v1/menu/upload-logo", methods=["POST"])
 def menu_upload_logo():
     """Riceve un file immagine (logo del ristoratore), lo carica su Cloudinary, torna {url}.
     Il frontend poi passa quell'url a /v1/menu/render come ?logo=<url>.
     Accetta multipart/form-data con campo 'file'. Richiede un'identità (X-Token o X-Device-Id)."""
+    # Revisione interna #879, secondo giro (P1, classe «risorse illimitate da un input dell'utente»): il corpo si
+    # controlla dall'intestazione PRIMA di leggerlo e il file si legge al massimo fino al tetto di 3 MB (+1 byte per
+    # sapere che è oltre): prima si leggeva intero in memoria e solo dopo si controllava il peso.
+    from preparazione_foto import corpo_troppo_grande
+    if corpo_troppo_grande(_MAX_BYTE_LOGO + 1024 * 1024):
+        return jsonify({"errore": "logo troppo grande (max 3MB)"}), 413
     chi, errore = _identita_menu()
     if errore:
         return errore
@@ -1514,10 +1523,10 @@ def menu_upload_logo():
     f = request.files.get("file")
     if not f:
         return jsonify({"errore": "nessun file (campo 'file' mancante)"}), 400
-    img_bytes = f.read()
+    img_bytes = f.read(_MAX_BYTE_LOGO + 1)
     if not img_bytes:
         return jsonify({"errore": "file vuoto"}), 400
-    if len(img_bytes) > 3 * 1024 * 1024:
+    if len(img_bytes) > _MAX_BYTE_LOGO:
         return jsonify({"errore": "logo troppo grande (max 3MB)"}), 400
     try:
         from pixabay_riempi import _carica_cloudinary

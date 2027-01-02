@@ -771,6 +771,9 @@ window.I18N_DICT = {
   // bloccante /chiedi, così la chat non è MAI peggio di prima.
   function provaStreaming(domanda, payload, pensa){
     var acc = "", bolla = null, errore = false, chiuso = false, fallbackFatto = false, fileFatto = false;
+    // revisione interna #879 (P2-5): lo stream ha già mandato un evento di QUESTA domanda (anche solo «attesa» o
+    // uno stato). Da lì in poi niente ripiego su /chiedi, che rifarebbe la domanda: doppio costo e doppia quota.
+    var ricevuto = false;
     var erroreMsg = "";   // messaggio dell'evento error del server (con codice di riferimento)
     var avvisoMsg = "";   // revisione #875: risposta interrotta dopo i primi token (evento «avviso»)
     var notaMsg = "";     // revisione #877: il risultato (file, carta, food cost) è valido, manca la spiegazione
@@ -799,7 +802,9 @@ window.I18N_DICT = {
     function fermaCompose(){ if(raf != null){ cancelAnimationFrame(raf); raf = null; } }
     function stopIdle(){ if(idle){ clearTimeout(idle); idle = null; } }
     // Backstop: se lo stream resta MUTO troppo a lungo (connessione morta), abortisci e ripiega.
-    // 75s è sopra il gap massimo legittimo (~45s al primo token su risposta in prosa).
+    // 75s è sopra il gap massimo legittimo (~45s al primo token su risposta in prosa). Revisione interna #879
+    // (P2-5): il server manda un evento «attesa» almeno ogni 15 s mentre aspetta il modello, quindi a stream vivo
+    // il timer non scatta; e se scatta dopo un evento già ricevuto, fallback() NON rifà la domanda su /chiedi.
     function resetIdle(){ stopIdle(); idle = setTimeout(function(){
       try{ if(ctrl) ctrl.abort(); }catch(_e){}
       fallback();
@@ -813,6 +818,20 @@ window.I18N_DICT = {
         chiuso = true;
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
         history.push({ q: domanda, r: acc });
+        bloccaInvio(false); try{ input.focus(); }catch(_e){}
+        return;
+      }
+      if(ricevuto){
+        // revisione interna #879 (P2-5): lo stream era partito (ha mandato almeno un evento) e poi si è fermato
+        // senza testo: si dice, con «Riprova» (una scelta dell'utente), invece di rifare la domanda su /chiedi.
+        chiuso = true;
+        try{ if(ctrl) ctrl.abort(); }catch(_e){}
+        if(bolla && bolla.parentNode){ bolla.parentNode.removeChild(bolla); bolla = null; }
+        if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
+        aggiungiErrore(_L({it:"La risposta non è arrivata: la connessione si è interrotta. Riprova.",
+                           en:"The answer did not arrive: the connection was interrupted. Try again.",
+                           es:"La respuesta no ha llegado: la conexión se ha interrumpido. Inténtalo de nuevo."}),
+                       function(){ inviaDomanda(domanda, false); });
         bloccaInvio(false); try{ input.focus(); }catch(_e){}
         return;
       }
@@ -857,6 +876,7 @@ window.I18N_DICT = {
 
     function gestisci(ev){
       if(!ev || !ev.tipo) return;
+      ricevuto = true;                       // qualsiasi evento della domanda, anche «attesa» (revisione #879)
       if(ev.tipo === "token"){
         if(pensa && pensa.parentNode) pensa.parentNode.removeChild(pensa);
         if(!bolla){
@@ -1503,6 +1523,13 @@ window.I18N_DICT = {
 
   function sendFoto(file, outEl){
     if(!file) return;
+    // revisione interna #879, quinto giro (P1-2): un HEIC (scelto con File) si ferma qui con un messaggio
+    // chiaro, prima di inviare; lo scatto dalla fotocamera arriva già in JPEG.
+    if(window.FotoFormato && window.FotoFormato.eHeic(file)){
+      if(outEl){ outEl.hidden=true; }
+      showMsg(window.FotoFormato.messaggioHeic(window._lang||"it"), "err");
+      return;
+    }
     if(!gate(function(){ sendFoto(file, outEl); })) return;
     var previewUrl=null;
     try{ previewUrl=URL.createObjectURL(file); }catch(e){}
@@ -1556,16 +1583,18 @@ window.I18N_DICT = {
       btnMic.addEventListener("click", function(){ onMicClick(btnMic, target, isChat); });
     }
 
-    var btnFoto  = document.getElementById("btn-foto");
-    var fotoInput= document.getElementById("foto-input");
     var visionOut= document.getElementById("vision-out");
-    if(btnFoto && fotoInput){
-      btnFoto.addEventListener("click", function(){ onFotoClick(fotoInput); });
-      fotoInput.addEventListener("change", function(){
-        if(fotoInput.files && fotoInput.files[0]){ sendFoto(fotoInput.files[0], visionOut); }
-        fotoInput.value="";
+    // «Scatta» (btn-foto → foto-input con capture) e «Dalla galleria» (btn-galleria → foto-galleria): stesso invio
+    [["btn-foto", "foto-input"], ["btn-galleria", "foto-galleria"]].forEach(function(coppia){
+      var btn = document.getElementById(coppia[0]);
+      var inp = document.getElementById(coppia[1]);
+      if(!btn || !inp) return;
+      btn.addEventListener("click", function(){ onFotoClick(inp); });
+      inp.addEventListener("change", function(){
+        if(inp.files && inp.files[0]){ sendFoto(inp.files[0], visionOut); }
+        inp.value="";
       });
-    }
+    });
 
     // ri-etichetta il foglio di login al cambio lingua, senza rompere l'hook esistente
     var prevApply = window.onI18nApply;

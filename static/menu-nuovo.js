@@ -1234,6 +1234,12 @@
     if (!files || !files.length) return;
     var out = $("vl-foto-out"); if (!out) return;
     out.hidden = false;
+    // revisione interna #879, quinto giro (P1-2): un HEIC (scelto con File) si ferma qui, con un messaggio chiaro
+    var FF = (typeof window !== "undefined") ? window.FotoFormato : null;
+    if (FF && FF.qualcunoHeic(files)) {
+      out.textContent = FF.messaggioHeic(window._lang || "it");
+      return;
+    }
     out.textContent = L({ it: "Riconosco gli ingredienti…", en: "Recognising the ingredients…", es: "Reconociendo los ingredientes…" });
     var fd = new FormData();
     for (var i = 0; i < Math.min(files.length, 6); i++) fd.append("immagini", files[i]);

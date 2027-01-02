@@ -795,17 +795,38 @@ _RISPOSTA_VUOTA_DOPO_STRUMENTO = {
 _CARATTERI_PRIMA_DI_MOSTRARE = GW.CARATTERI_PRIMA_DI_MOSTRARE
 
 
-def _errore_risposta_vuota(trial_info, lang, dettaglio, dopo_strumento=False):
+def _rif_dell_episodio(stato, dettaglio, contesto):
+    """PR chat-seguito-877 (P2-6 della verifica finale #877: due eventi Sentry per lo stesso episodio dello stream,
+    l'avviso al titolare e poi l'eccezione vera). Codice di riferimento UNICO per episodio: se giro_mai_vuoto ha già
+    registrato l'avviso (stato["rif_avviso"], l'unico evento Sentry), qui si scrive solo una riga di log con lo
+    stesso codice (testo, mai un'eccezione: niente secondo evento, niente variabili locali dei frame); il nome
+    dell'eccezione resta nella riga. Senza avviso (l'orchestratore che chiude il giro da sé) un solo evento."""
+    from errori_interni import nuovo_rif, registra
+    stato = stato or {}
+    err = stato.get("errore")
+    nome = f" eccezione={type(err).__name__}" if isinstance(err, BaseException) else ""
+    rif = stato.get("rif_avviso")
+    if rif:
+        registra(dettaglio + nome, rif, contesto)
+        return rif
+    rif = nuovo_rif()
+    registra(err if isinstance(err, BaseException) else dettaglio, rif, contesto + ": " + dettaglio)
+    return rif
+
+
+def _errore_risposta_vuota(trial_info, lang, dettaglio, dopo_strumento=False, rif=None):
     """Corpo dell'errore per una risposta rimasta senza contenuto dopo il secondo tentativo: messaggio
     onesto con codice di riferimento, quota della richiesta rimborsata. `dettaglio` (motivo tecnico,
     mai la domanda né dati dell'utente) va nel log con lo stesso codice. `dopo_strumento`: la risposta
-    mancante è la continuazione dopo uno strumento, il cui risultato è già sulla pagina."""
+    mancante è la continuazione dopo uno strumento, il cui risultato è già sulla pagina. `rif`: il codice
+    dell'episodio già registrato (_rif_dell_episodio); None = codice nuovo con la sua riga di log."""
     from errori_interni import nuovo_rif, registra
     lang = lang if lang in _RISPOSTA_VUOTA else "it"
     row_id = (trial_info or {}).get("trial_row_id")
     rimborsata = _rimborsa_trial(row_id) if row_id else False
-    rif = nuovo_rif()
-    registra(dettaglio, rif, "chat: risposta senza contenuto dopo due tentativi")
+    if rif is None:
+        rif = nuovo_rif()
+        registra(dettaglio, rif, "chat: risposta senza contenuto dopo due tentativi")
     testo = (_RISPOSTA_VUOTA_DOPO_STRUMENTO if dopo_strumento else _RISPOSTA_VUOTA)[lang]
     msg = testo + " " + _CODICE_DI_RIFERIMENTO[lang] + rif
     if rimborsata:
@@ -873,10 +894,7 @@ def _fine_giro_chat(stato, quale, strumento, widget_mostrato, testo_gia_mostrato
     if stato.get("vuoto"):
         w = _STRUMENTO_CON_RISULTATO.get(strumento) if quale == "continuazione" else None
         if w and w == widget_mostrato:
-            from errori_interni import nuovo_rif, registra
-            rif = nuovo_rif()
-            registra(stato.get("errore") or dettaglio, rif, "chat: spiegazione mancante dopo un risultato valido: "
-                     + dettaglio)
+            rif = _rif_dell_episodio(stato, dettaglio, "chat: spiegazione mancante dopo un risultato valido")
             lingua = lang if lang in _RISPOSTA_VUOTA else "it"
             return "spiegazione_mancante", {"tipo": "nota_risultato", "codice": "spiegazione_mancante",
                                             "messaggio": _SPIEGAZIONE_MANCANTE[w][lingua], "rif": rif,
@@ -884,13 +902,10 @@ def _fine_giro_chat(stato, quale, strumento, widget_mostrato, testo_gia_mostrato
         if stato.get("tutti_errori") and quale == "primo":
             # decisione del titolare (29/12 14:40): nessun modello Anthropic raggiungibile (rete, timeout, 5xx
             # anche sull'altro modello) = «servizio non disponibile», col codice di riferimento e il rimborso
-            from errori_interni import nuovo_rif, registra
             lingua = lang if lang in _AI_NON_DISPONIBILE else "it"
             row_id = (trial_info or {}).get("trial_row_id")
             rimborsata = _rimborsa_trial(row_id) if row_id else False
-            rif = nuovo_rif()
-            registra(stato.get("errore") or dettaglio, rif, "chat: nessun modello Anthropic raggiungibile: "
-                     + dettaglio)
+            rif = _rif_dell_episodio(stato, dettaglio, "chat: nessun modello Anthropic raggiungibile")
             msg = _AI_NON_DISPONIBILE[lingua] + " " + _CODICE_DI_RIFERIMENTO[lingua] + rif
             if rimborsata:
                 msg += " " + _QUOTA_NON_SCALATA[lingua]
@@ -898,7 +913,9 @@ def _fine_giro_chat(stato, quale, strumento, widget_mostrato, testo_gia_mostrato
                                           "codice": "ai_non_disponibile", "messaggio": msg, "rif": rif,
                                           "quota_rimborsata": bool(rimborsata)}
         d = _errore_risposta_vuota(trial_info, lang, dettaglio,
-                                   dopo_strumento=bool(strumento) and quale == "continuazione")
+                                   dopo_strumento=bool(strumento) and quale == "continuazione",
+                                   rif=_rif_dell_episodio(stato, dettaglio,
+                                                          "chat: risposta senza contenuto dopo due tentativi"))
         return "risposta_vuota", {"tipo": "avviso" if testo_gia_mostrato else "error", "codice": d["codice"],
                                   "messaggio": d["messaggio"], "rif": d["rif"],
                                   "quota_rimborsata": d["quota_rimborsata"]}
@@ -909,21 +926,80 @@ def _fine_giro_chat(stato, quale, strumento, widget_mostrato, testo_gia_mostrato
     return None
 
 
+def con_battito(gen, battito, intervallo=None):
+    """Revisione interna #879 (P2-5): inoltra gli elementi di `gen` (lo stream della chat) e, se per `intervallo`
+    secondi (GW.KEEPALIVE_STREAM) non ne arriva nessuno, manda `battito()` (un evento «attesa»). Prima, mentre il
+    modello pensava o una chiamata aspettava la rete, la connessione restava muta fino a 90 s e la pagina, dopo
+    75 s di silenzio, ripiegava su /chiedi: seconda domanda, doppio costo e forse doppia quota.
+    Il generatore gira in un thread con una copia del contesto della richiesta; un'eccezione del generatore
+    risale qui com'era; se il client chiude, il generatore si chiude alla prima occasione (niente lavoro nuovo)."""
+    import queue
+    import threading
+    from flask import copy_current_request_context, has_request_context
+    intervallo = GW.KEEPALIVE_STREAM if intervallo is None else intervallo
+    coda = queue.Queue()
+    fermo = threading.Event()
+    _FINE = object()
+
+    def _pompa():
+        try:
+            for x in gen:
+                coda.put((None, x))
+                if fermo.is_set():
+                    break
+        except BaseException as e:      # noqa: BLE001 - l'eccezione risale nel thread della richiesta
+            coda.put((e, None))
+        finally:
+            try:
+                gen.close()
+            except Exception:
+                pass
+            coda.put((None, _FINE))
+
+    t = threading.Thread(target=copy_current_request_context(_pompa) if has_request_context() else _pompa,
+                         daemon=True, name="stream-chat")
+    t.start()
+    try:
+        while True:
+            try:
+                err, x = coda.get(timeout=intervallo)
+            except queue.Empty:
+                yield battito()
+                continue
+            if err is not None:
+                raise err
+            if x is _FINE:
+                return
+            yield x
+    finally:
+        fermo.set()
+
+
 def messaggio_onesto_senza_risposta(esito, lang, dettaglio):
     """Revisione interna #877 (P2-7): errore onesto UNICO per i percorsi dell'AI fuori dalla chat (/nodo,
     /v1/chat-multimodale, analisi della foto) quando il modello non dà una risposta: «risposta_vuota» se il
     modello ha risposto senza contenuto (esito["senza_contenuto"]), altrimenti «ai_non_disponibile»; sempre
     col codice di riferimento (dettaglio solo nel log protetto). Questi percorsi non hanno una quota di prova
-    da rimborsare. Ritorna {"codice", "messaggio", "rif"}."""
+    da rimborsare. Ritorna {"codice", "messaggio", "rif"}.
+    PR chat-seguito-877: se il gateway ha già registrato l'avviso al titolare (esito["rif_avviso"]), il codice
+    mostrato all'utente è quello dell'avviso: un solo codice per episodio in log, Sentry e messaggio."""
     from errori_interni import nuovo_rif, registra
     lingua = lang if lang in _RISPOSTA_VUOTA else "it"
     vuota = isinstance(esito, dict) and bool(esito.get("senza_contenuto"))
-    rif = nuovo_rif()
+    rif = (esito.get("rif_avviso") if isinstance(esito, dict) else None) or nuovo_rif()
     registra(dettaglio, rif, "AI senza risposta" + (" (senza contenuto)" if vuota else ""))
     testo = (_RISPOSTA_VUOTA if vuota else _AI_NON_DISPONIBILE)[lingua]
     return {"codice": "risposta_vuota" if vuota else "ai_non_disponibile",
             "messaggio": testo + " " + _CODICE_DI_RIFERIMENTO[lingua] + rif, "rif": rif}
 
+
+# PR chat-seguito-877 (P2-8 della verifica finale #877): stato della pagina quando l'orchestratore riconosce una
+# domanda «web» ma la ricerca web è spenta (adattatori.RICERCA_WEB_SPENTA): niente «Cerco sul web…».
+_WEB_NON_ATTIVO = {
+    "it": "La ricerca sul web non è attiva: rispondo dai riferimenti di Matter…",
+    "en": "Web search is not active: answering from Matter's references…",
+    "es": "La búsqueda web no está activa: respondo con las referencias de Matter…",
+}
 
 # Revisione interna #877 (P2-4): testo dello stato che la pagina vede prima del secondo tentativo.
 _STATO_RIPROVA = {"it": "Ancora un momento…", "en": "One more moment…", "es": "Un momento más…"}
@@ -1746,8 +1822,8 @@ def chiedi_stream():
                     aperture=GW.aperture_continuazione(
                         lambda _m, _msgs: _gs(_m, _msgs, max_tokens=max_tokens, system=sistema_cache),
                         GW.modello_del_giro(_min, _giro), messages2, lang),
-                    riprova_su_eccezione=True, tempo_massimo=GW.TEMPO_MASSIMO_NUOVO_TENTATIVO),
-                    "continuazione")
+                    riprova_su_eccezione=True, tempo_massimo=GW.TEMPO_MASSIMO_NUOVO_TENTATIVO,
+                    inizio=_inizio_giri, continuazione=True), "continuazione")
                 _passi_cont[:] = list(_cont.get("passi") or [])
                 if "altro_modello" in _passi_cont and _cont.get("mostrato"):
                     # il passaggio all'altro modello Anthropic collaudato si dichiara nei metadati
@@ -1764,10 +1840,15 @@ def chiedi_stream():
             # Decisione del titolare (29/12 14:40): ordine unico anche nel primo giro — modello del piano, poi
             # l'altro modello Anthropic collaudato (per una risposta senza contenuto o per un errore di rete,
             # timeout o 5xx), poi l'errore onesto con rimborso e l'avviso al titolare. Mai GPT.
+            # PR chat-seguito-877 (P2-7 della verifica finale #877): un solo orologio per domanda, dall'inizio del
+            # primo giro, per ogni tentativo nuovo (anche l'altro modello del primo giro): caso peggiore dichiarato
+            # in ai_gateway.TEMPO_TOTALE_DICHIARATO["stream"]
+            _inizio_giri = GW._orologio()
             yield from _inoltra(GW.giro_mai_vuoto(
                 None, _giro, aperture=GW.aperture_primo_giro(
                     lambda _m: _gs(_m, messages, max_tokens=8192, tools=_TOOLS, system=sistema_cache), _min),
-                riprova_su_eccezione=True), "primo")
+                riprova_su_eccezione=True, tempo_massimo=GW.TEMPO_MASSIMO_NUOVO_TENTATIVO,
+                inizio=_inizio_giri), "primo")
             if "altro_modello" in (_giro.get("passi") or []) and not _giro.get("vuoto"):
                 # il passaggio all'altro modello Anthropic collaudato si dichiara nei metadati
                 yield sse({"tipo": "meta", "passi_primo_giro": list(_giro.get("passi") or []),
@@ -1988,18 +2069,20 @@ def chiedi_stream():
             # Relay dedicato non-scienza = incremento successivo.
             yield from genera(); return
         # web / generale -> RISPOSTA WEB INLINE (decisione prodotto: una chat sola, niente
-        # seconda superficie, niente handoff). ad_web è bloccante (OpenAI Responses +
-        # web_search_preview, lo stesso canale che usava Galileo); mostro lo stato durante
-        # l'attesa, poi il marcatore di provenienza "dal web" e il testo. Il compose lato
-        # client rivela il testo in modo fluido anche se arriva in un blocco solo.
-        _stw = {"it": "Cerco sul web…", "en": "Searching the web…",
-                "es": "Busco en la web…"}.get(lang, "Cerco sul web…")
-        yield sse({"tipo": "status", "testo": _stw})   # status NON committa testo visibile
+        # seconda superficie, niente handoff). Il compose lato client rivela il testo in modo fluido
+        # anche se arriva in un blocco solo.
+        # PR chat-seguito-877 (P2-8 della verifica finale #877): la ricerca web è SPENTA (decisione del titolare,
+        # 29/12: niente GPT per l'utente; adattatori.ad_web risponde «ricerca_web_spenta»). Prima la pagina
+        # diceva «Cerco sul web…» e poi rispondeva dal banco senza dirlo. Ora, a web spento, lo stato dice che
+        # la ricerca web non è attiva e che si risponde dai riferimenti di Matter (IT/EN/ES), poi il banco.
         try:
             import adattatori as _adw
             _rw = _adw.ad_web({"domanda": domanda, "lingua": lang, "device_id": device_id})
         except Exception:
             yield from genera(); return                # pre-commit: ripiego integrale pulito
+        if (_rw or {}).get("errore") == _adw.RICERCA_WEB_SPENTA:
+            yield sse({"tipo": "status", "testo": _WEB_NON_ATTIVO.get(lang, _WEB_NON_ATTIVO["it"])})
+            yield from genera(); return                # status NON committa testo visibile
         _txtw = ((_rw or {}).get("testo") or "").strip()
         if not _txtw:
             # DIAGNOSTICA (solo device di test): invece di ripiegare in silenzio, mostra PERCHÉ
@@ -2031,7 +2114,9 @@ def chiedi_stream():
         # rete di sicurezza (orchestratore, client che chiude prima): se alla fine non è
         # arrivata nessuna risposta vera, la quota di questa richiesta si rimborsa
         try:
-            yield from _gen_scelto()
+            # revisione interna #879 (P2-5): un evento «attesa» almeno ogni GW.KEEPALIVE_STREAM secondi mentre
+            # si aspetta il modello, così il timer di silenzio della pagina (75 s) non scatta a stream vivo
+            yield from con_battito(_gen_scelto(), lambda: sse({"tipo": "attesa"}))
         finally:
             if not _risposta["vera"] and not _risposta.get("risultato_valido") and not _collaudo:
                 _rimborsa_trial((_tinfo or {}).get("trial_row_id"))
