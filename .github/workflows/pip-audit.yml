@@ -1,0 +1,33 @@
+name: pip-audit
+
+# Vulnerabilita' note nelle dipendenze FISSATE (requirements.txt con versioni e hash, anche le indirette).
+# Fallisce su ogni vulnerabilita' nuova che non sia in .github/pip_audit/eccezioni.txt (con motivo e scadenza).
+# Gira a ogni PR (anche quelle di Dependabot), su master e ogni lunedi': una vulnerabilita' pubblicata oggi su una
+# versione gia' fissata va vista anche se nessuno tocca il codice.
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"   # la versione di nixpacks su Railway
+      - name: Installa pip-audit
+        run: python -m pip install pip-audit==2.10.1
+      - name: Controlla le vulnerabilita' note (senza installare le dipendenze)
+        run: python .github/pip_audit/controlla.py requirements.txt .github/pip_audit/eccezioni.txt

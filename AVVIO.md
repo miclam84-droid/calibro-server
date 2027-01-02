@@ -33,4 +33,5 @@ solo punto da cambiare. Tutto il resto resta uguale.
 - `app.py` — il server: riceve domanda, naviga il grafo, costruisce il prompt, chiama Mistral.
 - `templates/index.html` — la chat.
 - `grafo/` — lo schema e i seed (il grafo vero).
-- `requirements.txt`, `Procfile` — per Railway.
+- `requirements.in` (dipendenze dirette: si modifica questo), `requirements.txt` (generato da pip-compile: versioni e hash
+  di TUTTE le dipendenze, anche indirette; Railway installa questo), `Procfile` — per Railway.
