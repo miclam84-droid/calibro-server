@@ -43,7 +43,7 @@ def admin_migrate_modello():
     """Aggiunge colonna modello a log_domande se non esiste."""
     import admin_auth as _aa
     secret = (request.get_json(silent=True) or {}).get("secret", "")
-    if not (_aa.admin_ok(request) or _aa.segreto_giusto(secret)):
+    if not (_aa.admin_ok(request) or (not _aa.totp_attivo() and _aa.segreto_giusto(secret))):
         return jsonify({"errore":"non autorizzato"}), 403
     if not DATABASE_URL:
         return jsonify({"errore":"no db"}), 503

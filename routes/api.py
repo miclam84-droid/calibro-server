@@ -2438,7 +2438,8 @@ def foto_analisi():
     if not _check_rate_limit_ai(_chiave_rate()):
         return _js({"errore":"rate_limit","messaggio":"Troppe analisi foto. Attendi un minuto."}), 429
     from utils import _e_pro
-    _tok = (request.form.get("token") or request.args.get("token") or request.headers.get("X-Token","") or "")
+    # token dal corpo del modulo o dall'header, mai dall'indirizzo (audit R14)
+    _tok = (request.form.get("token") or request.headers.get("X-Token","") or "")
     _uid = _utente_da_token(_tok) if _tok else None
     if not _e_pro(_uid):
         return jsonify({"errore": "solo_pro", "solo_pro": True,
@@ -6788,7 +6789,7 @@ def chat_multimodale():
         # gate Pro: audio/foto costano (Whisper+Vision) -> solo abbonati; il testo resta libero
         if ("audio" in request.files) or bool(request.files.getlist("foto")):
             from utils import _e_pro
-            _tok = (request.form.get("token") or request.args.get("token") or request.headers.get("X-Token","") or "")
+            _tok = (request.form.get("token") or request.headers.get("X-Token","") or "")   # mai ?token= (R14)
             _uid = _utente_da_token(_tok) if _tok else None
             if not _e_pro(_uid):
                 return jsonify({"errore": "solo_pro", "solo_pro": True,
@@ -6842,8 +6843,8 @@ def chat_multimodale():
         # (Pro → Sonnet, altrimenti Haiku), poi l'altro modello collaudato (in route_chat), mai GPT.
         try:
             from utils import _e_pro as _e_pro_mm
-            _tok_mm = (request.form.get("token") or request.args.get("token") or request.headers.get("X-Token", "")
-                       or "")
+            _tok_mm = (request.form.get("token") or request.headers.get("X-Token", "")
+                       or "")   # mai ?token= nell'indirizzo (R14)
             _mod_mm = GW._MODEL_SONNET if (_tok_mm and _e_pro_mm(_utente_da_token(_tok_mm))) else GW._MODEL_HAIKU
         except Exception:
             _mod_mm = GW._MODEL_HAIKU

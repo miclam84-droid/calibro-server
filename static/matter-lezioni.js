@@ -18,7 +18,7 @@ window._precaricaLezione = async function(disc, lang, tok) {
     for(let i = 1; i < (Matter.totale || 30); i++) {
       if(!_lesCache[disc+'_'+i]) {
         jobs.push(
-          fetch(`/lezione/${disc}/${i}?lang=${lang}&token=${tok}`)
+          fetch(`/lezione/${disc}/${i}?lang=${lang}`, {headers: tok ? {'X-Token': tok} : {}})
             .then(r => r.ok ? r.json() : null)
             .then(j => { if(j && !j.errore && !j.paywall) _lesCache[disc+'_'+i] = j; })
             .catch(()=>{})
@@ -70,7 +70,7 @@ window.caricaLezioneStep = async function(step){
     // Usa cache se disponibile (precaricamento in background)
     let j = _lesCache[disc+'_'+step];
     if(!j) {
-      const r = await fetch(`/lezione/${disc}/${step}?lang=${_lang}&token=${tok}`);
+      const r = await fetch(`/lezione/${disc}/${step}?lang=${_lang}`, {headers: tok ? {'X-Token': tok} : {}});
       if(r.status===402){ mostraPopupPro('lezione'); return; }
       if(!r.ok) throw new Error('server');
       j = await r.json();

@@ -33,9 +33,9 @@ def _user():
     (conversione implicita in assegnazione), ma elenco, riapertura, eliminazione e il secondo
     scambio di una conversazione (UPDATE … WHERE user_id = …) finivano in errore 500: lo storico
     di Chiedi non si rileggeva mai (verifica da utente C9, 23/12)."""
+    # mai dall'indirizzo (?token=): finirebbe nei log HTTP e nella cronologia (audit R14)
     tok = (request.headers.get("X-Token", "")
-           or (request.get_json(silent=True) or {}).get("token", "")
-           or request.args.get("token", "")).strip()
+           or (request.get_json(silent=True) or {}).get("token", "")).strip()
     uid = _utente_da_token(tok) if tok else None
     return str(uid) if uid is not None else None
 

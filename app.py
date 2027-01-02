@@ -65,7 +65,11 @@ app = Flask(__name__)
 import admin_auth as _admin_auth
 app.before_request(_admin_auth.rifiuta_segreto_in_url)
 app.after_request(_admin_auth.spiega_serve_post)   # GET con effetti + sessione -> 405 con conferma POST
+app.after_request(_admin_auth.spiega_serve_mfa)    # TOTP attivo + sola chiave nell'header -> 403 che spiega
 from routes.admin_accesso import bp_admin_accesso; app.register_blueprint(bp_admin_accesso)
+# CSP minima bloccante + CSP di sola misura su script-src con raccolta dei report (sicurezza_csp.py)
+import sicurezza_csp as _sicurezza_csp
+from routes.csp_report import bp_csp_report; app.register_blueprint(bp_csp_report)
 
 # ── Rotta di test Sentry: genera un errore apposta per verificare che Sentry lo catturi.
 #    Protetta dal controllo admin centrale (header X-Admin-Secret o sessione admin).
@@ -250,8 +254,8 @@ def _oss_after(resp):
                 resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Admin-Secret'
     except Exception: pass
     # Header di sicurezza: prudenti, applicati a tutte le risposte, senza mai far fallire
-    # la risposta. NIENTE Content-Security-Policy bloccante (script inline e immagini
-    # Pexels/Pixabay/Cloudinary/Wikimedia romperebbero). I font non c'entrano piu': dal
+    # la risposta. La CSP bloccante è solo quella minima di sicurezza_csp.py (niente script-src,
+    # img-src o style-src: script inline e immagini Pexels/Pixabay/Cloudinary/Wikimedia romperebbero). I font non c'entrano piu': dal
     # 22/12 sono serviti da static/fonts/ (criterio C6), nessuna richiesta a Google Fonts. Microfono e fotocamera
     # restano a 'self' perche' STT vocale e Vision li usano.
     try:
@@ -266,6 +270,10 @@ def _oss_after(resp):
             if _h not in resp.headers:
                 resp.headers[_h] = _v
     except Exception: pass
+    # CSP: minima e bloccante su tutte le risposte (object-src, base-uri, form-action,
+    # frame-ancestors: porte che Matter non usa), più una CSP di SOLA MISURA su script-src per
+    # contare gli script inline rimasti (sicurezza_csp.py, report su /csp-report).
+    _sicurezza_csp.applica(resp, getattr(request, "path", ""))
     return resp
 
 @app.teardown_request

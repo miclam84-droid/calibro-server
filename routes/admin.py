@@ -536,7 +536,8 @@ def admin_init():
     """Inizializza le tabelle account/quaderno. Da chiamare una volta dalla Console Railway."""
     import admin_auth as _aa
     secret = (request.get_json(silent=True) or {}).get("secret", "")
-    if not (_aa.admin_ok(request) or _aa.segreto_giusto(secret)):
+    # chiave nel corpo: solo senza secondo fattore (con il TOTP attivo vale solo il controllo centrale)
+    if not (_aa.admin_ok(request) or (not _aa.totp_attivo() and _aa.segreto_giusto(secret))):
         return jsonify({"errore":"non autorizzato"}), 403
     return _strumento_disattivato("admin-init")
     _init_account_tables()

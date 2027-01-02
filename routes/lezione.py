@@ -310,7 +310,7 @@ def lezione(disciplina_nome, step):
     """FE3 — Nodo del passo corrente + scheda + quiz.
     step 0 = free · step 1+ = Pro only."""
     lang = request.args.get("lang", "it")
-    token = request.args.get("token","") or request.headers.get("X-Token","")
+    token = request.headers.get("X-Token", "")   # mai ?token= nell'indirizzo (audit R14)
     # NUOVA NARRAZIONE (paywall per-parti): il fenomeno è SEMPRE accessibile (la scienza è
     # gratis). Per gli utenti free calcolo solo un flag pro_locked, che dice al frontend
     # di sfocare il DATO numerico e gli ERRORI-DA-BANCO (non l'intera scheda).

@@ -11,6 +11,7 @@ from auth import (_hash_pw, _verifica_pw, _genera_token, _utente_da_token,
                   _init_account_tables, _e_hash_legacy)
 from notifiche import _invia_email_resend, _invia_email_resend_esito, _solo_sigla
 from utils import _err, _check_rate_limit, ip_client
+import utils as _utils
 from config import DATABASE_URL
 
 bp = Blueprint("auth_routes", __name__)
@@ -252,6 +253,10 @@ def login():
     password = body.get("password","")
     if not email or not password:
         return jsonify({"errore":_err("email_password_obbligatorie", body.get("lang","it"))}), 400
+    # limite per EMAIL sui login sbagliati (oltre a quello per IP), PRIMA di guardare la password;
+    # messaggio neutro: vale anche per email che non esistono
+    if _utils.login_email_bloccata(email):
+        return jsonify({"errore":_err("troppi_tentativi_accesso", body.get("lang","it"))}), 429
     if not DATABASE_URL:
         return jsonify({"errore":"database non disponibile"}), 503
     try:
@@ -263,6 +268,7 @@ def login():
         row = cur.fetchone()
         if not row or not _verifica_pw(password, row[1]):
             cur.close(); _release_conn(conn)
+            _utils.login_email_fallito(email)
             return jsonify({"errore":_err("credenziali_non_valide", body.get("lang","it"))}), 401
         user_id, stored_hash, piano = row
         # migrazione trasparente: se lo hash è ancora il vecchio SHA-256, al
@@ -276,6 +282,7 @@ def login():
         token = _genera_token()
         cur.execute("INSERT INTO sessioni (token, user_id) VALUES (%s,%s)", (token, user_id))
         conn.commit(); cur.close(); _release_conn(conn)
+        _utils.login_email_riuscito(email)
         # niente unione automatica dal telefono: solo col sì (routes/quaderno_unico.py)
         return jsonify({"token":token,"piano":piano})
     except Exception as e:
