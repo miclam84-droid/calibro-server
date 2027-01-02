@@ -378,12 +378,12 @@ window.I18N_DICT = {
   function urlSicuro(u){
     u = String(u == null ? "" : u);
     if(u.length > 2048) return null;
-    if(!/^https?:\/\/[^\s\x22\x27\x60<>\\\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/i.test(u)) return null;
+    if(!/^https?:\/\/[^\s\x22\x60<>\\\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/i.test(u)) return null;
     var p;
     try{ p = new URL(u); }catch(e){ return null; }
     if((p.protocol !== "http:" && p.protocol !== "https:") || !p.hostname) return null;
     if(p.username || p.password) return null;
-    return p.href;
+    return p.href.replace(/\x27/g, "%27");   // Giro 02/01 (P2-1): L'Aquila resta link, ' mai grezzo nell'href
   }
 
   var form        = document.getElementById("form-causa");

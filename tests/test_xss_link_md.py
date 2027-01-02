@@ -120,7 +120,7 @@ CORPUS = [
 URL_PERICOLOSI = [
     "javascript:window.__x=1", "JaVaScRiPt:window.__x=1", " javascript:window.__x=1",
     "java\tscript:window.__x=1", "&#106;avascript:window.__x=1", "data:text/html,<script>1</script>",
-    "vbscript:msgbox(1)", 'https://e.invalid/"onmouseover="window.__x=1', "https://e.invalid/'x",
+    "vbscript:msgbox(1)", 'https://e.invalid/"onmouseover="window.__x=1',
     "https://e.invalid/`x", "https://u:p@e.invalid/", "//e.invalid/x", "https:javascript:1",
 ]
 # per i link dal grafo anche i caratteri di controllo (nella chat il NUL si toglie prima, come segnaposto)
@@ -510,3 +510,213 @@ def test_admin_revisione_testo_del_grafo_escapato(monkeypatch):
         for k, v in attrs:
             assert k in ("class", "id", "placeholder") or (k == "onclick" and v in fissi), (t, k, v)
     controlla(prog, {"b"})
+
+
+# ════════════════════════ Giro di correzione 02/01 (revisione indipendente #882) ════════════════════════
+# P2-1: l'apostrofo nell'indirizzo (Wikipedia: L'Aquila, Pasta_all'amatriciana) torna link, codificato %27,
+#       nelle tre copie di urlSicuro (chat, Causa, Protocolli), che restano allineate.
+# P2-2: la rete di sicurezza (_ripulisciMd) provata DA SOLA con HTML grezzo, come se mdToHtml sbagliasse.
+# P2-3: il chip «strumento» (?strumento=) accetta solo percorsi interni: niente //2130706433.
+APOSTROFI = [("https://it.wikipedia.org/wiki/L'Aquila", "https://it.wikipedia.org/wiki/L%27Aquila"),
+             ("https://it.wikipedia.org/wiki/Pasta_all'amatriciana",
+              "https://it.wikipedia.org/wiki/Pasta_all%27amatriciana"),
+             ("https://example.org/cerca?q=sant'agata#l'uovo", "https://example.org/cerca?q=sant%27agata#l%27uovo")]
+
+
+def test_chat_link_con_apostrofo_torna_link_codificato():
+    testi = ["Fonte: [L'Aquila](%s)" % u for u, _ in APOSTROFI]
+    for (u, atteso), html in zip(APOSTROFI, _md(testi)):
+        r = controlla(html, MD_AMMESSI, MD_ATTR)
+        a = [dict(x) for t, x in r.tag if t == "a"]
+        assert a == [{"href": atteso, "target": "_blank", "rel": "noopener noreferrer"}], (u, html)
+        assert "".join(r.testo) == "Fonte: L'Aquila", html
+        assert "'" not in html.split("</a>")[0].split(">")[0], html      # niente apostrofo grezzo nell'attributo
+
+
+def test_causa_e_protocolli_link_con_apostrofo_torna_link_codificato():
+    causa = leggi("templates/causa-nuovo.html")
+    codice = _funzioni(causa, ["esc", "apprLista", "apprHtml"], ["urlSicuro"])
+    js = (codice + "\nfunction _L(o){ return o.it; }\nconsole.log(JSON.stringify(" + json.dumps([u for u, _ in APOSTROFI]) +
+          ".map(function(u){ return apprHtml({grado:'g', fonti:[{autori:'A', anno:2020, titolo:'T', url:u}]}, true); })));")
+    amm = {"div", "span", "a", "ul", "li"}
+    attr = {"*": ("class",), "a": ("class", "href", "target", "rel")}
+    for (u, atteso), h in zip(APOSTROFI, _node(js)):
+        a = [dict(x) for t, x in controlla(h, amm, attr).tag if t == "a"]
+        assert [x["href"] for x in a] == [atteso], (u, h)
+    pr = leggi("templates/protocolli-nuovo.html")
+    nota = re.search(r"^\s*var NOTA_INTERNA = .*;$", pr, re.M).group(0)
+    ev = [{"source": "F", "url": u} for u, _ in APOSTROFI] + [u for u, _ in APOSTROFI]
+    js = (nota + "\n" + _funzioni(pr, ["riferimenti"], ["urlSicuro"]) + "\nconsole.log(JSON.stringify(riferimenti("
+          "{il_punto:{evidence:" + json.dumps(ev) + "}}).map(function(r){ return r.url; })));")
+    assert _node(js) == [a for _, a in APOSTROFI] * 2
+
+
+def _corpo_url_sicuro(testo, nome):
+    """Corpo di urlSicuro senza commenti e col valore di rifiuto normalizzato (null nella chat e in Causa,
+    "" nei Protocolli): le tre copie devono restare identiche."""
+    c = estrai_funzione(testo, "function %s(" % nome)
+    c = re.sub(r"//[^\n]*", "", c.split("{", 1)[1])
+    return re.sub(r"\s+", "", c).replace('return"";', "returnnull;")
+
+
+def test_tre_copie_di_urlsicuro_identiche():
+    copie = {"chat": _corpo_url_sicuro(CHAT, "_urlSicuro"),
+             "causa": _corpo_url_sicuro(leggi("templates/causa-nuovo.html"), "urlSicuro"),
+             "protocolli": _corpo_url_sicuro(leggi("templates/protocolli-nuovo.html"), "urlSicuro")}
+    assert len(set(copie.values())) == 1, copie
+
+
+# ─── P2-2: la rete da sola. Node non ha un DOM: l'HTML grezzo si analizza qui (html.parser, con la regola del
+# browser per SVG/MathML: tagName minuscolo) in un albero di nodi finti con le stesse proprietà che
+# _ripulisciMd usa (nodeType, tagName, attributes, childNodes, textContent, replaceChild, removeChild,
+# removeAttribute, setAttribute). Il browser vero fa la stessa prova in test_xss_link_md_playwright.py.
+X_ = "window.__x=1"
+RETE_GREZZO = [
+    f'<img src=x onerror="{X_}">', f"<IMG SRC=x OnErRoR={X_}>", f"<svg onload={X_}>",
+    f'<svg><a xlink:href="javascript:{X_}"><text>x</text></a></svg>',
+    f"<svg><animate onbegin={X_} attributeName=x dur=1s></svg>", f"<svg><set attributeName=onmouseover to={X_}></svg>",
+    f"<math><mtext><table><mglyph><style><img src=x onerror={X_}>", f"<script>{X_}</script>",
+    f'<iframe srcdoc="<script>parent.__x=1</script>"></iframe>', f"<details open ontoggle={X_}>x</details>",
+    f"<input autofocus onfocus={X_}>", f'<a href="javascript:{X_}">js</a>', f'<a href=" javascript:{X_}">js</a>',
+    f'<a href="https://e.invalid/ok" onmouseover="{X_}" style="position:fixed;inset:0" id=a class=c>ok</a>',
+    f'<a href="https://e.invalid/ok" target=_self rel=opener ping=https://e.invalid/p>ok2</a>',
+    f'<strong onclick="{X_}" style="background:url(javascript:{X_})">b</strong>',
+    f'<em style="background:url(javascript:{X_})" onmouseover={X_}>e</em>', f"<br onload={X_} class=x>",
+    f'<strong><img src=x onerror="{X_}"><a href="javascript:{X_}">x</a></strong>',
+    f'<a href="https://e.invalid"><img src=x onerror="{X_}"><strong onclick="{X_}">in</strong></a>',
+    f"<em><svg onload={X_}></svg></em>", f'<div onmouseover="{X_}">d</div>', f"<!--<img src=x onerror={X_}>-->",
+    f'<form action="javascript:{X_}"><button formaction="javascript:{X_}">f</button></form>',
+    f"<style>*{{background:url(javascript:{X_})}}</style>", f"<object data=javascript:{X_}></object>",
+    f"<a is=x-a href=https://e.invalid/is>is</a>", f'<a href="https://u:p@e.invalid/">cred</a>',
+]
+_VUOTI = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+
+
+def _albero(html):
+    """HTML grezzo → albero JSON: testo = str, commento = {"!": …}, elemento = {"t", "a", "c"}."""
+    radice = {"t": "#frammento", "a": [], "c": []}
+    pila = [radice]
+    estranei = []                                           # profondità SVG/MathML
+
+    class P(HTMLParser):
+        def handle_starttag(self, t, a):
+            estraneo = t in ("svg", "math") or bool(estranei)
+            el = {"t": t if estraneo else t.upper(), "a": [[k, v or ""] for k, v in a], "c": []}
+            pila[-1]["c"].append(el)
+            if t not in _VUOTI:
+                pila.append(el)
+                if estraneo:
+                    estranei.append(t)
+
+        def handle_startendtag(self, t, a):
+            estraneo = t in ("svg", "math") or bool(estranei)
+            pila[-1]["c"].append({"t": t if estraneo else t.upper(), "a": [[k, v or ""] for k, v in a], "c": []})
+
+        def handle_endtag(self, t):
+            for i in range(len(pila) - 1, 0, -1):
+                if pila[i]["t"].lower() == t:
+                    for el in pila[i:]:
+                        if estranei and el["t"] == el["t"].lower():
+                            estranei.pop()
+                    del pila[i:]
+                    return
+
+        def handle_data(self, d):
+            pila[-1]["c"].append(d)
+
+        def handle_comment(self, d):
+            pila[-1]["c"].append({"!": d})
+    p = P(convert_charrefs=True)
+    p.feed(html)
+    p.close()
+    return radice
+
+
+_DOM_FINTO_RETE = r"""
+function _testo(s){ return { nodeType: 3, data: s, parentNode: null, get textContent(){ return this.data; } }; }
+var document = { createTextNode: _testo };
+function _nodo(j){
+  if(typeof j === "string") return _testo(j);
+  if(j["!"] !== undefined) return { nodeType: 8, data: j["!"], parentNode: null, get textContent(){ return this.data; } };
+  var e = { nodeType: j.t === "#frammento" ? 11 : 1, tagName: j.t, parentNode: null, childNodes: [],
+    attributes: j.a.map(function(x){ return { name: x[0], value: x[1] }; }),
+    removeAttribute: function(n){ this.attributes = this.attributes.filter(function(x){ return x.name !== n; }); },
+    setAttribute: function(n, v){ this.removeAttribute(n); this.attributes.push({ name: n, value: String(v) }); },
+    replaceChild: function(nuovo, vecchio){ var i = this.childNodes.indexOf(vecchio); if(i < 0) throw new Error("non figlio");
+      this.childNodes[i] = nuovo; nuovo.parentNode = this; vecchio.parentNode = null; return vecchio; },
+    removeChild: function(c){ var i = this.childNodes.indexOf(c); if(i < 0) throw new Error("non figlio");
+      this.childNodes.splice(i, 1); c.parentNode = null; return c; },
+    get textContent(){ return this.childNodes.map(function(c){ return c.nodeType === 8 ? "" : c.textContent; }).join(""); } };
+  j.c.forEach(function(c){ var n = _nodo(c); n.parentNode = e; e.childNodes.push(n); });
+  return e;
+}
+function _serializza(n){
+  if(n.nodeType === 3) return n.data;
+  if(n.nodeType === 8) return { "!": n.data };
+  return { t: n.tagName, a: n.attributes.map(function(x){ return [x.name, x.value]; }), c: n.childNodes.map(_serializza) };
+}
+"""
+
+
+def _rete_node(htmls):
+    codice = _funzioni(CHAT, ["_ripulisciMd"], ["_urlSicuro"])
+    rete = re.search(r"^\s*var _MD_TAG = .*;$", CHAT, re.M).group(0)
+    return _node(_DOM_FINTO_RETE + rete + "\n" + codice + "\nconsole.log(JSON.stringify(" +
+                 json.dumps([_albero(h) for h in htmls]) +
+                 ".map(function(j){ var f = _nodo(j); _ripulisciMd(f); return _serializza(f); })));")
+
+
+def _visita(n, out):
+    if isinstance(n, dict) and "t" in n:
+        out.append(n)
+        for c in n["c"]:
+            _visita(c, out)
+    elif isinstance(n, dict):
+        out.append(n)                                       # commento sopravvissuto
+    return out
+
+
+def test_rete_di_sicurezza_da_sola_html_grezzo_solo_a_strong_em_br_senza_attributi():
+    """P2-2: HTML GREZZO (corpus OWASP) dritto in _ripulisciMd, senza mdToHtml davanti: escono solo
+    A/STRONG/EM/BR, nessun commento, nessun attributo tranne href (http(s) rivalidato), target e rel fissi.
+    Uccide M2 (_MD_TAG allargato a IMG/SVG) e M3 (attributi non tolti)."""
+    out = _rete_node(RETE_GREZZO)
+    for h, f in zip(RETE_GREZZO, out):
+        nodi = _visita(f, [])[1:]
+        for n in nodi:
+            assert "t" in n, ("commento rimasto", h, f)
+            assert n["t"] in ("A", "STRONG", "EM", "BR"), (h, n["t"])
+            d = dict(n["a"])
+            if n["t"] == "A":
+                assert set(d) == {"href", "target", "rel"}, (h, d)
+                assert _href_sicuro(d["href"]) and d["target"] == "_blank" and d["rel"] == "noopener noreferrer", (h, d)
+            else:
+                assert d == {}, (h, n)
+    per = dict(zip(RETE_GREZZO, out))
+    ok = per[RETE_GREZZO[13]]["c"][0]
+    assert ok["t"] == "A" and dict(ok["a"]) == {"href": "https://e.invalid/ok", "target": "_blank",
+                                                "rel": "noopener noreferrer"} and ok["c"] == ["ok"]
+    assert per[RETE_GREZZO[15]]["c"] == [{"t": "STRONG", "a": [], "c": ["b"]}]
+    assert per[RETE_GREZZO[11]]["c"] == ["js"]                        # javascript: → solo testo
+    assert per[RETE_GREZZO[0]]["c"] == [""]                           # <img> → testo vuoto
+    assert all(not _visita(per[h], [])[1:] for h in RETE_GREZZO[:11])  # IMG/SVG/MathML/script… tutti testo
+
+
+def _percorso_interno_js():
+    if "function _percorsoInterno(" in CHAT:
+        return estrai_funzione(CHAT, "function _percorsoInterno(")
+    # testa prima del giro di correzione: la regola era la regex in linea sul chip
+    rx = re.search(r"if\(_str && (/\^.*?/i)\.test\(_str\)\)", CHAT).group(1)
+    return "function _percorsoInterno(s){ return !!s && " + rx + ".test(s); }"
+
+
+def test_chip_strumento_solo_percorsi_interni():
+    """P2-3: ?strumento= diventa l'href del chip. Solo percorsi della stessa origine: una sola / iniziale,
+    niente //host (anche IP decimale o esadecimale), niente schema, niente \\."""
+    buoni = ["/banco/cocktail", "/banco/panificazione", "/banco", "/banco/food_cost-2/"]
+    cattivi = ["//2130706433", "//0x7f000001", "//e.invalid/x", "///e.invalid", "/\\e.invalid", "\\\\e.invalid",
+               "https://e.invalid", "javascript:alert(1)", "/banco//x", "/", "", "banco", "/ban co", "/%2Fe.invalid",
+               "/banco?x=1", "/banco#x", "/" + "a" * 250]
+    out = _node(_percorso_interno_js() + "\nconsole.log(JSON.stringify(" + json.dumps(buoni + cattivi) +
+                ".map(function(s){ return _percorsoInterno(s) === true; })));")
+    assert dict(zip(buoni + cattivi, out)) == {**{b: True for b in buoni}, **{c: False for c in cattivi}}

@@ -213,12 +213,12 @@
   function urlSicuro(u){
     u = String(u == null ? "" : u);
     if(u.length > 2048) return "";
-    if(!/^https?:\/\/[^\s\x22\x27\x60<>\\\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/i.test(u)) return "";
+    if(!/^https?:\/\/[^\s\x22\x60<>\\\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/i.test(u)) return "";
     var p;
     try{ p = new URL(u); }catch(e){ return ""; }
     if((p.protocol !== "http:" && p.protocol !== "https:") || !p.hostname) return "";
     if(p.username || p.password) return "";
-    return p.href;
+    return p.href.replace(/\x27/g, "%27");   // Giro 02/01 (P2-1): L'Aquila resta link, ' mai grezzo nell'href
   }
   // riferimenti leggibili: stringhe o oggetti {source|fonte|testo|citazione|titolo, url|link, claim}
   function riferimenti(d){

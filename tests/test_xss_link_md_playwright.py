@@ -205,3 +205,111 @@ def test_causa_protocolli_laboratorio_nel_browser(browser):  # noqa: F811
     assert d["eventi"] == [] and _prova_link(p, "#out") == "undefined"
     assert p.evaluate("[...document.querySelectorAll('#out option')].map(o => o.value)") == X.VIRGOLETTE
     ctx.close()
+
+
+# ═════════ Giro di correzione 02/01 (revisione indipendente #882) ═════════
+def _funzioni_chat():
+    src = X.CHAT
+    a = src.index("  function _escHtml(s){")
+    b = src.index("  // DURANTE lo streaming")
+    return src[a:b] + "\nwindow.T = {mettiMd: mettiMd, _ripulisciMd: _ripulisciMd};"
+
+
+_OSSERVA = """() => { window.__bad = []; const ok = {A: 1, STRONG: 1, EM: 1, BR: 1};
+  window.alert = window.confirm = window.prompt = function(){ window.__x = 1; };
+  new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) {
+    const tutti = [n]; if (n.querySelectorAll) tutti.push(...n.querySelectorAll('*'));
+    for (const e of tutti) { if (e.nodeType === 8) window.__bad.push('COMMENTO'); if (e.nodeType !== 1 || e.id === 'out' || e.classList.contains('caso')) continue;
+      if (!ok[e.tagName]) window.__bad.push('TAG ' + e.tagName);
+      for (const at of e.attributes) { if (!/^(href|target|rel)$/.test(at.name)) window.__bad.push('ATTR ' + e.tagName + ' ' + at.name);
+        if (at.name === 'href' && !/^https?:\\/\\//.test(at.value)) window.__bad.push('HREF ' + at.value); } } } })
+  .observe(document.getElementById('out'), {childList: true, subtree: true}); }"""
+
+
+def test_rete_di_sicurezza_da_sola_html_grezzo_nel_browser(browser):  # noqa: F811
+    """P2-2: HTML GREZZO (corpus OWASP) → <template> → SOLO _ripulisciMd → DOM, come se mdToHtml sbagliasse.
+    MutationObserver sul contenitore: nessun nodo fuori da A/STRONG/EM/BR, nessun attributo fuori da
+    href/target/rel, nessun href non http(s), nemmeno per un frame; eventi su ogni nodo: window.__x resta
+    indefinito. Uccide M2 (_MD_TAG con IMG e SVG) e M3 (attributi non tolti)."""
+    ctx, p = _pagina(browser)
+    p.add_script_tag(content=_funzioni_chat())
+    p.evaluate(_OSSERVA)
+    p.evaluate("""(H) => { const out = document.getElementById('out'); H.forEach(h => {
+        const t = document.createElement('template'); t.innerHTML = h; T._ripulisciMd(t.content);
+        const d = document.createElement('div'); d.className = 'caso'; out.appendChild(d); d.appendChild(t.content); }); }""",
+               X.RETE_GREZZO)
+    assert p.evaluate("window.__bad") == []
+    assert _prova_link(p, "#out") == "undefined"
+    assert p.evaluate("typeof window.__x") == "undefined"
+    html = p.evaluate("[...document.querySelectorAll('#out > .caso')].map(d => d.innerHTML)")
+    assert html[13] == '<a href="https://e.invalid/ok" target="_blank" rel="noopener noreferrer">ok</a>'
+    assert html[15] == "<strong>b</strong>" and html[11] == "js" and html[0] == ""
+    # P2-1 nel browser vero: il link con l'apostrofo resta link, codificato
+    d = p.evaluate("() => { const e = document.createElement('div'); "
+                   "T.mettiMd(e, \"Fonte: [L'Aquila](https://it.wikipedia.org/wiki/L'Aquila)\"); return e.innerHTML; }")
+    assert d == ('Fonte: <a href="https://it.wikipedia.org/wiki/L%27Aquila" target="_blank" '
+                 "rel=\"noopener noreferrer\">L'Aquila</a>")
+    ctx.close()
+
+
+def test_analisi_foto_e_messaggi_della_foto_passano_dalla_rete(browser, s):  # noqa: F811
+    """PR #880 (chat nuova, pulsanti foto): l'analisi che arriva da /v1/vision entra come bolla di Matter da
+    aggiungiBolla → mettiMd (stesse difese della chat); il messaggio d'errore del server resta testo
+    (aggiungiErrore → textContent). /v1/vision simulato dalla pagina, nessun modello."""
+    ctx, p, errori = _telefono(browser, s)
+    ctx.add_init_script("localStorage.setItem('matter_token', 'tok-finto-di-prova'); localStorage.setItem('matter_piano', 'pro');")
+    risposte = [{"status": 200, "body": {"analisi": TESTO}},
+                {"status": 400, "body": {"errore": '<img src=x onerror="window.__x=1"> foto non leggibile'}}]
+
+    def vision(route):
+        r = risposte.pop(0)
+        return route.fulfill(status=r["status"], content_type="application/json", body=json.dumps(r["body"]))
+
+    def altro(route):
+        u = route.request.url
+        if "/v1/vision" in u:
+            return vision(route)
+        if "/v1/conversazioni" in u:
+            return route.fulfill(status=200, content_type="application/json", body="{}")
+        return route.continue_() if u.startswith(s["base"]) else route.abort()
+    p.unroute("**/*")
+    p.route("**/*", altro)
+    p.goto(s["base"] + "/chiedi-nuovo?lang=it")
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), (190, 130, 60)).save(buf, "JPEG")
+    foto = {"name": "scatto.jpg", "mimeType": "image/jpeg", "buffer": buf.getvalue()}
+    p.set_input_files("#foto-galleria", foto)
+    p.wait_for_function("document.querySelector('#lista').innerText.indexOf(%s) !== -1" % json.dumps(FINE))
+    p.wait_for_function("!document.querySelector('.pensa')")
+    n = p.evaluate("""() => { const b = [...document.querySelectorAll('#lista .bolla--matter')]
+        .filter(x => x.innerText.indexOf('Fine del corpus.') !== -1); if (b.length === 1) b[0].id = 'analisi'; return b.length; }""")
+    assert n == 1
+    d = _verifica(p, "#analisi")
+    assert [x["href"] for x in d["link"] if x["testo"] == "la fonte"] == ["https://example.org/fonte?a=1&b=2"]
+    p.set_input_files("#foto-galleria", foto)
+    p.wait_for_selector(".bolla--errore")
+    err = p.locator(".bolla--errore").last
+    assert '<img src=x onerror="window.__x=1"> foto non leggibile' in err.inner_text()
+    assert err.locator("img").count() == 0
+    assert p.evaluate("typeof window.__x") == "undefined"
+    assert errori == []
+    ctx.close()
+
+
+def test_chip_strumento_solo_percorsi_interni_nel_browser(browser, s):  # noqa: F811
+    """P2-3: /chiedi-nuovo?strumento=//2130706433 (IP decimale) non diventa un link esterno: il chip resta
+    nascosto e senza href. Un percorso interno vero (/banco/cocktail) funziona come prima."""
+    import urllib.parse as U
+    ctx, p, errori = _telefono(browser, s)
+    for cattivo in ("//2130706433", "//0x7f000001", "/\\e.invalid", "https://e.invalid", "/banco//x"):
+        p.goto(s["base"] + "/chiedi-nuovo?lang=it&strumento=" + U.quote(cattivo, safe="") + "&strumento_label=Apri")
+        assert p.evaluate("document.getElementById('chat-strumento').hidden") is True, cattivo
+        assert p.evaluate("document.getElementById('chat-strumento').getAttribute('href')") is None, cattivo
+    p.goto(s["base"] + "/chiedi-nuovo?lang=it&strumento=%2Fbanco%2Fcocktail&strumento_label=Calcolatore")
+    assert p.evaluate("document.getElementById('chat-strumento').hidden") is False
+    assert p.evaluate("document.getElementById('chat-strumento').getAttribute('href')") == "/banco/cocktail"
+    assert p.inner_text("#chat-strumento") == "Calcolatore"
+    assert errori == []
+    ctx.close()
