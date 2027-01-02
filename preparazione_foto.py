@@ -12,6 +12,8 @@ foto. Ora la foto si controlla e si prepara PRIMA della chiamata:
 - se pesa troppo si ricomprime sotto LIMITE_BYTE_FOTO (metà del limite dell'API, margine dichiarato);
 - file vuoto, non immagine, danneggiato o enorme → FotoNonValida con un messaggio onesto nella lingua dell'utente.
 Sono ERRORI DELL'UTENTE: chi chiama risponde 400 senza avviso al titolare e senza evento Sentry.
+Un'eccezione nella ricompressione di una foto già accettata è invece un errore NOSTRO (ErroreInternoFoto, seguito #879
+P2-2): messaggio onesto col codice di riferimento, foto rimborsata, avviso al titolare.
 Sesto giro (decisione del titolare del 30/12): prima di Pillow la foto si RICOSTRUISCE (ricostruisci) tenendo SOLO gli
 elementi che disegnano l'immagine; Pillow apre solo il buffer ricostruito e nessun metadato arriva all'uscita.
 
@@ -89,6 +91,11 @@ _PREPARAZIONI = threading.BoundedSemaphore(PREPARAZIONI_SIMULTANEE)
 #   punti di interruzione: il tempo si controlla a ogni blocco che Pillow legge dal file (64 KiB alla volta per JPEG,
 #   PNG, GIF), quindi lo sforamento massimo è il costo di un blocco. WebP si decodifica in una sola chiamata C: per
 #   lui il tempo lo limitano il tetto in pixel, il peso del file e MAX_CHUNK_WEBP (dichiarato).
+# Seguito #879 (P2-3 della verifica ver879f), COSTO DENTRO I LIMITI, dichiarato: le tavole di quantizzazione (DQT) si
+# tengono e Pillow le legge in Python (una fetta della stringa per tavola): 380 segmenti DQT da 64 KB prima del SOF (il
+# massimo che sta in MAX_BYTE_CARICATI) costano ~1 s di CPU e +73 MB dentro Image.open (misurato: 1,03-1,07 s; 200 in
+# 1,06 s sull'endpoint); 55 DQT da 64 KB in una foto che passa così com'è (3,6 MB, tre aperture) ~0,5-0,6 s. Limitato
+# da MAX_BYTE_CARICATI, MAX_SEGMENTI_JPEG e TEMPO_MAX_DECODIFICA (controllato a ogni lettura); una foto vera ha 1-4 DQT.
 ATTESA_MAX_PREPARAZIONE = 20
 MAX_SCANSIONI_JPEG = 64
 MAX_SEGMENTI_JPEG = 1000
@@ -185,6 +192,19 @@ class FotoNonValida(ValueError):
     def messaggio(self, lang="it"):
         m = MESSAGGI.get(self.codice, MESSAGGI["non_immagine"])
         return m.get(lang, m["it"])
+
+
+class ErroreInternoFoto(RuntimeError):
+    """Seguito della PR #879 (P2-2 della verifica ver879f): errore NOSTRO, non dell'utente, nella preparazione di una
+    foto che la ricostruzione e Pillow avevano già accettato e decodificato (oggi: qualsiasi eccezione dentro
+    _ricomprimi, cioè convert/paste/save su un'immagine già in memoria). Non è una FotoNonValida apposta: un difetto del
+    parser o di Pillow non deve tacere come «foto non leggibile». Chi chiama: messaggio onesto col codice di
+    riferimento, foto rimborsata, avviso al titolare (in /v1/vision: 503 «foto_errore_interno»). `tipo` = nome della
+    classe dell'eccezione originale (in __cause__); mai il suo testo verso l'utente."""
+
+    def __init__(self, tipo):
+        super().__init__(tipo)
+        self.tipo = tipo
 
 
 def e_heic(dati):
@@ -439,7 +459,12 @@ def _ricostruisci_webp(dati):
     dispari). Tiene UN flusso VP8 o VP8L e, se è un VP8 con la trasparenza, VP8X + ALPH; WebP animato (flag del VP8X,
     ANIM, ANMF) o con due flussi → «non_supportata». EXIF letto solo per l'orientamento (_orientamento_tiff) e scartato;
     ICCP, XMP e i chunk sconosciuti saltati. Il VP8X si rifà con il solo flag della trasparenza e la tela originale;
-    senza ALPH si scrive il formato semplice (il flusso porta le sue dimensioni). Al più MAX_CHUNK_WEBP chunk."""
+    senza ALPH si scrive il formato semplice (il flusso porta le sue dimensioni). Al più MAX_CHUNK_WEBP chunk.
+    Seguito #879 (P2-3 della verifica ver879f), COSTO DENTRO I LIMITI, dichiarato: ALPH e flusso si copiano interi,
+    senza un tetto proprio oltre MAX_BYTE_CARICATI. Un WebP con un ALPH da 24 MB (tela 64×48) costa +97 MB nel processo,
+    +101 MB all'endpoint (200, 0,11 s): il file sta tre volte in memoria (corpo della richiesta, buffer ricostruito,
+    lettura intera di Pillow per libwebp). Il tetto dell'ALPH NON si abbassa: un VP8 da 24 MB costa uguale (+97 MB
+    misurato), quindi non toglierebbe il caso peggiore; gli ALPH delle foto vere misurate pesano 0,7-5 KB."""
     n = len(dati)
     fine_riff = 8 + struct.unpack_from("<I", dati, 4)[0]
     if fine_riff > n:
@@ -608,7 +633,8 @@ def corpo_troppo_grande(massimo):
 
 
 def prepara_foto(dati):
-    """(byte, media_type) pronti per il blocco «image» dell'API Anthropic, o FotoNonValida.
+    """(byte, media_type) pronti per il blocco «image» dell'API Anthropic, o FotoNonValida (errore dell'utente), o
+    ErroreInternoFoto (errore nostro nella ricompressione, seguito #879 P2-2: chi chiama avvisa il titolare).
     Revisione interna #879, secondo giro (P1): dimensioni lette dall'INTESTAZIONE e controllate prima di decodificare
     (MAX_PIXEL_FOTO, MAX_PIXEL_NON_JPEG); JPEG decodificato già ridotto (draft); riduzione prima della rotazione EXIF; al massimo
     PREPARAZIONI_SIMULTANEE decodifiche per processo.
@@ -702,7 +728,16 @@ def _prepara(dati, ricostruita=None):
         raise FotoNonValida("troppo_grande")
     except Exception:
         raise FotoNonValida("non_immagine")
-    return _ricomprimi(img, scadenza)
+    # Seguito #879 (P2-2 della verifica ver879f): prima la ricompressione stava fuori da ogni try e un'eccezione qui
+    # (es. ValueError «palette index out of range» di un tRNS oltre la tavolozza, se il parser lo lasciasse passare)
+    # diventava un 500 con la foto consumata e non rimborsata. Le FotoNonValida di _ricomprimi (tempo scaduto, troppo
+    # grande) restano errori dell'utente; ogni altra eccezione è un errore nostro: ErroreInternoFoto.
+    try:
+        return _ricomprimi(img, scadenza)
+    except FotoNonValida:
+        raise
+    except Exception as e:
+        raise ErroreInternoFoto(type(e).__name__) from e
 
 
 def _ricomprimi(img, scadenza=None):

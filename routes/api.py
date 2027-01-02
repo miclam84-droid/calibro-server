@@ -1320,6 +1320,19 @@ def vision():
         img_bytes, media_type = prepara_foto(img_bytes)
     except FotoNonValida as fe:
         return _risposta_foto_non_valida(fe, lang, _non_conteggiata)
+    except Exception as e_p:
+        # Seguito #879 (P2-2 della verifica ver879f): un errore NOSTRO nella preparazione (ErroreInternoFoto dalla
+        # ricompressione, o qualsiasi altra eccezione) non è più un 500 con la foto consumata: come l'eccezione
+        # dell'analisi qui sotto, tipo nel log, avviso al titolare col suo codice (che l'utente legge), foto
+        # rimborsata. Mai il testo dell'eccezione né la foto.
+        _tipo_p = getattr(e_p, "tipo", None) or type(e_p).__name__
+        print(f"[VISION] preparazione della foto fallita: {_tipo_p}", flush=True)
+        _rif = GW.avvisa_titolare(GW.AVVISO_FOTO_ERRORE_INTERNO,
+                                  f"/v1/vision: preparazione della foto, eccezione {_tipo_p}") or ""
+        _msg, _rimb = _non_conteggiata(_FOTO_ERRORE_INTERNO[lang]
+                                       + (" " + _CODICE_RIF_FOTO[lang] + _rif if _rif else ""))
+        return jsonify({"errore": _msg, "codice": "foto_errore_interno", "rif": _rif, "foto_rimborsata": _rimb,
+                        "lang": lang}), 503
     # lingua della risposta: anche lo spagnolo arriva alle istruzioni (prima ricadeva nell'inglese)
     import ai as _AI
     _esito_v = {}
@@ -1390,6 +1403,13 @@ _FOTO_RIFIUTATA = {
     "it": "Non sono riuscito a leggere questa foto: riprova con un'altra foto in JPEG o PNG.",
     "en": "I couldn't read this photo: try again with another photo in JPEG or PNG.",
     "es": "No he podido leer esta foto: inténtalo con otra foto en JPEG o PNG.",
+}
+# Seguito #879 (P2-2): errore nostro nella preparazione della foto (preparazione_foto.ErroreInternoFoto): non è colpa
+# della foto né un servizio giù; il codice di riferimento segue nel messaggio.
+_FOTO_ERRORE_INTERNO = {
+    "it": "Non sono riuscito a preparare questa foto per un errore nostro: riprova più tardi.",
+    "en": "I couldn't prepare this photo because of an error on our side: try again later.",
+    "es": "No he podido preparar esta foto por un error nuestro: inténtalo más tarde.",
 }
 _FOTO_NON_CONTEGGIATA = {
     "it": "Questa foto non è stata conteggiata nelle analisi di oggi.",
